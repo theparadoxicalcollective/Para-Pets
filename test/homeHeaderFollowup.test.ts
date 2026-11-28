@@ -29,7 +29,9 @@ test("Home name is lower and more legible; small coin shortcut sits below reorde
   assert.match(nav, /testId=\{`nav-item-\$\{id\}`\}/);
   assert.match(nav, /isSupport \? handleRight\("support"\)/);
   assert.doesNotMatch(nav, /data-testid="nav-item-coins"/);
-  assert.match(nav, /@assets\/uploads\/NewMainNavButton\.PNG/);
+  assert.match(nav, /@assets\/uploads\/ClosedNavigationBook\.png/);
+  assert.match(nav, /@assets\/uploads\/OpenedNavigationBook\.png/);
+  assert.doesNotMatch(nav, /NewMainNavButton/);
   assert.match(topBar, /marginTop: location === "\/" \? 17 : 0/);
   assert.match(topBar, /\{location !== "\/" && \(/); // Non-Home nameplates survive.
 });

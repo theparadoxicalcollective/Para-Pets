@@ -1,10 +1,11 @@
+import { readSceneShopCatalog, sceneShopImage } from "../sceneShopCatalog";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
 import { loadSceneMiniPets } from "../sceneMiniPets";
 import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
 import type { Express, Request, RequestHandler } from "express";
-import { and, asc, count, eq, ilike, inArray, isNotNull, ne } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import {
-  shopItems, worldLocations, worldSceneAssets, worldSceneDrafts, worldScenePlacements, worldSceneInteriorItems,
+  shopItems, playerClothingDrafts, worldLocations, worldSceneAssets, worldSceneDrafts, worldScenePlacements, worldSceneInteriorItems,
 } from "@shared/schema";
 import { defaultWorldSceneDraft, isEditableWorldSceneId } from "@shared/worlds/worldSceneDraft";
 import {
@@ -248,18 +249,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
     const worldId = worldFrom(req);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
-      const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 60) : "";
-      const type = typeof req.query.type === "string" ? req.query.type.trim().slice(0, 40) : "";
-      const items = await db.select({
-        id: shopItems.id, name: shopItems.name, type: shopItems.type,
-        price: shopItems.price, imageUrl: shopItems.imageUrl,
-        eggImageUrl: shopItems.eggImageUrl, hatchedImageUrl: shopItems.hatchedImageUrl,
-      }).from(shopItems).where(and(
-        ne(shopItems.type, "garden_fruit"),
-        q ? ilike(shopItems.name, "%" + q + "%") : undefined,
-        type && type !== "all" ? eq(shopItems.type, type) : undefined,
-      )).orderBy(asc(shopItems.name)).limit(100);
-      return res.json(items);
+      return res.json(await readSceneShopCatalog(db, req.query));
     } catch (error) {
       console.error("[world-editor] catalog read failed", error);
       return res.status(500).json({ message: "Could not load catalog" });
@@ -276,9 +266,9 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (!building.shopItemIds.length) return res.json([]);
       const items = await db.select({
         id: shopItems.id, name: shopItems.name, type: shopItems.type, price: shopItems.price,
-        imageUrl: shopItems.imageUrl, eggImageUrl: shopItems.eggImageUrl,
+        imageUrl: sceneShopImage, eggImageUrl: shopItems.eggImageUrl,
         hatchedImageUrl: shopItems.hatchedImageUrl,
-      }).from(shopItems).where(and(
+      }).from(shopItems).leftJoin(playerClothingDrafts, eq(playerClothingDrafts.shopItemId, shopItems.id)).where(and(
         inArray(shopItems.id, building.shopItemIds),
         ne(shopItems.type, "garden_fruit"),
       ));

@@ -66,7 +66,7 @@ try {
       if(pathname==="/api/pet-park/buildings/shop1/shop-items")
         return route.fulfill({json:[item]});
       if(pathname==="/api/admin/pet-park/shop-catalog")
-        return route.fulfill({json:[item]});
+        return route.fulfill({json:{items:[item],hasMore:false}});
       if(pathname==="/api/inventory")return route.fulfill({json:[]});
       if(pathname==="/api/auth/me")return route.fulfill({json:{coins}});
       if(pathname==="/api/shop/pet-park/buy/"+item.id && route.request().method()==="POST"){

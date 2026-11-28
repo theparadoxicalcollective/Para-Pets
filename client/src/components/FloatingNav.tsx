@@ -8,7 +8,8 @@ import { setMainNavOpen } from "@/lib/mainNavState";
 import { useToast } from "@/hooks/use-toast";
 import { Lock } from "lucide-react";
 import coinIconImg from "@assets/icon_coin.webp";
-import mainNavIcon from "@assets/uploads/NewMainNavButton.PNG?url";
+import closedNavIcon from "@assets/uploads/ClosedNavigationBook.png?url";
+import openedNavIcon from "@assets/uploads/OpenedNavigationBook.png?url";
 import supportIcon from "@assets/Photoroom_20260708_111738_PM_1783570684580.png";
 import petHouseIcon from "@assets/generated_images/nav_icon_home.png";
 import activePetIcon from "@assets/generated_images/nav_icon_active_pet_new.png";
@@ -194,6 +195,11 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   const isHome = location === "/";
   const [isOpen, setIsOpen]             = useState(false);
   const [activeHomeShortcut, setActiveHomeShortcut] = useState<string | null>(null);
+  // Warm the open-book artwork so the first tap can swap the icon promptly.
+  useEffect(() => {
+    const openBook = new Image();
+    openBook.src = openedNavIcon;
+  }, []);
   useEffect(() => {
     if (!isOpen) return;
     const handleEscape = (event: KeyboardEvent) => {
@@ -514,7 +520,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
             cursor: "pointer",
           }}
         >
-          <img src={mainNavIcon} alt="" aria-hidden="true" draggable={false}
+          <img src={isOpen ? openedNavIcon : closedNavIcon} alt="" aria-hidden="true" draggable={false}
             style={{
               width: mainButtonSize,
               height: mainButtonSize,

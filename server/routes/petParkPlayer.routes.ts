@@ -1,7 +1,8 @@
+import { sceneShopImage } from "../sceneShopCatalog";
 import { loadSceneMiniPets } from "../sceneMiniPets";
 import type { Express, RequestHandler } from "express";
 import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import { petParkBuildings, petParkDeposits, petParkPresence, petParkRewardClaims, petParkPlayerSlots, petParkSceneItems, petParkSettings, shopItems, userInventory, users } from "@shared/schema";
+import { playerClothingDrafts, petParkBuildings, petParkDeposits, petParkPresence, petParkRewardClaims, petParkPlayerSlots, petParkSceneItems, petParkSettings, shopItems, userInventory, users } from "@shared/schema";
 import { db } from "../db";
 import { claimablePetParkDurationMs, checkpointPetParkClaim, claimablePetParkRewards, type PetParkRewardAmounts } from "@shared/petParkAccrual";
 import { creditablePetXp } from "@shared/petLevelXp";
@@ -387,11 +388,11 @@ export function registerPetParkPlayerRoutes(app: Express, isAuthenticated: Reque
       if (!ids.length) return res.json([]);
       const catalog = await db.select({
         id: shopItems.id, name: shopItems.name, type: shopItems.type,
-        imageUrl: shopItems.imageUrl, eggImageUrl: shopItems.eggImageUrl,
+        imageUrl: sceneShopImage, eggImageUrl: shopItems.eggImageUrl,
         hatchedImageUrl: shopItems.hatchedImageUrl, price: shopItems.price,
         description: shopItems.description,
         specialType: shopItems.specialType,
-      }).from(shopItems).where(inArray(shopItems.id, ids));
+      }).from(shopItems).leftJoin(playerClothingDrafts, eq(playerClothingDrafts.shopItemId, shopItems.id)).where(inArray(shopItems.id, ids));
       const byId = new Map(catalog.map(item => [item.id, item]));
       const placementMap = new Map((building.shopItemPlacements ?? []).map(item => [item.itemId, item]));
       return res.json(ids.flatMap(id => {

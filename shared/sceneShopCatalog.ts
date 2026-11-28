@@ -1,0 +1,49 @@
+// The same merchandise groups are used by both building stock pickers.
+// Only actual game catalog types belong here, never character/NPC assets.
+export const SCENE_SHOP_FILTERS = [
+  { name: "All", type: "all" },
+  { name: "Pets", type: "pet" },
+  { name: "Mini Pets", type: "mini_pet" },
+  { name: "Items", type: "item" },
+  { name: "Fish", type: "fish" },
+  { name: "Poles", type: "pole" },
+  { name: "Bait", type: "bait" },
+  { name: "Clothing", type: "clothing" },
+  { name: "Adornments", type: "costume" },
+  { name: "Accessories", type: "accessory" },
+  { name: "Home Decor", type: "decor" },
+  { name: "Seeds", type: "garden_seed" },
+  { name: "Tools", type: "garden_tool" },
+] as const;
+
+export type SceneShopFilter = typeof SCENE_SHOP_FILTERS[number]["type"];
+
+/** Legacy item type aliases are also used by the existing item taxonomy. */
+export const SCENE_SHOP_ITEM_GROUPS = {
+  pet: ["pet", "pet_egg"],
+  mini_pet: ["mini_pet"],
+  item: ["item", "potion", "power_up", "special", "edibles", "edible", "gift", "ingredient", "recipe", "clearing", "clearing_equipment"],
+  costume: ["costume", "adornment"],
+  accessory: ["accessory"],
+  decor: ["decor", "object", "home_decor", "home_object"],
+  garden_seed: ["garden_seed"],
+  garden_tool: ["garden_tool"],
+} as const;
+
+export const SCENE_SHOP_CATALOG_PAGE_SIZE = 24;
+
+export type SceneShopCatalogItem = {
+  id: string; name: string; type: string; price: number;
+  fishingType: string | null;
+  imageUrl: string | null; eggImageUrl: string | null; hatchedImageUrl: string | null;
+};
+export type SceneShopCatalogPage = {
+  items: SceneShopCatalogItem[];
+  hasMore: boolean;
+};
+
+export function sceneShopItemLabel(item: Pick<SceneShopCatalogItem, "type" | "fishingType">): string {
+  if (item.type === "fishing" && item.fishingType)
+    return item.fishingType.charAt(0).toUpperCase() + item.fishingType.slice(1);
+  return item.type.replace(/[_-]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
+}
