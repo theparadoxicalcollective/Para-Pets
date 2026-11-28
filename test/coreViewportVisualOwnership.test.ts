@@ -56,7 +56,7 @@ test("Aquarium scenery fills the viewport while fish stay in canonical percent c
   assert.match(aquarium, /\["main", aquariumBg\][\s\S]*\["bayou", bayouAquariumBg\][\s\S]*\["volcanic", volcanicAquariumBg\]/);
 
   // Swim and interaction geometry remains stage-relative.
-  assert.match(aquarium, /left: `\$\{f\.x\}%`, top: `\$\{f\.y\}%`/);
+  assert.match(aquarium, /translate3d\(\$\{x \* width \/ 100\}px, \$\{y \* height \/ 100\}px, 0\)/);
   assert.match(aquarium, /clientPointInStageElement\(container, e\.clientX, e\.clientY\)/);
   assert.match(aquarium, /const py = \(y \/ container\.offsetHeight\) \* 100/);
   assert.doesNotMatch(aquarium, /\(e\.clientY - rect\.top\) \/ rect\.height/);

@@ -163,3 +163,80 @@ test("aquarium floor dwellers creep slowly within their home area, even during s
   }
   assert.ok(moved,"floor fish do not freeze in place");
 });
+
+test("aquarium followers creep away from the wall instead of repeatedly flipping within a pixel", () => {
+  const loach = catalog.get("loach")!;
+  const make = (id: string, x: number, home: number) => confineAquariumFish({
+    ...makeSwimmer(aquariumEntry(id, loach), x, 97, fixedRandom),
+    floorHomeX: home, vx: -.02, targetVx: -.02, baseSpeed: .02, facingRight: false, stateTimer: 10000,
+  }, 390, 844);
+  let fish = [make("leader", 48.6, 49), make("follower", 53, 59)];
+  const tick = (1600 - fishSeed(fishSchoolKey("loach", loach)!) % 1600) % 1600;
+  let flips = 0;
+  for (let i = 0; i < 300; i++) {
+    const previous = fish;
+    fish = stepAquariumFish(fish, tick + i, 390, 844, fixedRandom);
+    const follower = fish[1];
+    if (follower.facingRight !== previous[1].facingRight) flips++;
+    assert.ok(follower.x >= 53 && follower.x <= 65);
+    assert.ok(Math.abs(follower.y - previous[1].y) <= .008 + 1e-8);
+    assert.ok(Math.abs(follower.x - previous[1].x) <= .035 + 1e-8);
+  }
+  // The old reflected-velocity controller flipped 13 times here in six seconds.
+  assert.ok(flips <= 2, "wall-adjacent follower visibly changed direction " + flips + " times");
+  assert.ok(fish[1].x > 53.3, "does not stick at its lane edge");
+});
+
+test("distant school members ease vertically into formation rather than snapping across the aquarium", () => {
+  const minnow = catalog.get("minnow")!;
+  const make = (id: string, x: number, y: number, vx: number) => confineAquariumFish({
+    ...makeSwimmer(aquariumEntry(id, minnow), x, y, fixedRandom),
+    vx, targetVx: vx, facingRight: vx > 0, stateTimer: 10000,
+  }, 390, 844);
+  let fish = [make("leader", 30, 24, .035), make("follower", 8, 68, -.12)];
+  const tick = (1600 - fishSeed(fishSchoolKey("minnow", minnow)!) % 1600) % 1600;
+  for (let i = 0; i < 800; i++) {
+    const previous = fish;
+    fish = stepAquariumFish(fish, tick + i, 390, 844, fixedRandom);
+    assert.ok(Math.abs(fish[1].y - previous[1].y) <= .075 + 1e-8, "bounded vertical travel per 20ms");
+    assert.ok(Math.abs(fish[1].vy - previous[1].vy) <= .012 + 1e-8, "no vertical acceleration spike");
+    assert.ok(Math.abs(fish[1].x - previous[1].x) <= .18 + 1e-8);
+    assert.equal(fish[1].schooling, true);
+  }
+  assert.ok(Math.abs(fish[1].y - fish[0].y) < 7, "still joins the school");
+});
+
+test("a school leader keeps its early wall turn instead of resetting to the previous heading", () => {
+  const minnow = catalog.get("minnow")!;
+  const make = (id: string, x: number) => confineAquariumFish({
+    ...makeSwimmer(aquariumEntry(id, minnow), x, 45, fixedRandom),
+    vx: .07, targetVx: .07, facingRight: true, stateTimer: 10000,
+  }, 390, 844);
+  let fish = [make("leader", 89), make("follower", 76)];
+  const tick = (1600 - fishSeed(fishSchoolKey("minnow", minnow)!) % 1600) % 1600;
+  let maxX = fish[0].x;
+  for (let i = 0; i < 100; i++) {
+    fish = stepAquariumFish(fish, tick + i, 390, 844, fixedRandom);
+    maxX = Math.max(maxX, fish[0].x);
+  }
+  assert.ok(maxX < 90, "leader slows before the wall");
+  assert.ok(fish[0].x < 86 && !fish[0].facingRight, "leader commits to one inward turn");
+});
+
+test("many identical aquarium fish make small independent schools, not one overlapping pile", () => {
+  const minnow = catalog.get("minnow")!;
+  let fish = Array.from({ length: 10 }, (_, i) => confineAquariumFish({
+    ...makeSwimmer(aquariumEntry("school-" + i, minnow), i < 5 ? 20 + i : 75 + (i - 5), i < 5 ? 30 : 62, fixedRandom),
+    vx: .035, targetVx: .035, facingRight: true, stateTimer: 10000,
+  }, 390, 844));
+  const tick = (1600 - fishSeed(fishSchoolKey("minnow", minnow)!) % 1600) % 1600;
+  for (let i = 0; i < 300; i++) fish = stepAquariumFish(fish, tick + i, 390, 844, fixedRandom);
+  assert.equal(fish.filter(f => f.schooling).length, 10);
+  assert.deepEqual(fish.filter(f => !f.schoolFollowing).map(f => f.id), ["school-0", "school-5"]);
+  assert.ok(fish[5].x - fish[0].x > 35, "schools keep their independent paths");
+  // A temporary state change in one school mustn't promote members of another.
+  fish[1] = { ...fish[1], state: "fast", stateTimer: 20 };
+  fish = stepAquariumFish(fish, tick + 300, 390, 844, fixedRandom);
+  assert.equal(fish[5].schoolFollowing, false);
+  assert.equal(fish[6].schoolFollowing, true);
+});

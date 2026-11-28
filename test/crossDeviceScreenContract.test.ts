@@ -101,7 +101,7 @@ test("Aquarium owns the larger-device presentation without widening its fish swi
   assert.doesNotMatch(aquarium, /ViewportBackdropPortal/);
   assert.match(aquarium, /data-testid="aquarium-viewport-backdrop"/);
   assert.doesNotMatch(aquarium, /<ViewportScenePortal>/);
-  assert.match(aquarium, /left: `\$\{f\.x\}%`, top: `\$\{f\.y\}%`/);
+  assert.match(aquarium, /translate3d\(\$\{x \* width \/ 100\}px, \$\{y \* height \/ 100\}px, 0\)/);
   assert.match(aquarium, /clientPointInStageElement\(container, e\.clientX, e\.clientY\)/);
   assert.match(aquarium, /const py = \(y \/ container\.offsetHeight\) \* 100/);
   assert.doesNotMatch(aquarium, /\(e\.clientY - rect\.top\) \/ rect\.height/);
