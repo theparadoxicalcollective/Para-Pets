@@ -11,7 +11,8 @@ import {getQueryFn} from "@/lib/queryClient";
 import {AquariumPage} from "@/pages/AquariumPage";
 import "@/index.css";
 const client=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"throw"}),retry:false,refetchOnWindowFocus:false}}});
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><AquariumPage userId="fish-qa" onClose={()=>{}} readOnly={location.search.includes("visitor")}/></QueryClientProvider>);
+window.__aquariumCommits=0;
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><React.Profiler id="aquarium" onRender={()=>{window.__aquariumCommits++;}}><AquariumPage userId="fish-qa" onClose={()=>{}} readOnly={location.search.includes("visitor")}/></React.Profiler></QueryClientProvider>);
 `;
 const server=await createServer({server:{host:"127.0.0.1",port:4295,strictPort:true},plugins:[{
   name:"aquarium-motion-fixture",resolveId:id=>id===fixtureId?id:null,load:id=>id===fixtureId?fixture:null,
@@ -31,7 +32,10 @@ const minnow=species("Minnow",1,"full","left"), floor=species("Loach",2,"bottom"
 const caught=(id,item,slot="main")=>({id,shopItemId:item.id,caughtAt:"2026-01-01",inAquarium:true,aquariumSlot:slot,item});
 const inventory=[caught("minnow1",minnow),caught("minnow2",minnow),caught("loach1",floor),caught("loach2",floor),
   caught("rare1",rare),caught("rare2",rare),caught("large",large),caught("huge",huge),
-  caught("parts1",parts1),caught("parts5",parts5),caught("bayou",floor,"bayou")];
+  caught("parts1",parts1),caught("parts5",parts5),
+  ...Array.from({length:20},(_,i)=>caught("extra"+i,
+    [minnow, floor, rare, large, huge, parts1, parts5][i%7])),
+  caught("bayou",floor,"bayou")];
 await server.listen();
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:["--no-sandbox","--disable-dev-shm-usage"]});
 try {
@@ -68,8 +72,11 @@ try {
     await page.goto("http://127.0.0.1:4295/aquarium");
     await fish("parts5").locator('img').waitFor();
     await fish("minnow1").waitFor();
+    await page.waitForFunction(()=>document.querySelectorAll("[data-aquarium-fish]").length===30 &&
+      [...document.querySelectorAll("[data-aquarium-fish]")].every(el=>el.querySelector("img")));
     const before=await read();
-    assert.equal(Object.keys(before).length,10);
+    const beforeCommits=await page.evaluate(()=>window.__aquariumCommits);
+    assert.equal(Object.keys(before).length,30);
     assert.ok(before.minnow1.w<before.rare1.w&&before.rare1.w<before.large.w&&before.large.w<before.huge.w);
     assert.ok(before.parts1.w<before.parts5.w);
     for(const id of ["loach1","loach2","large","huge","parts5"]){
@@ -78,7 +85,8 @@ try {
     assert.ok(Object.values(before).every(f=>f.inBounds));
     // Check actual orientation during consecutive short rendered steps; the
     // bitmap and layered renderer share the same native-art facing policy.
-    const leftFacing=new Set(["minnow1","minnow2","huge","parts5"]);
+    const leftFacing=new Set(inventory.filter(f=>f.item.facingDirection==="left").map(f=>f.id));
+    const floorIds=new Set(inventory.filter(f=>f.item.fishSwimZone==="bottom").map(f=>f.id));
     let previous=before, verified=new Set();
     let schoolSeen=false, independentSeen=false;
     for(let i=0;i<25;i++){
@@ -86,7 +94,7 @@ try {
       const current=await read();
       for(const [id,f] of Object.entries(current)){
         assert.ok(f.inBounds,id+" clipped");
-        if(["loach1","loach2","large","huge","parts5"].includes(id)){
+        if(floorIds.has(id)){
           assert.ok(f.relativeBottom>=.899&&f.relativeBottom<=1.001);
           assert.ok(Math.abs(f.x-before[id].x)<=f.tankWidth*.061, id+" left its local crawl region");
           assert.ok(Math.abs(f.relativeBottom-before[id].relativeBottom)<=.014, id+" bobs too far");
@@ -108,9 +116,60 @@ try {
     // The deterministic unit simulation verifies whole school cycles;
     // here verify mounted real fish follow the school flag and no rare joins.
     assert.ok(schoolSeen&&independentSeen,"real eligible fish enter school and solo phases");
+    // At full capacity, display frames continue interpolating rather than
+    // driving the entire React aquarium. Count actual DOM positions at vsync.
+    const cadence=await page.evaluate(()=>new Promise(resolve=>{
+      let last, frames=0, advancing=0, maxStep=0;
+      const tank=document.querySelector('[data-testid="aquarium-page"]').getBoundingClientRect();
+      const fish=[...document.querySelectorAll("[data-aquarium-fish]")];
+      function frame(){
+        const next=fish.map(el=>{const r=el.getBoundingClientRect();return [r.x/tank.width,r.y/tank.height]});
+        if(last){
+          const movement=Math.max(...next.map((p,i)=>Math.hypot(p[0]-last[i][0],p[1]-last[i][1])));
+          if(movement>.00001)advancing++;
+          maxStep=Math.max(maxStep,movement);frames++;
+        }
+        last=next;
+        if(frames<60)requestAnimationFrame(frame);else resolve({frames,advancing,maxStep});
+      }
+      requestAnimationFrame(frame);
+    }));
+    assert.ok(cadence.advancing>=cadence.frames*.85,"fish should advance on display frames: "+JSON.stringify(cadence));
+    assert.ok(cadence.maxStep<.009,"no large per-frame jump: "+JSON.stringify(cadence));
+    const afterCommits=await page.evaluate(()=>window.__aquariumCommits);
+    assert.ok(afterCommits-beforeCommits<=2,"animation caused "+(afterCommits-beforeCommits)+" React commits in a full tank");
+    // A blocked frame may occur on a busy phone. Do not replay the whole
+    // elapsed time and cause a leap after the stall.
+    const stalled=await page.evaluate(()=>new Promise(resolve=>{
+      const tank=document.querySelector('[data-testid="aquarium-page"]').getBoundingClientRect();
+      const fish=[...document.querySelectorAll("[data-aquarium-fish]")];
+      requestAnimationFrame(()=>{
+        const a=fish.map(el=>el.getBoundingClientRect());
+        const until=performance.now()+350;while(performance.now()<until){}
+        requestAnimationFrame(()=>{
+          const b=fish.map(el=>el.getBoundingClientRect());
+          resolve(Math.max(...b.map((r,i)=>Math.hypot((r.x-a[i].x)/tank.width,(r.y-a[i].y)/tank.height))));
+        });
+      });
+    }));
+    assert.ok(stalled<.009,"no catch-up leap after a 350ms stall: "+stalled);
     await page.emulateMedia({reducedMotion:"reduce"});
+    await page.waitForTimeout(60);
     const still=await read();await page.waitForTimeout(200);assert.deepEqual(await read(),still);
-    await fish("minnow1").tap();
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    await page.waitForTimeout(130);
+    const resumed=await read();
+    assert.ok(Object.keys(still).some(id=>Math.abs(resumed[id].x-still[id].x)>.01));
+    assert.ok(Object.keys(still).every(id=>Math.abs(resumed[id].x-still[id].x)<still[id].tankWidth*.02),
+      "resume without a catch-up jump");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.waitForTimeout(60);
+    const clickable=await page.locator("[data-aquarium-fish]").evaluateAll(els=>els.find(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })?.dataset.aquariumFish);
+    assert.ok(clickable,"fish remain touch targets at full capacity");
+    await fish(clickable).tap();
     await page.getByRole("button",{name:"Keep Swimming"}).waitFor();
     await page.getByRole("button",{name:"Keep Swimming"}).tap();
     await page.getByRole("button",{name:"Next aquarium"}).tap();
@@ -119,10 +178,10 @@ try {
     assert.ok((await read()).bayou.relativeBottom>=.899);
     await page.goto("http://127.0.0.1:4295/aquarium?visitor=1");
     await fish("huge").waitFor();
-    assert.equal(await page.locator("[data-aquarium-fish]").count(),10);
+    assert.equal(await page.locator("[data-aquarium-fish]").count(),30);
     assert.ok((await read()).huge.relativeBottom>=.899);
     assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
-    console.log("PASS "+label+": real aquarium bitmap/parts sizing, facing, bottom zone, school eligibility, tap, slot and visitor isolation, reduced motion");
+    console.log("PASS "+label+": real aquarium bitmap/parts sizing, facing, bottom zone, school eligibility, tap, slot and visitor isolation, reduced motion, full-capacity vsync, bounded stall and no per-frame React renders");
     await context.close();
   }
 } finally {await browser.close();await server.close();}

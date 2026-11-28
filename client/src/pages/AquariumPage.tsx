@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { clientPointInStageElement } from "@/lib/stage";
-import { aquariumFishSize, confineAquariumFish, makeSwimmer, stepAquariumFish, type AqFishEntry, type SwimmingFish } from "@/lib/aquariumFishMotion";
+import { AQUARIUM_STEP_MS, aquariumFishSize, confineAquariumFish, makeSwimmer, stepAquariumFish, type AqFishEntry, type SwimmingFish } from "@/lib/aquariumFishMotion";
 import { fishArtFacingScale, isBottomFish } from "@/lib/fishSwimMotion";
 import aquariumBg from "@assets/bg_aquarium.png";
 import bayouAquariumBg from "@assets/C98FF13A-0E53-4BA8-9036-24139DA75818_1783394294636.png";
@@ -79,7 +79,7 @@ interface FishPartData {
   zIndex: number;
 }
 
-const FishPartsView = React.memo(function FishPartsView({ fishItemId, size, flipped, isSeaAnimal }: { fishItemId: string; size: number; flipped: boolean; isSeaAnimal: boolean }) {
+const FishPartsView = React.memo(function FishPartsView({ fishItemId, size, isSeaAnimal }: { fishItemId: string; size: number; isSeaAnimal: boolean }) {
   const { data: parts = [] } = useQuery<FishPartData[]>({
     queryKey: ["/api/fish-parts", fishItemId],
     queryFn: async () => {
@@ -93,7 +93,7 @@ const FishPartsView = React.memo(function FishPartsView({ fishItemId, size, flip
   const scale = size / FISH_RENDER_SIZE;
 
   return (
-    <div style={{ position: "relative", width: size, height: size, overflow: "visible", transform: flipped ? "scaleX(-1)" : undefined }}>
+    <div style={{ position: "relative", width: size, height: size, overflow: "visible", transform: "scaleX(var(--aquarium-fish-facing, 1))" }}>
       <div style={{ position: "absolute", top: 0, left: 0, width: FISH_RENDER_SIZE, height: FISH_RENDER_SIZE, transform: `scale(${scale})`, transformOrigin: "top left" }}>
         {[...parts]
           .sort((a, b) => fishEffectiveZ(a.partType, a.zIndex, isSeaAnimal) - fishEffectiveZ(b.partType, b.zIndex, isSeaAnimal))
@@ -116,7 +116,7 @@ const FishPartsView = React.memo(function FishPartsView({ fishItemId, size, flip
                   objectFit: "contain",
                   pointerEvents: "none",
                   userSelect: "none",
-                  ...(anim ? { animation: `${anim.anim} ${anim.duration} ease-in-out infinite${part.partType === "eyes_open" ? "" : " alternate"}`, transformOrigin: anim.origin } : {}),
+                  ...(anim ? { animation: `${anim.anim} ${anim.duration} ease-in-out infinite${part.partType === "eyes_open" ? "" : " alternate"}`, transformOrigin: anim.origin, animationPlayState: "var(--aquarium-fish-play-state, running)" } : {}),
                 }}
               />
             );
@@ -124,6 +124,136 @@ const FishPartsView = React.memo(function FishPartsView({ fishItemId, size, flip
       </div>
     </div>
   );
+});
+
+// Fish positions stay in the existing image-independent tank percentages.
+// Only the fish layer changes transforms each frame; the aquarium UI, bag,
+// bubbles, and multipart artwork no longer re-render on every simulation tick.
+const AquariumSwimmers = React.memo(function AquariumSwimmers({
+  entries, readOnly, onSelect,
+}: { entries: AqFishEntry[]; readOnly: boolean; onSelect: (fish: AqFishEntry) => void }) {
+  const layerRef = useRef<HTMLDivElement>(null);
+  const nodes = useRef(new Map<string, HTMLButtonElement>());
+  const swimmers = useRef<{ previous: SwimmingFish[]; current: SwimmingFish[] }>({ previous: [], current: [] });
+  const [tankSize, setTankSize] = useState({ width: 1, height: 1 });
+  const tankSizeRef = useRef(tankSize);
+
+  const paint = useCallback((fraction: number) => {
+    const { width, height } = tankSizeRef.current;
+    const { previous, current } = swimmers.current;
+    current.forEach((fish, i) => {
+      const node = nodes.current.get(fish.id);
+      if (!node) return;
+      const before = previous[i] ?? fish;
+      const x = before.x + (fish.x - before.x) * fraction;
+      const y = before.y + (fish.y - before.y) * fraction;
+      node.style.transform = `translate3d(${x * width / 100}px, ${y * height / 100}px, 0) translate(-50%, ${isBottomFish(fish) ? "-100%" : "-50%"})`;
+      // Mirror the art, not its hit target or its individual moving parts.
+      const facing = String(fishArtFacingScale(fish.facingDirection, fish.facingRight));
+      if (node.style.getPropertyValue("--aquarium-fish-facing") !== facing)
+        node.style.setProperty("--aquarium-fish-facing", facing);
+      const schooling = String(!!fish.schooling);
+      if (node.dataset.fishSchooling !== schooling) node.dataset.fishSchooling = schooling;
+      if (node.style.visibility !== "visible") node.style.visibility = "visible";
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    const element = layerRef.current;
+    if (!element) return;
+    const measure = () => {
+      const width = Math.max(1, element.clientWidth), height = Math.max(1, element.clientHeight);
+      if (width === tankSizeRef.current.width && height === tankSizeRef.current.height) return;
+      tankSizeRef.current = { width, height };
+      setTankSize(tankSizeRef.current);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    // Retain surviving fish on inventory refresh. New fish are initialized
+    // once, and a resize only confines their existing positions.
+    const existing = new Map(swimmers.current.current.map(f => [f.id, f]));
+    const { width, height } = tankSizeRef.current;
+    const current = entries.map(entry => {
+      const swimmer = existing.get(entry.id);
+      return confineAquariumFish(swimmer ? { ...swimmer, ...entry } : makeSwimmer(entry), width, height);
+    });
+    swimmers.current = { previous: current, current };
+    paint(1);
+  }, [entries, tankSize, paint]);
+
+  const hasFish = entries.length > 0;
+  useEffect(() => {
+    if (!hasFish) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0, tick = 0, lastTime: number | undefined, remainder = 0;
+    const advance = (now: number) => {
+      frame = 0;
+      if (motion.matches || document.hidden) return;
+      // Maintain the existing fixed simulation rate. Interpolate between
+      // physics steps at the screen refresh rate, and never catch up a long
+      // stall with a huge jump (e.g. returning to a phone's browser).
+      if (lastTime !== undefined)
+        remainder += Math.min(AQUARIUM_STEP_MS * 3, Math.max(0, now - lastTime));
+      lastTime = now;
+      const { width, height } = tankSizeRef.current;
+      while (remainder >= AQUARIUM_STEP_MS) {
+        const previous = swimmers.current.current;
+        swimmers.current = { previous, current: stepAquariumFish(previous, ++tick, width, height) };
+        remainder -= AQUARIUM_STEP_MS;
+      }
+      paint(remainder / AQUARIUM_STEP_MS);
+      frame = window.requestAnimationFrame(advance);
+    };
+    const sync = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = 0;
+      lastTime = undefined;
+      const paused = motion.matches || document.hidden;
+      layerRef.current?.style.setProperty("--aquarium-fish-play-state", paused ? "paused" : "running");
+      if (!paused) frame = window.requestAnimationFrame(advance);
+    };
+    document.addEventListener("visibilitychange", sync);
+    motion.addEventListener("change", sync);
+    sync();
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", sync);
+      motion.removeEventListener("change", sync);
+    };
+  }, [hasFish, paint]);
+
+  return <div ref={layerRef} className="absolute inset-0 pointer-events-none" style={{ zIndex: 10 }}>
+    {entries.map(f => {
+      const fishSize = aquariumFishSize(f, tankSize.width, tankSize.height);
+      return (
+        <button
+          key={f.id}
+          ref={node => { if (node) nodes.current.set(f.id, node); else nodes.current.delete(f.id); }}
+          onClick={() => { if (!readOnly) onSelect(f); }}
+          title="Tap fish"
+          data-aquarium-fish={f.id} data-fish-species={f.shopItemId} data-fish-zone={f.fishSwimZone ?? "full"} data-fish-rarity={f.starRarity ?? 1} data-fish-schooling="false"
+          style={{
+            position: "absolute", left: 0, top: 0, visibility: "hidden",
+            width: fishSize, height: fishSize, pointerEvents: "auto",
+            background: "none", border: "none", outline: "none",
+            WebkitTapHighlightColor: "transparent",
+            cursor: readOnly ? "default" : "pointer", padding: 0,
+          }}
+        >
+          {f.hasParts
+            ? <FishPartsView fishItemId={f.shopItemId} size={fishSize} isSeaAnimal={f.isSeaAnimal ?? false} />
+            : f.imageUrl
+              ? <img src={f.imageUrl} alt={f.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", transform: "scaleX(var(--aquarium-fish-facing, 1))" }} draggable={false} />
+              : <img src={fishInvIconPH} alt="" style={{ width: 34, height: 34, objectFit: "contain", opacity: 0.7, pointerEvents: "none", userSelect: "none" }} draggable={false} />}
+        </button>
+      );
+    })}
+  </div>;
 });
 
 export function AquariumPage({ onClose, userId, readOnly = false }: { onClose: () => void; userId: string; readOnly?: boolean }) {
@@ -219,11 +349,8 @@ export function AquariumPage({ onClose, userId, readOnly = false }: { onClose: (
       })),
   [fishInventory, activeAquarium]);
 
-  const [swimmers, setSwimmers] = useState<SwimmingFish[]>([]);
   const aquariumFishRef = useRef(aquariumFish);
   aquariumFishRef.current = aquariumFish;
-  const [tankSize, setTankSize] = useState({ width: 1, height: 1 });
-  const tankSizeRef = useRef(tankSize);
 
   const addFishMutation = useMutation({
     mutationFn: async ({ shopItemId, slot }: { shopItemId: string; slot: AquariumSlot }) => {
@@ -299,43 +426,6 @@ export function AquariumPage({ onClose, userId, readOnly = false }: { onClose: (
       setShowBuyModal(false);
     },
   });
-
-  useLayoutEffect(() => {
-    const element = containerRef.current;
-    if (!element) return;
-    const measure = () => {
-      const width = Math.max(1, element.clientWidth), height = Math.max(1, element.clientHeight);
-      if (width === tankSizeRef.current.width && height === tankSizeRef.current.height) return;
-      tankSizeRef.current = { width, height };
-      setTankSize(tankSizeRef.current);
-      setSwimmers(prev => prev.map(f => confineAquariumFish(f, width, height)));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    setSwimmers(prev => {
-      const existing = new Map(prev.map(f => [f.id, f]));
-      return aquariumFish.map(entry => {
-        const swimmer = existing.get(entry.id);
-        return confineAquariumFish(swimmer ? { ...swimmer, ...entry } : makeSwimmer(entry), tankSizeRef.current.width, tankSizeRef.current.height);
-      });
-    });
-  }, [aquariumFish]);
-
-  useEffect(() => {
-    let tick = 0;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const id = window.setInterval(() => {
-      if (motion.matches || document.hidden) return;
-      const nextTick = ++tick;
-      setSwimmers(prev => prev.length ? stepAquariumFish(prev, nextTick, tankSizeRef.current.width, tankSizeRef.current.height) : prev);
-    }, 20);
-    return () => window.clearInterval(id);
-  }, []);
 
   const addFish = useCallback((fish: Omit<AqFishEntry, "id">) => {
     const current = aquariumFishRef.current;
@@ -466,33 +556,7 @@ export function AquariumPage({ onClose, userId, readOnly = false }: { onClose: (
       )}
 
       {/* Swimming fish */}
-      {!isLocked && swimmers.map(f => {
-        const fishSize = aquariumFishSize(f, tankSize.width, tankSize.height);
-        const flipped = fishArtFacingScale(f.facingDirection, f.facingRight) === -1;
-        return (
-          <button
-            key={f.id}
-            onClick={() => { if (!readOnly) setPendingRemove(f); }}
-            title="Tap fish"
-            data-aquarium-fish={f.id} data-fish-species={f.shopItemId} data-fish-zone={f.fishSwimZone ?? "full"} data-fish-rarity={f.starRarity ?? 1} data-fish-schooling={String(!!f.schooling)}
-            style={{
-              position: "absolute",
-              left: `${f.x}%`, top: `${f.y}%`,
-              width: fishSize, height: fishSize,
-              transform: isBottomFish(f) ? "translate(-50%,-100%)" : "translate(-50%,-50%)",
-              background: "none", border: "none", outline: "none",
-              WebkitTapHighlightColor: "transparent",
-              cursor: readOnly ? "default" : "pointer", padding: 0, zIndex: 10,
-            }}
-          >
-            {f.hasParts
-              ? <FishPartsView fishItemId={f.shopItemId} size={fishSize} flipped={flipped} isSeaAnimal={f.isSeaAnimal ?? false} />
-              : f.imageUrl
-                ? <img src={f.imageUrl} alt={f.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", transform: flipped ? "scaleX(-1)" : undefined }} draggable={false} />
-                : <img src={fishInvIconPH} alt="" style={{ width: 34, height: 34, objectFit: "contain", opacity: 0.7, pointerEvents: "none", userSelect: "none" }} draggable={false} />}
-          </button>
-        );
-      })}
+      {!isLocked && <AquariumSwimmers entries={aquariumFish} readOnly={readOnly} onSelect={setPendingRemove} />}
 
       {/* Locked overlay for Bayou */}
       {isLocked && (
