@@ -75,11 +75,14 @@ try{
     const page=await context.newPage();page.setDefaultTimeout(15000);
     await page.clock.setFixedTime(new Date("2026-11-26T23:00:00Z"));
     const errors=[],writes=[],mediaReads=[];page.on("pageerror",e=>errors.push(e.message));
+    const merchandise={id:"fixture-potion",name:"Fixture Potion",type:"potion",price:25,imageUrl:art,eggImageUrl:null,hatchedImageUrl:null};
+    let coins=200;
     const scene={groundLevel:1,groundTheme:"swamp",
       assets:[{id:"building-art",kind:"building",name:"New Shop",worldId:"swamp",imageUrl:visibleMedia,interiorImageUrl:room,nightInteriorImageUrl:night},
         {id:"decor-art",kind:"decor",name:"Room Decor",worldId:"swamp",imageUrl:art},
         {id:"distant-art",kind:"building",name:"Distant Building",worldId:"swamp",imageUrl:distantMedia}],
-      placements:[{...base,id:"shop",kind:"building",assetId:"building-art",xPct:.54,yPct:.55,isShop:true,legacyLocationId:"old-shop"},
+      placements:[{...base,id:"shop",kind:"building",assetId:"building-art",xPct:.54,yPct:.55,isShop:true,legacyLocationId:"old-shop",
+          shopItemIds:[merchandise.id],shopItemPlacements:[{itemId:merchandise.id,xPct:.5,yPct:.57,size:8}]},
         {...base,id:"distant-building",kind:"building",assetId:"distant-art",xPct:.01,yPct:.01,legacyLocationId:"old-distant"},
         {...base,id:"janson",kind:"npc",npcId:npc.id,xPct:.38,yPct:.43,idleAnimation:"float"},
         {...base,id:"mini-wisp",kind:"mini_pet",miniPetId:miniPet.shopItemId,xPct:.5,yPct:.46,size:88,idleAnimation:"breath"},
@@ -115,7 +118,13 @@ try{
         return route.fulfill({json:{itemName:"Watering Pail",waterLeft:100,capacity:100}});
       }
       if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:scene});
-      if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",isAdmin:false}});
+      if(path==="/api/worlds/swamp/buildings/shop/shop-items")return route.fulfill({json:[merchandise]});
+      if(path==="/api/shop/world-scene/buy/"+merchandise.id){
+        assert.deepEqual(req.postDataJSON(),{buildingId:"shop",quantity:2,worldId:"swamp"});
+        coins-=50;
+        return route.fulfill({json:{user:{id:"qa",coins},quantity:2,inventory:{id:"fixture-purchase"}}});
+      }
+      if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",isAdmin:false,coins}});
       if(path==="/api/world/swamp/locations")return route.fulfill({json:[oldShop,oldJanson]});
       if(path==="/api/shop/__npc_catalog__")return route.fulfill({json:[npc]});
       if(path==="/api/quests/janson")return route.fulfill({json:state});
@@ -215,6 +224,9 @@ try{
     assert.equal(await page.getByTestId("player-new-world-object-effect").count(),0,"outdoor sprites are not mounted over rooms");
     await mainNav.waitFor({state:"detached"});
     assert.equal(await page.getByTestId("player-new-world-building").getAttribute("aria-modal"),"true");
+    assert.equal(await page.getByTestId("player-new-world-building").getAttribute("data-gameplay-touch-gesture"),"true");
+    assert.equal(await page.getByTestId("player-new-world-building").evaluate(el=>!!el.closest('#game-viewport-hud')),true,
+      "room owns the viewport modal input layer above the HUD");
     const child=await page.getByTestId("player-new-world-interior-item-room-decor").boundingBox(), bg=await interior.boundingBox();
     assert.ok(Math.abs(child.width/bg.width-130/850)<.02,"room decor uses the authored image scale");
     assert.ok(bg.width >= width-1 && bg.height >= height-1, "room covers viewport, not letterboxed");
@@ -281,7 +293,24 @@ try{
     assert.ok(reversed.x<edge.x-10,"reversing at the edge pans immediately");
     const lastChild=await page.getByTestId("player-new-world-interior-item-room-decor").boundingBox();
     assert.ok(Math.abs((lastChild.x-child.x)-(reversed.x-bg.x))<2);
+    const shopItem=page.getByTestId("pet-park-shop-item-"+merchandise.id);
+    await shopItem.waitFor({state:"visible"});
+    const itemBox=await shopItem.boundingBox(), itemX=itemBox.x+itemBox.width/2, itemY=itemBox.y+itemBox.height/2;
+    await roomTouch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:itemX,y:itemY,id:1}]});
+    for(const dx of [-12,-24,-36,-48])await roomTouch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:itemX+dx,y:itemY,id:1}]});
+    await roomTouch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    assert.equal(await page.getByTestId("pet-park-shop-purchase-dialog").count(),0,"swiping a stocked item pans rather than opening checkout");
     await roomTouch.detach();
+    await shopItem.tap();
+    const purchase=page.getByTestId("pet-park-shop-purchase-dialog");
+    await purchase.waitFor({state:"visible"});
+    assert.ok((await purchase.textContent()).includes("New Shop"));
+    assert.equal(writes.filter(path=>path.startsWith("/api/shop/")).length,0,"a tap opening checkout must not click through to purchase");
+    await page.getByTestId("pet-park-shop-quantity-plus").tap();
+    assert.equal(await page.getByTestId("pet-park-shop-total-price").textContent(),"50");
+    await page.getByTestId("pet-park-confirm-purchase").tap();
+    await purchase.waitFor({state:"hidden"});
+    await page.getByTestId("pet-park-shop-purchase-confirmation").waitFor({state:"visible"});
     await closeRoom.tap();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await mainNav.waitFor({state:"visible"});
@@ -313,9 +342,9 @@ try{
     // Use the original quest start button, not a copied quest transaction.
     await page.getByTestId("button-start-janson-catch_fish").tap();
     await page.waitForURL(/fishHint=1/);
-    assert.deepEqual(writes,["/api/worlds/swamp/garden/plots/garden/hoe","/api/worlds/swamp/water-sources/spring/refill","/api/quests/janson/catch_fish/start"]);
+    assert.deepEqual(writes,["/api/worlds/swamp/garden/plots/garden/hoe","/api/worlds/swamp/water-sources/spring/refill","/api/shop/world-scene/buy/"+merchandise.id,"/api/quests/janson/catch_fish/start"]);
     assert.deepEqual(errors,[]);
-    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, HUD hide/restore, Pet Park garden and refill, live room edits, linked retired entry, recovery, original Janson quest handoff");
+    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, Pet Park garden and refill, live room edits, linked retired entry, recovery, original Janson quest handoff");
     await context.close();
   }
 }finally{await browser.close();await server.close();}

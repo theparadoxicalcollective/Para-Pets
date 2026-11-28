@@ -11,6 +11,7 @@ import PetParkGardenMenu, { type GardenOwnedItem } from "@/components/PetParkGar
 import PetParkCropArtwork from "@/components/PetParkCropArtwork";
 import PetParkWaterRefillPopup from "@/components/PetParkWaterRefillPopup";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
+import PetParkShopShelf from "@/components/PetParkShopShelf";
 import { gardenCropProgress, gardenItemNeedsRefill, type GardenPlayerState } from "@shared/garden";
 import { HomeInteriorDarknessLayer } from "@/components/HomeInteriorEffect";
 import { parkDepthIndex } from "@/lib/petParkDepth";
@@ -33,7 +34,7 @@ import { worldSceneRotationCss, worldSceneRotatedSquareExtent } from "@shared/wo
 import type { WorldSceneAsset, WorldSceneInteriorItem, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
-import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, safeSetPointerCapture } from "@/lib/homeCrossDevice";
+import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { playerWorldSceneQuery, playerWorldArtworkVisibility, playerWorldCullOrigin, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_INITIAL_ZOOM, playerWorldRoomCamera, type PlayerScene } from "@/lib/playerWorldScene";
 import BeauPrizeWheelDialog from "@/components/world/BeauPrizeWheelDialog";
 import { useWorldSceneBeauWheel } from "@/components/world/useWorldSceneBeauWheel";
@@ -728,33 +729,35 @@ export default function WorldScenePlayerPage({
         className="touch-manipulation min-h-11 px-3 py-2 rounded-full border border-[#b99952] bg-[#081911e8] text-[#f5dc9e] text-sm">← Map</button>
     </div>
     {activeBuilding && <div className="absolute inset-0 z-40 flex flex-col bg-[#0b1714] text-[#f1d899]"
-      data-testid="player-new-world-building" role="dialog" aria-modal="true"
+      style={{ pointerEvents: "none" }}>
+      <ViewportModalPortal><div className="pointer-events-auto absolute inset-0 flex flex-col bg-[#0b1714] text-[#f1d899]"
+      data-testid="player-new-world-building" data-gameplay-touch-gesture="true" role="dialog" aria-modal="true"
       aria-label={activeAsset?.name ?? linkedPage?.name ?? "Building"}>
       <div className="absolute inset-x-0 top-0 z-40 flex justify-between items-center gap-3 bg-[#122a20]/95 px-4 pb-2"
         style={{ paddingTop: "max(12px, calc(env(safe-area-inset-top) + 8px))",
           paddingLeft: "max(16px, env(safe-area-inset-left))", paddingRight: "max(16px, env(safe-area-inset-right))" }}>
         <span>{activeAsset?.name ?? linkedPage?.name ?? "Building"}</span>
-        <button type="button" aria-label="Close building"
-          onPointerDown={event => event.stopPropagation()}
+        <button type="button" aria-label="Close building" data-ios-edge-control="true"
+          data-testid="player-new-world-close-building"
           onPointerUp={event => {
-            if (!event.isPrimary || event.button !== 0) return;
-            const bounds = event.currentTarget.getBoundingClientRect();
-            if (event.clientX < bounds.left || event.clientX > bounds.right ||
-                event.clientY < bounds.top || event.clientY > bounds.bottom) return;
-            // Match the Power Up close control: touch release is reliable
-            // even when the browser suppresses a synthetic click after a swipe.
+            // A real touch release closes even on browsers that drop the
+            // compatibility click after an interior gesture. Never click through
+            // to the outdoor building underneath the exit.
+            if (event.pointerType === "mouse" || !event.isPrimary ||
+                !event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+            touchTapPending.current = true;
             event.preventDefault();
-            event.stopPropagation();
             setInside(null);
           }}
-          onClick={event => { if (event.detail === 0) setInside(null); }}
+          onClick={() => setInside(null)}
           className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center border border-[#b99952] rounded-full text-2xl">×</button>
       </div>
       <div className="absolute inset-0">
         {interiorUrl ? <PlayerRoom key={activeBuilding.id + ":" + interiorUrl}
           imageUrl={interiorUrl}
           nightImageUrl={activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
-          worldId={worldId} building={activeBuilding}
+          worldId={worldId} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
+          onTouchAction={() => { touchTapPending.current = true; }}
           items={(sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
           : <div className="flex items-center justify-center h-full">This room has no interior artwork yet.</div>}
@@ -764,7 +767,7 @@ export default function WorldScenePlayerPage({
         onClick={() => navigate(`/world/${encodeURIComponent(linkedPage.worldId)}?legacyLocationId=${encodeURIComponent(linkedPage.id)}&returnWorld=${encodeURIComponent(worldId)}`)}>
         Enter {linkedPage.name}
       </button>}
-    </div>}
+    </div></ViewportModalPortal></div>}
     {selectedGardenPlotId && !activeBuilding && (chosenPlot && gardenAnchor ? <PetParkGardenMenu
       key={chosenPlot.plotItemId} plot={chosenPlot} anchor={gardenAnchor}
       crops={garden.data?.crops ?? []} inventory={inventoryItems} inventoryLoading={inventory.isFetching}
@@ -809,8 +812,9 @@ export default function WorldScenePlayerPage({
 
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, items, assets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
-  worldId: string; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement;
+function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
+  worldId: string; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
+  onTouchAction: () => void;
   items: WorldSceneInteriorItem[]; assets: Map<string, WorldSceneAsset>;
   lighting: ReturnType<typeof useHomeOutdoorLighting>;
 }) {
@@ -819,7 +823,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, items, assets,
   const [ratio, setRatio] = useState<number | null>(null);
   const [center, setCenter] = useState({ x: .5, y: .5 });
   const [artError, setArtError] = useState(false);
-  const roomDrag = useRef<{ id: number; x: number; y: number; pan: Point } | null>(null);
+  const roomDrag = useRef<{ id: number; x: number; y: number; pan: Point; tapTarget: HTMLButtonElement | null } | null>(null);
   const roomMoved = useRef(false);
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
   const soulStoneRef = useRef<HTMLButtonElement>(null);
@@ -835,28 +839,43 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, items, assets,
       if (width < 1 || height < 1) return;
       setViewport(old => old.width === width && old.height === height ? old : { width, height });
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
+    return observeHomeViewport(node, measure, "artwork-scene");
   }, []);
   const { width, height, pan } = playerWorldRoomCamera(viewport, ratio ?? 4 / 3, center);
   const ready = ratio !== null && viewport.width > 0 && viewport.height > 0;
   useEffect(() => { roomDrag.current = null; }, [viewport.width, viewport.height, ratio]);
   const endRoomDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.type === "lostpointercapture" && event.target !== event.currentTarget) return;
-    if (roomDrag.current?.id === event.pointerId) {
-      roomDrag.current = null;
-      if (event.type !== "pointerup") roomMoved.current = true;
+    const drag = roomDrag.current;
+    if (drag?.id !== event.pointerId) return;
+    roomDrag.current = null;
+    if (event.type !== "pointerup") { roomMoved.current = true; return; }
+    // Like outdoor interactions, resolve genuine touch taps at release.
+    // A swipe starting on merchandise still pans, and only a tap that
+    // ends on its original enabled button can open an action.
+    const target = drag.tapTarget;
+    if (!roomMoved.current && target && !target.disabled && event.pointerType !== "mouse" &&
+        Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6 &&
+        event.currentTarget.contains(target) &&
+        target.contains(document.elementFromPoint(event.clientX, event.clientY))) {
+      onTouchAction();
+      event.preventDefault();
+      target.click();
     }
   };
   const lights = worldInteriorLights(items, width, height);
   return <div ref={ref} data-testid="player-new-world-room-viewport"
-    className="absolute inset-0 overflow-hidden" style={HOME_TOUCH_SURFACE_STYLE}
+    data-gameplay-touch-gesture="true"
+    className="pointer-events-auto absolute inset-0 overflow-hidden" style={HOME_TOUCH_SURFACE_STYLE}
     onPointerDown={event => {
+      // React portal events (e.g. checkout) bubble here even though their DOM
+      // is outside the room; they must never start or pan the room camera.
+      if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
       if (!ready || soulStone || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       roomMoved.current = false;
-      roomDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, pan };
+      const tapTarget = event.target instanceof Element
+        ? event.target.closest<HTMLButtonElement>("button:not(:disabled)") : null;
+      roomDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, pan, tapTarget };
       // Match Pet Park: background gestures belong to the fixed room camera
       // from touch-down, not to a draggable image or a moving child.
       // Leave a genuine tap on an interactive room object alone.
@@ -877,13 +896,16 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, items, assets,
         x: (viewport.width / 2 - drag.pan.x - dx) / width,
         y: (viewport.height / 2 - drag.pan.y - dy) / height,
       });
-      roomDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, pan: next.pan };
+      roomDrag.current = { ...drag, x: event.clientX, y: event.clientY, pan: next.pan };
       setCenter({ x: (viewport.width / 2 - next.pan.x) / width,
         y: (viewport.height / 2 - next.pan.y) / height });
     }}
     onPointerUp={endRoomDrag} onPointerCancel={endRoomDrag} onLostPointerCapture={endRoomDrag}
     onClickCapture={event => {
-      if (roomMoved.current) { roomMoved.current = false; event.preventDefault(); event.stopPropagation(); }
+      if (event.detail !== 0 && roomMoved.current && event.target instanceof Node &&
+          event.currentTarget.contains(event.target)) {
+        roomMoved.current = false; event.preventDefault(); event.stopPropagation();
+      }
     }}>
     <div data-testid="player-new-world-interior" className="absolute left-0 top-0 overflow-hidden isolate"
       style={{ width, height, transform: `translate3d(${pan.x}px,${pan.y}px,0)`, visibility: ready ? "visible" : "hidden" }}>
@@ -929,6 +951,11 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, items, assets,
           </div>;
         })}
       </div>)}
+      {ready && building.isShop && <PetParkShopShelf
+        worldShop={{ worldId, name: shopName }} buildingId={building.id}
+        itemIds={building.shopItemIds} placements={building.shopItemPlacements}
+        canEditPark={false} imageWidth={width} imageHeight={height}
+        showPicker={false} onShowPickerChange={() => {}} />}
     </div>
     {!ready && <div role={artError ? "alert" : "status"} className="absolute inset-0 grid place-items-center p-6 text-center text-[#f1d899]">
       {artError ? "Room artwork could not be loaded. Close and reopen the room." : "Loading room artwork…"}

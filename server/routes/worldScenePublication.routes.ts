@@ -1,3 +1,4 @@
+import { resolvePlayerWorldShop, readPlayerWorldShopStock } from "../worldSceneShop";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
 import { loadSceneMiniPets } from "../sceneMiniPets";
 import type { Express, RequestHandler } from "express";
@@ -158,6 +159,21 @@ export function registerWorldScenePublicationRoutes(app: Express, {
     } catch (error) {
       console.error("[world-publication] retirement failed", error);
       return res.status(500).json({ message: "Could not update original hotspot visibility" });
+    }
+  });
+
+  // Load only the entered shop's stock, not catalog artwork on every outdoor
+  // scene refresh. The editor's read/write endpoints remain admin-only.
+  app.get("/api/worlds/:worldId/buildings/:buildingId/shop-items", isAuthenticated, async (req, res) => {
+    try {
+      const shop = await resolvePlayerWorldShop(db, req.params.worldId, req.params.buildingId,
+        req.user as { isAdmin?: boolean; isModerator?: boolean });
+      if (!shop.ok) return res.status(shop.status).json({ message: shop.message });
+      res.set("Cache-Control", "private, no-cache");
+      return res.json(await readPlayerWorldShopStock(db, shop.ids));
+    } catch (error) {
+      console.error("[world-publication] shop stock read failed", error);
+      return res.status(500).json({ message: "Could not load shop merchandise" });
     }
   });
 
