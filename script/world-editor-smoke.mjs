@@ -187,10 +187,10 @@ try {
       if (req.method() === "GET" && tail === "shop-catalog") {
         const type = u.searchParams.get("type") ?? "all";
         const search = (u.searchParams.get("q") ?? "").toLowerCase();
-        return route.fulfill({ json: (
+        return route.fulfill({ json: { items: (
           (type === "all" || type === shopMerchandise.type) &&
           shopMerchandise.name.toLowerCase().includes(search)
-        ) ? [shopMerchandise] : [] });
+        ) ? [shopMerchandise] : [], hasMore: false } });
       }
       if (req.method() === "GET" && /^buildings\/[^/]+\/shop-stock$/.test(tail)) {
         const buildingId = tail.split("/")[1];
@@ -550,7 +550,7 @@ try {
     await page.getByTestId("world-scene-selected-controls").waitFor();
     await addShop.click();
     await page.getByTestId("world-shop-picker").waitFor({ state: "visible" });
-    await page.getByRole("button", { name: "Items", exact: true }).click();
+    await page.getByLabel("Filter shop items").selectOption("item");
     await page.getByRole("option", { name: /Blue Lantern/ }).waitFor({ state: "visible" });
     await Promise.all([
       page.waitForResponse(r => r.url().includes("/placements/" + savedShopBuilding.id) &&

@@ -16,8 +16,10 @@ test("Pet Park building shop is additive, owner-safe and does not alter existing
   assert.match(migration, /ADD COLUMN IF NOT EXISTS shop_item_ids jsonb NOT NULL DEFAULT/);
   assert.match(adminRoutes, /name: name\.trim\(\), imageUrl, interiorImageUrl, nightInteriorImageUrl, xPct, yPct, size, flipped, layer, maxPets, isShop, shopItemIds: \[\]/);
   assert.match(adminRoutes, /app\.get\("\/api\/admin\/pet-park\/shop-catalog", isAdmin/);
-  assert.match(adminRoutes, /ilike\(shopItems\.name/);
-  assert.match(adminRoutes, /limit\(100\)/);
+  assert.match(adminRoutes, /readSceneShopCatalog\(db, req.query\)/);
+  const catalog = get("server/sceneShopCatalog.ts");
+  assert.match(catalog, /ilike\(shopItems\.name/);
+  assert.match(catalog, /limit\(SCENE_SHOP_CATALOG_PAGE_SIZE \+ 1\)/);
   assert.match(adminRoutes, /updates\.shopItemIds = ids/);
   assert.match(adminRoutes, /new Set\(ids\)\.size !== ids\.length/);
   assert.match(adminRoutes, /inArray\(shopItems\.id, ids\)/);
@@ -56,7 +58,7 @@ test("shop merchandise is positioned on the room artwork with compact filtered p
   assert.match(component, /aria-label="Filter shop items"/);
   assert.match(component, /aria-label="Choose a shop item"/);
   for (const category of ["All", "Pets", "Items", "Seeds", "Tools"]) {
-    assert.match(component, new RegExp('name: "' + category + '"'));
+    assert.match(get("shared/sceneShopCatalog.ts"), new RegExp('name: "' + category + '"'));
   }
   assert.match(component, /shopItemIds: next\.ids, shopItemPlacements: next\.layout/);
   assert.match(component, /enabled: canEditPark && showPicker/);

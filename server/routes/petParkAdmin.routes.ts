@@ -1,9 +1,10 @@
+import { readSceneShopCatalog } from "../sceneShopCatalog";
 import { loadSceneMiniPets } from "../sceneMiniPets";
 import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
 import { validSceneId } from "@shared/worlds/worldSceneContent";
 import type { Express, RequestHandler, Response } from "express";
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, ilike, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { isParkGroundLevel, isParkGroundTheme, parkGroundSize } from "@shared/petParkGround";
 import { petParkBuildings, petParkDeposits, petParkSceneItems, petParkSettings, shopItems } from "@shared/schema";
 import { HOUSE_INTERIOR_DARKNESS_MIN, HOUSE_INTERIOR_DARKNESS_MAX } from "@shared/housing";
@@ -52,21 +53,8 @@ export function registerPetParkAdminRoutes(
   // Bounded catalog lookup for the existing shop items, only while the admin
   // is curating a building. Never load the entire catalog into the park scene.
   app.get("/api/admin/pet-park/shop-catalog", isAdmin, async (req, res) => {
-    const search = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 75) : "";
-    const type = typeof req.query.type === "string" ? req.query.type.trim().slice(0, 40) : "";
     try {
-      const items = await db.select({
-        id: shopItems.id, name: shopItems.name, type: shopItems.type,
-        imageUrl: shopItems.imageUrl, eggImageUrl: shopItems.eggImageUrl,
-        hatchedImageUrl: shopItems.hatchedImageUrl, price: shopItems.price,
-      }).from(shopItems).where(and(
-        // Garden fruit is harvest/market-only: never list an item that the
-        // existing coin shop transaction must refuse to sell.
-        sql`${shopItems.type} <> 'garden_fruit'`,
-        search ? ilike(shopItems.name, "%" + search + "%") : undefined,
-        type && type !== "all" ? eq(shopItems.type, type) : undefined,
-      )).orderBy(asc(shopItems.name)).limit(100);
-      return res.json(items);
+      return res.json(await readSceneShopCatalog(db, req.query));
     } catch (error) {
       console.error("[pet-park] shop item catalog failed", error);
       return res.status(500).json({ message: "Unable to search shop items" });

@@ -1,3 +1,4 @@
+import { SCENE_SHOP_FILTERS, sceneShopItemLabel, type SceneShopCatalogPage, type SceneShopFilter } from "@shared/sceneShopCatalog";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FlipHorizontal, RotateCcw, RotateCw, Search } from "lucide-react";
@@ -25,11 +26,6 @@ type ItemDrag = {
   pointerId: number; itemId: string; x: number; y: number;
   start: ParkShopPlacement; moved: boolean;
 };
-const FILTERS = [
-  { name: "All", type: "all" }, { name: "Pets", type: "pet" },
-  { name: "Items", type: "item" }, { name: "Seeds", type: "garden_seed" },
-  { name: "Tools", type: "garden_tool" },
-];
 function itemArt(item: Merchandise) {
   return item.type === "pet"
     ? item.eggImageUrl || item.imageUrl || item.hatchedImageUrl
@@ -76,7 +72,8 @@ export default function WorldShopShelf({
   const [showPicker, setShowPicker] = useState(false);
   const [search, setSearch] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<SceneShopFilter>("all");
+  const [page, setPage] = useState(0);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [draggingItem, setDraggingItem] = useState(false);
@@ -104,9 +101,10 @@ export default function WorldShopShelf({
     }
   }, [decorSelected, selectedId, onSelectionChange]);
   useEffect(() => {
-    const timer = window.setTimeout(() => setSearchTerm(search), 240);
+    if (search === searchTerm) return;
+    const timer = window.setTimeout(() => { setSearchTerm(search); setPage(0); }, 240);
     return () => window.clearTimeout(timer);
-  }, [search]);
+  }, [search, searchTerm]);
   useEffect(() => {
     if (!showPicker) return;
     const keyDown = (event: KeyboardEvent) => {
@@ -125,11 +123,11 @@ export default function WorldShopShelf({
       return response.json();
     },
   });
-  const catalog = useQuery<Merchandise[]>({
-    queryKey: ["/api/admin/world-editor", worldId, "shop-catalog", searchTerm, filter],
+  const catalog = useQuery<SceneShopCatalogPage>({
+    queryKey: ["/api/admin/world-editor", worldId, "shop-catalog", searchTerm, filter, page],
     enabled: building.isShop && showPicker,
     queryFn: async () => {
-      const params = new URLSearchParams({ q: searchTerm, type: filter });
+      const params = new URLSearchParams({ q: searchTerm, type: filter, page: String(page) });
       const response = await apiRequest("GET",
         "/api/admin/world-editor/" + worldId + "/shop-catalog?" + params.toString());
       return response.json();
@@ -429,19 +427,19 @@ export default function WorldShopShelf({
               aria-label="Search shop items" placeholder="Search items by name"
               className="min-h-11 w-full bg-transparent text-base outline-none touch-auto select-text" />
           </div>
-          <div className="my-2 flex flex-wrap gap-1" aria-label="Filter shop items">
-            {FILTERS.map(value => <button key={value.type} type="button" aria-pressed={filter === value.type}
-              onClick={() => setFilter(value.type)}
-              className={"rounded-full border px-2 py-1 text-[10px] " +
-                (filter === value.type ? "border-[#f4d794] bg-[#41684c]" : "border-[#85724e] bg-[#183d2a]")}>
-              {value.name}
-            </button>)}
+          <div className="my-2 flex items-center gap-2">
+            <label className="shrink-0 text-xs" htmlFor="world-shop-filter">Category</label>
+            <select id="world-shop-filter" aria-label="Filter shop items" value={filter}
+              onChange={event => { setFilter(event.target.value as SceneShopFilter); setPage(0); }}
+              className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#bda66c]/50 bg-[#183d2a] px-2 text-base text-[#f4d69c]">
+              {SCENE_SHOP_FILTERS.map(value => <option key={value.type} value={value.type}>{value.name}</option>)}
+            </select>
           </div>
-          <div role="listbox" aria-label="Choose a shop item"
+          <div key={searchTerm + ":" + filter + ":" + page} role="listbox" aria-label="Choose a shop item"
             className="grid max-h-[min(32dvh,240px)] grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain">
             {catalog.isLoading && <p className="col-span-2 p-2 text-xs">Searching items…</p>}
             {catalog.isError && <p className="col-span-2 p-2 text-xs text-red-200">Could not load shop catalog.</p>}
-            {(catalog.data ?? []).map(item => <button type="button" role="option" key={item.id}
+            {(catalog.data?.items ?? []).map(item => <button type="button" role="option" key={item.id}
               aria-selected={ids.includes(item.id)}
               disabled={ids.includes(item.id) || saving || ids.length >= PARK_SHOP_MAX_ITEMS}
               onClick={() => addItem(item.id)}
@@ -449,10 +447,19 @@ export default function WorldShopShelf({
               {itemArt(item) ? <img src={itemArt(item) ?? ""} alt="" loading="lazy" decoding="async"
                 className="h-10 w-10 shrink-0 object-contain" /> : <span className="w-10 text-center">✦</span>}
               <span className="min-w-0"><span className="block truncate text-[11px] font-semibold">{item.name}</span>
-                <span className="block text-[9px] text-amber-100/60">{ids.includes(item.id) ? "Placed" : item.type}</span></span>
+                <span className="block text-[9px] text-amber-100/60">{ids.includes(item.id) ? "Placed" : sceneShopItemLabel(item)}</span></span>
             </button>)}
-            {!catalog.isLoading && !catalog.isError && !catalog.data?.length &&
+            {!catalog.isLoading && !catalog.isError && !catalog.data?.items.length &&
               <p className="col-span-2 p-2 text-xs">No matching items.</p>}
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-2" aria-label="Shop catalog pages">
+            <button type="button" disabled={page === 0 || catalog.isFetching || search !== searchTerm}
+              onClick={() => setPage(value => Math.max(0, value - 1))}
+              className="min-h-11 rounded-lg border border-[#bda66c]/50 bg-[#183d2a] px-3 text-xs disabled:opacity-35">Previous</button>
+            <span className="text-xs" aria-live="polite">Page {page + 1}</span>
+            <button type="button" disabled={!catalog.data?.hasMore || catalog.isFetching || search !== searchTerm}
+              onClick={() => setPage(value => value + 1)}
+              className="min-h-11 rounded-lg border border-[#bda66c]/50 bg-[#183d2a] px-3 text-xs disabled:opacity-35">Next</button>
           </div>
         </section>
       </div>
