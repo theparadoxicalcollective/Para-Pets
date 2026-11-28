@@ -201,7 +201,7 @@ export default function JansonQuestOverlay() {
           if (state.marketUnlocked && repeatable?.status === "claimed") speak();
           else setDialogOpen(true);
         }}
-        style={{ position: "absolute", inset: user.isAdmin ? "-10%" : "4%", zIndex: 32, background: "transparent", border: 0, cursor: "pointer", touchAction: "manipulation" }}>
+        style={{ position: "absolute", inset: user.isAdmin ? "-10%" : "4%", zIndex: 32, background: "transparent", border: 0, pointerEvents: "auto", cursor: "pointer", touchAction: "manipulation" }}>
         {state.marketUnlocked && repeatable?.status === "claimed" ? (
           <span aria-hidden style={{ position: "absolute", left: "50%", top: "-8%", transform: "translate(-50%,-50%)", display: "grid", placeItems: "center", width: 40, height: 40, borderRadius: "50%", background: "#245a54", border: "2px solid #f6d587", color: "#fff8d4", fontSize: 23, boxShadow: "0 0 15px rgba(255,211,107,.65)", pointerEvents: "none" }}>🐟</span>
         ) : (

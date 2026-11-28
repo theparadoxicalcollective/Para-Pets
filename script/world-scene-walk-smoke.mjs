@@ -29,6 +29,7 @@ const image=(body,w=120,h=120)=>"data:image/svg+xml;base64,"+Buffer.from(`<svg x
 const art=image('<ellipse cx="60" cy="60" rx="36" ry="49" fill="#e3c57e"/>');
 const solid=image('<rect width="120" height="120" fill="#614e32"/>');
 const fence=image('<rect width="60" height="120" fill="#806340"/>');
+const tree=image('<rect x="20" y="0" width="260" height="130" fill="#476d35"/><rect x="110" y="120" width="80" height="165" fill="#806340"/>',300,300);
 const room=image('<rect width="800" height="1000" fill="#224735"/>',800,1000);
 const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_foot","right_foot"].map((partType,i)=>({
   partType,imageUrl:art,xPct:50+(i%3-1)*7,yPct:20+i*8,widthPct:22,
@@ -55,9 +56,11 @@ try {
       decorEffects:[],isWaterSource:false,decorSurface:"barrier",isShop:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[]};
     const scene={groundLevel:2,groundTheme:worldId==="swamp"?"swamp":worldId==="volcanic"?"volcanic":"haunted",
       assets:[{id:"fence-art",name:"Fence",kind:"decor",worldId,imageUrl:fence},
+        {id:"tree-art",name:"Tall Tree",kind:"decor",worldId,imageUrl:tree},
         {id:"grass-art",name:"Walkable mat",kind:"decor",worldId,imageUrl:solid},
         {id:"room-art",name:"Shop",kind:"building",worldId,imageUrl:solid,interiorImageUrl:room}],
       placements:[{...base,id:"fence",assetId:"fence-art",xPct:.56,yPct:.487,size:120},
+        {...base,id:"tree",assetId:"tree-art",xPct:.64,yPct:.51,size:300},
         {...base,id:"mat",assetId:"grass-art",xPct:.46,yPct:.5,decorSurface:"ground",size:150},
         {...base,id:"building",kind:"building",assetId:"room-art",xPct:.5,yPct:.45,size:180},
         {...base,id:"water",kind:"terrain",effectType:"water_path",xPct:.5,yPct:.58,size:300},
@@ -85,19 +88,35 @@ try {
     const touch=(type,points)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:points});
     const start=async(dx,dy)=>{
       await touch("touchStart",[{x,y,id:1}]);
-      assert.equal(await joy.count(),0,"no permanent joystick or visible joystick on a tap");
-      await touch("touchMove",[{x:x+dx,y:y+dy,id:1}]);
       await joy.waitFor({state:"visible"});
+      await touch("touchMove",[{x:x+dx,y:y+dy,id:1}]);
       assert.equal(await joy.getAttribute("data-world-theme"),worldId);
     };
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-new-world-object-fence"] img')?.naturalWidth>0);
     const initial=await position();
+    assert.equal(await joy.count(),0,"no permanent joystick when idle");
+    await touch("touchStart",[{x,y,id:1}]);
+    await joy.waitFor({state:"visible"});
+    await touch("touchEnd",[]);
+    await joy.waitFor({state:"hidden"});
+    assert.deepEqual(await position(),initial,"a stationary touch shows the joystick but does not move the actor");
     await start(45,0);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
     // Sample the real CSS cycle on the live walking actor. Both the original
     // part-local and full-canvas clothes/boots must follow their matching
     // body anchors; no step should spread the legs horizontally.
     const gait=await rig.evaluate(el=>{
+      const squash=el.getAnimations().find(a=>a.animationName==="pc-world-walk-squash");
+      if(!squash) throw Error("missing whole-character squash cycle");
+      squash.pause();
+      const scales=[0,210,420,630,840].map(t=>{
+        squash.currentTime=t;
+        const matrix=new DOMMatrix(getComputedStyle(el).transform);
+        return [matrix.a,matrix.d];
+      });
+      // Freeze the complete rig at one phase while measuring the matching
+      // per-limb translations, so the whole-body bounce cannot skew them.
+      squash.currentTime=0;
       const named=el.getAnimations({subtree:true}).filter(a=>a.animationName?.startsWith("pc-walk-"));
       named.forEach(a=>a.pause());
       const sample=t=>{
@@ -111,12 +130,15 @@ try {
       };
       const states=[0,210,420,630,840].map(sample);
       named.forEach(a=>a.play());
-      return states;
+      squash.play();
+      return {states,scales};
     });
-    const neutral=gait[0];
-    const delta=(phase,key,axis)=>gait[phase][key][axis]-neutral[key][axis];
+    const neutral=gait.states[0];
+    const delta=(phase,key,axis)=>gait.states[phase][key][axis]-neutral[key][axis];
     const close=(a,b,label)=>assert.ok(Math.abs(a-b)<.001,label+": "+a+" vs "+b);
-    for(let phase=0;phase<gait.length;phase++){
+    for(let phase=0;phase<gait.states.length;phase++){
+      close(gait.scales[phase][0],phase%2===0?1.015:1,"whole rig gentle width squash");
+      close(gait.scales[phase][1],phase%2===0?.88:.93,"whole rig bounces twice per walking cycle");
       for(const key of Object.keys(neutral)) close(delta(phase,key,"x"),0,"walking never spreads "+key);
       for(const side of ["left","right"]){
         const expected=(side==="left"&&phase===1||side==="right"&&phase===3)?-.015:0;
@@ -144,9 +166,8 @@ try {
     const stopped=await position();
     await page.waitForTimeout(150);
     assert.deepEqual(await position(),stopped,"release immediately stops walking and camera");
-    // Walk behind the same fence through its raised artwork, then attempt
-    // to walk forward THROUGH its base. Its sprite must cover the avatar
-    // behind it, but never create an impassable roof-height rectangle.
+    // A small barrier is solid over the entire silhouette. Walk around
+    // its upper edge, then try to enter the artwork from behind.
     const waitFeet = (axis, direction, threshold)=>page.waitForFunction(({axis,direction,threshold})=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -154,7 +175,7 @@ try {
       return direction==="above"?p>threshold:p<threshold;
     },{axis,direction,threshold});
     await start(0,-45);
-    await waitFeet("y","below",.487);
+    await waitFeet("y","below",.470);
     await touch("touchEnd",[]);
     await joy.waitFor({state:"hidden"});
     await start(45,0);
@@ -162,14 +183,13 @@ try {
     await touch("touchEnd",[]);
     await joy.waitFor({state:"hidden"});
     const behind=await position();
-    assert.ok(behind.x>.548 && behind.x<.56 && behind.y<.488, "walk behind the opaque artwork");
+    assert.ok(behind.x>.548 && behind.x<.56 && behind.y<.470, "walk around the top of the small barrier");
     const fenceDepth=await page.getByTestId("player-new-world-object-fence").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<fenceDepth,"fence paints in front of avatar behind it");
     await start(0,45);
-    await waitFeet("y","above",.494);
     await page.waitForTimeout(350);
     const rearBlocked=await position();
-    assert.ok(rearBlocked.y<.499,"the base still blocks travel from behind: "+JSON.stringify(rearBlocked));
+    assert.ok(rearBlocked.y<.472,"small barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
     await touch("touchEnd",[]);
     await joy.waitFor({state:"hidden"});
     await start(45,0);
@@ -177,10 +197,37 @@ try {
     await touch("touchEnd",[]);
     await joy.waitFor({state:"hidden"});
     await start(0,45);
-    await waitFeet("y","above",.505);
+    await waitFeet("y","above",.507);
     await touch("touchEnd",[]);
     await joy.waitFor({state:"hidden"});
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))>fenceDepth,"avatar paints in front when ahead of the base");
+    // A tall tree has a raised canopy and a shallow ground-contact base.
+    // Unlike the short fence, a player can traverse the trunk artwork
+    // behind its base, but cannot cross that base from either side.
+    await start(45,0);
+    await waitFeet("x","above",.638);
+    await touch("touchEnd",[]);
+    await joy.waitFor({state:"hidden"});
+    const treeBehind=await position();
+    assert.ok(treeBehind.x<.652 && treeBehind.y<.524,"walking behind tall tree artwork is permitted");
+    const treeDepth=await page.getByTestId("player-new-world-object-tree").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
+    assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<treeDepth,"tree paints in front of actor behind its base");
+    await start(0,45);
+    await waitFeet("y","above",.523);
+    await page.waitForTimeout(350);
+    const treeBlocked=await position();
+    assert.ok(treeBlocked.y>.523 && treeBlocked.y<.530,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
+    await touch("touchEnd",[]);
+    await joy.waitFor({state:"hidden"});
+    await start(45,0);
+    await waitFeet("x","above",.660);
+    await touch("touchEnd",[]);
+    await joy.waitFor({state:"hidden"});
+    await start(0,45);
+    await waitFeet("y","above",.545);
+    await touch("touchEnd",[]);
+    await joy.waitFor({state:"hidden"});
+    assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))>treeDepth,"avatar paints in front of tree base");
     await start(-45,0);
     await page.waitForFunction(before=>{
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -229,6 +276,6 @@ try {
     assert.deepEqual(writes,[],"walking never writes player or authored scene data");
     assert.deepEqual(errors,[]);
     await cdp.detach();await context.close();
-    console.log("PASS world gait/clothing, reduced motion, joystick, behind/base barrier, camera, pinch and building",width,height,worldId);
+    console.log("PASS world squash/gait/clothing, reduced motion, immediate joystick, short solid and tall ground-contact barriers, camera, pinch and building",width,height,worldId);
   }
 } finally {await browser.close();await server.close();}
