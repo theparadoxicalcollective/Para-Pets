@@ -60,7 +60,7 @@ test("Main is first and Support stays last in the horizontal Home menu", () => {
   assert.match(nav, /para-pets:open-support/);
   assert.match(nav, /aria-label="Realm navigation"/);
   assert.doesNotMatch(nav, /HOME_NAV_SECTIONS|data-testid="nav-item-coins"|<Compass/);
-  assert.match(nav, /src=\{mainNavIcon\}/);
+  assert.match(nav, /src=\{isOpen \? openedNavIcon : closedNavIcon\}/);
   assert.match(nav, /!isHome && LEFT_ITEMS\.map/);
   assert.match(nav, /!isHome && RIGHT_ITEMS\.map/);
   assert.match(nav, /window\.dispatchEvent\(new Event\("para-pets:main-nav-open"\)\)/);
