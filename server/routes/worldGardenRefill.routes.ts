@@ -14,10 +14,11 @@ import { isEditableWorldSceneId } from "@shared/worlds/worldSceneDraft";
  * unlisted item can participate. The inventory row is locked so a refill
  * cannot race a future garden watering transaction on the same item.
  */
-export function registerWorldGardenRefillRoutes(app: Express, isAuthenticated: RequestHandler, database: typeof db = db): void {
+export function registerWorldGardenRefillRoutes(app: Express, { isAuthenticated, isAdmin }: { isAuthenticated: RequestHandler; isAdmin: RequestHandler }, database: typeof db = db): void {
   for (const mode of ["preview", "player"] as const) {
+  const authorize = mode === "preview" ? isAdmin : isAuthenticated;
   const prefix = mode === "preview" ? "/api/admin/world-editor/:worldId" : "/api/worlds/:worldId";
-  app.post(prefix + "/water-sources/:sourceId/refill", isAuthenticated, async (req, res) => {
+  app.post(prefix + "/water-sources/:sourceId/refill", authorize, async (req, res) => {
     const worldId = req.params.worldId;
     if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId))
       return res.status(404).json({ message: "Unknown world" });
