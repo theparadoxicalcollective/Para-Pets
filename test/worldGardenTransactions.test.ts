@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import type { RequestHandler } from "express";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -9,6 +11,27 @@ import { db } from "../server/db";
 import { registerWorldGardenRoutes } from "../server/routes/worldGarden.routes";
 import { registerWorldGardenRefillRoutes } from "../server/routes/worldGardenRefill.routes";
 import { gardenItemNeedsRefill } from "../shared/garden";
+
+test("player plot and refill endpoints use player authentication, while editor previews remain admin only", () => {
+  const player: RequestHandler = (_req, _res, next) => next();
+  const admin: RequestHandler = (_req, _res, next) => next();
+  const registered = new Map<string, RequestHandler>();
+  const app = {
+    get(path: string, middleware: RequestHandler) { registered.set("GET " + path, middleware); },
+    post(path: string, middleware: RequestHandler) { registered.set("POST " + path, middleware); },
+  };
+  registerWorldGardenRoutes(app as any, { isAuthenticated: player, isAdmin: admin });
+  registerWorldGardenRefillRoutes(app as any, { isAuthenticated: player, isAdmin: admin });
+  for (const [prefix, middleware] of [["/api/worlds/:worldId", player], ["/api/admin/world-editor/:worldId", admin]] as const) {
+    assert.equal(registered.get("GET " + prefix + "/garden"), middleware);
+    for (const action of ["hoe", "plant", "water", "harvest"])
+      assert.equal(registered.get("POST " + prefix + "/garden/plots/:plotId/" + action), middleware);
+    assert.equal(registered.get("POST " + prefix + "/water-sources/:sourceId/refill"), middleware);
+  }
+  const routes = readFileSync("server/routes.ts", "utf8");
+  assert.match(routes, /registerWorldGardenRoutes\(app, \{ isAuthenticated, isAdmin \}\)/);
+  assert.match(routes, /registerWorldGardenRefillRoutes\(app, \{ isAuthenticated, isAdmin \}\)/);
+});
 
 /**
  * An isolated PostgreSQL schema tests real row locks, shared pail debits,
@@ -110,8 +133,8 @@ test("World garden: same inventory across worlds, scoped plots and water sources
     };
     const middleware = ((_req: unknown, _res: unknown, next: () => void) => next()) as any;
     let now = Date.parse("2026-11-07T15:00:00.000Z");
-    registerWorldGardenRoutes(app as any, middleware, database, () => .8, () => new Date(now));
-    registerWorldGardenRefillRoutes(app as any, middleware, database);
+    registerWorldGardenRoutes(app as any, { isAuthenticated: middleware, isAdmin: middleware }, database, () => .8, () => new Date(now));
+    registerWorldGardenRefillRoutes(app as any, { isAuthenticated: middleware, isAdmin: middleware }, database);
     async function request(method: string, endpoint: string, worldId: string,
       params: Record<string, string> = {}, body: Record<string, unknown> = {}, userId = "admin") {
       const handler = handlers.get(method + " " + endpoint);

@@ -170,6 +170,20 @@
   0%, 50%, 100% { translate: 0 0; }
   25%, 75% { translate: 0 -0.35%; }
 }
+/* Published world characters use a slightly shorter, grounded silhouette.
+   The complete rig (including face, shoes, clothing and back layers) uses
+   the same foot-anchored compression twice per existing left/right cycle. */
+.world-scene-player-avatar .player-character-renderer {
+  transform-origin: 50% 94%;
+  transform: scaleY(.90);
+}
+.world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
+  animation-name: pc-world-walk-squash;
+}
+@keyframes pc-world-walk-squash {
+  0%, 50%, 100% { transform: scale(1.015, .88); translate: 0 0; }
+  25%, 75% { transform: scale(1, .93); translate: 0 -0.35%; }
+}
 @keyframes pc-walk-left {
   0%, 50%, 100% { translate: 0 0; }
   25% { translate: 0 calc(-1 * var(--walk-lift)); }

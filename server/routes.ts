@@ -1586,8 +1586,8 @@ export async function registerRoutes(
   registerGardenAdminRoutes(app, { db, isAdmin, processWorldImage });
   registerGardenRefillRoutes(app, isAuthenticated);
   registerGardenPlayerRoutes(app, isAuthenticated);
-  registerWorldGardenRoutes(app, isAdmin);
-  registerWorldGardenRefillRoutes(app, isAdmin);
+  registerWorldGardenRoutes(app, { isAuthenticated, isAdmin });
+  registerWorldGardenRefillRoutes(app, { isAuthenticated, isAdmin });
 
   registerPetStateRoutes(app, {
     storage,

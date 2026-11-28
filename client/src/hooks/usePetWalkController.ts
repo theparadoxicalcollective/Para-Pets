@@ -42,7 +42,7 @@ export interface PetWalkController {
   isJoystickActive: boolean;
   /** Pixel offset of joystick thumb from its base centre (for rendering). */
   joystickOffset: { x: number; y: number };
-  onJoystickPointerDown: (e: React.PointerEvent, origin: { x: number; y: number }) => void;
+  onJoystickPointerDown: (e: React.PointerEvent, origin: { x: number; y: number }, capturePointer?: boolean) => boolean;
   onJoystickPointerMove: (e: React.PointerEvent) => void;
   onJoystickPointerUp: (e: React.PointerEvent) => void;
   /** Call with normalised scene coords (0–1) for click-to-move. */
@@ -243,15 +243,21 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     return () => { window.removeEventListener("blur", stopMovement); document.removeEventListener("visibilitychange", onVisibility); stopMovement(); };
   }, [stopMovement]);
 
-  const onJoystickPointerDown = useCallback((e: React.PointerEvent, origin: { x: number; y: number }) => {
-    if (!enabledRef.current || activePointerIdRef.current !== null) return;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { stopMovement(); return; }
+  const onJoystickPointerDown = useCallback((e: React.PointerEvent, origin: { x: number; y: number }, capturePointer = true) => {
+    if (!enabledRef.current || activePointerIdRef.current !== null) return false;
+    // New world viewports own capture from pointerdown, rather than asking
+    // Safari to transfer it in the middle of a drag. Legacy callers retain
+    // their existing capture behavior.
+    if (capturePointer) {
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { stopMovement(); return false; }
+    }
     activePointerIdRef.current = e.pointerId;
     joyActiveRef.current = true;
     setIsJoystickActive(true);
     joyOriginRef.current = origin;
     dirRef.current = { dx: 0, dy: 0 };
     targetRef.current = null;
+    return true;
   }, [stopMovement]);
 
   const onJoystickPointerMove = useCallback((e: React.PointerEvent) => {

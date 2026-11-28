@@ -120,6 +120,25 @@ test("player camera retains touch capture through a child capture transfer and c
   assert.match(source, /translate3d/);
 });
 
+test("published worlds capture touches immediately, separate taps from walking, and squash only the world avatar", () => {
+  const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
+  const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
+  const css = readFileSync("client/src/components/PlayerCharacterRenderer.css", "utf8");
+  const pointerDown = page.slice(page.indexOf("  function onDown"), page.indexOf("  function captureGesture"));
+  assert.match(pointerDown, /safeSetPointerCapture\(event.currentTarget, event.pointerId\)/);
+  assert.match(pointerDown, /walkEnabled\) beginJoystick\(event, active\[0\]\)/);
+  assert.match(pointerDown, /event.isPrimary && points.current.size/);
+  assert.match(page, /walkEnabled && walk.isJoystickActive &&\s*<div/);
+  assert.match(page, /document.elementFromPoint\(event.clientX, event.clientY\)/);
+  assert.match(page, /placementId === touchStartPlacement.current/);
+  assert.match(page, /if \(points.current.size === 1\) \{/);
+  assert.match(controller, /capturePointer = true/);
+  assert.match(controller, /if \(capturePointer\) \{/);
+  assert.match(page, /className="world-scene-player-avatar absolute/);
+  assert.match(css, /\.world-scene-player-avatar \.player-character-renderer \{[\s\S]*?transform-origin: 50% 94%;[\s\S]*?transform: scaleY\(\.90\)/);
+  assert.match(css, /@keyframes pc-world-walk-squash \{[\s\S]*?0%, 50%, 100%[\s\S]*?25%, 75%/);
+});
+
 test("player plots reuse Pet Park actions with world-scoped state and protected player routes", () => {
   const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   const garden = readFileSync("server/routes/worldGarden.routes.ts", "utf8");

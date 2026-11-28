@@ -105,14 +105,15 @@ async function savePlot(tx: GardenTx, userId: string, worldId: string, plotId: s
  * A receipt and all state/inventory writes commit together or not at all.
  */
 export function registerWorldGardenRoutes(
-  app: Express, isAuthenticated: RequestHandler,
+  app: Express, { isAuthenticated, isAdmin }: { isAuthenticated: RequestHandler; isAdmin: RequestHandler },
   database: typeof db = db,
   random: () => number = Math.random,
   clock: () => Date = () => new Date(),
 ): void {
   for (const mode of ["preview", "player"] as const) {
+  const authorize = mode === "preview" ? isAdmin : isAuthenticated;
   const prefix = mode === "preview" ? "/api/admin/world-editor/:worldId" : "/api/worlds/:worldId";
-  app.get(prefix + "/garden", isAuthenticated, async (req, res) => {
+  app.get(prefix + "/garden", authorize, async (req, res) => {
     const worldId = req.params.worldId;
     if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId))
       return res.status(404).json({ message: "Unknown world" });
@@ -165,7 +166,7 @@ export function registerWorldGardenRoutes(
   });
 
   for (const action of ["hoe", "plant", "water", "harvest"] as const) {
-    app.post(`${prefix}/garden/plots/:plotId/${action}`, isAuthenticated, async (req, res) => {
+    app.post(`${prefix}/garden/plots/:plotId/${action}`, authorize, async (req, res) => {
       const worldId = req.params.worldId;
       if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId))
         return res.status(404).json({ message: "Unknown world" });
