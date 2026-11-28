@@ -33,7 +33,7 @@ function clothingMerchandise() {
     sql`nullif(btrim(${playerClothingDrafts.shopImageUrl}), '') is not null`);
 }
 
-function merchandiseFilter(filter: SceneShopFilter) {
+export function merchandiseFilter(filter: SceneShopFilter) {
   if (filter === "clothing") return clothingMerchandise();
   if (filter === "fish" || filter === "pole" || filter === "bait") {
     return or(eq(shopItems.type, filter),

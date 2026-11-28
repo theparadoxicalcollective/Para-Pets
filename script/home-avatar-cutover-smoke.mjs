@@ -810,14 +810,24 @@ try {
     await page.getByTestId("home-realm-nav-panel").waitFor({state:"visible"});
     assert.equal(await page.getByTestId("home-realm-shortcuts").count(),0,
       sc.name+": relocated shortcut buttons are not duplicated inside open menu");
-    await page.waitForTimeout(240);
+    // The opening CSS animation begins 5px above its resting position.
+    // Wait for the actual animations (including the launcher's press transition)
+    // rather than elapsed wall time: busy CI browsers can miss rendering frames.
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('[data-testid="home-realm-nav-panel"]');
+      const launcher = document.querySelector('[data-testid="button-floating-nav"]');
+      return panel && launcher && [...panel.getAnimations(), ...launcher.getAnimations()]
+        .every(animation => !animation.pending &&
+          (animation.playState === "finished" || animation.playState === "idle"));
+    });
     const panelGeometry = await page.getByTestId("home-realm-nav-panel").evaluate(el => {
       const r = el.getBoundingClientRect(), style=getComputedStyle(el);
+      const launcher = document.querySelector('[data-testid="button-floating-nav"]').getBoundingClientRect();
       return { left:r.left,right:r.right,top:r.top,bottom:r.bottom,
-        background:style.backgroundImage,color:style.backgroundColor };
+        launcherBottom:launcher.bottom,background:style.backgroundImage,color:style.backgroundColor };
     });
     assert.ok(panelGeometry.left >= -1 && panelGeometry.right <= sc.width + 1 &&
-      panelGeometry.top >= homeLayout.navButton.bottom + 6 && panelGeometry.bottom <= sc.height - 8,
+      panelGeometry.top >= panelGeometry.launcherBottom + 6 && panelGeometry.bottom <= sc.height - 8,
       sc.name+": icon rail fits below main nav and within viewport: "+JSON.stringify(panelGeometry));
     assert.ok(panelGeometry.background.includes("rgba(21, 63, 40, 0.52)"),
       sc.name+": Home navigation is genuinely translucent over the forest");
@@ -861,7 +871,7 @@ try {
       sc.name+": first navigation icon starts on the left");
     for(const item of navigation){
       assert.ok(item.left>=-1 && item.right<=sc.width+1 &&
-        item.top>=homeLayout.navButton.bottom+5 && item.bottom<=sc.height-8,
+        item.top>=panelGeometry.launcherBottom+5 && item.bottom<=sc.height-8,
         sc.name+": navigation icon remains on screen: "+JSON.stringify(item));
       assert.ok(item.hit,sc.name+": floating icon remains tappable: "+item.id);
     }

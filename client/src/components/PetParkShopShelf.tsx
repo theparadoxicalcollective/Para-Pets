@@ -56,11 +56,13 @@ function priceTagAnchorStyle(placement: ParkShopPlacement) {
  * resize artwork. Player taps open a compact purchase dialog. */
 export default function PetParkShopShelf({
   buildingId, itemIds, placements, canEditPark, imageWidth, imageHeight,
-  showPicker, onShowPickerChange,
+  showPicker, onShowPickerChange, worldShop,
 }: {
   buildingId: string; itemIds: readonly string[]; placements: readonly ParkShopPlacement[];
   canEditPark: boolean; imageWidth: number; imageHeight: number;
   showPicker: boolean; onShowPickerChange: (value: boolean) => void;
+  /** World rooms use the same read-only shelf and checkout UI, never Park editing. */
+  worldShop?: { worldId: string; name: string };
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -91,10 +93,13 @@ export default function PetParkShopShelf({
     const timer = window.setTimeout(() => { setSearchTerm(search); setPage(0); }, 240);
     return () => window.clearTimeout(timer);
   }, [search, searchTerm]);
-  const { data: selected = [], isLoading: loading } = useQuery<ParkShopItemPreview[]>({
-    queryKey: ["/api/pet-park/buildings", buildingId, "shop-items"],
+  const stockUrl = worldShop
+    ? "/api/worlds/" + encodeURIComponent(worldShop.worldId) + "/buildings/" + encodeURIComponent(buildingId) + "/shop-items"
+    : "/api/pet-park/buildings/" + encodeURIComponent(buildingId) + "/shop-items";
+  const { data: selected = [], isLoading: loading, isError: stockError } = useQuery<ParkShopItemPreview[]>({
+    queryKey: worldShop ? [stockUrl] : ["/api/pet-park/buildings", buildingId, "shop-items"],
     queryFn: async () => {
-      const result = await apiRequest("GET", "/api/pet-park/buildings/" + encodeURIComponent(buildingId) + "/shop-items");
+      const result = await apiRequest("GET", stockUrl);
       return result.json();
     },
     staleTime: 30_000,
@@ -117,7 +122,7 @@ export default function PetParkShopShelf({
     (row.quantity ?? 1) > 0 && baseGardenToolKind(row) === selectedBaseKind);
   // Match the existing server purchase policy: pets and one-per-kind garden
   // tools remain single purchases; other shop merchandise may be bought 1–20.
-  const maxPurchaseQuantity = selectedBuy?.type === "pet" || selectedBaseKind ? 1 : 20;
+  const maxPurchaseQuantity = selectedBuy?.type === "clothing" ? 1 : selectedBuy?.type === "pet" || selectedBaseKind ? 1 : 20;
   const totalPurchasePrice = (selectedBuy?.price ?? 0) * purchaseQuantity;
   const { data: viewer } = useQuery<{ coins?: number }>({
     queryKey: ["/api/auth/me"], enabled: !canEditPark,
@@ -153,8 +158,8 @@ export default function PetParkShopShelf({
   const buy = useMutation({
     mutationFn: async ({ item, quantity }: { item: ParkShopItemPreview; quantity: number }) => {
       const response = await apiRequest("POST",
-        "/api/shop/pet-park/buy/" + encodeURIComponent(item.id),
-        { buildingId, quantity });
+        (worldShop ? "/api/shop/world-scene/buy/" : "/api/shop/pet-park/buy/") + encodeURIComponent(item.id),
+        worldShop ? { buildingId, quantity, worldId: worldShop.worldId } : { buildingId, quantity });
       return response.json();
     },
     onSuccess: (result, { item, quantity }) => {
@@ -163,6 +168,7 @@ export default function PetParkShopShelf({
       qc.invalidateQueries({ queryKey: ["/api/inventory"] });
       qc.invalidateQueries({ queryKey: ["/api/pet-park/garden"] });
       qc.invalidateQueries({ queryKey: ["/api/pet-park/scene"] });
+      if (worldShop) qc.invalidateQueries({ queryKey: ["/api/worlds/" + encodeURIComponent(worldShop.worldId) + "/garden"] });
       // Do not cover the shop with the global, centered success toast.
       // A small scene-local acknowledgement is enough for routine purchases.
       setPurchaseConfirmation(quantity === 1
@@ -345,6 +351,7 @@ export default function PetParkShopShelf({
         </button>;
       })}
       {loading && <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 rounded bg-[#10291d]/90 p-2 text-xs text-amber-100">Loading merchandise…</span>}
+      {stockError && <span role="alert" className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 rounded bg-[#10291d]/90 p-2 text-xs text-amber-100">Could not load merchandise. Reopen the shop to try again.</span>}
     </div>
     {canEditPark && editItem && !showPicker && <ViewportModalPortal blocking={false}>
       <div className="pointer-events-none absolute inset-x-2 z-[60] flex flex-col-reverse items-center gap-2"
@@ -493,7 +500,7 @@ export default function PetParkShopShelf({
         <section role="dialog" aria-modal="true" aria-label={"Buy " + selectedBuy.name}
           className="relative max-h-[min(88dvh,660px)] w-full max-w-[286px] overflow-y-auto overscroll-contain rounded-2xl border-2 border-[#d7b973] bg-gradient-to-b from-[#25563c] to-[#10261c] p-4 text-center text-[#f6dfa7] shadow-[0_12px_36px_rgba(0,0,0,.65)]"
           onPointerDown={event => event.stopPropagation()}>
-          <p className="text-[10px] uppercase tracking-widest text-[#dfc285]">Pet Park Shop</p>
+          <p className="text-[10px] uppercase tracking-widest text-[#dfc285]">{worldShop?.name ?? "Pet Park Shop"}</p>
           {itemArt(selectedBuy) && <img src={itemArt(selectedBuy) ?? ""} alt=""
             className="mx-auto mt-2 h-[86px] w-[86px] object-contain drop-shadow-lg" />}
           <h2 className="mt-1 text-base font-semibold">{selectedBuy.name}</h2>
@@ -511,7 +518,7 @@ export default function PetParkShopShelf({
               onClick={() => { setPurchaseQuantity(q => Math.min(maxPurchaseQuantity, q + 1)); setBuyError(null); }}
               className="flex min-h-10 min-w-11 items-center justify-center rounded-lg border border-[#d7b973]/75 bg-[#214c34] text-xl font-semibold disabled:opacity-35">+</button>
           </div> : <p className="mt-2 text-[10px] text-amber-100/65">
-            {selectedBaseKind ? "One per player" : "Pets are purchased individually"}
+            {selectedBaseKind ? "One per player" : selectedBuy.type === "clothing" ? "Clothing is purchased individually" : "Pets are purchased individually"}
           </p>}
           <p className="mt-2 text-[10px] text-amber-100/65">
             {selectedBuy.price.toLocaleString()} coins each

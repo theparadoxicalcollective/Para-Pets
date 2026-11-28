@@ -1,3 +1,4 @@
+import { resolvePlayerWorldShop, playerWorldShopSells } from "./worldSceneShop";
 import { registerWorldArtworkMediaRoutes } from "./routes/worldArtworkMedia.routes";
 import { registerPetPresentationRoutes } from "./routes/petPresentation.routes";
 import { resolvePetArtwork } from "./petArtwork";
@@ -1350,6 +1351,11 @@ export async function registerRoutes(
         }).from(usersTable).where(eq(usersTable.id, user.id));
         if (!viewer?.isAdmin && !park?.enabled && !(park?.moderators && viewer?.isModerator))
           return res.status(403).json({ message: "Pet Park is not open" });
+      } else if (req.params.worldId === "world-scene") {
+        const shop = await resolvePlayerWorldShop(db, req.body?.worldId, req.body?.buildingId, user);
+        if (!shop.ok) return res.status(shop.status).json({ message: shop.message });
+        if (!(await playerWorldShopSells(db, shop.ids, itemId)))
+          return res.status(404).json({ message: "This item is not for sale in that shop" });
       }
       const shopItem = await storage.getShopItem(itemId);
       if (!shopItem) {
@@ -1357,10 +1363,10 @@ export async function registerRoutes(
       }
 
       // Only truly stocked, positive-price, published clothing can be bought.
-      // Pet Park shop building stock was authenticated above; world-scoped
-      // purchases remain blocked until those shops can prove their inventory.
+      // Both building shop scopes proved their stock above. Original/legacy
+      // world purchase URLs still cannot be used to acquire clothing.
       if (shopItem.type === "clothing") {
-        if (req.params.worldId !== "pet-park" || quantity !== 1 ||
+        if ((req.params.worldId !== "pet-park" && req.params.worldId !== "world-scene") || quantity !== 1 ||
             shopItem.price <= 0 || !shopItem.imageUrl ||
             shopItem.worldId !== AVATAR_CLOTHING_UNRELEASED_WORLD)
           return res.status(403).json({ message: "This clothing is not available for purchase" });
