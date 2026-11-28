@@ -478,6 +478,7 @@ export default function WorldNpcPlacementOverlay() {
                   border: 0,
                   padding: 0,
                   background: "transparent",
+                  pointerEvents: "auto",
                   cursor: "pointer",
                   touchAction: "manipulation",
                 }}
