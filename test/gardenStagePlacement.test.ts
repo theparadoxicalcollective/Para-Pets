@@ -127,7 +127,11 @@ test("dedicated editor uses the exact Pet Park renderer and saves one stage belo
   assert.match(editor, /<PetParkTerrainDetail type="garden_plot" tilled/);
   assert.match(editor, /<PetParkCropArtwork key=\{selected\.key/);
   assert.match(park, /<PetParkCropArtwork key=\{plot\.plotItemId/);
-  assert.match(park, /placement=\{crop\?\.stagePlacements\?\.\[plot\.phase/);
+  assert.match(park, /const phase = gardenCropArtPhase\(plot\)/);
+  assert.match(park, /placement=\{crop\?\.stagePlacements\?\.\[phase\]\}/);
+  const world = read("client/src/pages/WorldScenePlayerPage.tsx");
+  assert.match(world, /const phase = gardenCropArtPhase\(plot\)/);
+  assert.match(world, /placement=\{crop\?\.stagePlacements\?\.\[phase\]\}/);
   assert.match(editor, /setPointerCapture\(event\.pointerId\)/);
   assert.match(editor, /onPointerMove=\{event =>/);
   assert.match(editor, /data-testid="garden-stage-size-slider"/);

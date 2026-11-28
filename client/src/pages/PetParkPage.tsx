@@ -58,7 +58,7 @@ import { parkCameraGeometry, parkClampCamera, parkClampZoom, parkZoomAnchorPan, 
 import { PET_PARK_MAX_GROUND_LEVEL, parkGroundSize, parkGroundTheme, type ParkGroundTheme } from "@shared/petParkGround";
 import { parkSnapPathPoint } from "@/lib/petParkTerrainBrush";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
-import { gardenCropProgress, gardenItemNeedsRefill, type GardenPlayerState } from "@shared/garden";
+import { gardenCropArtPhase, gardenCropProgress, gardenItemNeedsRefill, gardenPlotIsTilled, type GardenPlayerState } from "@shared/garden";
 import type { ParkShopPlacement } from "@shared/petParkShopPlacements";
 import PetParkCropArtwork from "@/components/PetParkCropArtwork";
 import { readPetParkImageData } from "@/lib/petParkImageData";
@@ -1053,7 +1053,7 @@ export default function PetParkPage() {
           return <div key={item.id} data-park-draggable data-park-object-kind="item" data-park-object-id={item.id} data-decor-role={item.kind === "decor" ? decorRole(item) : undefined}
             onPointerDown={e => startPlacement(e, "item", item)} onPointerMove={movePlacement} onPointerUp={endPlacement} onPointerCancel={cancelPlacement} onLostPointerCapture={cancelPlacement} className={`absolute ${scene.canEditPark && !paintMode && !showCreator ? "pointer-events-auto touch-none" : "pointer-events-none"} ${selectedPlacement?.kind === "item" && selectedPlacement.id === item.id && !item.imageUrl ? "outline outline-2 outline-amber-400 rounded-lg" : ""}`}
           style={{ left: `${shownPosition("item", item).xPct * 100}%`, top: `${shownPosition("item", item).yPct * 100}%`, width: shownPosition("item", item).size * scale, height: shownPosition("item", item).size * scale * (item.kind === "terrain" ? parkTerrainHeightRatio(item.effectType) : 1), transform: `translate(-50%, -50%) ${shownPosition("item", item).flipped ? "scaleX(-1)" : ""}`, zIndex: item.kind === "effect" || item.kind === "sleep_spot" ? 12_000_000 : item.kind === "terrain" ? 500 : decorDrawDepth(item, parkDepthIndex({ yPct: shownPosition("item", item).yPct, worldHeight: geometry.worldHeight, size: shownPosition("item", item).size, kind: "item", contact: visibleDecorImage ? imageContacts[visibleDecorImage] : undefined }), 650) }}>
-          {item.kind === "terrain" && isParkConnectedPath(item.effectType) ? null : item.kind === "terrain" && isParkTerrainDetail(item.effectType) ? <PetParkTerrainDetail type={item.effectType} tilled={isGardenPlot && !!savedGardenPlot && savedGardenPlot.phase !== "empty" && savedGardenPlot.phase !== "picked"} /> : item.kind === "effect" && item.effectType && isParkEffect(item.effectType) ? <div
+          {item.kind === "terrain" && isParkConnectedPath(item.effectType) ? null : item.kind === "terrain" && isParkTerrainDetail(item.effectType) ? <PetParkTerrainDetail type={item.effectType} tilled={isGardenPlot && !!savedGardenPlot && gardenPlotIsTilled(savedGardenPlot)} /> : item.kind === "effect" && item.effectType && isParkEffect(item.effectType) ? <div
               data-testid={`park-standalone-effect-${item.id}`}
               className="pointer-events-none h-full w-full"
               style={{ opacity: parkOutdoorEffectOpacity(item.effectType, parkLighting.nightStrength, parkLighting.fireflyStrength, parkLighting.lampStrength),
@@ -1123,18 +1123,19 @@ export default function PetParkPage() {
         {/* Crop artwork is a depth-sorted world object above the soil, not
             a child of the terrain stamp's fixed z=500 background layer. */}
         {!scene.canEditPark && (garden?.plots ?? []).map(plot => {
-          if (!["planted", "seedling", "partial", "grown", "picked"].includes(plot.phase)) return null;
+          const phase = gardenCropArtPhase(plot);
+          if (!phase) return null;
           const crop = garden?.crops?.find(entry => entry.id === plot.cropId);
-          const image = crop?.images[plot.phase as "planted" | "seedling" | "partial" | "grown" | "picked"];
+          const image = crop?.images[phase];
           if (!image || !isParkTerrainNearViewport(
             { ...plot, effectType: "garden_plot" },
             { width: viewportSize.width, height: viewportSize.height },
             { width: sceneWidth, height: sceneHeight, scale }, camera)) return null;
-          return <PetParkCropArtwork key={plot.plotItemId + ":" + plot.phase}
+          return <PetParkCropArtwork key={plot.plotItemId + ":" + phase}
             image={image} xPct={plot.xPct} yPct={plot.yPct} size={plot.size} scale={scale}
             zIndex={parkDepthIndex({ yPct: plot.yPct, worldHeight: geometry.worldHeight,
               size: plot.size, kind: "item" })}
-            placement={crop?.stagePlacements?.[plot.phase as "planted" | "seedling" | "partial" | "grown" | "picked"]}
+            placement={crop?.stagePlacements?.[phase]}
             progress={gardenCropProgress(plot, crop)}
             showWaterProgress={wateringGardenPlotId === plot.plotItemId} />;
         })}

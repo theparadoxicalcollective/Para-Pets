@@ -12,7 +12,7 @@ import PetParkCropArtwork from "@/components/PetParkCropArtwork";
 import PetParkWaterRefillPopup from "@/components/PetParkWaterRefillPopup";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import PetParkShopShelf from "@/components/PetParkShopShelf";
-import { gardenCropProgress, gardenItemNeedsRefill, type GardenPlayerState } from "@shared/garden";
+import { gardenCropArtPhase, gardenCropProgress, gardenItemNeedsRefill, gardenPlotIsTilled, type GardenPlayerState } from "@shared/garden";
 import { HomeInteriorDarknessLayer } from "@/components/HomeInteriorEffect";
 import { parkDepthIndex } from "@/lib/petParkDepth";
 import { decorDrawDepth } from "@shared/decorSurface";
@@ -647,7 +647,7 @@ export default function WorldScenePlayerPage({
           }}><ParkEffectVisual type={p.effectType as ParkEffectType} color={p.effectColor ?? undefined}
             reducedMotion={false} fireflyStrength={lighting.fireflyStrength} sceneFireflies /></span>}
           {nearby && p.kind === "terrain" && isParkTerrainDetail(p.effectType) &&
-            <PetParkTerrainDetail type={p.effectType} tilled={isGardenPlot && !!savedPlot && savedPlot.phase !== "empty" && savedPlot.phase !== "picked"} />}
+            <PetParkTerrainDetail type={p.effectType} tilled={isGardenPlot && !!savedPlot && gardenPlotIsTilled(savedPlot)} />}
         </span>
       </button>
       {nearby && action === "beau-prize-wheel" && beauWheel.freeSpinAvailable && <span
@@ -673,16 +673,16 @@ export default function WorldScenePlayerPage({
   }, [avatar, assetsById]);
 
   const cropArtwork = useMemo(() => (garden.data?.plots ?? []).map(plot => {
-    if (!["planted", "seedling", "partial", "grown", "picked"].includes(plot.phase)) return null;
+    const phase = gardenCropArtPhase(plot);
+    if (!phase) return null;
     const crop = gardenCrops.get(plot.cropId ?? "");
-    const phase = plot.phase as "planted" | "seedling" | "partial" | "grown" | "picked";
     const image = crop?.images[phase];
     const placement = plotPlacements.get(plot.plotItemId);
     if (!image || !placement) return null;
     const size = placement.size * camera.scale;
     if (!playerWorldArtworkVisibility(cullX + PLAYER_WORLD_CULL_CELL + placement.xPct * camera.sceneWidth,
       cullY + PLAYER_WORLD_CULL_CELL + placement.yPct * camera.sceneHeight, size * 2, size * 2, sceneWindow).nearby) return null;
-    return <PetParkCropArtwork key={plot.plotItemId + ":" + plot.phase}
+    return <PetParkCropArtwork key={plot.plotItemId + ":" + phase}
       image={image} xPct={placement.xPct} yPct={placement.yPct} size={placement.size} scale={camera.scale}
       zIndex={parkDepthIndex({ yPct: placement.yPct, worldHeight: camera.worldHeight, size: placement.size, kind: "item" })}
       placement={crop?.stagePlacements?.[phase]} progress={gardenCropProgress(plot, crop)}

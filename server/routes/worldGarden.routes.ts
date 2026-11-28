@@ -5,8 +5,8 @@ import {
   shopItems, userInventory,
 } from "@shared/schema";
 import {
-  GARDEN_PICKED_COOLDOWN_MS, GARDEN_WATER_CAPACITY,
-  gardenAfterWaterPour, gardenAfterPassiveTime, gardenEffectivePhase, gardenHarvestQuantity,
+  GARDEN_WATER_CAPACITY, gardenActionForPlot, gardenAfterHarvest,
+  gardenAfterWaterPour, gardenAfterPassiveTime, gardenEffectivePhase, gardenHarvestQuantity, gardenNormalizeGrowth,
   isCompleteGardenCrop, type GardenPlotPhase,
 } from "@shared/garden";
 import { tryConsumeOneFromInventory } from "../inventoryConsumption";
@@ -36,18 +36,19 @@ function cropRequirements(crop: SavedCrop) {
 function currentPlot(plotItemId: string, saved: SavedPlot | undefined, now: Date, crop?: SavedCrop) {
   const phase = gardenEffectivePhase((saved?.phase ?? "empty") as GardenPlotPhase, saved?.pickedUntil, now);
   const reset = phase === "empty";
-  const growth = {
+  const pickedUntil = phase === "picked" ? saved?.pickedUntil?.toISOString() ?? null : null;
+  const growth = gardenNormalizeGrowth({
     phase, waterApplied: reset ? 0 : saved?.waterApplied ?? 0,
     harvestReady: reset ? false : saved?.harvestReady ?? false,
-  };
+  });
   // Read-only resolution of elapsed hours: no cron, background job or
   // unguarded GET mutations. POST actions resolve the same growth under lock.
   const natural = crop && saved?.passiveGrowthAt
-    ? gardenAfterPassiveTime(growth, cropRequirements(crop), saved.passiveGrowthAt, now).growth
+    ? gardenAfterPassiveTime({ ...growth, pickedUntil }, cropRequirements(crop), saved.passiveGrowthAt, now).growth
     : growth;
   return {
     plotItemId, ...natural, cropId: reset ? null : saved?.cropId ?? null,
-    pickedUntil: phase === "picked" ? saved?.pickedUntil?.toISOString() ?? null : null,
+    pickedUntil,
   };
 }
 function cropArt(crop: SavedCrop, seed?: CatalogItem, fruit?: CatalogItem) {
@@ -211,6 +212,7 @@ export function registerWorldGardenRoutes(
             ? gardenAfterPassiveTime({
                 phase: (existing.phase as GardenPlotPhase),
                 waterApplied: existing.waterApplied, harvestReady: existing.harvestReady,
+                pickedUntil: existing.pickedUntil,
               }, cropRequirements(activeCrop), existing.passiveGrowthAt, now).checkpoint
             : existing?.passiveGrowthAt ?? null;
           const { inventory, item } = await ownedEquipment(tx, userId, inventoryId);
@@ -246,8 +248,7 @@ export function registerWorldGardenRoutes(
             requireAction(item.type === "garden_tool" && item.specialType === "watering_pail" &&
               item.specialAmount === GARDEN_WATER_CAPACITY,
             422, "Choose a 100-drop Watering Pail");
-            requireAction(previous.cropId && ["planted", "seedling", "partial", "grown"].includes(previous.phase) &&
-              !previous.harvestReady, 409, "This crop cannot be watered");
+            requireAction(previous.cropId && gardenActionForPlot(previous) === "water", 409, "This crop cannot be watered");
             const crop = activeCrop;
             requireAction(crop, 409, "This crop no longer exists");
             const remaining = inventory.gardenWaterLeft ?? GARDEN_WATER_CAPACITY;
@@ -270,7 +271,7 @@ export function registerWorldGardenRoutes(
           } else {
             requireAction(item.type === "garden_tool" && item.specialType === "scythe",
               422, "Choose a Scythe from your inventory");
-            requireAction(previous.phase === "grown" && previous.harvestReady && previous.cropId,
+            requireAction(gardenActionForPlot(previous) === "harvest" && previous.cropId,
               409, "This crop is not ready for harvesting");
             const crop = activeCrop;
             requireAction(crop, 409, "This crop no longer exists");
@@ -290,11 +291,11 @@ export function registerWorldGardenRoutes(
               await tx.insert(userInventory).values({ userId, shopItemId: fruit.id, quantity });
             }
             reward = { fruitItemId: fruit.id, quantity };
-            values = { phase: "picked", cropId: crop.id, waterApplied: 0,
-              harvestReady: false, pickedUntil: new Date(now.getTime() + GARDEN_PICKED_COOLDOWN_MS) };
+            const growth = gardenAfterHarvest(previous);
+            values = { ...growth, cropId: growth.phase === "empty" ? null : crop.id, pickedUntil: null };
           }
 
-          const checkpoint = action === "plant" ? now
+          const checkpoint = action === "plant" || (action === "harvest" && values.phase === "picked") ? now
             : action === "water" ? passiveCheckpoint ?? now : null;
           const saved = await savePlot(tx, userId, worldId, plotId, existing, values, checkpoint, now);
           const result = {

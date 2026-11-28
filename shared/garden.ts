@@ -1,6 +1,6 @@
 /** Garden configuration and progression shared by server, Admin Realm and Pet Park.
  * All quantities are measured in individual water drops. The server owns
- * transitions, inventory deductions, rewards and the harvest cooldown.
+ * transitions, inventory deductions and both harvests.
  */
 export const GARDEN_WATER_CAPACITY = 100;
 /** Maximum drops poured by one tool tap; never cross a crop stage boundary. */
@@ -23,13 +23,14 @@ export function gardenItemNeedsRefill(item: {
 }
 
 
+// Legacy saves may still carry this final-harvest deadline. New crops never set one.
 export const GARDEN_PICKED_COOLDOWN_MS = 30_000;
 export const GARDEN_HARVEST_COUNTS = [1, 2, 3] as const;
 export const GARDEN_PHASES = [
   { key: "planted", label: "Planted seed", waterLabel: "Drops to seedling" },
   { key: "seedling", label: "Seedling", waterLabel: "Drops to partial growth" },
   { key: "partial", label: "Partially grown", waterLabel: "Drops to full growth" },
-  { key: "grown", label: "Fully grown", waterLabel: "Drops until harvest-ready" },
+  { key: "grown", label: "Fully grown", waterLabel: "Drops to regrow after first harvest" },
   { key: "picked", label: "Picked", waterLabel: "" },
 ] as const;
 export type GardenPhase = typeof GARDEN_PHASES[number]["key"];
@@ -113,26 +114,65 @@ export type GardenGrowth = {
   waterApplied: number;
   harvestReady: boolean;
 };
+/**
+ * The existing stored phases are sufficient for two harvests, without a database
+ * migration. "grown" is the first ripe plant; "picked" with no deadline is the
+ * plant after its first harvest (harvestReady marks its second ripening).
+ * A non-null pickedUntil belongs only to the retired final-harvest cooldown.
+ */
+type GardenActionState = Pick<GardenGrowth, "phase" | "harvestReady"> & {
+  pickedUntil?: string | Date | null;
+};
+type GardenProgressState = GardenGrowth & Pick<GardenActionState, "pickedUntil">;
+
+/** Previously saved mature plants are ripe immediately under the new rule. */
+export function gardenNormalizeGrowth(current: GardenGrowth): GardenGrowth {
+  return {
+    phase: current.phase,
+    waterApplied: current.waterApplied,
+    harvestReady: current.phase === "grown" || current.harvestReady,
+  };
+}
+
+/** The existing grownDrops setting now measures post-harvest regrowth. */
+function gardenWaterStage(plot: GardenActionState): GardenGrowingPhase | null {
+  if (plot.harvestReady) return null;
+  if (plot.phase === "planted" || plot.phase === "seedling" || plot.phase === "partial") return plot.phase;
+  if (plot.phase === "picked" && !plot.pickedUntil) return "grown";
+  return null;
+}
+
 /** Exactly one actual watering drop advances at most one phase; natural
  * hourly growth is a separate server-authorized progression path.
  */
-export function gardenAfterWaterDrop(current: GardenGrowth, required: GardenWaterRequirements): GardenGrowth {
-  if (!(current.phase === "planted" || current.phase === "seedling" ||
-        current.phase === "partial" || current.phase === "grown") || current.harvestReady)
-    throw new Error("This plot cannot be watered now");
-  const threshold = required[current.phase];
+export function gardenAfterWaterDrop(current: GardenProgressState, required: GardenWaterRequirements): GardenGrowth {
+  const stage = gardenWaterStage(current);
+  if (!stage) throw new Error("This plot cannot be watered now");
+  const threshold = required[stage];
   if (!validGardenDrops(threshold) || !Number.isSafeInteger(current.waterApplied) ||
       current.waterApplied < 0 || current.waterApplied >= threshold)
     throw new Error("Invalid garden growth progress");
   const progress = current.waterApplied + 1;
   if (progress < threshold)
     return { phase: current.phase, waterApplied: progress, harvestReady: false };
-  const next: Record<GardenGrowingPhase, GardenGrowingPhase> = {
-    planted: "seedling", seedling: "partial", partial: "grown", grown: "grown",
+  if (stage === "grown")
+    return { phase: "picked", waterApplied: threshold, harvestReady: true };
+  if (stage === "partial")
+    return { phase: "grown", waterApplied: 0, harvestReady: true };
+  return { phase: stage === "planted" ? "seedling" : "partial", waterApplied: 0, harvestReady: false };
+}
+
+/** A first harvest leaves the picked plant in the plot. A second and final
+ * harvest empties it immediately, ready to hoe and plant another seed.
+ */
+export function gardenAfterHarvest(current: GardenActionState): GardenGrowth {
+  if (gardenActionForPlot(current) !== "harvest")
+    throw new Error("This crop is not ready for harvesting");
+  return {
+    phase: current.phase === "grown" ? "picked" : "empty",
+    waterApplied: 0,
+    harvestReady: false,
   };
-  return current.phase === "grown"
-    ? { phase: "grown", waterApplied: threshold, harvestReady: true }
-    : { phase: next[current.phase], waterApplied: 0, harvestReady: false };
 }
 /** Natural growth adds the equivalent of ONE drop of stage progress per
  * completed hour. This uses server time and never debits a Watering Pail.
@@ -140,23 +180,23 @@ export function gardenAfterWaterDrop(current: GardenGrowth, required: GardenWate
  * devices; progress can span crop stages but never harvest automatically. */
 export const GARDEN_PASSIVE_GROWTH_INTERVAL_MS = 60 * 60 * 1000;
 export function gardenAfterPassiveTime(
-  current: GardenGrowth, required: GardenWaterRequirements,
+  current: GardenProgressState, required: GardenWaterRequirements,
   checkpoint: Date | null | undefined, now: Date,
 ): { growth: GardenGrowth; checkpoint: Date | null; hoursApplied: number } {
+  let growth = gardenNormalizeGrowth(current);
   if (!checkpoint || !Number.isFinite(checkpoint.getTime()) || !Number.isFinite(now.getTime()))
-    return { growth: current, checkpoint: checkpoint ?? null, hoursApplied: 0 };
+    return { growth, checkpoint: checkpoint ?? null, hoursApplied: 0 };
   const elapsed = Math.max(0, Math.floor((now.getTime() - checkpoint.getTime()) / GARDEN_PASSIVE_GROWTH_INTERVAL_MS));
-  if (!elapsed || current.harvestReady ||
-      !["planted", "seedling", "partial", "grown"].includes(current.phase))
-    return { growth: current, checkpoint, hoursApplied: 0 };
-  const stages: GardenGrowingPhase[] = ["planted", "seedling", "partial", "grown"];
-  const remaining = stages.slice(stages.indexOf(current.phase as GardenGrowingPhase))
+  const stage = gardenWaterStage({ ...growth, pickedUntil: current.pickedUntil });
+  if (!elapsed || !stage) return { growth, checkpoint, hoursApplied: 0 };
+  // Stop at the next harvest, not at the end of the entire crop cycle.
+  const stages: GardenGrowingPhase[] = stage === "grown" ? ["grown"] : ["planted", "seedling", "partial"];
+  const remaining = stages.slice(stages.indexOf(stage))
     .reduce((total, phase, index) =>
-      total + (index === 0 ? required[phase] - current.waterApplied : required[phase]), 0);
-  // Admin-authored stage requirements are bounded to 1000 each. Even after
-  // years away, no request iterates more than the drops left in this crop.
+      total + (index === 0 ? required[phase] - growth.waterApplied : required[phase]), 0);
+  // The first harvest is a real player action and starts a fresh clock.
+  // Long offline periods cannot accumulate regrowth before that harvest.
   const hoursApplied = Math.min(elapsed, Math.max(0, remaining));
-  let growth = current;
   for (let i = 0; i < hoursApplied; i++) {
     growth = gardenAfterWaterDrop(growth, required);
     if (growth.harvestReady) break;
@@ -172,12 +212,12 @@ export function gardenAfterPassiveTime(
  * the next stage, harvest readiness, or the remaining water in the pail.
  * No surplus drops vanish and the next stage must be watered separately. */
 export function gardenAfterWaterPour(
-  current: GardenGrowth, required: GardenWaterRequirements, availableDrops: number,
+  current: GardenProgressState, required: GardenWaterRequirements, availableDrops: number,
 ): { growth: GardenGrowth; dropsUsed: number } {
   if (!Number.isSafeInteger(availableDrops) || availableDrops < 1)
     throw new Error("The Watering Pail is empty");
   const maxDrops = Math.min(GARDEN_WATER_POUR_DROPS, availableDrops);
-  let growth = current;
+  let growth: GardenProgressState = current;
   let dropsUsed = 0;
   for (let i = 0; i < maxDrops; i++) {
     const next = gardenAfterWaterDrop(growth, required);
@@ -188,8 +228,8 @@ export function gardenAfterWaterPour(
   return { growth, dropsUsed };
 }
 
-/** Called at read and before mutation: picked plots have a server 30s lockout
- * and return to an unprepared empty diamond afterward.
+/** Honor only legacy final-harvest deadlines. A new picked plant has no
+ * deadline and remains planted until the second harvest.
  */
 export function gardenEffectivePhase(
   phase: GardenPlotPhase, pickedUntil: Date | null | undefined, now: Date = new Date(),
@@ -220,20 +260,36 @@ export type GardenActionResult = {
   remainingQuantity?: number; waterLeft?: number;
   reward?: { fruitItemId: string; quantity: number };
 };
-/** UI affordances follow server state; no client-side free growth/reset. */
-export function gardenActionForPlot(plot: Pick<GardenPlayerPlot, "phase" | "harvestReady">): GardenPlayerAction | null {
+/** UI and server action validation use the same two-harvest state machine. */
+export function gardenActionForPlot(plot: GardenActionState): GardenPlayerAction | null {
   if (plot.phase === "empty") return "hoe";
   if (plot.phase === "tilled") return "plant";
-  if (plot.phase === "picked") return null;
-  if (plot.phase === "grown" && plot.harvestReady) return "harvest";
-  return "water";
+  if (plot.phase === "grown") return "harvest";
+  if (plot.phase === "picked") {
+    if (plot.pickedUntil) return null; // a legacy final-harvest cooldown
+    return plot.harvestReady ? "harvest" : "water";
+  }
+  return gardenWaterStage(plot) ? "water" : null;
 }
+
+/** Reuse the author's picked artwork during regrowth and grown artwork when
+ * the second harvest is ready, with their respective saved placements. */
+export function gardenCropArtPhase(plot: GardenActionState): GardenPhase | null {
+  if (plot.phase === "empty" || plot.phase === "tilled") return null;
+  return plot.phase === "picked" && !plot.pickedUntil && plot.harvestReady ? "grown" : plot.phase;
+}
+
+export function gardenPlotIsTilled(plot: Pick<GardenActionState, "phase" | "pickedUntil">): boolean {
+  return plot.phase !== "empty" && !(plot.phase === "picked" && plot.pickedUntil);
+}
+
 export function gardenCropProgress(
-  plot: Pick<GardenPlayerPlot, "phase" | "waterApplied" | "harvestReady">,
+  plot: GardenProgressState,
   crop?: GardenPlayerCrop | null,
 ): { value: number; required: number } | null {
-  if (!crop || !["planted", "seedling", "partial", "grown"].includes(plot.phase) || plot.harvestReady) return null;
-  const required = crop.drops[plot.phase as GardenGrowingPhase];
+  const stage = gardenWaterStage(plot);
+  if (!crop || !stage) return null;
+  const required = crop.drops[stage];
   return validGardenDrops(required)
     ? { value: Math.max(0, Math.min(required, plot.waterApplied)), required } : null;
 }

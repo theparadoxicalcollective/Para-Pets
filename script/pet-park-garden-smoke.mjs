@@ -50,7 +50,7 @@ try{
       cropId:null,waterApplied:0,harvestReady:false,pickedUntil:null };
     const crop={id:"crop1",seedItemId:"seed-item",fruitItemId:"fruit-item",
       seedName:"Forest Tomato Seeds",fruitName:"Forest Tomato",ready:true,
-      images:{seedPack:art,planted:cropArt,seedling:cropArt,partial:cropArt,grown:cropArt,picked:cropArt,fruit:art},
+      images:{seedPack:art,planted:cropArt,seedling:cropArt,partial:cropArt,grown:cropArt,picked:art,fruit:art},
       drops:{planted:15,seedling:7,partial:12,grown:5},
       stagePlacements:{planted:{x:.12,y:-.05,scale:.35}} };
     const scene={
@@ -116,21 +116,29 @@ try{
           inventory=inventory.map(x=>x.inventoryId==="seed"?{...x,quantity:1}:x);
         }else if(action==="water"){
           assert.equal(body.inventoryId,"pail");assert.notEqual(plot.harvestReady,true);
-          const required=crop.drops[plot.phase],waterAvailable=inventory.find(x=>x.inventoryId==="pail").gardenWaterLeft;
+          const required=crop.drops[plot.phase==="picked"?"grown":plot.phase],waterAvailable=inventory.find(x=>x.inventoryId==="pail").gardenWaterLeft;
           const poured=Math.min(10,waterAvailable,required-plot.waterApplied);
           assert.ok(poured>0 && poured<=10,"water is charged in bounded units");
           plot.waterApplied+=poured;
           if(plot.waterApplied===required){
-            if(plot.phase==="grown")plot.harvestReady=true;
-            else{plot.phase={planted:"seedling",seedling:"partial",partial:"grown"}[plot.phase];plot.waterApplied=0;}
+            if(plot.phase==="picked")plot.harvestReady=true;
+            else{
+              plot.phase={planted:"seedling",seedling:"partial",partial:"grown"}[plot.phase];
+              plot.waterApplied=0;
+              plot.harvestReady=plot.phase==="grown";
+            }
           }
           inventory=inventory.map(x=>x.inventoryId==="pail"?{...x,gardenWaterLeft:x.gardenWaterLeft-poured}:x);
           replays.set(body.requestId,{waterUsed:poured}); // overwritten with full response below
         }else {
-          assert.equal(plot.phase,"grown");assert.equal(plot.harvestReady,true);
-          assert.equal(body.inventoryId,"scythe");plot.phase="picked";plot.harvestReady=false;
-          plot.pickedUntil=new Date(Date.now()+30000).toISOString();
-          inventory.push({inventoryId:"fruit",shopItemId:"fruit-item",name:crop.fruitName,type:"garden_fruit",quantity:2,isListed:false,imageUrl:art});
+          assert.ok(plot.phase==="grown"||plot.phase==="picked");assert.equal(plot.harvestReady,true);
+          assert.equal(body.inventoryId,"scythe");
+          const final=plot.phase==="picked";
+          plot.phase=final?"empty":"picked";plot.harvestReady=false;plot.waterApplied=0;plot.pickedUntil=null;
+          if(final)plot.cropId=null;
+          const fruit=inventory.find(x=>x.inventoryId==="fruit");
+          if(fruit)fruit.quantity+=2;
+          else inventory.push({inventoryId:"fruit",shopItemId:"fruit-item",name:crop.fruitName,type:"garden_fruit",quantity:2,isListed:false,imageUrl:art});
         }
         const result={plot:{...plot},replayed:false,
           ...(action==="harvest"?{reward:{fruitItemId:"fruit-item",quantity:2}}:{}),
@@ -325,19 +333,36 @@ try{
     await apply("Water","seedling"); // only 5 remaining for this stage
     await apply("Water","partial"); // only 7 for seedling
     await apply("Water","partial"); // 10 of 12
-    await apply("Water","grown"); // only 2 to complete
-    await apply("Water","grown"); // only 5, now harvest ready
-    assert.equal(inventory.find(x=>x.inventoryId==="pail").gardenWaterLeft,61);
+    await apply("Water","grown"); // only 2 to complete; harvest now
+    assert.equal(inventory.find(x=>x.inventoryId==="pail").gardenWaterLeft,66);
+    assert.equal(await menu.getByRole("button",{name:"Water",exact:true}).isDisabled(),true);
+    assert.equal(await menu.getByRole("button",{name:"Harvest",exact:true}).isEnabled(),true);
     await apply("Harvest","picked");
     await menu.getByTestId("pet-park-garden-harvest").waitFor({state:"visible"});
     assert.match(await menu.getByTestId("pet-park-garden-harvest").innerText(),/2 × Forest Tomato/);
     assert.equal(inventory.find(x=>x.inventoryId==="fruit").quantity,2);
-    assert.equal(requests.length,9);
+    assert.equal(await page.getByTestId("pet-park-garden-visible-art").getAttribute("src"),art,
+      "picked artwork remains for regrowth");
+    await page.getByTestId("pet-park-tilled-soil").waitFor({state:"visible"});
+    assert.equal(await menu.getByRole("button",{name:"Harvest",exact:true}).isDisabled(),true,
+      "no second harvest before regrowth");
     await menu.getByRole("button",{name:"Close harvest notice"}).click();
     await dismiss();
     await ground.click();
-    await menu.getByRole("button",{name:"Harvest",exact:true}).waitFor({state:"visible"});
-    assert.equal(await menu.getByTestId("pet-park-garden-stage").count(),0);
+    await menu.getByRole("button",{name:"Water",exact:true}).waitFor({state:"visible"});
+    assert.equal(await menu.getByRole("button",{name:"Water",exact:true}).isEnabled(),true);
+    await apply("Water","picked"); // regrowth uses the last configured five drops
+    assert.equal(inventory.find(x=>x.inventoryId==="pail").gardenWaterLeft,61);
+    assert.equal(await page.getByTestId("pet-park-garden-visible-art").getAttribute("src"),cropArt,
+      "the regrown plant shows the full artwork again");
+    await apply("Harvest","empty");
+    assert.equal(inventory.find(x=>x.inventoryId==="fruit").quantity,4);
+    assert.equal(requests.length,10);
+    await page.getByTestId("pet-park-garden-crop").waitFor({state:"hidden"});
+    await page.getByTestId("pet-park-untilled-soil").waitFor({state:"visible"});
+    assert.equal(await menu.getByRole("button",{name:"Hoe",exact:true}).isEnabled(),true,
+      "final harvest clears the plant and enables Hoe immediately");
+    await menu.getByRole("button",{name:"Close harvest notice"}).click();
     await dismiss();
 
     // A new player with no gardening equipment should see a small message,
@@ -367,7 +392,7 @@ try{
     await menu.getByTestId("pet-park-garden-no-items")
       .getByText("Find a Water Source to refill your pail.",{exact:true}).waitFor();
     assert.equal(await menu.getByRole("button",{name:"Water",exact:true}).isDisabled(),true);
-    assert.equal(requests.length,9,name+": no tools/empty pail never generate garden mutations");
+    assert.equal(requests.length,10,name+": no tools/empty pail never generate garden mutations");
     await dismiss();
 
     // Multiple owned Seed Packs offer compact seed bubbles, not a second
@@ -392,7 +417,7 @@ try{
     await seedPicker.getByRole("button",{name:"Plant Forest Tomato Seeds"}).click();
     await page.getByTestId("pet-park-garden-visible-art").waitFor({state:"visible"});
     assert.equal(plot.phase,"planted");
-    assert.equal(requests.length,10,name+": one seed choice submits one plant request");
+    assert.equal(requests.length,11,name+": one seed choice submits one plant request");
     await dismiss();
 
     // Third-slot transition was previously reported to crash mobile Safari.
