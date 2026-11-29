@@ -1,3 +1,4 @@
+import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useLocation } from "wouter";
 import { MailOpen, Minus, Plus } from "lucide-react";
@@ -139,7 +140,7 @@ interface ActiveBundle extends HouseBundle {
 }
 interface OwnedBundle { id: string; bundleId: string; bundle: HouseBundle & { shopImageUrl: string | null }; }
 interface DecorInventoryItem { id: string; decorItemId: string; quantity: number; item: { id: string; name: string; imageUrl: string | null; price: number; type: HomeSceneItemType; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
-interface PlacedDecorItem { id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean; item: { id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
+interface PlacedDecorItem { id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean; item: { decorSwim?: DecorSwimScene; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const DEFAULT_BG_RATIO = 1920 / 2400;
@@ -771,6 +772,7 @@ function InteriorViewer({
           >
             <HomeSceneAssetImage
               src={getHomeItemDisplayImage(item) ?? ""}
+              decorSwim={item.item.decorSwim}
               alt={item.item.name}
               size={displaySize}
               selected={isSelected}
@@ -2447,6 +2449,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
           >
             <HomeSceneAssetImage
               src={getHomeItemDisplayImage(item) ?? ""}
+              decorSwim={item.item.decorSwim}
               alt={item.item.name}
               size={displaySize}
               selected={isSelected}

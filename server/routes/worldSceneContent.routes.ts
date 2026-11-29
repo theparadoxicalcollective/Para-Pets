@@ -1,3 +1,4 @@
+import { DecorSwimInputError, prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "../decorSwimAreas";
 import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene, registerWorldEnemyPlacementRoutes } from "./worldEnemyPlacements.routes";
 import { readSceneShopCatalog, sceneShopImage } from "../sceneShopCatalog";
@@ -116,7 +117,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (assets.length > MAX_ASSETS || placements.length > MAX_OBJECTS || interiorItems.length > MAX_OBJECTS) {
         return res.status(409).json({ message: "World draft exceeds supported scene limits" });
       }
-      return res.json({ assets, placements, interiorItems, ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)), ...await loadWorldEnemyScene(db, worldId) });
+      return res.json({ assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements, interiorItems, ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)), ...await loadWorldEnemyScene(db, worldId) });
     } catch (error) {
       console.error("[world-editor] scene read failed", error);
       return res.status(500).json({ message: "Could not read private world scene" });
@@ -168,15 +169,23 @@ export function registerWorldSceneContentRoutes(app: Express, {
     try {
       if (!(await worldAssetCapacityAvailable(db, worldId)))
         return res.status(409).json({ message: "World has reached its 300 distinct placed artwork limit. Remove all placed copies of an artwork or duplicate existing artwork." });
+      if (kind !== "decor" && req.body.swimAreas !== undefined) return res.status(400).json({message: "Only decorations support attached swim areas"});
+      const swimAreas = await prepareDecorSwimAreas(db, req.body.swimAreas);
       const imageUrl = await processWorldImage(imageData, 2000);
       const tapImageUrl = tapImageData ? await processWorldImage(tapImageData, 2000) : null;
       const interiorImageUrl = interiorImageData ? await processWorldImage(interiorImageData, 2400) : null;
       const nightInteriorImageUrl = nightInteriorImageData ? await processWorldImage(nightInteriorImageData, 2400) : null;
-      const [asset] = await db.insert(worldSceneAssets).values({
-        worldId, kind, name: name.trim(), imageUrl, tapImageUrl, interiorImageUrl, nightInteriorImageUrl,
-      }).returning();
+      const createAsset = async (tx: Pick<Store, "insert" | "select" | "delete">) => {
+        const [created] = await tx.insert(worldSceneAssets).values({
+          worldId, kind, name: name.trim(), imageUrl, tapImageUrl, interiorImageUrl, nightInteriorImageUrl,
+        }).returning();
+        if (swimAreas?.length) await saveDecorSwimAreas(tx, "world", created.id, swimAreas);
+        return created;
+      };
+      const asset = swimAreas?.length ? await db.transaction(createAsset) : await createAsset(db);
       return res.status(201).json(asset);
     } catch (error) {
+      if (error instanceof DecorSwimInputError) return res.status(400).json({message: error.message});
       console.error("[world-editor] asset create failed", error);
       return res.status(500).json({ message: "Could not process or store world artwork. Check that the image opens normally and retry." });
     }
@@ -189,6 +198,8 @@ export function registerWorldSceneContentRoutes(app: Express, {
       const asset = await findAsset(db, worldId, req.params.assetId);
       if (!asset) return res.status(404).json({ message: "Asset not found in this world" });
       const body = req.body ?? {};
+      if (asset.kind !== "decor" && body.swimAreas !== undefined) return res.status(400).json({message: "Only decorations support attached swim areas"});
+      const swimAreas = await prepareDecorSwimAreas(db, body.swimAreas);
       const changes: Partial<typeof worldSceneAssets.$inferInsert> = {};
       if ("name" in body) {
         if (!validName(body.name)) return res.status(400).json({ message: "Invalid asset name" });
@@ -213,11 +224,17 @@ export function registerWorldSceneContentRoutes(app: Express, {
           changes[field] = await processWorldImage(body[input], size);
         }
       }
-      if (!Object.keys(changes).length) return res.status(400).json({ message: "No changes supplied" });
-      const [updated] = await db.update(worldSceneAssets).set(changes).where(
-        and(eq(worldSceneAssets.id, asset.id), eq(worldSceneAssets.worldId, worldId))).returning();
+      if (!Object.keys(changes).length && swimAreas === undefined) return res.status(400).json({ message: "No changes supplied" });
+      const updateAsset = async (tx: Pick<Store, "update" | "insert" | "select" | "delete">) => {
+        const [row] = Object.keys(changes).length ? await tx.update(worldSceneAssets).set(changes).where(
+          and(eq(worldSceneAssets.id, asset.id), eq(worldSceneAssets.worldId, worldId))).returning() : [asset];
+        await saveDecorSwimAreas(tx, "world", asset.id, swimAreas);
+        return row;
+      };
+      const updated = swimAreas === undefined ? await updateAsset(db) : await db.transaction(updateAsset);
       return res.json(updated);
     } catch (error) {
+      if (error instanceof DecorSwimInputError) return res.status(400).json({message: error.message});
       console.error("[world-editor] asset update failed", error);
       return res.status(500).json({ message: "Could not update artwork. Check that the image opens normally and retry." });
     }
@@ -238,8 +255,10 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (outdoor.length || indoor.length) return res.status(409).json({
         message: "Remove every placed copy before deleting its artwork",
       });
-      await db.delete(worldSceneAssets).where(
-        and(eq(worldSceneAssets.worldId, worldId), eq(worldSceneAssets.id, asset.id)));
+      await db.transaction(async tx => {
+        await tx.delete(worldSceneAssets).where(and(eq(worldSceneAssets.worldId, worldId), eq(worldSceneAssets.id, asset.id)));
+        if (asset.kind === "decor") await saveDecorSwimAreas(tx, "world", asset.id, []);
+      });
       return res.json({ deleted: true });
     } catch (error) {
       console.error("[world-editor] asset delete failed", error);

@@ -1,3 +1,4 @@
+import { SavedDecorSwimEditor } from "@/components/DecorSwimEditor";
 import { SceneMiniPetPicker, SceneIdleAnimationSelector } from "@/components/SceneCharacterControls";
 import { sceneIdleAnimation, type SceneMiniPet, type MiniPetAnimation } from "@shared/miniPet";
 import { useEffect, useRef, useState } from "react";
@@ -590,6 +591,9 @@ export default function WorldSceneControls(props: Props) {
           }}>Save Name</button>
         <p className="text-[11px] font-normal text-amber-100/70">All linked copies share this name.</p>
       </div>}
+      {selectedDecorAsset && <SavedDecorSwimEditor key={selectedDecorAsset.id + ":swim"}
+        imageUrl={selectedDecorAsset.imageUrl} initial={selectedDecorAsset.decorSwim} disabled={busy}
+        onSave={async swimAreas => Boolean(await mutate("PATCH", `/assets/${selectedDecorAsset.id}`, {swimAreas}))} />}
       {!props.activeBuilding && props.selected?.kind === "decor" && <>
         <DecorSurfaceSelector worldFootprint name={`world-decor-role-${props.selected.id}`}
           testId="world-decoration-behavior"

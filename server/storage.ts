@@ -1,3 +1,5 @@
+import { prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "./decorSwimAreas";
+import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import { reconcileLegacyFishInventory } from "./legacyFishInventory";
 import { withPetStillImage } from "../shared/petStillImage";
 import { petHatchedImageSql } from "./petStillImage";
@@ -85,6 +87,7 @@ const PET_TEAM_RECORD_COLUMNS = {
 };
 
 export interface HomeSceneCatalogItem {
+  decorSwim?: DecorSwimScene;
   id: string;
   name: string;
   imageUrl: string | null;
@@ -3280,23 +3283,37 @@ export class DatabaseStorage implements IStorage {
   }
 
   // ── Home Decor Items ──────────────────────────────────────────────────────────
-  async getHomeDecorItems(): Promise<HomeDecorItem[]> {
-    return db.select().from(homeDecorItems).orderBy(asc(homeDecorItems.createdAt));
+  async getHomeDecorItems(): Promise<(HomeDecorItem & {decorSwim?: DecorSwimScene})[]> {
+    return withDecorSwimScenes(db, "home", await db.select().from(homeDecorItems).orderBy(asc(homeDecorItems.createdAt)), item => item.id);
   }
 
-  async createHomeDecorItem(data: { name: string; imageUrl?: string; price: number }): Promise<HomeDecorItem> {
-    const [d] = await db.insert(homeDecorItems).values(data).returning();
-    return d;
+  async createHomeDecorItem(data: { name: string; imageUrl?: string; price: number }, rawSwimAreas?: unknown): Promise<HomeDecorItem> {
+    const areas = await prepareDecorSwimAreas(db, rawSwimAreas);
+    const createDecor = async (tx: Pick<typeof db, "insert" | "select" | "delete">) => {
+      const [d] = await tx.insert(homeDecorItems).values(data).returning();
+      if (areas?.length) await saveDecorSwimAreas(tx, "home", d.id, areas);
+      return d;
+    };
+    return areas?.length ? db.transaction(createDecor) : createDecor(db);
   }
 
-  async updateHomeDecorItem(id: string, data: Partial<HomeDecorItem>): Promise<HomeDecorItem> {
-    const [d] = await db.update(homeDecorItems).set(data).where(eq(homeDecorItems.id, id)).returning();
-    return d;
+  async updateHomeDecorItem(id: string, data: Partial<HomeDecorItem>, rawSwimAreas?: unknown): Promise<HomeDecorItem> {
+    const areas = await prepareDecorSwimAreas(db, rawSwimAreas);
+    const updateDecor = async (tx: Pick<typeof db, "update" | "select" | "insert" | "delete">) => {
+      const [d] = Object.keys(data).length ? await tx.update(homeDecorItems).set(data).where(eq(homeDecorItems.id, id)).returning()
+        : await tx.select().from(homeDecorItems).where(eq(homeDecorItems.id, id));
+      if (d) await saveDecorSwimAreas(tx, "home", d.id, areas);
+      return d;
+    };
+    return areas === undefined ? updateDecor(db) : db.transaction(updateDecor);
   }
 
   async deleteHomeDecorItem(id: string): Promise<void> {
-    await db.delete(locationHomeDecor).where(eq(locationHomeDecor.decorId, id));
-    await db.delete(homeDecorItems).where(eq(homeDecorItems.id, id));
+    await db.transaction(async tx => {
+      await tx.delete(locationHomeDecor).where(eq(locationHomeDecor.decorId, id));
+      await tx.delete(homeDecorItems).where(eq(homeDecorItems.id, id));
+      await saveDecorSwimAreas(tx, "home", id, []);
+    });
   }
 
   // ── User House Bundle Ownership ───────────────────────────────────────────────
@@ -3528,7 +3545,8 @@ export class DatabaseStorage implements IStorage {
         });
       }
     }
-    return result;
+    const catalog = await withDecorSwimScenes(db, "home", result.map(row => row.item), item => item.type === "decor" ? item.id : null);
+    return result.map((row, index) => ({...row, item: catalog[index]}));
   }
 
   async updatePlacedHomeDecor(id: string, userId: string, data: Partial<{ xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean }>): Promise<PlacedHomeDecor> {

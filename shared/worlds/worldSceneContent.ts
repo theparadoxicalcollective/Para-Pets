@@ -1,3 +1,4 @@
+import type { DecorSwimScene } from "../decorSwimAreas";
 import type { WorldEnemyScene } from "./worldEnemyPlacements";
 import type { WorldSwimScene } from "./worldSwimAreas";
 import type { SceneMiniPet, MiniPetAnimation } from "../miniPet";
@@ -13,6 +14,7 @@ export type WorldScenePlacementKind = WorldAssetKind | "effect" | "terrain" | "n
 export type WorldSceneInteriorKind = "decor" | "effect";
 
 export type WorldSceneAsset = {
+  decorSwim?: DecorSwimScene;
   id: string; worldId: string; kind: WorldAssetKind; name: string;
   imageUrl: string; tapImageUrl: string | null; interiorImageUrl: string | null;
   nightInteriorImageUrl: string | null;

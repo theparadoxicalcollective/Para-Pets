@@ -1,3 +1,4 @@
+import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
 import { useState } from "react";
 import { Image, Minus, Plus, X } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
@@ -37,6 +38,7 @@ export default function WorldSceneCreateForm({
   const [size, setSize] = useState(kind === "building" ? 300 : 100);
   const [isShop, setIsShop] = useState(false);
   const [newDecorRole, setNewDecorRole] = useState<DecorRole>("barrier");
+  const [decorSwim, setDecorSwim] = useState(EMPTY_DECOR_SWIM);
   const [effects, setEffects] = useState<ParkDecorEffect[]>([]);
   const [saving, setSaving] = useState(false);
   const [reading, setReading] = useState(0);
@@ -71,6 +73,7 @@ export default function WorldSceneCreateForm({
       const assetResponse = await apiRequest("POST", root + "/assets", {
         kind, name: isBuilding ? name.trim() : pendingFileName,
         imageData: pendingImage, tapImageData: tapImage,
+        ...(!isBuilding && decorSwim.swimAreas.length ? {swimAreas: decorSwim.swimAreas} : {}),
         interiorImageData: isBuilding ? interiorImage : null,
         nightInteriorImageData: isBuilding ? nightInteriorImage : null,
       });
@@ -111,7 +114,7 @@ export default function WorldSceneCreateForm({
       <span className="absolute bottom-1 left-3 text-[10px] text-amber-100/80">
         Starting size · {size} world units
       </span>
-      <button type="button" aria-label="Clear new artwork" onClick={() => setPendingImage(null)}
+      <button type="button" aria-label="Clear new artwork" onClick={() => {setPendingImage(null);setDecorSwim(EMPTY_DECOR_SWIM);}}
         className="absolute right-2 top-2 rounded-full bg-black/80 p-2"><X size={16}/></button>
     </div> : <label className={picker}>
       <Image size={16} className="mr-2 inline"/>
@@ -126,6 +129,7 @@ export default function WorldSceneCreateForm({
         }}/>
     </label>}
 
+    {!isBuilding && <DecorSwimEditor imageUrl={pendingImage} value={decorSwim} onChange={setDecorSwim} disabled={saving} />}
     {isBuilding && <>
       <label className="block space-y-1 text-sm" data-world-name-field>Building Name
         <input type="text" name="world-building-label" autoComplete="off" autoCorrect="off" spellCheck={false}

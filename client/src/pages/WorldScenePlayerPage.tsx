@@ -1,3 +1,4 @@
+import DecorSwimFish from "@/components/DecorSwimFish";
 import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
 import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
@@ -876,6 +877,7 @@ export default function WorldScenePlayerPage({
               queueArtworkMask(art, event.currentTarget);
             }}
             className={`absolute inset-0 w-full h-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, visible) : ""}`} draggable={false} />}
+          {visible && p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} />}
           {effectsNearby && (p.kind === "decor" || p.kind === "building") && <WorldDecorEffects effects={p.decorEffects}
             sunlightStrength={lighting.daylightStrength}
             nightStrength={lighting.nightStrength} fireflyStrength={lighting.fireflyStrength}
@@ -1265,6 +1267,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
               onClick={() => { if (!soulStone) setSoulStoneId(item.id); }}>
               <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
             </button> : <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="h-full w-full object-contain" />)}
+            {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} />}
             {item.kind === "effect" && item.effectType && <span className="absolute inset-0"
               style={{ opacity: item.effectType === "warm_glow" ? lighting.daylightStrength : 1 }}>
               <ParkEffectVisual type={item.effectType as ParkEffectType} color={item.effectColor ?? undefined} reducedMotion={false} interior />

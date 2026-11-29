@@ -1,3 +1,6 @@
+import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
+import type { DecorSwimScene } from "@shared/decorSwimAreas";
+import type { WorldSwimArea } from "@shared/worlds/worldSwimAreas";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Minus, Plus, X, Sparkles, MoonStar, MousePointerClick, Upload } from "lucide-react";
@@ -19,6 +22,7 @@ interface PreviewBuilding {
 }
 
 export interface HomeSceneSizeEditorItem {
+  decorSwim?: DecorSwimScene;
   id: string;
   name: string;
   imageUrl: string | null;
@@ -45,9 +49,11 @@ export function HomeSceneSizeEditor({
     homeEffect: HomeCatalogEffect | null,
     homeTapImageData?: string | null,
     effectTransform?: { x: number; y: number; size: number },
+    swimAreas?: WorldSwimArea[],
   ) => void;
   saving: boolean;
 }) {
+  const [decorSwimDraft, setDecorSwimDraft] = useState<DecorSwimScene | null>(null);
   const [size, setSize] = useState(Math.max(60, Math.min(500, item.homeSceneSize || 250)));
   const [homeEffect, setHomeEffect] = useState<HomeCatalogEffect | null>(item.homeEffect ?? null);
   const [effectTransform, setEffectTransform] = useState({
@@ -530,6 +536,8 @@ export function HomeSceneSizeEditor({
           )}
         </div>
 
+        {itemLabel === "Decor" && <DecorSwimEditor imageUrl={item.imageUrl}
+          value={decorSwimDraft ?? item.decorSwim ?? EMPTY_DECOR_SWIM} onChange={setDecorSwimDraft} disabled={saving} />}
         <button
           type="button"
           data-testid="button-save-home-scene-size"
@@ -538,6 +546,7 @@ export function HomeSceneSizeEditor({
             homeEffect,
             homeEffect === "tap" ? tapImageData : null,
             { x: effectTransform.x, y: effectTransform.y, size: effectTransform.size },
+            itemLabel === "Decor" ? decorSwimDraft?.swimAreas : undefined,
           )}
           disabled={saving || (homeEffect === "tap" && !effectiveTapImage)}
           className="w-full py-3 rounded-xl font-fantasy text-sm tracking-widest disabled:opacity-50"

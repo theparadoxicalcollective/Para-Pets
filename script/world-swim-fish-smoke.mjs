@@ -26,6 +26,8 @@ import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import WorldFishEditor from "@/components/world-editor/WorldFishEditor";
 import WorldSwimFish from "@/components/WorldSwimFish";
+import DecorSwimEditor from "@/components/DecorSwimEditor";
+import DecorSwimFish from "@/components/DecorSwimFish";
 import "@/index.css";
 const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
 function World(){
@@ -44,7 +46,17 @@ function World(){
     </div>}
  </div>
 }
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><World/></QueryClientProvider>);
+function Decor(){
+ const [scene,setScene]=useState({swimAreas:[],swimFish:[]}),[size,setSize]=useState(100),[flipped,setFlipped]=useState(false);
+ return <div style={{maxWidth:360,margin:"auto",padding:8,background:"#153523"}}>
+  <div data-testid="decor-preview" style={{position:"relative",width:size,height:size,background:"#276172"}}>
+   <DecorSwimFish scene={scene} size={size} flipped={flipped}/>
+  </div>
+  <button onClick={()=>setSize(200)}>Resize preview</button><button onClick={()=>setFlipped(f=>!f)}>Flip preview</button>
+  <DecorSwimEditor imageUrl="${imageUrl}" value={scene} onChange={setScene}/>
+ </div>;
+}
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{location.search==="?decor"?<Decor/>:<World/>}</QueryClientProvider>);
 `;
 const server = await createServer({
   server:{host:"127.0.0.1",port:4197,strictPort:true},
@@ -182,8 +194,41 @@ try {
     assert.notEqual(animationReport["rare-one"].duration,animationReport["rare-two"].duration);
     const sizes=["school-one","rare-one","large","huge"].map(id=>animationReport[id].samples[0].a.width);
     assert.ok(sizes[0]<sizes[1]&&sizes[1]<sizes[2]&&sizes[2]<sizes[3],JSON.stringify(sizes));
+    await page.goto("http://127.0.0.1:4197/fixture?decor");
+    await page.getByRole("button",{name:"Create Swim Area",exact:true}).tap();
+    const decorSurface=page.getByTestId("decor-swim-surface");
+    await decorSurface.scrollIntoViewIfNeeded();
+    const surface=await decorSurface.boundingBox();
+    await drag({x:surface.x+surface.width*.2,y:surface.y+surface.height*.3},
+      {x:surface.x+surface.width*.8,y:surface.y+surface.height*.7});
+    await page.getByText("Swim area created. Choose a fish!").waitFor();
+    await page.getByRole("button",{name:"Select Golden Fish"}).tap();
+    await decorSurface.scrollIntoViewIfNeeded();
+    const nextSurface=await decorSurface.boundingBox();
+    await page.touchscreen.tap(nextSurface.x+nextSurface.width*.5,nextSurface.y+nextSurface.height*.5);
+    await page.getByText("Golden Fish added.",{exact:true}).waitFor();
+    const decorPreview=page.getByTestId("decor-preview");
+    const decorTrack=decorPreview.locator("[data-world-fish]");
+    await decorTrack.waitFor();
+    const before=await decorTrack.boundingBox();
+    await page.getByRole("button",{name:"Resize preview"}).tap();
+    const after=await decorTrack.boundingBox();
+    assert.ok(Math.abs(after.width/before.width-2)<.05);
+    await page.getByRole("button",{name:"Flip preview"}).tap();
+    assert.equal(await decorTrack.evaluate(el=>getComputedStyle(el.closest("[data-decor-swim-fish]")).transform),"matrix(-1, 0, 0, 1, 0, 0)");
+    assert.ok(await decorTrack.evaluate(el=>{
+      const area=el.parentElement.getBoundingClientRect(), animation=el.getAnimations()[0];
+      animation.pause();const duration=Number(animation.effect.getTiming().duration);
+      return [0,.25,.5,.75,.999].every(phase=>{
+        animation.currentTime=duration*phase;
+        const r=el.getBoundingClientRect();
+        return r.left>=area.left-.5&&r.right<=area.right+.5&&r.top>=area.top-.5&&r.bottom<=area.bottom+.5;
+      });
+    }),"flipped, resized decor fish remains inside its own area");
+    await page.getByRole("button",{name:"Undo Fish"}).tap();
+    assert.equal(await decorTrack.count(),0);
     assert.deepEqual(errors,[]);
-    console.log("PASS "+label+": actual touch draw, drag and tap fish, normalized save, room isolation, bounded swimming, reduced motion, offscreen culling, actual facing, rarity, bottom zones and intermittent schools");
+    console.log("PASS "+label+": actual touch draw, drag and tap fish, normalized save, room isolation, bounded swimming, reduced motion, offscreen culling, actual facing, rarity, bottom zones, intermittent schools and decor-local touch placement, flip, resize and undo");
     await context.close();
   }
 } finally {await browser.close();await server.close();}

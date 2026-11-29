@@ -1,3 +1,4 @@
+import { withDecorSwimScenes } from "../decorSwimAreas";
 import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene } from "./worldEnemyPlacements.routes";
 import { resolvePlayerWorldShop, readPlayerWorldShopStock } from "../worldSceneShop";
@@ -234,7 +235,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const ground = draft[0] ?? defaultWorldSceneDraft(worldId);
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
-        assets, placements: visiblePlacements, interiorItems, linkedPages, npcs: connectedNpcs,
+        assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: visiblePlacements, interiorItems, linkedPages, npcs: connectedNpcs,
         ...await loadWorldSwimScene(db, worldId, placements),
         miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)),
         ...await loadWorldEnemyScene(db, worldId),
