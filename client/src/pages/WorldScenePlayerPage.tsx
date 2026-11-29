@@ -317,7 +317,7 @@ export default function WorldScenePlayerPage({
   const sceneActions = useMemo(() => new Map(placements.flatMap(p => {
     const asset = assetsById.get(p.assetId ?? "");
     const action = p.worldId === worldId
-      ? resolveWorldSceneAction(worldId, p.kind, asset?.imageUrl ? asset : null, p.effectType) : null;
+      ? resolveWorldSceneAction(worldId, p.kind, asset?.imageUrl ? asset : null, p.effectType, p.legacyLocationId) : null;
     return action ? [[p.id, action] as const] : [];
   })), [worldId, placements, assetsById]);
   const hasHauntedSpin = [...sceneActions.values()].includes("beau-prize-wheel");
