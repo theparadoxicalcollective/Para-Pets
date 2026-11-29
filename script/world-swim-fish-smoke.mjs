@@ -48,7 +48,9 @@ function World(){
 }
 function Decor(){
  const [scene,setScene]=useState({swimAreas:[],swimFish:[]}),[size,setSize]=useState(100),[flipped,setFlipped]=useState(false);
- return <div style={{maxWidth:360,margin:"auto",padding:8,background:"#153523"}}>
+ // The actual decor forms live in scrollable panels inside the fixed,
+ // overflow-hidden app root. Mirror that rather than scrolling the root.
+ return <div data-testid="decor-fixture-scroll" style={{maxWidth:360,height:"100%",overflowY:"auto",overscrollBehavior:"contain",margin:"auto",padding:8,background:"#153523"}}>
   <div data-testid="decor-preview" style={{position:"relative",width:size,height:size,background:"#276172"}}>
    <DecorSwimFish scene={scene} size={size} flipped={flipped}/>
   </div>
@@ -202,11 +204,16 @@ try {
     await drag({x:surface.x+surface.width*.2,y:surface.y+surface.height*.3},
       {x:surface.x+surface.width*.8,y:surface.y+surface.height*.7});
     await page.getByText("Swim area created. Choose a fish!").waitFor();
+    // Wait for the touch click to commit the selected fish, then let the
+    // locator resolve the current scroll position and hit-test the surface.
+    // Raw viewport coordinates can go stale when the mobile panel scrolls
+    // or the selection feedback changes its height.
     await page.getByRole("button",{name:"Select Golden Fish"}).tap();
-    await decorSurface.scrollIntoViewIfNeeded();
-    const nextSurface=await decorSurface.boundingBox();
-    await page.touchscreen.tap(nextSurface.x+nextSurface.width*.5,nextSurface.y+nextSurface.height*.5);
+    await page.getByRole("button",{name:"Select Golden Fish",pressed:true}).waitFor();
+    await page.getByText("Tap a swim area to place the fish.",{exact:true}).waitFor();
+    await decorSurface.tap();
     await page.getByText("Golden Fish added.",{exact:true}).waitFor();
+    await page.getByText("1 fish in area",{exact:true}).waitFor();
     const decorPreview=page.getByTestId("decor-preview");
     const decorTrack=decorPreview.locator("[data-world-fish]");
     await decorTrack.waitFor();
