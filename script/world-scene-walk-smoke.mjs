@@ -459,11 +459,41 @@ try {
       const art=node.getBoundingClientRect();
       return {x:art.x+art.width*.5,y:art.y+art.height*.58};
     });
-    const waterBefore=await waterPoint();
+    const waterBefore=await waterPoint(), feetBeforeWaterPan=await position();
     const dx=Math.round(x-waterBefore.x),dy=Math.round(y-waterBefore.y);
-    if(Math.hypot(dx,dy)>=6)await pan(Math.round(width/2-dx/2),Math.round(height/2-dy/2),dx,dy);
-    const waterNow=await waterPoint();
-    assert.ok(Math.hypot(waterNow.x-x,waterNow.y-y)<7,"camera places water underneath the former joystick coordinate");
+    if(Math.hypot(dx,dy)>=6){
+      // This is a positioning gesture, not a latency benchmark. Keep the
+      // whole swipe on-screen and deliver several real pointer samples instead
+      // of one large move immediately followed by a release. For a small
+      // adjustment, first cross the 16px touch slop before reversing to the
+      // desired end point; otherwise the gesture is correctly ignored as jitter.
+      const sx=Math.round((width-dx)/2),sy=Math.round((height-dy)/2);
+      assert.ok(Math.min(sx,sx+dx)>0&&Math.max(sx,sx+dx)<width&&
+        Math.min(sy,sy+dy)>0&&Math.max(sy,sy+dy)<height,
+        "water alignment swipe fits the viewport: "+JSON.stringify({width,height,waterBefore,x,y,dx,dy}));
+      await touch("touchStart",[{x:sx,y:sy,id:1}]);
+      if(Math.hypot(dx,dy)<32){
+        await touch("touchMove",[{x:sx+40,y:sy,id:1}]);
+        await page.waitForTimeout(25);
+      }
+      for(let step=1;step<=6;step++){
+        await touch("touchMove",[{x:sx+Math.round(dx*step/6),y:sy+Math.round(dy*step/6),id:1}]);
+        await page.waitForTimeout(25);
+      }
+      await touch("touchEnd",[]);
+    }
+    // A big pan may exhaust overscan, requiring a queued React/raster commit.
+    // Wait for the real rendered coordinates, not an arbitrary 100ms delay.
+    // A lost or incorrect pan still fails; do not retry the gesture or tap a
+    // different location to work around a stale joystick.
+    await page.waitForFunction(({x,y})=>{
+      const art=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
+      return Math.hypot(art.x+art.width*.5-x,art.y+art.height*.58-y)<7;
+    },{x,y}).catch(async error=>{
+      throw new Error("camera failed to place water underneath the former joystick coordinate: "+
+        JSON.stringify({width,height,waterBefore,waterNow:await waterPoint(),x,y,dx,dy}),{cause:error});
+    });
+    sameFeet(await position(),feetBeforeWaterPan,"water alignment drag only pans the camera");
     await tapAt(x,y);
     const waterDialog=page.getByRole("dialog",{name:"Refill Water"});
     await waterDialog.waitFor({state:"visible"});
