@@ -3,24 +3,42 @@ import type { WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 /** Two completed, nearby, stationary taps are required. Drag, pinch, action
  * taps and lifecycle cancellation clear the pending first tap in the caller. */
 export type WorldInputPoint = { x: number; y: number };
-export type WorldEmptyTap = WorldInputPoint & { at: number; pointerType: string };
-export const WORLD_TAP_MAX_DURATION = 450;
+export type WorldEmptyTap = WorldInputPoint & { at: number; startedAt?: number; receivedAt?: number; pointerType: string };
+export const WORLD_TAP_MAX_DURATION = 550;
 export const WORLD_TAP_SLOP = 6;
-export const WORLD_DOUBLE_TAP_INTERVAL = 500;
-export const WORLD_DOUBLE_TAP_RADIUS = 44;
+export const WORLD_DOUBLE_TAP_INTERVAL = 650;
+export const WORLD_DOUBLE_TAP_RADIUS = 56;
 
 /** Touch jitter is larger than mouse movement, especially on a busy phone. */
 export function worldTapSlop(pointerType: string) {
-  return pointerType === "mouse" ? WORLD_TAP_SLOP : 12;
+  return pointerType === "mouse" ? WORLD_TAP_SLOP : 16;
 }
-export function worldShortTap(startedAt: number, endedAt: number) {
-  return endedAt >= startedAt && endedAt - startedAt <= WORLD_TAP_MAX_DURATION;
+export function worldShortTap(startedAt: number, endedAt: number, deliveredDuration?: number) {
+  const inputDuration = endedAt - startedAt;
+  // An ordered pointerdown/up can have a reversed native clock as well.
+  // Keep real long presses excluded; only use receipt time for clock skew.
+  const duration = inputDuration >= 0 ? inputDuration : deliveredDuration;
+  return duration !== undefined && duration >= 0 && duration <= WORLD_TAP_MAX_DURATION;
 }
 
 export function worldDoubleTap(previous: WorldEmptyTap | null, current: WorldEmptyTap) {
-  return !!previous && current.pointerType === previous.pointerType &&
-    current.at >= previous.at && current.at - previous.at <= WORLD_DOUBLE_TAP_INTERVAL &&
-    Math.hypot(current.x - previous.x, current.y - previous.y) <= WORLD_DOUBLE_TAP_RADIUS;
+  if (!previous || current.pointerType !== previous.pointerType ||
+      Math.hypot(current.x - previous.x, current.y - previous.y) > WORLD_DOUBLE_TAP_RADIUS) return false;
+  // Prefer the native input clock: a busy main thread may dispatch the second
+  // release late even though the player began the tap in time.
+  const secondStart = current.startedAt ?? current.at;
+  const inputGap = secondStart - previous.at;
+  if (current.at >= previous.at && inputGap >= -50 && inputGap <= WORLD_DOUBLE_TAP_INTERVAL) return true;
+  // Native mobile pointer timestamps can even run backwards on consecutive,
+  // already-completed gestures. The viewport has rejected all overlapping
+  // fingers, drags and pinches, so use monotonic delivery time ONLY for this
+  // inconsistent-clock case (never extend a normally timestamped late tap).
+  if ((inputGap < 0 || current.at < previous.at) && current.startedAt !== undefined &&
+      current.receivedAt !== undefined && previous.receivedAt !== undefined) {
+    const deliveryGap = current.receivedAt - previous.receivedAt;
+    return deliveryGap >= 0 && deliveryGap <= WORLD_DOUBLE_TAP_INTERVAL;
+  }
+  return false;
 }
 
 export function worldJoystickCenter(point: WorldInputPoint, viewport: { width: number; height: number }, inset: number): WorldInputPoint {

@@ -85,6 +85,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
   const facingLeftRef   = useRef(false);
   const keysRef         = useRef<Set<string>>(new Set());
   const enabledRef      = useRef(enabled);
+  enabledRef.current = enabled;
   const stepRef = useRef({ resolveStep, onPositionChange });
   stepRef.current = { resolveStep, onPositionChange };
   const motionRef = useRef({ renderMotion, onJoystickOffsetChange });
@@ -95,10 +96,17 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
   }, []);
 
   const stopMovement = useCallback(() => {
+    const wasActive = activePointerIdRef.current !== null;
     activePointerIdRef.current = null;
     dirRef.current = { dx: 0, dy: 0 };
-    setIsJoystickActive(false);
-    emitOffset({ x: 0, y: 0 });
+    if (wasActive) {
+      setIsJoystickActive(false);
+      emitOffset({ x: 0, y: 0 });
+    }
+    if (!motionRef.current.renderMotion && movingRef.current) {
+      movingRef.current = false;
+      setIsMoving(false);
+    }
   }, [emitOffset]);
 
   useEffect(() => {
@@ -145,9 +153,12 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
   useEffect(() => {
     if (!enabled) return;
     let lastTime: number | null = null;
+    let lastProgressAt = -Infinity;
     let frame: number;
     const tick = (t: number) => {
-      const dt = lastTime !== null ? Math.min((t - lastTime) / 1000, 0.05) : 0;
+      // The swept world solver safely covers a short dropped frame without
+      // discarding half the movement time. Legacy walk scenes keep their cap.
+      const dt = lastTime !== null ? Math.min((t - lastTime) / 1000, motionRef.current.renderMotion ? 0.05 : 0.1) : 0;
       lastTime = t;
 
       let dx = 0;
@@ -185,14 +196,17 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
         const clamped = clamp(stepRef.current.resolveStep?.(previous, attempted) ?? attempted, bounds);
         const changed = previous.x !== clamped.x || previous.y !== clamped.y;
         if (changed) {
+          lastProgressAt = t;
           posRef.current = clamped;
           if (motionRef.current.renderMotion) setPetPos(clamped);
           stepRef.current.onPositionChange?.(clamped);
         }
         // Legacy scenes keep their established movement animation semantics.
-        const walking = !stepRef.current.resolveStep || changed;
+        const walking = !stepRef.current.resolveStep || changed ||
+          (!motionRef.current.renderMotion && movingRef.current && t - lastProgressAt < 90);
         if (movingRef.current !== walking) { movingRef.current = walking; setIsMoving(walking); }
       } else {
+        lastProgressAt = -Infinity;
         if (movingRef.current) { movingRef.current = false; setIsMoving(false); }
       }
 

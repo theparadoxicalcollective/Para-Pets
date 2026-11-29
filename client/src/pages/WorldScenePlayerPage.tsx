@@ -16,7 +16,7 @@ import PetParkShopShelf from "@/components/PetParkShopShelf";
 import { gardenCropArtPhase, gardenCropProgress, gardenItemNeedsRefill, gardenPlotIsTilled, type GardenPlayerState } from "@shared/garden";
 import { HomeInteriorDarknessLayer } from "@/components/HomeInteriorEffect";
 import { parkDepthIndex } from "@/lib/petParkDepth";
-import { decorDrawDepth } from "@shared/decorSurface";
+import { decorAllowsWalking, decorDrawDepth } from "@shared/decorSurface";
 import { worldInteriorLights } from "@/lib/worldInteriorLighting";
 import type { ParkEffectType } from "@shared/petParkEffects";
 import { chooseNpcMessage, getNpcQuestAssociations, npcNamesMatch, parseNpcMetadata } from "@/lib/npcMetadata";
@@ -37,7 +37,7 @@ import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds
 import { resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
-import { playerWorldSceneQuery, playerWorldArtworkVisibility, playerWorldCullOrigin, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, playerWorldCameraNeedsCommit, PLAYER_WORLD_INITIAL_ZOOM, playerWorldRoomCamera, type PlayerScene } from "@/lib/playerWorldScene";
+import { playerWorldSceneQuery, playerWorldArtworkVisibility, playerWorldCullOrigin, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, playerWorldCameraNeedsCommit, playerWorldCameraPreview, playerWorldCameraPreviewCoversViewport, PLAYER_WORLD_ZOOM_SETTLE_MS, playerWorldStableActorDepth, PLAYER_WORLD_INITIAL_ZOOM, playerWorldRoomCamera, type PlayerScene } from "@/lib/playerWorldScene";
 import BeauPrizeWheelDialog from "@/components/world/BeauPrizeWheelDialog";
 import { useWorldSceneBeauWheel } from "@/components/world/useWorldSceneBeauWheel";
 
@@ -84,15 +84,22 @@ export default function WorldScenePlayerPage({
   const [zoom, setZoom] = useState(PLAYER_WORLD_INITIAL_ZOOM);
   const [pan, setPan] = useState<Point | null>(null);
   const points = useRef(new Map<number, Point>());
-  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk: boolean; startedAt: number; startPlacementId: string | null; emptyStart: boolean } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk: boolean; startedAt: number; receivedAt: number } | null>(null);
   const pinch = useRef<{ distance: number; zoom: number; center: Point; pan: Point; scale: number } | null>(null);
   const cameraFrame = useRef<number | null>(null);
+  const zoomSettleTimer = useRef<number | null>(null);
   const latestCamera = useRef<{ pan: Point; zoom: number }>({ pan: {x: 0, y: 0}, zoom: PLAYER_WORLD_INITIAL_ZOOM });
   const displayedCamera = useRef(latestCamera.current);
+  const requestedCamera = useRef<typeof latestCamera.current | null>(null);
   const gestureRect = useRef<DOMRect | null>(null);
   const moved = useRef(false);
   const touchTapPending = useRef(false);
   const [joystickCenter, setJoystickCenter] = useState<Point | null>(null);
+  const joystickCenterRef = useRef<Point | null>(null);
+  const setJoystick = useCallback((center: Point | null) => {
+    joystickCenterRef.current = center;
+    setJoystickCenter(center);
+  }, []);
   const pendingEmptyTap = useRef<WorldEmptyTap | null>(null);
   const clearGesture = useCallback(() => {
     points.current.clear();
@@ -106,10 +113,18 @@ export default function WorldScenePlayerPage({
     if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
     cameraFrame.current = null;
   }, []);
+  const cancelZoomSettle = useCallback(() => {
+    if (zoomSettleTimer.current !== null) window.clearTimeout(zoomSettleTimer.current);
+    zoomSettleTimer.current = null;
+  }, []);
   const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
   const visibleJoystick = joystickCenter ? worldJoystickCenter(joystickCenter, viewport, joystickInset) : null;
+  // Input reads the committed gesture state immediately, not a potentially
+  // delayed React render of the popup.
+  const liveJoystick = () => joystickCenterRef.current
+    ? worldJoystickCenter(joystickCenterRef.current, viewport, joystickInset) : null;
   const [selectedNpc, setSelectedNpc] = useState<{ name: string; message: string } | null>(null);
-  const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks } = useWorldArtworkMasks();
+  const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks, forTap: artworkMaskForTap } = useWorldArtworkMasks();
   const [inside, setInside] = useState<string | null>(null);
   const [selectedGardenPlotId, setSelectedGardenPlotId] = useState<string | null>(null);
   const [wateringGardenPlotId, setWateringGardenPlotId] = useState<string | null>(null);
@@ -128,10 +143,10 @@ export default function WorldScenePlayerPage({
     cameraNeedsReset.current = true;
     setZoom(PLAYER_WORLD_INITIAL_ZOOM); setPan(null); setInside(null);
     setSelectedGardenPlotId(null); setWateringGardenPlotId(null); setSelectedWaterSourceId(null);
-    cancelCameraFrame(); clearGesture(); notified.current = false;
-    setJoystickCenter(null);
-  }, [worldId, cancelCameraFrame, clearGesture]);
-  useEffect(() => cancelCameraFrame, [cancelCameraFrame]);
+    cancelCameraFrame(); cancelZoomSettle(); clearGesture(); notified.current = false;
+    setJoystick(null);
+  }, [worldId, cancelCameraFrame, cancelZoomSettle, clearGesture, setJoystick]);
+  useEffect(() => () => { cancelCameraFrame(); cancelZoomSettle(); }, [cancelCameraFrame, cancelZoomSettle]);
   useEffect(() => {
     const target = viewportRef.current;
     if (!target) return;
@@ -191,34 +206,50 @@ export default function WorldScenePlayerPage({
   const lastCameraLayout = useRef(cameraLayoutKey);
   const cameraNeedsReset = useRef(true);
   const renderedCamera = useRef({ pan: actualPan, zoom: safeZoom, geometry: camera, maskX: 0, maskY: 0 });
-  // Translate the three art surfaces together; keep the fixed night tint,
-  // HUD and joystick in viewport coordinates. The React camera anchor is
-  // only committed at a spatial threshold or a zoom/viewport change.
+  // Reproject every world-space surface together. Pinching/scrolling does
+  // not resize the React tree or request a new artwork variant each frame.
+  // Only an exhausted overscan window or settled gesture needs new rasters.
   function paintCamera(next: { pan: Point; zoom: number }) {
     const rendered = renderedCamera.current;
-    if (rendered.zoom !== next.zoom) return;
-    const dx = next.pan.x - rendered.pan.x, dy = next.pan.y - rendered.pan.y;
-    // A very fast swipe can exceed the overscan. Let the imminent React
-    // commit install the new raster/cull window instead of exposing a gap.
-    if (Math.max(Math.abs(dx), Math.abs(dy)) > PLAYER_WORLD_CAMERA_PADDING) return;
-    if (artworkRef.current) artworkRef.current.style.transform = `translate3d(${next.pan.x}px,${next.pan.y}px,0)`;
-    if (terrainMotionRef.current) terrainMotionRef.current.style.transform = `translate3d(${dx}px,${dy}px,0)`;
-    if (sceneMaskRef.current) sceneMaskRef.current.style.transform =
-      `translate3d(${next.pan.x + rendered.maskX}px,${next.pan.y + rendered.maskY}px,0)`;
+    if (!playerWorldCameraPreviewCoversViewport(rendered, next, viewport)) return;
+    const { ratio, dx, dy } = playerWorldCameraPreview(rendered, next);
+    const pad = PLAYER_WORLD_CAMERA_PADDING;
+    if (artworkRef.current) artworkRef.current.style.transform =
+      `translate3d(${next.pan.x}px,${next.pan.y}px,0) scale(${ratio})`;
+    if (terrainMotionRef.current) terrainMotionRef.current.style.transform =
+      `translate3d(${dx + pad * (1 - ratio)}px,${dy + pad * (1 - ratio)}px,0) scale(${ratio})`;
+    if (sceneMaskRef.current) {
+      sceneMaskRef.current.style.transformOrigin = "0 0";
+      sceneMaskRef.current.style.transform =
+        `translate3d(${next.pan.x + rendered.maskX * ratio}px,${next.pan.y + rendered.maskY * ratio}px,0) scale(${ratio})`;
+    }
     displayedCamera.current = next;
   }
-  function commitCamera(next: { pan: Point; zoom: number }) {
+  function commitCamera(next: { pan: Point; zoom: number }, settle = false) {
     paintCamera(next);
-    if (playerWorldCameraNeedsCommit(renderedCamera.current, next)) {
+    const previewZoom = !settle && (pinch.current !== null || zoomSettleTimer.current !== null);
+    // Compare against the outstanding request when React is still committing
+    // it. A final reversal must replace that request, even if we returned
+    // exactly to the previously rendered zoom.
+    const anchor = requestedCamera.current ?? renderedCamera.current;
+    if (playerWorldCameraNeedsCommit(anchor, next, viewport, previewZoom)) {
+      requestedCamera.current = next;
       setPan(next.pan); setZoom(next.zoom);
     }
+  }
+  function finishCameraGesture() {
+    cancelZoomSettle();
+    cancelCameraFrame();
+    commitCamera(latestCamera.current, true);
   }
   function paintActor(position: Point) {
     const node = actorRef.current;
     if (!node) return;
     const geometry = renderedCamera.current.geometry;
     node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, -94%)`;
-    const depth = String(parkDepthIndex({ yPct: position.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0 }));
+    const depth = String(playerWorldStableActorDepth(parkDepthIndex({
+      yPct: position.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
+    }), sceneDepths));
     if (node.style.zIndex !== depth) node.style.zIndex = depth;
   }
   function paintThumb(offset: Point) {
@@ -280,6 +311,11 @@ export default function WorldScenePlayerPage({
   const worldSize = useMemo(() => ({ width: camera.worldWidth, height: camera.worldHeight }),
     [camera.worldWidth, camera.worldHeight]);
   const bounds = useMemo(() => worldWalkBounds(worldSize), [worldSize]);
+  const sceneDepths = useMemo(() => [...new Set(renderPlacements.flatMap(p => {
+    if (p.kind === "effect" || p.kind === "terrain" || p.decorSurface === "ground") return [];
+    return [parkDepthIndex({ kind: p.kind === "building" ? "building" : "item",
+      yPct: p.yPct, worldHeight: worldSize.height, size: p.size, contact: .9 })];
+  }))].sort((a, b) => a - b), [renderPlacements, worldSize.height]);
   const placementsById = useMemo(() => new Map(placements.map(p => [p.id, p])), [placements]);
   const terrainHit = useMemo(() => worldTerrainHitIndex(placements, worldSize), [placements, worldSize]);
   const blocked = useMemo(() => worldWalkCollision(placements, worldSize, p => {
@@ -290,7 +326,7 @@ export default function WorldScenePlayerPage({
     !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction &&
     !beauWheel.state && !beauWheel.isOpening);
   const walk = usePetWalkController({
-    bounds, spawn: WORLD_WALK_SPAWN, speed: 1, enabled: walkEnabled && joystickCenter !== null, keyboardEnabled: false,
+    bounds, spawn: WORLD_WALK_SPAWN, speed: 1, enabled: walkEnabled, keyboardEnabled: false,
     renderMotion: false, onJoystickOffsetChange: paintThumb,
     resolveStep: (from, attempted) => worldWalkStep(from, attempted, worldSize, blocked),
     onPositionChange: position => {
@@ -306,6 +342,11 @@ export default function WorldScenePlayerPage({
       commitCamera(latestCamera.current);
     },
   });
+  // Closing or changing worlds cannot leave a captured walking pointer
+  // active while the popup is hidden.
+  useEffect(() => {
+    if (joystickCenter === null) walk.stopMovement();
+  }, [joystickCenter, worldId, walk.stopMovement]);
   const focusedJanson = useRef(false);
   const resetWalk = useRef(walk.resetPosition);
   resetWalk.current = walk.resetPosition;
@@ -353,13 +394,14 @@ export default function WorldScenePlayerPage({
     placements, npcsById, viewport, groundLevel, cancelCameraFrame]);
   useEffect(() => {
     if (!walkEnabled) {
-      setJoystickCenter(null);
+      setJoystick(null);
       clearGesture();
     }
-  }, [walkEnabled, clearGesture]);
+  }, [walkEnabled, clearGesture, setJoystick]);
   useEffect(() => {
     const clear = () => {
       walk.stopMovement();
+      if (pinch.current || zoomSettleTimer.current !== null) finishCameraGesture();
       clearGesture();
     };
     // Resize/rotation invalidates the old viewport-relative pointer origin.
@@ -391,8 +433,11 @@ export default function WorldScenePlayerPage({
   // Position the shared garden arc in viewport pixels, not scene coordinates.
   const gardenAnchor = chosenPlot ? (() => {
     const placement = plotPlacements.get(chosenPlot.plotItemId)!;
-    const plotX = displayedCamera.current.pan.x + placement.xPct * camera.sceneWidth;
-    const plotY = displayedCamera.current.pan.y + placement.yPct * camera.sceneHeight;
+    const live = displayedCamera.current;
+    const rendered = renderedCamera.current;
+    const ratio = live.zoom / rendered.zoom;
+    const plotX = live.pan.x + placement.xPct * rendered.geometry.sceneWidth * ratio;
+    const plotY = live.pan.y + placement.yPct * rendered.geometry.sceneHeight * ratio;
     const side: "right" | "left" = plotX + 158 <= viewport.width ? "right" : "left";
     return { plotX, plotY, side,
       x: Math.max(6, Math.min(Math.max(6, viewport.width - 131), side === "right" ? plotX + 42 : plotX - 167)),
@@ -423,9 +468,14 @@ export default function WorldScenePlayerPage({
       maskX: Math.max(0, sceneWindow.x), maskY: Math.max(0, sceneWindow.y) };
     if (changed || cameraNeedsReset.current) {
       cameraNeedsReset.current = false;
+      requestedCamera.current = null;
       latestCamera.current = { pan: actualPan, zoom: safeZoom };
       cancelCameraFrame();
+      cancelZoomSettle();
     }
+    if (requestedCamera.current?.zoom === safeZoom &&
+        requestedCamera.current.pan.x === actualPan.x && requestedCamera.current.pan.y === actualPan.y)
+      requestedCamera.current = null;
     displayedCamera.current = { pan: actualPan, zoom: safeZoom };
     paintCamera(latestCamera.current);
     paintActor(actorPosition.current);
@@ -465,15 +515,15 @@ export default function WorldScenePlayerPage({
     const rect = gestureRect.current ?? event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
-  function registerEmptyTap(event: ReactPointerEvent<HTMLDivElement>, point: Point) {
+  function registerEmptyTap(event: ReactPointerEvent<HTMLDivElement>, point: Point, startedAt: number) {
     if (!walkEnabled) return;
     // Use browser input timestamps, not the time React gets to process
     // the event after a potentially expensive scenery/camera render.
-    const tap = { ...point, at: event.timeStamp, pointerType: event.pointerType };
+    const tap = { ...point, at: event.timeStamp, startedAt, receivedAt: performance.now(), pointerType: event.pointerType };
     if (worldDoubleTap(pendingEmptyTap.current, tap)) {
       pendingEmptyTap.current = null;
       walk.stopMovement();
-      setJoystickCenter(current => current ? null : worldJoystickCenter(point, viewport, joystickInset));
+      setJoystick(joystickCenterRef.current ? null : worldJoystickCenter(point, viewport, joystickInset));
     } else pendingEmptyTap.current = tap;
   }
   function beginJoystick(event: ReactPointerEvent<HTMLDivElement>, center: Point) {
@@ -481,16 +531,16 @@ export default function WorldScenePlayerPage({
     if (!walk.onJoystickPointerDown(event, { x: rect.left + center.x, y: rect.top + center.y }, false)) return;
     // Commit the last queued exploration frame before walking owns camera
     // follow. A delayed drag/pinch RAF must never overwrite a walking frame.
-    if (cameraFrame.current !== null) {
-      cancelCameraFrame();
-      commitCamera(latestCamera.current);
-    }
+    if (cameraFrame.current !== null || latestCamera.current.zoom !== renderedCamera.current.zoom) finishCameraGesture();
   }
   function onDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (zoomSettleTimer.current !== null) finishCameraGesture();
     // A new primary touch recovers from a missed release/system gesture.
     if (event.isPrimary && points.current.size) {
-      walk.stopMovement(); clearGesture();
+      walk.stopMovement();
+      if (pinch.current) finishCameraGesture();
+      clearGesture();
     }
     if (points.current.size >= 2) return;
     if (!points.current.size) {
@@ -504,18 +554,19 @@ export default function WorldScenePlayerPage({
       const point = active[0];
       // Decide the gesture owner ONCE at pointerdown. The joystick is a
       // small, explicitly enabled control; every other drag pans the room.
-      const joystick = walkEnabled && worldJoystickHit(point, visibleJoystick, FLOATING_WALK_JOYSTICK_SIZE / 2);
-      const hit = joystick ? null : sceneHitAt(event.clientX, event.clientY, event.currentTarget);
-      const emptyStart = joystick || hit?.empty === true;
-      if (!emptyStart) pendingEmptyTap.current = null;
+      const center = liveJoystick();
+      const joystick = walkEnabled && worldJoystickHit(point, center, FLOATING_WALK_JOYSTICK_SIZE / 2);
+      // Do not force a layout/alpha hit test at pointerdown: a drag should
+      // begin instantly even over a dense scene. Only completed taps resolve
+      // the artwork at the beginning and end of their stationary gesture.
       drag.current = { id: event.pointerId, x: point.x, y: point.y, pan: current.pan, walk: joystick,
-        startedAt: event.timeStamp, startPlacementId: hit?.placement?.id ?? null, emptyStart };
+        startedAt: event.timeStamp, receivedAt: performance.now() };
       pinch.current = null;
       // Capture immediately for touch (and joystick mouse) so culling or
       // nested artwork cannot steal a gesture. Mouse clicks retain native
       // focus; all actual pointer taps are resolved at release.
       if (event.pointerType !== "mouse" || joystick) safeSetPointerCapture(event.currentTarget, event.pointerId);
-      if (joystick && visibleJoystick) beginJoystick(event, visibleJoystick);
+      if (joystick && center) beginJoystick(event, center);
       else walk.stopMovement();
     } else if (active.length === 2) {
       walk.stopMovement();
@@ -556,7 +607,7 @@ export default function WorldScenePlayerPage({
     } else if (active.length === 1 && drag.current?.id === event.pointerId) {
       const dx = active[0].x - drag.current.x, dy = active[0].y - drag.current.y;
       if (drag.current.walk) {
-        if (Math.hypot(dx, dy) < 4 && !moved.current) return;
+        if (Math.hypot(dx, dy) < worldTapSlop(event.pointerType) && !moved.current) return;
         moved.current = true; pendingEmptyTap.current = null;
         if (walkEnabled) walk.onJoystickPointerMove(event);
         event.preventDefault();
@@ -592,14 +643,16 @@ export default function WorldScenePlayerPage({
     if (event.type !== "pointerup" || !tap) {
       moved.current = true; pendingEmptyTap.current = null;
     }
+    const wasPinching = pinch.current !== null;
     pinch.current = null;
+    if (wasPinching) finishCameraGesture();
     drag.current = null;
     if (points.current.size === 1) {
       // A remaining pinch finger can pan, but must lift and intentionally
       // touch the joystick again before it may move the character.
       const [id, position] = [...points.current][0];
       drag.current = { id, x: position.x, y: position.y, pan: latestCamera.current.pan,
-        walk: false, startedAt: event.timeStamp, startPlacementId: null, emptyStart: false };
+        walk: false, startedAt: event.timeStamp, receivedAt: performance.now() };
     } else gestureRect.current = null;
     if (event.type === "pointerup") {
       // Resolve a genuine touch/mouse tap at the actual release point.
@@ -608,27 +661,33 @@ export default function WorldScenePlayerPage({
       touchTapPending.current = true;
       if (tap && origin) {
         event.preventDefault();
-        const hit = origin.walk ? null : sceneHitAt(event.clientX, event.clientY, event.currentTarget);
-        const shortTap = worldShortTap(origin.startedAt, event.timeStamp);
+        const shortTap = worldShortTap(origin.startedAt, event.timeStamp, performance.now() - origin.receivedAt);
         if (origin.walk) {
-          // Two still taps on the already-visible base can also hide it;
-          // the player's fingers cannot accidentally activate underlying art.
-          if (shortTap && worldJoystickHit(release, visibleJoystick, FLOATING_WALK_JOYSTICK_SIZE / 2)) registerEmptyTap(event, release);
+          // Taps on the enabled base have the SAME touch tolerance as taps
+          // on the scene, so normal finger jitter cannot defeat hide/show.
+          if (shortTap) registerEmptyTap(event, release, origin.startedAt);
           else pendingEmptyTap.current = null;
-        } else if (hit?.placement && hit.placement.id === origin.startPlacementId) {
-          pendingEmptyTap.current = null;
-          activate(hit.placement);
-        } else if (hit?.empty && origin.emptyStart && shortTap) registerEmptyTap(event, release);
-        else pendingEmptyTap.current = null;
+        } else {
+          const hit = sceneHitAt(event.clientX, event.clientY, event.currentTarget);
+          const rect = event.currentTarget.getBoundingClientRect();
+          const startHit = Math.hypot(release.x - origin.x, release.y - origin.y) < 1
+            ? hit : sceneHitAt(rect.left + origin.x, rect.top + origin.y, event.currentTarget);
+          if (hit.placement && hit.placement.id === startHit.placement?.id) {
+            pendingEmptyTap.current = null;
+            activate(hit.placement);
+          } else if (hit.empty && startHit.empty && shortTap) registerEmptyTap(event, release, origin.startedAt);
+          else pendingEmptyTap.current = null;
+        }
       }
     }
   }
   function worldPointAt(clientX: number, clientY: number, target: HTMLDivElement) {
     const rect = gestureRect.current ?? target.getBoundingClientRect();
     const live = displayedCamera.current;
-    const geometry = renderedCamera.current.geometry;
-    return { x: (clientX - rect.left - live.pan.x) / geometry.sceneWidth,
-      y: (clientY - rect.top - live.pan.y) / geometry.sceneHeight };
+    const rendered = renderedCamera.current;
+    const ratio = live.zoom / rendered.zoom;
+    return { x: (clientX - rect.left - live.pan.x) / (rendered.geometry.sceneWidth * ratio),
+      y: (clientY - rect.top - live.pan.y) / (rendered.geometry.sceneHeight * ratio) };
   }
   function sceneHitAt(clientX: number, clientY: number, target: HTMLDivElement): {
     placement?: WorldScenePlacement; empty: boolean;
@@ -654,8 +713,11 @@ export default function WorldScenePlayerPage({
         const placement = placementsById.get(button.dataset.playerWorldPlacement ?? "");
         if (button.disabled || !placement) continue;
         if (placement.kind === "terrain") continue; // exact diamond below
-        const url = assetsById.get(placement.assetId ?? "")?.imageUrl;
-        const mask = url ? artworkMasks.current.get(url) : undefined;
+        const url = assetsById.get(placement.assetId ?? "")?.imageUrl ?? npcsById.get(placement.npcId ?? "")?.imageUrl;
+        const image = button.querySelector("img");
+        // Invisible/unloaded art is not an interactive rectangle.
+        if (url && (!image?.complete || !image.naturalWidth)) continue;
+        const mask = url && image ? artworkMasks.current.get(url) ?? artworkMaskForTap(url, image) : undefined;
         const uv = worldPlacementLocal(placement, point, worldSize);
         if (mask && !mask.opaque(uv.x, uv.y)) continue;
         return { placement, empty: false };
@@ -729,7 +791,8 @@ export default function WorldScenePlayerPage({
       // Keep the original wider effect boundary so they don't pop out at
       // the edges of the viewport, while deferring distant raster art.
       const effectsNearby = (p.kind === "effect" || p.decorEffects.length > 0) &&
-        x >= -size && x <= cullViewport.width + size && y >= -size && y <= cullViewport.height + size;
+        x >= -size - PLAYER_WORLD_CAMERA_PADDING && x <= cullViewport.width + size + PLAYER_WORLD_CAMERA_PADDING &&
+        y >= -size - PLAYER_WORLD_CAMERA_PADDING && y <= cullViewport.height + size + PLAYER_WORLD_CAMERA_PADDING;
       if (!nearby && !effectsNearby && p.kind !== "npc" && !p.legacyLocationId) return null;
       const asset = p.assetId ? assetsById.get(p.assetId) : null;
       const npc = p.npcId ? npcsById.get(p.npcId) : null;
@@ -740,6 +803,8 @@ export default function WorldScenePlayerPage({
       const savedPlot = isGardenPlot ? savedPlots.get(p.id) : undefined;
       const isWaterSource = p.kind === "decor" && p.isWaterSource;
       const isInteractive = p.kind === "building" || p.kind === "npc" || !!action || isGardenPlot || isWaterSource;
+      const needsMask = isInteractive || p.kind === "building" ||
+        (p.kind === "decor" && (!decorAllowsWalking(p) || p.decorSurface === "ground"));
       const legacyId = p.kind === "npc" ? npc?.legacyLocationId : p.legacyLocationId;
       // Portal mounts are the stable original location IDs used by Ginny,
       // Lonelle, Janson and their guide arrows. Keep only one mount per ID.
@@ -776,11 +841,11 @@ export default function WorldScenePlayerPage({
           {nearby && miniPet && <MiniPetArtwork pet={miniPet} scene placementId={p.id} idleAnimation={p.idleAnimation} animated={visible} />}
           {nearby && art && <WorldSceneArtwork imageUrl={art} cssSize={size} alt=""
             loading="eager" fetchPriority={visible ? "auto" : "low"}
-            data-world-collision-art={p.kind === "building" || p.kind === "decor" ? p.assetId ?? undefined : undefined}
+            data-world-collision-art={needsMask ? p.id : undefined}
             onLoad={event => {
-              if ((p.kind !== "building" && p.kind !== "decor") || (!avatar && !isInteractive)) return;
+              if (!needsMask || (!avatar && !isInteractive)) return;
               // Keep masks for placed artwork across camera culling. Evicting
-              // an in-use mask would suddenly restore a solid loading square.
+              // an in-use mask would suddenly remove a real collision footprint.
               // Never retain decoded images or read canvas in a frame.
               queueArtworkMask(art, event.currentTarget);
             }}
@@ -811,19 +876,20 @@ export default function WorldScenePlayerPage({
     // Drop masks only when the artwork is no longer used by any placement in
     // this world. Camera culling/zoom must never change known collision.
     const activeArt = new Set(placements.flatMap(p => {
-      const url = assetsById.get(p.assetId ?? "")?.imageUrl;
+      const url = assetsById.get(p.assetId ?? "")?.imageUrl ?? npcsById.get(p.npcId ?? "")?.imageUrl;
       return url ? [url] : [];
     }));
     pruneArtworkMasks(activeArt);
     if (!viewportRef.current) return;
     // Images may have loaded before the account's wardrobe query returned.
     for (const image of viewportRef.current.querySelectorAll<HTMLImageElement>("img[data-world-collision-art]")) {
-      const url = assetsById.get(image.dataset.worldCollisionArt ?? "")?.imageUrl;
+      const placement = placementsById.get(image.dataset.worldCollisionArt ?? "");
+      const url = assetsById.get(placement?.assetId ?? "")?.imageUrl ?? npcsById.get(placement?.npcId ?? "")?.imageUrl;
       if (url && image.complete && image.naturalWidth && !artworkMasks.current.has(url)) {
         queueArtworkMask(url, image);
       }
     }
-  }, [avatar, assetsById, placements, pruneArtworkMasks, queueArtworkMask]);
+  }, [avatar, assetsById, npcsById, placements, placementsById, pruneArtworkMasks, queueArtworkMask]);
 
   const cropArtwork = useMemo(() => (garden.data?.plots ?? []).map(plot => {
     const phase = gardenCropArtPhase(plot);
@@ -879,10 +945,12 @@ export default function WorldScenePlayerPage({
         const rect = event.currentTarget.getBoundingClientRect();
         changeZoom(latestCamera.current.zoom + (event.deltaY < 0 ? PLAYER_WORLD_ZOOM_STEP : -PLAYER_WORLD_ZOOM_STEP),
           { x: event.clientX - rect.left, y: event.clientY - rect.top });
+        cancelZoomSettle();
+        zoomSettleTimer.current = window.setTimeout(finishCameraGesture, PLAYER_WORLD_ZOOM_SETTLE_MS);
       }}>
       {sceneContent && viewportReady && !activeBuilding && <>
         <div ref={terrainMotionRef} className="absolute pointer-events-none" style={{
-          left: -PLAYER_WORLD_CAMERA_PADDING, top: -PLAYER_WORLD_CAMERA_PADDING,
+          left: -PLAYER_WORLD_CAMERA_PADDING, top: -PLAYER_WORLD_CAMERA_PADDING, transformOrigin: "0 0",
           width: viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING, height: viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING }}>
         <PetParkTerrain cacheRasterTiles
           groundTheme={worldGroundRenderTheme(groundTheme)}
@@ -894,17 +962,18 @@ export default function WorldScenePlayerPage({
           dirtPatches={terrain.dirt} stonePatches={terrain.stone} waterPatches={terrain.water} />
         </div>
         <div ref={artworkRef} data-testid="player-new-world-art" className="pointer-events-none absolute left-0 top-0 z-0"
-          style={{ width: camera.sceneWidth, height: camera.sceneHeight, transform: `translate3d(${actualPan.x}px,${actualPan.y}px,0)` }}>
+          style={{ width: camera.sceneWidth, height: camera.sceneHeight, transformOrigin: "0 0", transform: `translate3d(${actualPan.x}px,${actualPan.y}px,0)` }}>
         <WorldSwimFish areas={sceneContent?.swimAreas} fish={sceneContent?.swimFish} buildingId={null} groundLevel={groundLevel}
-          width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale} panX={actualPan.x} panY={actualPan.y}
-          viewportWidth={viewport.width} viewportHeight={viewport.height} />
+          width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
+          panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
+          viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
         {placementArtwork}
         {avatar?.base && <div ref={actorRef} data-testid="player-world-avatar" className="world-scene-player-avatar absolute pointer-events-none"
           style={{ left: 0, top: 0,
             width: WORLD_AVATAR_SIZE * camera.scale, height: WORLD_AVATAR_SIZE * camera.scale,
-            transform: `translate3d(${actorPosition.current.x * camera.sceneWidth}px,${actorPosition.current.y * camera.sceneHeight}px,0) translate(-50%, -94%)`, zIndex: parkDepthIndex({
+            transform: `translate3d(${actorPosition.current.x * camera.sceneWidth}px,${actorPosition.current.y * camera.sceneHeight}px,0) translate(-50%, -94%)`, zIndex: playerWorldStableActorDepth(parkDepthIndex({
               yPct: actorPosition.current.y, worldHeight: camera.worldHeight, kind: "pet", size: 0,
-            }) }}>
+            }), sceneDepths) }}>
           <div className="relative w-full h-full" style={{ transform: `scaleX(${walk.facingLeft ? -1 : 1})` }}>
             <WalkingCharacter parts={avatar.base.parts} clothingLayers={equippedLayers}
               skinTone={avatar.skinTone} topTucked={avatar.topTucked}

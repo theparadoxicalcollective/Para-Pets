@@ -36,7 +36,7 @@ export function playerWorldArtworkVisibility(
 ) {
   const intersects = (margin: number) => x + width / 2 >= -margin && x - width / 2 <= viewport.width + margin &&
     y + height / 2 >= -margin && y - height / 2 <= viewport.height + margin;
-  return { visible: intersects(0), nearby: intersects(120) };
+  return { visible: intersects(0), nearby: intersects(PLAYER_WORLD_CAMERA_PADDING) };
 }
 
 
@@ -70,12 +70,48 @@ export function playerWorldRoomCamera(
 
 /** Keep continuous camera movement compositor-only between spatial commits.
  * Extra pixels cover both normal movement and a delayed React commit. */
-export const PLAYER_WORLD_CAMERA_COMMIT_DISTANCE = 32;
-export const PLAYER_WORLD_CAMERA_PADDING = 64;
-export function playerWorldCameraNeedsCommit(
-  rendered: { pan: { x: number; y: number }; zoom: number },
-  next: { pan: { x: number; y: number }; zoom: number },
-) {
+export const PLAYER_WORLD_CAMERA_COMMIT_DISTANCE = 64;
+export const PLAYER_WORLD_CAMERA_PADDING = 128;
+export const PLAYER_WORLD_ZOOM_SETTLE_MS = 150;
+type ScenePoint = { x: number; y: number };
+type SceneCamera = { pan: ScenePoint; zoom: number };
+type SceneViewport = { width: number; height: number };
+
+/** Reproject a rendered screen coordinate onto the live camera. The same
+ * uniform affine transform aligns terrain, artwork, actors and lamp masks;
+ * the viewport HUD and joystick must stay outside this transform. */
+export function playerWorldCameraPreview(rendered: SceneCamera, next: SceneCamera) {
+  const ratio = next.zoom / rendered.zoom;
+  return { ratio, dx: next.pan.x - rendered.pan.x * ratio, dy: next.pan.y - rendered.pan.y * ratio };
+}
+
+/** An overscanned anchor can preview zooming in cheaply. Zooming out or a
+ * combined pinch/pan may expose scenery outside its cache; in that case
+ * refresh the anchor rather than displaying blank terrain/missing objects. */
+export function playerWorldCameraPreviewCoversViewport(rendered: SceneCamera, next: SceneCamera, viewport: SceneViewport) {
+  const { ratio, dx, dy } = playerWorldCameraPreview(rendered, next);
+  const pad = PLAYER_WORLD_CAMERA_PADDING;
+  return dx - pad * ratio <= 0 && dy - pad * ratio <= 0 &&
+    dx + (viewport.width + pad) * ratio >= viewport.width &&
+    dy + (viewport.height + pad) * ratio >= viewport.height;
+}
+
+export function playerWorldCameraNeedsCommit(rendered: SceneCamera, next: SceneCamera, viewport?: SceneViewport, previewZoom = false) {
+  if (rendered.zoom !== next.zoom && previewZoom && viewport)
+    return !playerWorldCameraPreviewCoversViewport(rendered, next, viewport);
   return rendered.zoom !== next.zoom ||
     Math.max(Math.abs(rendered.pan.x - next.pan.x), Math.abs(rendered.pan.y - next.pan.y)) >= PLAYER_WORLD_CAMERA_COMMIT_DISTANCE;
+}
+
+/** The actor only needs a new stacking value when it crosses a real scenery
+ * depth. This avoids resorting hundreds of scene layers on every footstep. */
+export function playerWorldStableActorDepth(depth: number, sortedDepths: readonly number[]) {
+  let lo = 0, hi = sortedDepths.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sortedDepths[mid] <= depth) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo === 0) return sortedDepths.length ? sortedDepths[0] - 1 : 5_000_000;
+  return Math.min(sortedDepths[lo - 1] + 1, (sortedDepths[lo] ?? Infinity) - 1);
 }
