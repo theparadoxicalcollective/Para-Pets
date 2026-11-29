@@ -64,6 +64,9 @@ const shopMerchandise = {
 const interior = "data:image/svg+xml;base64," + Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#62513b"/></svg>',
 ).toString("base64");
+const nightArt = "data:image/svg+xml;base64," + Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#142b17"/></svg>',
+).toString("base64");
 const ids = {
   decor: "10000000-0000-4000-8000-000000000001",
   building: "10000000-0000-4000-8000-000000000002",
@@ -73,6 +76,7 @@ const ids = {
   colored: "10000000-0000-4000-8000-000000000006",
   interiorLamp: "10000000-0000-4000-8000-000000000007",
   interiorColor: "10000000-0000-4000-8000-000000000008",
+  interiorFire: "10000000-0000-4000-8000-000000000009",
 };
 function makeScene(worldId) {
   if (worldId === "swamp") return {
@@ -86,7 +90,7 @@ function makeScene(worldId) {
     { id: ids.decor, worldId, kind: "decor", name: "Haunted Cedar", imageUrl: art,
       tapImageUrl: art, interiorImageUrl: null },
     { id: ids.building, worldId, kind: "building", name: "Haunted Cabin", imageUrl: art,
-      tapImageUrl: null, interiorImageUrl: interior, nightInteriorImageUrl: interior },
+      tapImageUrl: null, interiorImageUrl: interior, nightInteriorImageUrl: nightArt },
   ];
   const common = {
     worldId, assetId: null, npcId: null, terrainKey: null, effectType: null, effectColor: null,
@@ -117,11 +121,15 @@ function makeScene(worldId) {
     }, {
       id: ids.interiorLamp, worldId, buildingId: ids.building,
       kind: "effect", assetId: null, effectType: "lamp_light",
-      xPct: .72, yPct: .23, size: 40, flipped: false,
+      xPct: .5, yPct: .23, size: 32, flipped: false,
     }, {
       id: ids.interiorColor, worldId, buildingId: ids.building,
       kind: "effect", assetId: null, effectType: "colored_light",
       xPct: .34, yPct: .44, size: 34, flipped: false,
+    }, {
+      id: ids.interiorFire, worldId, buildingId: ids.building,
+      kind: "effect", assetId: null, effectType: "fire",
+      xPct: .5, yPct: .69, size: 32, flipped: false,
     }],
   };
 }
@@ -273,6 +281,11 @@ try {
         record.scene.placements.push(created);
         if (created.kind === "mini_pet") record.scene.miniPets = [savedMiniPet];
         return route.fulfill({ status: 201, json: created });
+      }
+      if (req.method() === "PUT" && tail === "entry-point") {
+        const {xPct,yPct} = req.postDataJSON();
+        record.draft.entryPoint = {xPct,yPct};
+        return route.fulfill({json:{entryPoint:record.draft.entryPoint}});
       }
       if (req.method() === "PUT" && tail === "draft") {
         record.draft = { ...record.draft, ...req.postDataJSON(), updatedAt: new Date().toISOString() };
@@ -1118,8 +1131,8 @@ try {
     const interiorMask = room.getByTestId("home-interior-darkness-layer");
     assert.equal(await interiorMask.evaluate(element => element.tagName.toLowerCase()), "svg",
       name + ": interior uses a consistent SVG darkness mask with an active light");
-    assert.equal(await interiorMask.locator("mask circle").count(),2,
-      name+": both interior Lamp Light and Colored Light cut out illumination in one room mask");
+    assert.equal(await interiorMask.locator("mask circle").count(),3,
+      name+": both lamps and campfire cut out illumination in one room mask");
     assert.equal(await page.getByTestId("world-editor-interior-night-darkness-slider").count(), 0,
       name + ": old nighttime darkness slider is absent");
     const nightInterior = page.getByTestId("world-editor-night-interior-image");
@@ -1130,9 +1143,27 @@ try {
     assert.equal(await interiorMask.locator('rect[fill="black"]').evaluate(element =>
       Number(element.style.fillOpacity)), .35,
       name + ": night preview keeps one 35% darkness setting");
+    const litNight = room.getByTestId("world-interior-night-light");
+    await litNight.waitFor({state:"visible"});
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-interior-night-light"]')?.naturalWidth > 0);
+    // Test actual pixels with effect sprites hidden, not the visible orb/flame.
+    await page.getByRole("button",{name:"Hide room tools"}).click();
+    const hideEffects=await page.addStyleTag({content:'[data-testid^="world-interior-item-"] [data-testid^="home-outdoor-effect-"] { visibility:hidden !important; }'});
+    const roomBounds=await room.boundingBox();
+    const samples=await sharp(await page.screenshot()).removeAlpha().raw().toBuffer({resolveWithObject:true});
+    for (const [label,y] of [["lamp",.23],["campfire",.69]]) {
+      const x=Math.round(roomBounds.x+roomBounds.width*.5), py=Math.round(roomBounds.y+roomBounds.height*y);
+      assert.ok(x>=0&&x<samples.info.width&&py>=0&&py<samples.info.height, name+": lit sample visible");
+      const rgb=[...samples.data.subarray((py*samples.info.width+x)*3,(py*samples.info.width+x)*3+3)];
+      assert.ok(rgb.every((channel,i)=>Math.abs(channel-[36,77,41][i])<=3),
+        name+": "+label+" preview illuminates the actual dimmed night artwork: "+rgb);
+    }
+    await hideEffects.evaluate(el=>el.remove());
+    await page.getByRole("button",{name:"Show room tools"}).click();
     await page.getByRole("button", { name: "Preview day world interior lighting" }).click();
     assert.equal(await nightInterior.evaluate(element => element.style.display), "none",
       name + ": day preview restores daytime artwork");
+    assert.equal(await litNight.count(),0,name+": nighttime enhancement doesn't leak into the day preview");
     const savedDarkness = page.waitForResponse(response =>
       response.url().endsWith("/placements/" + ids.building) &&
       response.request().method() === "PATCH");
@@ -1368,10 +1399,35 @@ try {
       name + ": editing a scene requires no publishing");
     await page.getByRole("button", { name: "Done",exact:true }).click();
 
+    // A single world-specific admin entry marker can be repositioned with a
+    // native touch drag, and ordinary scenery gestures remain independent.
+    const entryMarker = page.getByTestId("world-entry-point-marker");
+    const entryToggle = page.getByTestId("world-entry-point-toggle");
+    assert.equal(await entryMarker.count(),1);
+    assert.equal(await entryMarker.evaluate(el=>getComputedStyle(el).pointerEvents),"none");
+    await entryToggle.click();
+    const entryBox = await entryMarker.boundingBox();
+    const entryX=entryBox.x+entryBox.width/2,entryY=entryBox.y+entryBox.height/2;
+    const entryTouch=await context.newCDPSession(page);
+    const entrySave=page.waitForResponse(r=>r.url().endsWith("/entry-point")&&r.request().method()==="PUT");
+    await entryTouch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:entryX,y:entryY,id:1}]});
+    for(const d of [10,25,40]) await entryTouch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:entryX+d,y:entryY-20,id:1}]});
+    await entryTouch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await entrySave;
+    const savedEntry=worlds.haunted_woods.draft.entryPoint;
+    assert.ok(savedEntry.xPct>.5&&savedEntry.yPct<.5,"touch drag saves normalized world entry");
+    await page.waitForFunction(point=>Number(document.querySelector('[data-testid="world-entry-point-marker"]')?.dataset.xPct)===point.xPct,savedEntry);
+    await entryToggle.click();
+    await entryTouch.detach();
+    assert.equal(apiWrites.filter(w=>w.tail==="entry-point").length,1,"one saved entry write");
+    assert.equal(worlds.swamp.draft.entryPoint,undefined,"Haunted Woods entry is scoped to its own world");
+
     // Crossing to another saved world cannot display or edit Haunted Woods assets.
     await page.goto("http://127.0.0.1:4194/fixture?world=swamp", { waitUntil: "commit" });
     await page.getByTestId("world-scene-editor").waitFor({ state: "visible" });
     await page.getByRole("button", { name: "+ Decor" }).waitFor({ state: "visible" });
+    assert.equal(await page.getByTestId("world-entry-point-marker").count(),1);
+    assert.equal(Number(await page.getByTestId("world-entry-point-marker").getAttribute("data-x-pct")),.5);
     assert.equal(await page.getByTestId("world-scene-placement-" + ids.decor).count(), 0,
       name + ": Haunted Woods decoration placements are absent from the Bayou world");
     await page.getByRole("button", { name: "+ Decor" }).click();

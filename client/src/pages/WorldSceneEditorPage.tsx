@@ -17,6 +17,8 @@ import { ParkEffectVisual } from "@/components/ParkEffectVisual";
 import BeauPrizeWheelDialog from "@/components/world/BeauPrizeWheelDialog";
 import { useWorldSceneBeauWheel } from "@/components/world/useWorldSceneBeauWheel";
 import { isWorldEditorDoubleTap, worldEditorAttachedPage, worldEditorLegacyPagePath, type WorldEditorTap } from "@/lib/worldEditorPageGesture";
+import WorldEntryMarker from "@/components/world-editor/WorldEntryMarker";
+import { DEFAULT_WORLD_ENTRY_POINT, type WorldEntryPoint } from "@shared/worlds/worldEntryPoint";
 import WorldSceneControls from "@/components/world-editor/WorldSceneControls";
 import { useWorldLegacyPages } from "@/components/world-editor/WorldLegacyPagePicker";
 import { useWorldNpcCatalog } from "@/components/world-editor/WorldNpcCatalog";
@@ -25,6 +27,7 @@ import WorldDecorEffects from "@/components/world-editor/WorldDecorEffects";
 import WorldShopShelf from "@/components/world-editor/WorldShopShelf";
 import { HomeOutdoorAtmosphereLayer, useHomeOutdoorLighting } from "@/components/HomeOutdoorAtmosphere";
 import { HomeInteriorDarknessLayer } from "@/components/HomeInteriorEffect";
+import WorldInteriorNightArtwork from "@/components/world/WorldInteriorNightArtwork";
 import { parkOutdoorLightEffects, parkOutdoorFireflyFields } from "@shared/petParkAtmosphere";
 import { parkOutdoorEffectOpacity, parkSceneDarkness } from "@/lib/parkSceneLighting";
 import { worldInteriorLights } from "@/lib/worldInteriorLighting";
@@ -121,6 +124,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   }, []);
   const [edited, setEdited] = useState<WorldSceneDraftSettings | null>(null);
   const [fishMode, setFishMode] = useState(false);
+  const [editingEntry, setEditingEntry] = useState(false);
   const [paintMode, setPaintMode] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedInteriorId, setSelectedInteriorId] = useState<string | null>(null);
@@ -189,9 +193,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     [rawContent, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((content.enemies ?? []).map(enemy => [enemy.id, enemy])), [content.enemies]);
   const groundTheme = settings?.groundTheme ?? "grass";
+  const entryPoint = draft.data?.entryPoint ?? DEFAULT_WORLD_ENTRY_POINT;
 
   useEffect(() => {
-    setEdited(null); setPan(null); setZoom(1); setPaintMode(false);
+    setEdited(null); setPan(null); setZoom(1); setPaintMode(false); setEditingEntry(false);
     setSelectedId(null); setSelectedInteriorId(null); setActiveBuildingId(null);
     setEditingShopItem(false);
     interiorDarknessDraftRef.current = null; setInteriorDarknessDraft(null);
@@ -398,6 +403,21 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     onError: (error: Error) => toast({
       title: "Unable to save world", description: error.message, variant: "destructive",
     }),
+  });
+  const saveEntry = useMutation({
+    mutationFn: async (point: WorldEntryPoint) => {
+      const response = await apiRequest("PUT", `/api/admin/world-editor/${worldId}/entry-point`, { ...point, groundLevel });
+      return response.json() as Promise<{ entryPoint: WorldEntryPoint }>;
+    },
+    onSuccess: result => {
+      cache.setQueryData<WorldSceneDraft>(queryKey, old => old ? { ...old, entryPoint: result.entryPoint } : old);
+      void cache.invalidateQueries({ queryKey: ["/api/worlds", worldId, "player-scene"] });
+      toast({ title: "Player entry saved" });
+    },
+    onError: (error: Error) => {
+      void cache.invalidateQueries({ queryKey });
+      toast({ title: "Entry point not saved", description: error.message, variant: "destructive" });
+    },
   });
   const changeLevel = (next: number) => {
     if (next < 1 || next > PET_PARK_MAX_GROUND_LEVEL || saveDraft.isPending) return;
@@ -655,6 +675,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     </div>
   );
 
+  const entryMarkerEvent = (event: ReactPointerEvent<HTMLElement>) =>
+    event.target instanceof Element && !!event.target.closest("[data-world-entry-marker]");
   const objectPosition = (item: { id: string; xPct: number; yPct: number }) =>
     objectPreview?.id === item.id ? objectPreview : item;
   const outdoorSleepSpots = worldSleepSpots(content.placements).map(spot => ({ ...spot, ...objectPosition(spot) }));
@@ -686,6 +708,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     <div ref={viewportRef} data-testid="world-scene-draft-viewport"
       className="absolute inset-0 overflow-clip" style={{ touchAction: "none", cursor: "grab" }}
       onPointerDownCapture={event => {
+        if (entryMarkerEvent(event)) return;
         if (fishMode || paintMode || activeBuilding || beauWheel.isOpening || beauWheel.state || !event.isPrimary ||
             (event.button !== 0 && event.pointerType === "mouse")) return;
         if (legacyOpening.current) resetPageGesture();
@@ -706,7 +729,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         event.stopPropagation();
       }}
       onPointerMoveCapture={event => {
-        if (fishMode) return;
+        if (entryMarkerEvent(event) || fishMode) return;
         if (paintMode || activeBuilding) return;
         const pending = pendingObjectTap.current;
         if (pending?.pointerId === event.pointerId &&
@@ -717,7 +740,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       onPointerUpCapture={event => {
         // Interior objects and the terrain brush own their pointer events.
         // Only intercept ordinary outdoor placement gestures here.
-        if (fishMode) return;
+        if (entryMarkerEvent(event) || fishMode) return;
         if (paintMode || activeBuilding) return;
         if (objectDrag.current?.id === event.pointerId) {
           const drag = objectDrag.current;
@@ -750,7 +773,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         event.stopPropagation();
       }}
       onPointerCancelCapture={event => {
-        if (fishMode) return;
+        if (entryMarkerEvent(event) || fishMode) return;
         if (paintMode || activeBuilding) return;
         selectedPageTap.current = null;
         if (pendingObjectTap.current?.pointerId === event.pointerId)
@@ -884,6 +907,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             imgWidth={camera.sceneWidth} sceneHeight={camera.sceneHeight}
             transitionMs={worldLighting.transitionMs} zIndex={2}/>
         </div>
+        {!fishMode && !paintMode && <WorldEntryMarker key={worldId} point={entryPoint}
+          editing={editingEntry} saving={saveEntry.isPending} width={camera.sceneWidth} height={camera.sceneHeight}
+          panX={actualPan.x} panY={actualPan.y} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
+          onSave={point => saveEntry.mutate(point)} />}
       </> : interiorImageUrl ? <div
         ref={interiorRef} data-testid="world-editor-interior"
         className="absolute top-0 overflow-hidden isolate"
@@ -903,11 +930,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           }}
           onError={() => setInteriorArtworkError(interiorImageUrl)} />
         {roomArtworkReady && <>
-        {!linkedLegacyPage && interiorAsset?.nightInteriorImageUrl && <img
-          src={interiorAsset.nightInteriorImageUrl} alt="" aria-hidden="true" draggable={false}
-          data-testid="world-editor-night-interior-image"
-          className="absolute inset-0 h-full w-full object-fill pointer-events-none"
-          style={{ display: previewNightInteriorArtworkActive ? "block" : "none" }} />}
+        {!linkedLegacyPage && interiorAsset?.nightInteriorImageUrl && <WorldInteriorNightArtwork
+          imageUrl={interiorAsset.nightInteriorImageUrl} visible={previewNightInteriorArtworkActive}
+          width={interiorW} height={interiorH} effects={interiorLights}
+          testId="world-editor-night-interior-image" />}
         <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={activeBuilding.id} groundLevel={groundLevel}
           width={interiorW} height={interiorH} scale={interiorW / 850} panX={roomCamera.pan.x} panY={0}
           viewportWidth={size.width} viewportHeight={size.height} />
@@ -915,7 +941,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           darkness={interiorDarkness}
           effects={interiorLights}
           panX={0} imgWidth={interiorW} sceneHeight={interiorH}
-          sunlightStrength={previewSunlightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldLampCutouts/>
+          sunlightStrength={previewSunlightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldRoomCutouts/>
         {/* As in Pet Park: darken the room and decor together, then draw the
             visible effects above the mask. Depth sorting stays within each layer. */}
         {(["decor", "effect"] as const).map(kind => <div key={kind}
@@ -1025,12 +1051,25 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           className="pointer-events-auto shrink-0 rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-xs text-[#f5cf64]"
           onClick={() => { setActiveBuildingId(null); setSelectedInteriorId(null); }}>Exit Room</button> :
           <button type="button" aria-label="Expand Ground"
-            disabled={fishMode || paintMode || saveDraft.isPending || groundLevel >= PET_PARK_MAX_GROUND_LEVEL}
+            disabled={fishMode || paintMode || editingEntry || saveEntry.isPending || saveDraft.isPending || groundLevel >= PET_PARK_MAX_GROUND_LEVEL}
             onClick={() => changeLevel(groundLevel + 1)}
             className="pointer-events-auto shrink-0 rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-sm text-[#f5cf64] disabled:opacity-50">
             {saveDraft.isPending ? "Expanding…" : groundLevel >= PET_PARK_MAX_GROUND_LEVEL ? "Full" : "⛶ Expand"}
           </button>}
       </div>
+      {!activeBuilding && !fishMode && !paintMode && <div className="mt-2 flex justify-start">
+        <button type="button" data-testid="world-entry-point-toggle" aria-pressed={editingEntry}
+          disabled={saveEntry.isPending || saveDraft.isPending}
+          className="pointer-events-auto rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-xs text-[#f5cf64] disabled:opacity-50"
+          onClick={() => {
+            setEditingEntry(!editingEntry);
+            if (!editingEntry) {
+              setSelectedId(null);
+              setPan(worldEditorClampCamera({ x: size.width / 2 - entryPoint.xPct * camera.sceneWidth,
+                y: size.height / 2 - entryPoint.yPct * camera.sceneHeight }, camera, size));
+            }
+          }}>{editingEntry ? "Done moving entry" : "Move player entry"}</button>
+      </div>}
       {/* Tools float over the scene; hide them temporarily to reach the floor
           without ever moving the room up/down or changing its scale. */}
       {activeBuilding && roomArtworkReady && !fishMode && <div className="mt-2 flex justify-end gap-2">
@@ -1063,9 +1102,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         onChanged={() => void cache.invalidateQueries({ queryKey: sceneQueryKey })}
         onSelect={id => { resetPageGesture(); setSelectedId(id); }} onSelectInterior={setSelectedInteriorId}
         selectedPageAvailable={!!selectedPage}
-        onEnter={id => { setActiveBuildingId(id); setSelectedInteriorId(null); }}
-        onPaint={() => setPaintMode(true)}
-        onFish={() => { if (!activeBuilding || roomArtworkReady) { setSelectedId(null); setSelectedInteriorId(null); setFishMode(true); } }}
+        onEnter={id => { setEditingEntry(false); setActiveBuildingId(id); setSelectedInteriorId(null); }}
+        onPaint={() => { setEditingEntry(false); setPaintMode(true); }}
+        onFish={() => { if (!activeBuilding || roomArtworkReady) { setEditingEntry(false); setSelectedId(null); setSelectedInteriorId(null); setFishMode(true); } }}
         />}
     {beauWheel.notice && <div role="status" className="pointer-events-none absolute inset-x-5 top-20 z-50 rounded-xl border border-[#b99952] bg-[#122a20]/95 p-3 text-center text-sm text-[#f6da97]">
       {beauWheel.notice}

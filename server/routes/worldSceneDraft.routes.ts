@@ -1,6 +1,7 @@
 import type { Express, RequestHandler } from "express";
 import { eq, sql } from "drizzle-orm";
-import { worldSceneDrafts } from "@shared/schema";
+import { gameSettings, worldSceneDrafts } from "@shared/schema";
+import { parseWorldEntryPoint, savedWorldEntryPoint, worldEntryPointKey } from "@shared/worlds/worldEntryPoint";
 import { parkGroundSize } from "@shared/petParkGround";
 import { defaultWorldSceneDraft, isEditableWorldSceneId, parseWorldSceneDraftSettings } from "@shared/worlds/worldSceneDraft";
 import type { db as database } from "../db";
@@ -21,18 +22,44 @@ export function registerWorldSceneDraftRoutes(
     try {
       const [saved] = await db.select().from(worldSceneDrafts)
         .where(eq(worldSceneDrafts.worldId, worldId)).limit(1);
+      const [entry] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1);
+      const entryPoint = savedWorldEntryPoint(entry?.value, saved?.groundLevel ?? 1);
       return res.json(saved
         ? {
+          entryPoint,
           worldId,
           groundLevel: saved.groundLevel,
           groundTheme: saved.groundTheme,
           updatedAt: saved.updatedAt.toISOString(),
           hasSavedDraft: true,
         }
-        : defaultWorldSceneDraft(worldId));
+        : { ...defaultWorldSceneDraft(worldId), entryPoint });
     } catch (error) {
       console.error("[world-editor] draft read failed", error);
       return res.status(500).json({ message: "Unable to load world draft" });
+    }
+  });
+
+  // A dedicated admin write changes only this world's one entry setting.
+  app.put("/api/admin/world-editor/:worldId/entry-point", isAdmin, async (req, res) => {
+    const worldId = req.params.worldId;
+    if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId))
+      return res.status(404).json({ message: "Unknown world" });
+    const point = parseWorldEntryPoint(req.body);
+    if (!point) return res.status(400).json({ message: "Invalid entry point" });
+    try {
+      const [draft] = await db.select().from(worldSceneDrafts).where(eq(worldSceneDrafts.worldId, worldId)).limit(1);
+      const groundLevel = draft?.groundLevel ?? 1;
+      if (req.body.groundLevel !== groundLevel)
+        return res.status(409).json({ message: "Ground size changed. Reload the world before moving its entry." });
+      const key = worldEntryPointKey(worldId);
+      const value = JSON.stringify({ ...point, groundLevel });
+      await db.insert(gameSettings).values({ key, value })
+        .onConflictDoUpdate({ target: gameSettings.key, set: { value } });
+      return res.json({ entryPoint: point });
+    } catch (error) {
+      console.error("[world-editor] entry point save failed", error);
+      return res.status(500).json({ message: "Unable to save world entry point" });
     }
   });
 
@@ -82,7 +109,9 @@ export function registerWorldSceneDraftRoutes(
           .where(eq(worldSceneDrafts.worldId, worldId)).returning();
         return updated;
       });
+      const [entry] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1);
       return res.json({
+        entryPoint: savedWorldEntryPoint(entry?.value, saved.groundLevel),
         worldId, groundLevel: saved.groundLevel, groundTheme: saved.groundTheme,
         updatedAt: saved.updatedAt.toISOString(), hasSavedDraft: true,
       });

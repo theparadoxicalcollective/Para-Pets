@@ -18,6 +18,7 @@ import type { db as database } from "../db";
 import { referencedWorldAssetFilter } from "../worldSceneAssetUsage";
 import { WORLD_SCENE_MAX_ASSETS } from "@shared/worlds/worldSceneContent";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
+import { savedWorldEntryPoint, worldEntryPointKey } from "@shared/worlds/worldEntryPoint";
 import { defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { auditWorldActivation, resolveLegacyNpcLocation, retiredLocationKey, effectiveRetiredLocations } from "@shared/worlds/worldScenePublication";
 
@@ -192,7 +193,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         if (effectiveWorldLocked(worldId, lock?.value))
           return res.status(403).json({ message: "Coming Soon" });
       }
-      const [draft, assets, placements, interiorItems] = await Promise.all([
+      const [draft, assets, placements, interiorItems, entry] = await Promise.all([
         db.select().from(worldSceneDrafts).where(eq(worldSceneDrafts.worldId, worldId)).limit(1),
         db.select().from(worldSceneAssets).where(referencedWorldAssetFilter(worldId))
           .orderBy(asc(worldSceneAssets.createdAt)).limit(WORLD_SCENE_MAX_ASSETS + 1),
@@ -200,6 +201,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
           .orderBy(asc(worldScenePlacements.createdAt)).limit(4501),
         db.select().from(worldSceneInteriorItems).where(eq(worldSceneInteriorItems.worldId, worldId))
           .orderBy(asc(worldSceneInteriorItems.createdAt)).limit(4501),
+        db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1),
       ]);
       if (assets.length > WORLD_SCENE_MAX_ASSETS || placements.length > 4500 ||
           interiorItems.length > 4500)
@@ -236,6 +238,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const ground = draft[0] ?? defaultWorldSceneDraft(worldId);
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
+        entryPoint: savedWorldEntryPoint(entry[0]?.value, ground.groundLevel),
         assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: visiblePlacements, interiorItems: interiorItems.map(decodeWorldInteriorItem), linkedPages, npcs: connectedNpcs,
         ...await loadWorldSwimScene(db, worldId, placements),
         miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))),

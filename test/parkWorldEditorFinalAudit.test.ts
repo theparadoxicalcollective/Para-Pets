@@ -30,7 +30,7 @@ test("both editors wire the same clock outputs to visuals and mask", () => {
   assert.match(park, /lampStrength=\{parkLighting\.lampStrength\}/);
   assert.match(world, /lampStrength=\{worldLighting\.lampStrength\}/);
   assert.match(park, /nightArtworkActive=\{parkLighting\.nightInteriorArtworkActive\}/);
-  assert.match(world, /display: previewNightInteriorArtworkActive \? "block" : "none"/);
+  assert.match(world, /visible=\{previewNightInteriorArtworkActive\}/);
   assert.match(layer, /parkSceneLampMaskChannel\(safeLamp, falloff\)/);
   assert.match(layer, /getParkLampStrength/);
   assert.match(layer, /Date\.now\(\) % 30_000/,

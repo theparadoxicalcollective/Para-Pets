@@ -1,7 +1,9 @@
+import type { WorldEntryPoint } from "@shared/worlds/worldEntryPoint";
 import type { WorldSceneContent } from "@shared/worlds/worldSceneContent";
 import type { WorldGroundTheme } from "@shared/worlds/worldGroundTheme";
 
 export interface PlayerScene extends WorldSceneContent {
+  entryPoint?: WorldEntryPoint;
   groundLevel: number;
   groundTheme: WorldGroundTheme;
   linkedPages: Array<{ id: string; worldId: string; name: string; type: string; bgUrl: string | null }>;

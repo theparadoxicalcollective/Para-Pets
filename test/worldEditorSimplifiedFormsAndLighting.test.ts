@@ -5,7 +5,7 @@ import { parkOutdoorLightEffects, parkOutdoorFireflyFields, parkOutdoorLightRadi
 import { isNightInteriorArtworkActive, getParkFireflyStrength, getParkLampStrength } from "../client/src/lib/homeOutdoorLighting";
 import { parkSceneLampMaskChannel, parkSceneFireflyMaskChannel } from "../client/src/lib/parkSceneLighting";
 
-import { WORLD_INTERIOR_LAMP_FALLOFF, worldInteriorLampRadius } from "../client/src/lib/worldInteriorLighting";
+import { WORLD_INTERIOR_LAMP_FALLOFF, worldInteriorLampRadius, worldInteriorLights, isWorldInteriorRoomLight, worldInteriorNightLightMask, WORLD_INTERIOR_NIGHT_BRIGHTNESS } from "../client/src/lib/worldInteriorLighting";
 
 const src=(path:string)=>readFileSync(path,"utf8");
 
@@ -40,7 +40,8 @@ test("interior colored lamps use the same darkness cutouts as indoor lamp lights
   for (const page of ["WorldSceneEditorPage", "WorldScenePlayerPage"]) {
     const component = src("client/src/pages/" + page + ".tsx");
     assert.match(component, /worldInteriorLights\(/);
-    assert.match(component, /<HomeInteriorDarknessLayer[\s\S]{0,400}worldLampCutouts/);
+    assert.match(component, /<HomeInteriorDarknessLayer[\s\S]{0,400}worldRoomCutouts/);
+    assert.match(component, /<WorldInteriorNightArtwork[\s\S]{0,350}effects=\{/);
     assert.match(component, /zIndex: kind === "decor" \? 1 : 3/);
   }
 });
@@ -57,10 +58,35 @@ test("world room lamps fully reveal a neighborhood and gradually fade with autho
   }
   assert.deepEqual(WORLD_INTERIOR_LAMP_FALLOFF.at(-1),[100,0]);
   // Existing Park and Pet Home callers do not opt into this profile.
-  assert.match(src("client/src/components/HomeInteriorEffect.tsx"),/worldLampCutouts = false/);
-  assert.doesNotMatch(src("client/src/components/PetParkInteriorRoom.tsx"),/worldLampCutouts/);
-  assert.doesNotMatch(src("client/src/pages/PetHousePage.tsx"),/worldLampCutouts/);
+  assert.match(src("client/src/components/HomeInteriorEffect.tsx"),/worldRoomCutouts = false/);
+  assert.doesNotMatch(src("client/src/components/PetParkInteriorRoom.tsx"),/worldRoomCutouts/);
+  assert.doesNotMatch(src("client/src/pages/PetHousePage.tsx"),/worldRoomCutouts/);
 });
+test("campfire and lamp night illumination share the exact authored room geometry and a capped light field",()=>{
+  const make=(effectType:string)=>({id:effectType,worldId:"swamp",buildingId:"room",
+    kind:"effect" as const,assetId:null,effectType,xPct:.25,yPct:.5,size:85,flipped:false});
+  const lights=worldInteriorLights([make("lamp_light"),make("colored_light"),make("fire"),make("sleep"),make("warm_glow"),make("sparkles")],850,425);
+  assert.deepEqual(lights.map(l=>l.type),["lamp_light","lamp_light","fire","warm_glow"]);
+  assert.equal(lights[0].size,20);
+  assert.equal(worldInteriorLampRadius(lights[0],425),297.5);
+  assert.equal(worldInteriorLampRadius(lights[2],425),318.75);
+  assert.equal(isWorldInteriorRoomLight(lights[3]),false,"sunlight is not a night lamp");
+  const mask=worldInteriorNightLightMask(lights,850,425)!;
+  assert.equal(mask.match(/radial-gradient/g)?.length,3);
+  assert.match(mask,/circle 297\.5px at 25% 50%/);
+  assert.match(mask,/circle 318\.75px at 25% 50%/);
+  assert.match(mask,/rgba\(0,0,0,1\) 18%/);
+  assert.match(mask,/rgba\(0,0,0,0\) 100%/);
+  assert.equal(worldInteriorNightLightMask([lights[3]],850,425),null);
+  assert.equal(worldInteriorNightLightMask(lights,0,425),null);
+  assert.ok(WORLD_INTERIOR_NIGHT_BRIGHTNESS>1 && WORLD_INTERIOR_NIGHT_BRIGHTNESS<=2);
+  const component=src("client/src/components/world/WorldInteriorNightArtwork.tsx");
+  assert.match(component,/image.currentSrc/,"share already loaded source, including responsive fallback");
+  assert.match(component,/maskComposite: "add"/,"overlapping light pools never multiply the brightness of the same pixels");
+  assert.match(component,/filter: `brightness/);
+  assert.doesNotMatch(component,/requestAnimationFrame|setInterval|createElement\("canvas"/);
+});
+
 test("World and Pet Park lights and fireflies retain aligned size and scene coordinates",()=>{
   const scene={width:1000,height:1000,scale:1};
   const fields=[{id:"house",kind:"building",xPct:.45,yPct:.55,size:200,flipped:false,

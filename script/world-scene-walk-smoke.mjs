@@ -466,6 +466,18 @@ try {
     assert.ok(await rig.locator('[data-world-gait-side]').evaluateAll(els=>els.every(el=>getComputedStyle(el).transform==="none")),"reduced motion keeps both legs full length");
     await touch("touchEnd",[]);
     await hiddenJoystick();
+    // Saving the marker changes the initial ground contact on a NEW entry;
+    // it is never rendered as an object in the player scene.
+    scene.entryPoint = {xPct:.32,yPct:.72};
+    await page.reload();
+    await actor.waitFor({state:"visible"});
+    await page.waitForFunction(point=>{
+      const a=document.querySelector('[data-testid="player-world-avatar"]')?.getBoundingClientRect();
+      const w=document.querySelector('[data-testid="player-new-world-art"]')?.getBoundingClientRect();
+      return a&&w&&Math.abs((a.x+a.width/2-w.x)/w.width-point.xPct)<.003
+        &&Math.abs((a.y+a.height*.94-w.y)/w.height-point.yPct)<.003;
+    },scene.entryPoint);
+    assert.equal(await page.getByTestId("world-entry-point-marker").count(),0,"entry oval is admin-only");
     assert.deepEqual(writes,[],"walking never writes player or authored scene data");
     assert.deepEqual(errors,[]);
     await cdp.detach();await context.close();
