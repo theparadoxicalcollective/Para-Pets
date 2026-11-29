@@ -77,7 +77,10 @@ test("only three old maps remain available to admins, not the general public", (
     assert.equal(shouldUseLegacyWorld(id, new URLSearchParams("legacyLocationId=old-building"), false), keep);
     assert.equal(shouldUseLegacyWorld(id, new URLSearchParams("questNpc=old-npc"), false), keep);
   }
-  for (const hint of ["fishHint", "shopHint", "moltenHint", "openFishMarket", "jansonHint"]) {
+  for (const hint of ["fishHint", "openFishMarket", "jansonHint"]) {
+    assert.equal(shouldUseLegacyWorld("swamp", new URLSearchParams(hint + "=1"), false), false);
+  }
+  for (const hint of ["shopHint", "moltenHint"]) {
     assert.equal(shouldUseLegacyWorld("swamp", new URLSearchParams(hint + "=1"), false), true);
   }
 });

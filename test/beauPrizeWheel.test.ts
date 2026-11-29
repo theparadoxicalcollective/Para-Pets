@@ -24,7 +24,7 @@ const routes = readFileSync("server/routes/beauPrizeWheel.routes.ts", "utf8");
 const migration = readFileSync("server/startup/migrations/ensureBeauPrizeWheel.ts", "utf8");
 const startup = readFileSync("server/startup/runStartup.ts", "utf8");
 const overlay = readFileSync("client/src/components/world/BeauPrizeWheelOverlay.tsx", "utf8");
-const bridge = readFileSync("client/src/components/BeauPrizeWheelBridge.tsx", "utf8");
+const main = readFileSync("client/src/main.tsx", "utf8");
 
 test("Beau wheel has seven admin prizes plus one fixed skull bonus section", () => {
   assert.equal(BEAU_PRIZE_WHEEL_SLOT_COUNT, 8);
@@ -65,7 +65,7 @@ test("wheel cannot spin until every admin prize is valid", () => {
   assert.match(server, /if \(!wheel\.ready\) throw new BeauPrizeWheelError\("not_configured"/);
   assert.match(routes, /\/api\/admin\/beau-prize-wheel\/slots\/:slot/);
   assert.match(routes, /\/api\/beau-prize-wheel\/spin/);
-  assert.match(bridge, /if \(!next\.ready && !next\.isAdmin\)/);
+  assert.match(readFileSync("client/src/components/world/useWorldSceneBeauWheel.ts", "utf8"), /if \(!next\.ready && !next\.isAdmin\)/);
 });
 
 test("player popup uses the exact Haunted Spin artwork and independently rotating wheel", () => {
@@ -95,15 +95,8 @@ test("admin can set coins, essence, pet EXP, items and eggs directly on wheel se
   assert.match(server, /type <> 'pet' OR COALESCE\(egg_image_url, ''\) <> ''/);
 });
 
-test("Legacy Beau NPC still opens the wheel for original-world recovery and startup installs the feature", () => {
-  assert.match(bridge, /BEAU_PRIZE_WHEEL_WORLD_ID/);
-  assert.match(bridge, /BEAU_PRIZE_WHEEL_NPC_NAME/);
-  assert.match(bridge, /npcNamesMatch/);
-  assert.match(bridge, /data-testid="casino-free-play-indicator"/);
-  assert.match(bridge, /data-testid="beau-free-spin-indicator"/);
-  assert.match(bridge, /state\?\.ready && state\.freeSpinAvailable/);
-  assert.match(bridge, /lineHeight: 1/);
-  assert.match(bridge, /translateY\(-1px\)/);
+test("Haunted Spin remains installed without the retired Beau NPC bridge", () => {
+  assert.doesNotMatch(main, /BeauPrizeWheelBridge/);
   assert.match(startup, /ensureBeauPrizeWheelSchema/);
   assert.match(startup, /registerBeauPrizeWheelRoutes\(app\)/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS beau_prize_wheel_spins/);

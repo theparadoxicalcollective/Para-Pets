@@ -1,3 +1,5 @@
+import { isJansonNpc } from "@shared/worlds/worldNpcNames";
+
 export type NpcAnimationType = "none" | "breathe" | "float";
 
 export interface NpcMetadata {
@@ -33,7 +35,6 @@ export const NPC_QUEST_ASSOCIATIONS: readonly NpcQuestAssociation[] = [
   },
   { key: "catch_fish", title: "Gone Fishing", npcName: "Janson", worldId: "swamp" },
   { key: "sell_fish", title: "Sell Fish", npcName: "Janson", worldId: "swamp" },
-  { key: "lonelle_lost_adornment", title: "Lost Adornment", npcName: "Lonelle", worldId: "swamp" },
 ];
 
 export function normalizeNpcName(value: unknown): string {
@@ -90,7 +91,7 @@ export function serializeNpcMetadata(metadata: NpcMetadata): string {
 export function getNpcQuestAssociations(name: unknown, worldId?: unknown): NpcQuestAssociation[] {
   const normalizedWorld = typeof worldId === "string" ? worldId.trim().toLowerCase() : "";
   return NPC_QUEST_ASSOCIATIONS.filter(quest => {
-    if (!npcNamesMatch(name, quest.npcName)) return false;
+    if (!(npcNamesMatch(name, quest.npcName) || (quest.npcName === "Janson" && isJansonNpc(name)))) return false;
     return !normalizedWorld || normalizedWorld === quest.worldId.toLowerCase();
   });
 }

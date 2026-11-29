@@ -1,3 +1,4 @@
+import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene, registerWorldEnemyPlacementRoutes } from "./worldEnemyPlacements.routes";
 import { readSceneShopCatalog, sceneShopImage } from "../sceneShopCatalog";
 import { loadWorldSceneExits } from "../worldSceneExits";
@@ -72,12 +73,12 @@ async function validLegacyLocationPage(db: Store, id: unknown): Promise<boolean>
 }
 async function validCatalogNpc(db: Store, id: unknown): Promise<boolean> {
   if (!validSceneId(id)) return false;
-  const [npc] = await db.select({ id: shopItems.id }).from(shopItems).where(and(
+  const [npc] = await db.select({ id: shopItems.id, name: shopItems.name }).from(shopItems).where(and(
     eq(shopItems.id, id), eq(shopItems.type, "npc"),
     eq(shopItems.worldId, "__npc_catalog__"),
     isNotNull(shopItems.imageUrl), ne(shopItems.imageUrl, ""),
   )).limit(1);
-  return !!npc;
+  return !!npc && !isRetiredWorldNpc(npc.name);
 }
 async function withinPlacementLimit(db: Store, worldId: string) {
   const [row] = await db.select({ total: count() }).from(worldScenePlacements)

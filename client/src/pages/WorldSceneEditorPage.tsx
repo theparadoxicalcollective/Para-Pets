@@ -821,6 +821,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                 top < -margin || top > size.height + margin) return null;
             const asset = assetFor(p.assetId);
             const npc = p.kind === "npc" && p.npcId ? npcById.get(p.npcId) : undefined;
+            if (p.kind === "npc" && !npc) return null;
             const miniPet = p.kind === "mini_pet" && p.miniPetId ? miniPetsById.get(p.miniPetId) : undefined;
             if (p.kind === "mini_pet" && !miniPet) return null;
             const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;

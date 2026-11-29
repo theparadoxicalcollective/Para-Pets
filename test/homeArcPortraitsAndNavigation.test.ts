@@ -137,8 +137,4 @@ test("non-Home navigation keeps existing World Map and quest pointers", () => {
   assert.match(nav, /if \(id === "map"\)/);
   assert.match(nav, /if \(id === "quest"\)/);
   assert.match(nav, /if \(id === "pvp"\)/);
-  const guide=readFileSync("client/src/components/LonelleQuestOverlay.tsx","utf8");
-  assert.doesNotMatch(guide, /home-shortcut-map/);
-  assert.match(guide, /const mapOpen = mainNavOpen && !!navMap/);
-  assert.match(guide, /mapTarget/);
 });

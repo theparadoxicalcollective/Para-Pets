@@ -43,20 +43,20 @@ test("Haunted Spin can migrate independently of Beau and other old entrances", (
   }), [], "linked copies share the same wheel, not a second reward system");
 });
 
-test("both entry points share the existing wheel dialog and authenticated state endpoint", () => {
+test("the published entry point uses the existing wheel dialog and authenticated state endpoint", () => {
   const player = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
-  const bridge = readFileSync("client/src/components/BeauPrizeWheelBridge.tsx", "utf8");
+  const main = readFileSync("client/src/main.tsx", "utf8");
   const dialog = readFileSync("client/src/components/world/BeauPrizeWheelDialog.tsx", "utf8");
   const launcher = readFileSync("client/src/components/world/useWorldSceneBeauWheel.ts", "utf8");
   assert.match(player, /const tap = !moved\.current && event.type === "pointerup"/);
   assert.match(player, /if \(tap && origin\)[\s\S]*hit.placement.id === startHit.placement\?.id[\s\S]*activate\(hit.placement\)/);
   assert.match(player, /sceneActions\.get\(item\.id\)/);
   assert.match(player, /<BeauPrizeWheelDialog/);
-  assert.match(bridge, /<BeauPrizeWheelDialog/);
+  assert.doesNotMatch(main, /BeauPrizeWheelBridge/);
   assert.match(dialog, /fetch\("\/api\/beau-prize-wheel"/);
   assert.match(dialog, /credentials: "include", cache: "no-store"/);
   assert.match(launcher, /await readBeauPrizeWheelState\(controller\.signal\)/);
   assert.match(launcher, /if \(!next\.ready && !next\.isAdmin\)/);
   assert.doesNotMatch(launcher, /world\/.*locations|legacyLocationId|\/spin"|method: "POST"/);
-  assert.match(bridge, /data-has-haunted-spin="true"/);
+  assert.match(player, /data-has-haunted-spin=/);
 });

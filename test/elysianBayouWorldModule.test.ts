@@ -115,7 +115,7 @@ test("Bayou fishing and Janson fish-market guidance keep the same world boundary
   assert.match(janson, /const WORLD = ELYSIAN_BAYOU_WORLD_ID/);
   assert.match(
     janson,
-    /new URLSearchParams\(window\.location\.search\)\.get\("jansonHint"\) === "1"/,
+    /new URLSearchParams\(search\)\.get\("jansonHint"\) === "1"/,
   );
 
   assert.doesNotMatch(worldPage, /worldId === "swamp"/);

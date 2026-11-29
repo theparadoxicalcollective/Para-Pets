@@ -7,7 +7,6 @@ import EmailGateScreen from "@/components/EmailGateScreen";
 import LoadingScreen from "@/components/LoadingScreen";
 import GinnyQuestOverlay from "@/components/GinnyQuestOverlay";
 import JansonQuestOverlay from "@/components/JansonQuestOverlay";
-import LonelleQuestOverlay from "@/components/LonelleQuestOverlay";
 import { fetchAuthenticatedUser, queryClient } from "./lib/queryClient";
 import { useStageViewportLayout } from "@/lib/stageViewport";
 import PortraitOrientationBlocker from "@/components/PortraitOrientationBlocker";
@@ -114,7 +113,6 @@ export default function RootEntry() {
       <RootEntryInner />
       <GinnyQuestOverlay />
       <JansonQuestOverlay />
-      <LonelleQuestOverlay />
     </QueryClientProvider>
   );
 }

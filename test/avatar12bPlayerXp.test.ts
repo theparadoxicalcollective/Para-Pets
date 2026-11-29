@@ -96,7 +96,6 @@ test("story and daily claims grant XP in the same transaction as existing reward
   for (const path of [
     "server/routes/ginnyQuest.routes.ts",
     "server/routes/jansonQuest.routes.ts",
-    "server/routes/lonelleQuest.routes.ts",
     "server/routes/quest.routes.ts",
   ]) {
     const source = read(path);

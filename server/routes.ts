@@ -1,3 +1,4 @@
+import { isRetiredWorldNpc } from "../shared/worlds/worldNpcNames";
 import { resolvePlayerWorldShop, playerWorldShopSells } from "./worldSceneShop";
 import { registerWorldArtworkMediaRoutes } from "./routes/worldArtworkMedia.routes";
 import { registerPetPresentationRoutes } from "./routes/petPresentation.routes";
@@ -2246,7 +2247,7 @@ export async function registerRoutes(
   app.get("/api/world/:worldId/locations", isAuthenticated, async (req, res) => {
     try {
       const locations = await storage.getWorldLocations((req.params.worldId as string));
-      return res.json(locations);
+      return res.json(locations.filter(loc => loc.type !== "npc" || !isRetiredWorldNpc(loc.name)));
     } catch (err) {
       console.error("Get world locations error:", err);
       return res.status(500).json({ message: "Failed to get locations" });
@@ -2256,7 +2257,7 @@ export async function registerRoutes(
   app.get("/api/location/:locationId", isAuthenticated, async (req, res) => {
     try {
       const loc = await storage.getWorldLocation((req.params.locationId as string));
-      if (!loc) return res.status(404).json({ message: "Location not found" });
+      if (!loc || (loc.type === "npc" && isRetiredWorldNpc(loc.name))) return res.status(404).json({ message: "Location not found" });
       return res.json(loc);
     } catch (err) {
       console.error("Get location error:", err);
@@ -2754,7 +2755,7 @@ export async function registerRoutes(
   app.get("/api/shop/:worldId", isAuthenticated, async (req, res) => {
     try {
       const items = await storage.getShopItemsByWorld((req.params.worldId as string));
-      return res.json(items);
+      return res.json(items.filter(item => item.type !== "npc" || !isRetiredWorldNpc(item.name)));
     } catch (err) {
       console.error("Get shop items error:", err);
       return res.status(500).json({ message: "Failed to get shop items" });

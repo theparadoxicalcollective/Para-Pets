@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import { isJansonNpc } from "@shared/worlds/worldNpcNames";
+import { shouldUseLegacyWorld } from "@shared/worlds/worldAccess";
 import { apiRequest } from "@/lib/queryClient";
-import { chooseNpcMessage, npcNamesMatch, parseNpcMetadata } from "@/lib/npcMetadata";
+import { chooseNpcMessage, parseNpcMetadata } from "@/lib/npcMetadata";
 import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { getQuestGuideSurface, guideDialogMaxHeight } from "@/lib/questGuideViewport";
 
@@ -21,7 +23,7 @@ interface Quest {
 }
 interface JansonState { quests: Quest[]; dailyQuest: Quest; marketUnlocked: boolean }
 interface WorldNpc { id: string; name: string; type: string; iconUrl?: string | null; description?: string | null }
-interface CatalogNpc { name: string; type: string; worldId: string; specialSkill?: string | null }
+interface CatalogNpc { name: string; type: string; worldId: string; imageUrl?: string | null; specialSkill?: string | null }
 const API = "/api/quests/janson";
 const WORLD = ELYSIAN_BAYOU_WORLD_ID;
 
@@ -46,6 +48,7 @@ const actionStyle: CSSProperties = { flexShrink: 0, padding: "5px 8px", borderRa
 
 export default function JansonQuestOverlay() {
   const [pathname, navigate] = useLocation();
+  const search = useSearch();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [npcMount, setNpcMount] = useState<HTMLElement | null>(null);
@@ -71,11 +74,15 @@ export default function JansonQuestOverlay() {
     queryFn: async () => (await apiRequest("GET", API)).json(),
   });
   const inBayou = pathname.startsWith(`/world/${WORLD}`);
+  const inNewBayou = inBayou && !shouldUseLegacyWorld(WORLD, new URLSearchParams(search), !!user?.isAdmin);
+  // The published scene is lazy-loaded; don't lose a quest action while it
+  // is still mounting. The durable URL intent is consumed when ready.
+  const sceneReady = () => inNewBayou && !!document.querySelector('[data-testid="player-new-world"]');
   useEffect(() => {
     setShowSellHint(
-      inBayou && new URLSearchParams(window.location.search).get("jansonHint") === "1",
+      inBayou && new URLSearchParams(search).get("jansonHint") === "1",
     );
-  }, [inBayou, pathname]);
+  }, [inBayou, search]);
   const { data: locations = [] } = useQuery<WorldNpc[]>({
     queryKey: ["/api/world", WORLD, "locations"], enabled: Boolean(user && inBayou), staleTime: 5_000,
     queryFn: async () => {
@@ -83,7 +90,7 @@ export default function JansonQuestOverlay() {
       return response.ok ? response.json() : [];
     },
   });
-  const janson = useMemo(() => locations.find(location => location.type === "npc" && npcNamesMatch(location.name, "Janson")) ?? null, [locations]);
+  const janson = useMemo(() => locations.find(location => location.type === "npc" && isJansonNpc(location.name)) ?? null, [locations]);
   const { data: npcCatalog = [] } = useQuery<CatalogNpc[]>({
     queryKey: ["/api/shop/__npc_catalog__"], enabled: Boolean(user && inBayou), staleTime: 30_000,
     queryFn: async () => {
@@ -91,12 +98,13 @@ export default function JansonQuestOverlay() {
       return response.ok ? response.json() : [];
     },
   });
-  const catalogJanson = npcCatalog.find(npc => npc.type === "npc" && npc.worldId === "__npc_catalog__" && npcNamesMatch(npc.name, "Janson"));
+  const catalogJanson = npcCatalog.find(npc => npc.type === "npc" && npc.worldId === "__npc_catalog__" && isJansonNpc(npc.name));
   const npcMessages = parseNpcMetadata(catalogJanson?.specialSkill ?? janson?.description).messages;
 
   useEffect(() => {
-    if (!inBayou || !janson) { setNpcMount(null); return; }
-    const refresh = () => setNpcMount(document.querySelector<HTMLElement>(`[data-testid="location-${janson.id}"]`));
+    if (!inBayou) { setNpcMount(null); setDialogOpen(false); return; }
+    const refresh = () => setNpcMount(document.querySelector<HTMLElement>('[data-new-world-janson="true"]') ??
+      (janson ? document.querySelector<HTMLElement>(`[data-testid="location-${janson.id}"]`) : null));
     refresh();
     const observer = new MutationObserver(refresh);
     observer.observe(document.body, { childList: true, subtree: true });
@@ -114,6 +122,13 @@ export default function JansonQuestOverlay() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!inBayou) return;
+    const talk = () => { setMessage(null); setDialogOpen(true); };
+    window.addEventListener("para:talk-janson", talk);
+    return () => window.removeEventListener("para:talk-janson", talk);
+  }, [inBayou]);
+
   const start = useMutation({
     mutationFn: async (key: Quest["questKey"]) => (await apiRequest("POST", `${API}/${key}/start`, {})).json() as Promise<JansonState>,
     onSuccess: (data, key) => {
@@ -121,14 +136,14 @@ export default function JansonQuestOverlay() {
       setMessage(null);
       if (key === "catch_fish" || key === "daily_catch_fish") {
         setDialogOpen(false);
-        if (inBayou) window.dispatchEvent(new Event("para:show-fishing-spots"));
+        if (sceneReady()) window.dispatchEvent(new Event("para:show-fishing-spots"));
         else navigate(`/world/${WORLD}?fishHint=1`);
       } else if (key === "sell_fish") {
         // Starting the chapter should immediately take the player to the
         // market, not leave them hunting for a second indistinguishable button.
         setDialogOpen(false);
-        if (inBayou) window.dispatchEvent(new Event("para:open-fish-market"));
-        else navigate(`/world/${WORLD}?jansonHint=1`);
+        if (sceneReady()) window.dispatchEvent(new Event("para:open-fish-market"));
+        else navigate(`/world/${WORLD}?openFishMarket=1`);
       }
     },
     onError: (error: Error) => setMessage(error.message),
@@ -159,11 +174,14 @@ export default function JansonQuestOverlay() {
   const logQuest = firstTime?.status === "accepted" || firstTime?.status === "completed"
     ? firstTime
     : repeatable?.status === "accepted" || repeatable?.status === "completed" ? repeatable : null;
+  const canSell = state.marketUnlocked || state.quests.some(quest =>
+    quest.questKey === "sell_fish" && (quest.status === "accepted" || quest.status === "completed"));
   const openMarket = () => {
-    if (!state.marketUnlocked || !inBayou) return;
+    if (!canSell) return;
     setSpokenMessage(null);
     setDialogOpen(false);
-    window.dispatchEvent(new Event("para:open-fish-market"));
+    if (sceneReady()) window.dispatchEvent(new Event("para:open-fish-market"));
+    else navigate(`/world/${WORLD}?openFishMarket=1`);
   };
   const speak = () => {
     const chosen = chooseNpcMessage(npcMessages, lastSpokenMessage.current);
@@ -176,10 +194,9 @@ export default function JansonQuestOverlay() {
   const onQuestGo = (quest: Quest) => {
     setDialogOpen(false);
     if (quest.questKey === "catch_fish" || quest.questKey === "daily_catch_fish") {
-      if (inBayou) window.dispatchEvent(new Event("para:show-fishing-spots"));
+      if (sceneReady()) window.dispatchEvent(new Event("para:show-fishing-spots"));
       else navigate(`/world/${WORLD}?fishHint=1`);
-    } else if (state.marketUnlocked && inBayou) openMarket();
-    else navigate(`/world/${WORLD}?jansonHint=1`);
+    } else if (canSell) openMarket();
   };
 
   return <>
@@ -248,7 +265,7 @@ export default function JansonQuestOverlay() {
       <section role="dialog" aria-modal="true" aria-label="Janson's fishing quests" data-testid="janson-quest-dialog" onClick={event => event.stopPropagation()}
         style={{ width: dialogWidth, maxHeight: dialogMaxHeight, overflowY: "auto", padding: 18, borderRadius: 18, border: "1px solid rgba(184,219,142,.65)", background: "linear-gradient(#163528,#081b16)", boxShadow: "0 16px 45px #000a", color: "#f5ead0", fontFamily: "Lora,serif" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          {janson?.iconUrl && <img src={janson.iconUrl} alt="" style={{ width: 66, height: 66, objectFit: "contain" }} />}
+          {(catalogJanson?.imageUrl || janson?.iconUrl) && <img src={catalogJanson?.imageUrl || janson?.iconUrl || ""} alt="" style={{ width: 66, height: 66, objectFit: "contain" }} />}
           <div style={{ flex: 1 }}><strong style={{ color: "#f3d88b", fontSize: 18 }}>Janson</strong>
             <p style={{ fontSize: 12, lineHeight: 1.45, margin: "5px 0" }}>
               {state.quests[0]?.status === "available" ? "The Bayou has plenty of fish. Catch a few and I'll show you the trade." :
@@ -267,7 +284,7 @@ export default function JansonQuestOverlay() {
         </div>
         {current?.status === "available" && <button type="button" data-testid={`button-start-janson-${current.questKey}`} disabled={start.isPending} onClick={() => start.mutate(current.questKey)} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12 }}>{current.questKey === "catch_fish" || current.questKey === "daily_catch_fish" ? "! Gone Fishing" : "Start Sell Fish · Open Market"}</button>}
         {current?.status === "accepted" && (current.questKey === "catch_fish" || current.questKey === "daily_catch_fish") && <button type="button" onClick={() => onQuestGo(current)} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12 }}>! Gone Fishing</button>}
-        {state.marketUnlocked && <button type="button" data-testid="button-janson-fish-market" onClick={openMarket} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12, background: repeatable?.status === "available" ? "#245a54" : actionStyle.background }}>Sell Fish</button>}
+        {canSell && <button type="button" data-testid="button-janson-fish-market" onClick={openMarket} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12, background: repeatable?.status === "available" ? "#245a54" : actionStyle.background }}>Sell Fish</button>}
         {current?.status === "completed" && <button type="button" data-testid={`button-claim-janson-at-npc-${current.questKey}`} disabled={claim.isPending} onClick={() => claim.mutate(current.questKey)} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12 }}>{claim.isPending ? "CLAIMING…" : `CLAIM ${current.title.toUpperCase()} REWARD`}</button>}
         {message && <p role="status" style={{ color: "#ffcb9a", fontSize: 11 }}>{message}</p>}
       </section>

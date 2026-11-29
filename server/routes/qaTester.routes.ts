@@ -5,9 +5,7 @@ import { storage } from "../storage";
 import { requireAuthenticated } from "../auth";
 import { isDedicatedQaTester } from "../qaTester";
 import { resetMoltenBlocksRewardState } from "./moltenBlocks.routes";
-import { LONELLE_KEY } from "../lonelleQuest";
 
-const NPC_DISCOVERY_TOUR_RESET_PREFIX = "npc_discovery_tour_reset:";
 const HAUNTED_SLOTS_FREE_PREFIX = "haunted_slots_free_500_v1:";
 
 function denyUnlessQa(req: any, res: any): boolean {
@@ -45,14 +43,6 @@ export function registerQaTesterRoutes(app: Express): void {
       await db.transaction(async (tx) => {
         // Match the existing admin moderator-reset behavior: restart QA state
         // without clawing back already-earned inventory, coins, or rewards.
-        await tx.execute(sql`
-          UPDATE users
-          SET tutorial_hatch_potions_claimed = false,
-              tutorial_quest_completed = false,
-              tutorial_reward_claimed = false
-          WHERE id = ${user.id}
-        `);
-
         await tx.execute(sql`DELETE FROM pet_home_tutorial_progress WHERE user_id = ${user.id}`);
 
         await tx.execute(sql`
@@ -73,16 +63,6 @@ export function registerQaTesterRoutes(app: Express): void {
           WHERE user_id = ${user.id}
         `);
 
-        // Lonelle stores progress in game_settings.
-        await tx.execute(sql`DELETE FROM game_settings WHERE key = ${LONELLE_KEY(String(user.id))}`);
-
-        // The NPC discovery guide restarts when its per-player token changes.
-        const discoveryKey = NPC_DISCOVERY_TOUR_RESET_PREFIX + String(user.id);
-        await tx.execute(sql`
-          INSERT INTO game_settings (key, value)
-          VALUES (${discoveryKey}, gen_random_uuid()::text)
-          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
-        `);
       });
 
       return res.json({ ok: true });

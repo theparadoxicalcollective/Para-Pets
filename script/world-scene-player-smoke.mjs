@@ -73,6 +73,7 @@ try{
   for(const [name,width,height] of [["phone",390,844],["tablet",834,1194]]){
     const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,timezoneId:"UTC"});
     const page=await context.newPage();page.setDefaultTimeout(15000);
+    await page.addInitScript(()=>localStorage.setItem("fishingTutorialSeen","true"));
     await page.clock.setFixedTime(new Date("2026-11-26T23:00:00Z"));
     const errors=[],writes=[],mediaReads=[];page.on("pageerror",e=>errors.push(e.message));
     const merchandise={id:"fixture-potion",name:"Fixture Potion",type:"potion",price:25,imageUrl:art,eggImageUrl:null,hatchedImageUrl:null};
@@ -158,8 +159,9 @@ try{
         return route.fulfill({json:{user:{id:"qa",coins},quantity:2,inventory:{id:"fixture-purchase"}}});
       }
       if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",isAdmin:false,coins}});
-      if(path==="/api/world/swamp/locations")return route.fulfill({json:[oldShop,oldJanson]});
+      if(path==="/api/world/swamp/locations")return route.fulfill({json:[oldShop,oldJanson,{id:"bayou-pond",worldId:"swamp",name:"Bayou Fishing Spot",type:"fishing",isShop:false,bgUrl:art}]});
       if(path==="/api/shop/__npc_catalog__")return route.fulfill({json:[npc]});
+      if(path==="/api/fishing/equipment")return route.fulfill({json:{equipment:null,poleItem:null,baitItem:null,poleUsesLeft:null}});
       if(path==="/api/quests/janson")return route.fulfill({json:state});
       if(path==="/api/quests/janson/catch_fish/start"){
         state={...state,quests:[{...quest,status:"accepted"},state.quests[1]]};
@@ -450,7 +452,10 @@ try{
     await page.getByTestId("janson-quest-dialog").waitFor({state:"visible"});
     // Use the original quest start button, not a copied quest transaction.
     await page.getByTestId("button-start-janson-catch_fish").tap();
-    await page.waitForURL(/fishHint=1/);
+    await page.getByTestId("fishing-page").waitFor({state:"visible"});
+    assert.equal(await page.getByTestId("legacy-view").count(),0);
+    await page.getByTestId("button-close-fishing").tap();
+    await page.getByTestId("player-new-world").waitFor({state:"visible"});
     assert.deepEqual(writes,[...["hoe","plant","water","water","water","harvest","water","harvest"].map(action=>"/api/worlds/swamp/garden/plots/garden/"+action),"/api/worlds/swamp/water-sources/spring/refill","/api/shop/world-scene/buy/"+merchandise.id,"/api/quests/janson/catch_fish/start"]);
     assert.deepEqual(errors,[]);
     console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, two-harvest world garden and refill, live room edits, custom Exit and broken-art fallback, linked retired entry, recovery, original Janson quest handoff");
