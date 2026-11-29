@@ -605,6 +605,13 @@ export default function WorldScenePlayerPage({
   }
   function onDown(event: PointerEvent, target: HTMLDivElement) {
     if (!(event.target instanceof Node) || !target.contains(event.target)) return;
+    // Quest overlays can portal their own Talk/Market buttons INSIDE the
+    // artwork layer. They own their own gestures; viewport capture must
+    // not steal them before their existing stopPropagation/click handlers.
+    const control = event.target instanceof Element
+      ? event.target.closest("button, a, input, select, textarea, [data-interactive], [role=button], [role=dialog]")
+      : null;
+    if (control && target.contains(control) && !control.hasAttribute("data-player-world-placement")) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (zoomSettleTimer.current !== null) finishCameraGesture();
     // Recover from a missed primary release. Nothing survives a new press.

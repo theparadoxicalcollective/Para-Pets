@@ -369,10 +369,20 @@ try {
       const marker = page.getByTestId("world-entry-point-marker");
       const toggle = page.getByTestId("world-entry-point-toggle");
       await marker.waitFor({state:"visible"});
+      const rightHandle = marker.locator('[data-world-entry-handle="right"]');
+      // Wait for the initial ResizeObserver/camera layout to settle. Verify
+      // the actual hit region rather than assuming a fixed SVG edge offset.
+      await page.waitForFunction(()=>{
+        const el=document.querySelector('[data-testid="world-entry-point-marker"] [data-world-entry-handle="right"]');
+        if(!el) return false;
+        const r=el.getBoundingClientRect();
+        return r.width>0 && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      });
+      const handleBox = await rightHandle.boundingBox();
+      const rim = {x:handleBox.x+handleBox.width/2,y:handleBox.y+handleBox.height/2};
+      assert.ok(await rightHandle.evaluate((el,p)=>el.contains(document.elementFromPoint(p.x,p.y)),rim),
+        "the entry handle is a touch target above the artwork");
       const box = await marker.boundingBox();
-      const rim = {x:box.x+box.width-7,y:box.y+box.height/2};
-      assert.ok(await marker.evaluate((el,p)=>el.contains(document.elementFromPoint(p.x,p.y)),rim),
-        "the entry outline is a touch target above the artwork");
       // Real touchscreen tap (also in WebKit), then mouse pointer drag for
       // WebKit, which does not expose Chromium's multi-touch CDP API.
       await page.touchscreen.tap(rim.x,rim.y);
@@ -1434,18 +1444,17 @@ try {
     const entryMarker = page.getByTestId("world-entry-point-marker");
     const entryToggle = page.getByTestId("world-entry-point-toggle");
     assert.equal(await entryMarker.count(),1);
-    assert.equal(await entryMarker.evaluate(el=>getComputedStyle(el.querySelector("ellipse")).pointerEvents),"stroke");
+    assert.equal(await entryMarker.locator('[data-world-entry-handle="right"]').evaluate(el=>getComputedStyle(el).pointerEvents),"auto");
     // The toolbar remains a convenient way to find the point, but tapping
     // the actual oval must work without first entering a separate mode.
     await entryToggle.click();
     await entryToggle.click();
     assert.equal(await entryToggle.getAttribute("aria-pressed"),"false");
-    const entryBox = await entryMarker.boundingBox();
-    const entryX=entryBox.x+entryBox.width-7,entryY=entryBox.y+entryBox.height/2;
-    assert.ok(await entryMarker.evaluate(el=>{
-      const r=el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(r.x+r.width-7,r.y+r.height/2));
-    }),"entry oval is above scenery and night overlay");
+    const entryHandle=entryMarker.locator('[data-world-entry-handle="right"]');
+    const entryHandleBox=await entryHandle.boundingBox();
+    const entryX=entryHandleBox.x+entryHandleBox.width/2,entryY=entryHandleBox.y+entryHandleBox.height/2;
+    assert.ok(await entryHandle.evaluate((el,p)=>el.contains(document.elementFromPoint(p.x,p.y)),{x:entryX,y:entryY}),
+      "entry oval handle is above scenery and night overlay");
     const entryTouch=await context.newCDPSession(page);
     const entrySave=page.waitForResponse(r=>r.url().endsWith("/entry-point")&&r.request().method()==="PUT");
     await entryTouch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:entryX,y:entryY,id:1}]});

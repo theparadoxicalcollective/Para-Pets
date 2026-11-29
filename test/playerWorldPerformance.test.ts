@@ -134,6 +134,7 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(page, /walkEnabled && <WorldJoystick ref=\{joystickVisual\}/);
   assert.match(page, /enabled: walkEnabled, keyboardEnabled: false/);
   assert.doesNotMatch(pointerDown, /sceneHitAt\(/);
+  assert.match(pointerDown, /control && target.contains\(control\) && !control.hasAttribute\("data-player-world-placement"\)/, "nested quest controls retain their own pointer ownership");
   assert.match(page, /joystickCenterRef.current = center/);
   assert.match(page, /data-gameplay-touch-gesture="true"/);
   assert.match(page, /renderMotion: false/);

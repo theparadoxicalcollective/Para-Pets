@@ -63,7 +63,7 @@ export default function WorldEntryMarker({ point, editing, saving, width, height
       else setPreview(null);
     }}
     onPointerCancel={event => { event.stopPropagation(); cancel(); }}
-    onLostPointerCapture={event => { event.stopPropagation(); if (drag.current) cancel(); }}
+    onLostPointerCapture={event => { event.stopPropagation(); if (event.target === event.currentTarget && drag.current) cancel(); }}
     onClick={event => { event.stopPropagation(); if (!saving && event.detail === 0) onSelect(); }}
     onKeyDown={event => {
       if (saving) return;
@@ -77,10 +77,12 @@ export default function WorldEntryMarker({ point, editing, saving, width, height
     {/* The outline and label remain selectable above the scenery in normal
         mode, without stealing taps from an NPC/decor centered in the oval.
         Once selected the whole oval is a drag target. */}
-    <svg viewBox="0 0 112 40" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true">
-      <ellipse cx="56" cy="20" rx="49" ry="14" fill="none" stroke="transparent" strokeWidth="18"
-        style={{ pointerEvents: "stroke" }} />
-    </svg>
+    {/* HTML hit targets avoid SVG stroke hit-testing differences in WebKit. */}
+    {(["left", "right"] as const).map(side => <span key={side} data-world-entry-handle={side} aria-hidden="true"
+      className={`absolute inset-y-0 w-7 rounded-full pointer-events-auto flex items-center justify-center ${side === "left" ? "left-0" : "right-0"}`}
+      style={{ cursor: saving ? "wait" : "grab" }}>
+      <span className="h-2 w-2 rounded-full bg-[#f5cf64] pointer-events-none" />
+    </span>)}
     <span className={editing ? "pointer-events-none" : "absolute bottom-full left-1/2 -translate-x-1/2 min-h-8 w-28 flex items-center justify-center rounded-full bg-[#143c27]/90 border border-[#f5cf64] pointer-events-auto"}
       style={{ cursor: saving ? "wait" : "grab" }}>
       {saving ? "Saving…" : editing ? "Drag player entry" : "Player entry"}
