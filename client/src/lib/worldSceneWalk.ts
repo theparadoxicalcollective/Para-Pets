@@ -93,18 +93,24 @@ export function worldWalkBounds(world: Size) {
  * short barriers; no additional image request is made. */
 export function worldWalkCollision(placements: readonly WorldScenePlacement[], world: Size,
   samplerFor: (placement: WorldScenePlacement) => WorldWalkArtworkMask | undefined) {
-  const cells = new Map<string, WorldScenePlacement[]>();
+  type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
+    invSize: number; clearance: number; passable: boolean; small: boolean };
+  const cells = new Map<string, Entry[]>();
   const key = (x: number, y: number) => Math.floor(x / CELL) + ":" + Math.floor(y / CELL);
   for (const p of placements) {
     if (p.kind !== "building" && p.kind !== "decor" &&
         !(p.kind === "terrain" && p.effectType === "water_path")) continue;
     if (p.kind === "decor" && decorAllowsWalking(p) && p.decorSurface !== "ground") continue;
     const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2 + BARRIER_CLEARANCE;
+    const r = (p.rotation ?? 0) * Math.PI / 180;
+    const entry: Entry = { p, x: p.xPct * world.width, y: p.yPct * world.height,
+      cos: Math.cos(r), sin: Math.sin(r), invSize: 1 / p.size, clearance: BARRIER_CLEARANCE / p.size,
+      passable: p.kind === "decor" && decorAllowsWalking(p), small: p.kind === "decor" && p.size < SMALL_BARRIER_SIZE };
     for (let x = Math.floor((p.xPct * world.width - radius) / CELL); x <= Math.floor((p.xPct * world.width + radius) / CELL); x++)
       for (let y = Math.floor((p.yPct * world.height - radius) / CELL); y <= Math.floor((p.yPct * world.height + radius) / CELL); y++) {
         const k = x + ":" + y;
         const bucket = cells.get(k);
-        if (bucket) bucket.push(p); else cells.set(k, [p]);
+        if (bucket) bucket.push(entry); else cells.set(k, [entry]);
       }
   }
   const bounds = worldWalkBounds(world);
@@ -112,20 +118,18 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
     if (point.x < bounds.xMin || point.x > bounds.xMax || point.y < bounds.yMin || point.y > bounds.yMax) return true;
     const x = point.x * world.width, y = point.y * world.height;
     let water = false, ground = false;
-    for (const p of cells.get(key(x, y)) ?? []) {
-      const dx = x - p.xPct * world.width, dy = y - p.yPct * world.height;
+    for (const entry of cells.get(key(x, y)) ?? []) {
+      const { p, cos, sin, invSize, clearance, passable, small } = entry;
+      const dx = x - entry.x, dy = y - entry.y;
       if (p.kind === "terrain") {
         if (Math.abs(dx) / (p.size / 2) + Math.abs(dy) / (p.size / 4) <= 1) water = true;
         continue;
       }
-      const r = (p.rotation ?? 0) * Math.PI / 180;
-      const u = .5 + (dx * Math.cos(r) + dy * Math.sin(r)) / p.size;
-      const v = .5 + (-dx * Math.sin(r) + dy * Math.cos(r)) / p.size;
-      const clearance = BARRIER_CLEARANCE / p.size;
+      const u = .5 + (dx * cos + dy * sin) * invSize;
+      const v = .5 + (-dx * sin + dy * cos) * invSize;
       if (u < -clearance || u > 1 + clearance || v < -clearance || v > 1 + clearance) continue;
       const mask = samplerFor(p);
       const sampleX = p.flipped ? 1 - u : u;
-      const passable = p.kind === "decor" && decorAllowsWalking(p);
       if (passable) {
         if (p.decorSurface === "ground" && u >= 0 && u <= 1 && v >= 0 && v <= 1 && mask?.opaque(sampleX, v)) ground = true;
       } else if (p.kind === "decor" && p.isWaterSource) {
@@ -133,7 +137,6 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
         // opaque area remains non-traversable.
         if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && (!mask || mask.opaque(sampleX, v))) return true;
       } else {
-        const small = p.kind === "decor" && p.size < SMALL_BARRIER_SIZE;
         const sample: Sampler = mask ? (small ? mask.solid : mask.footprint) :
           (x, y) => x >= 0 && x <= 1 && y <= 1 && y >= (small ? 0 : 2 / 3);
         // Give the feet a narrow clearance around barriers. Combined with

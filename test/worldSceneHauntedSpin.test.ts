@@ -48,7 +48,9 @@ test("both entry points share the existing wheel dialog and authenticated state 
   const bridge = readFileSync("client/src/components/BeauPrizeWheelBridge.tsx", "utf8");
   const dialog = readFileSync("client/src/components/world/BeauPrizeWheelDialog.tsx", "utf8");
   const launcher = readFileSync("client/src/components/world/useWorldSceneBeauWheel.ts", "utf8");
-  assert.match(player, /if \(moved\.current\)[\s\S]*sceneActions\.get\(item\.id\)/);
+  assert.match(player, /const tap = !moved\.current && event.type === "pointerup"/);
+  assert.match(player, /if \(tap && origin\)[\s\S]*hit.placement.id === origin.startPlacementId[\s\S]*activate\(hit.placement\)/);
+  assert.match(player, /sceneActions\.get\(item\.id\)/);
   assert.match(player, /<BeauPrizeWheelDialog/);
   assert.match(bridge, /<BeauPrizeWheelDialog/);
   assert.match(dialog, /fetch\("\/api\/beau-prize-wheel"/);

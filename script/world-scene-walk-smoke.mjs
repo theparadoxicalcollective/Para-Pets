@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 // data. Touches go through Chromium's native pointer/capture/click pipeline.
 const moduleId = "/__world-scene-walk-fixture.tsx";
 const fixture = `
-import React from "react";
+import React, {Profiler} from "react";
 import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
@@ -14,7 +14,9 @@ import {getQueryFn} from "@/lib/queryClient";
 import "@/index.css";
 const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}>
+ <Profiler id="world" onRender={()=>window.worldSceneCommits=(window.worldSceneCommits||0)+1}>
  <WorldScenePlayerPage worldId={new URLSearchParams(location.search).get("world")||"swamp"} userId="fixture-player"/>
+ </Profiler>
 </QueryClientProvider>);
 `;
 const server=await createServer({server:{host:"127.0.0.1",port:4293,strictPort:true},plugins:[{
@@ -30,6 +32,7 @@ const art=image('<ellipse cx="60" cy="60" rx="36" ry="49" fill="#e3c57e"/>');
 const solid=image('<rect width="120" height="120" fill="#614e32"/>');
 const fence=image('<rect width="60" height="120" fill="#806340"/>');
 const tree=image('<rect x="20" y="0" width="260" height="130" fill="#476d35"/><rect x="110" y="120" width="80" height="165" fill="#806340"/>',300,300);
+const buildingArt=image('<rect x="30" y="18" width="60" height="84" fill="#614e32"/>');
 const room=image('<rect width="800" height="1000" fill="#224735"/>',800,1000);
 const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_foot","right_foot"].map((partType,i)=>({
   partType,imageUrl:art,xPct:50+(i%3-1)*7,yPct:20+i*8,widthPct:22,
@@ -58,13 +61,17 @@ try {
       assets:[{id:"fence-art",name:"Fence",kind:"decor",worldId,imageUrl:fence},
         {id:"tree-art",name:"Tall Tree",kind:"decor",worldId,imageUrl:tree},
         {id:"grass-art",name:"Walkable mat",kind:"decor",worldId,imageUrl:solid},
-        {id:"room-art",name:"Shop",kind:"building",worldId,imageUrl:solid,interiorImageUrl:room}],
+        {id:"room-art",name:"Shop",kind:"building",worldId,imageUrl:buildingArt,interiorImageUrl:room}],
       placements:[{...base,id:"fence",assetId:"fence-art",xPct:.56,yPct:.487,size:120},
         {...base,id:"tree",assetId:"tree-art",xPct:.64,yPct:.51,size:300},
         {...base,id:"mat",assetId:"grass-art",xPct:.46,yPct:.5,decorSurface:"ground",size:150},
         {...base,id:"building",kind:"building",assetId:"room-art",xPct:.5,yPct:.45,size:180},
         {...base,id:"water",kind:"terrain",effectType:"water_path",xPct:.5,yPct:.58,size:300},
-        {...base,id:"light",kind:"effect",effectType:"lamp_light",xPct:.5,yPct:.54,size:70}],
+        {...base,id:"light",kind:"effect",effectType:"lamp_light",xPct:.5,yPct:.54,size:70},
+        ...Array.from({length:240},(_,i)=>({...base,id:"dense-decor-"+i,assetId:"grass-art",decorSurface:"grass",
+          xPct:.27+(i%20)*.023,yPct:.12+Math.floor(i/20)*.024,size:30})),
+        ...Array.from({length:150},(_,i)=>({...base,id:"dense-path-"+i,kind:"terrain",effectType:"dirt_path",
+          xPct:.15+(i%15)*.045,yPct:.68+Math.floor(i/15)*.025,size:90}))],
       interiorItems:[],linkedPages:[],npcs:[]};
     await page.route("**/api/**",route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
@@ -156,7 +163,15 @@ try {
     assert.ok(panned.panX>initial.panX+20,"camera actually pans");
     assert.equal(await joy.count(),0,"drag cannot enable walking");
     await pan(x+50,y,-50,0);
-    await showJoystick();
+    // Native touch movement of 8px and a modest pause are both valid taps.
+    // The viewport must opt out of the app-wide iOS browser navigation guard.
+    assert.equal(await page.getByTestId("player-new-world-viewport").getAttribute("data-gameplay-touch-gesture"),"true");
+    await touch("touchStart",[{x,y,id:1}]);
+    await touch("touchMove",[{x:x+8,y:y+2,id:1}]);
+    await touch("touchEnd",[]);
+    await page.waitForTimeout(220);
+    await tapAt(x,y);
+    await joy.waitFor({state:"visible"});
     const enabled=await position();
     sameFeet(enabled,initial,"double tap enables joystick without walking");
     await pan(x+95,y,-60,0); // crosses the joystick boundary
@@ -172,7 +187,24 @@ try {
     await pan(x,y,40,0);
     sameFeet(await position(),initial,"hidden joystick cannot be dragged");
     await pan(x+40,y,-40,0);
+    // The transparent side of an interactive building is empty ground.
+    const padded=await page.getByTestId("player-new-world-object-building").boundingBox();
+    assert.ok(padded);
+    const blank={x:Math.round(padded.x+padded.width*.12),y:Math.round(padded.y+padded.height*.5)};
+    await doubleTap(blank.x,blank.y);
+    await joy.waitFor({state:"visible"});
+    assert.equal(await page.getByTestId("player-new-world-building").count(),0);
+    await doubleTap(blank.x,blank.y);
+    await joy.waitFor({state:"hidden"});
     await showJoystick();
+    // Trace actual actor writes and React root commits while walking through
+    // a 390-placement scene. Continuous motion must not rebuild the scene.
+    await page.evaluate(()=>{
+      window.actorMotionSamples=0;
+      window.actorMotionObserver=new MutationObserver(records=>window.actorMotionSamples+=records.length);
+      window.actorMotionObserver.observe(document.querySelector('[data-testid="player-world-avatar"]'),{attributes:true,attributeFilter:["style"]});
+      window.motionStartCommits=window.worldSceneCommits;
+    });
     await start(45,0);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
     // Sample the real CSS cycle on the live walking actor. Both the original
@@ -232,6 +264,13 @@ try {
       return (a.x+a.width/2-w.x)/w.width>.534;
     });
     await page.waitForTimeout(350);
+    const perf=await page.evaluate(()=>{
+      window.actorMotionObserver.disconnect();
+      return {samples:window.actorMotionSamples,commits:window.worldSceneCommits-window.motionStartCommits};
+    });
+    assert.ok(perf.samples>10,JSON.stringify(perf));
+    assert.ok(perf.commits<perf.samples/2+5,"continuous walking must not rerender the full scene on every sample: "+JSON.stringify(perf));
+    console.log("world motion/React commit counts",width,height,perf);
     const blocked=await position();
     assert.ok(blocked.x>initial.x+.03 && blocked.x<=.539,`opaque fence stops actor: ${JSON.stringify(blocked)}`);
     await touch("touchEnd",[]);
@@ -341,6 +380,18 @@ try {
     await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
     assert.equal(await actor.count(),0,"outdoor avatar cannot overlay the interior");
     await page.getByRole("button",{name:"Close building"}).tap();
+    await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
+    await actor.waitFor({state:"visible"});
+    assert.equal(await joy.count(),0);
+    // Native keyboard and mouse must remain valid ways to activate objects,
+    // even after removing the old duplicate pointer-click activation path.
+    await building.press("Enter");
+    await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
+    await page.getByRole("button",{name:"Close building"}).press("Enter");
+    await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
+    await building.click();
+    await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
+    await page.getByRole("button",{name:"Close building"}).click();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
     assert.equal(await joy.count(),0);

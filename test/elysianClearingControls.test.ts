@@ -54,7 +54,7 @@ test("floating joystick uses pointer capture, edge clamping, and safe cancellati
   assert.match(sceneSource, /touchAction: "none"/);
   assert.match(controllerSource, /setPointerCapture\(e\.pointerId\)/);
   assert.match(controllerSource, /rawDx \/ Math\.max\(dist, MAX_JOY_RADIUS\)/);
-  assert.match(controllerSource, /joyActiveRef\.current = false[\s\S]*dirRef\.current = \{ dx: 0, dy: 0 \}/);
+  assert.match(controllerSource, /activePointerIdRef\.current = null[\s\S]*dirRef\.current = \{ dx: 0, dy: 0 \}/);
 });
 
 test("Clearing controls use CSS-only art and stop on browser interruption", () => {

@@ -6,7 +6,7 @@
  *     colour-matched fill so the portrait image never stretches)
  *   - The saved player avatar walking within existing scene bounds (or the
  *     legacy pet sprite when an account has not created a character yet)
- *   - On-screen joystick (touch/mobile) + keyboard + click-to-move (desktop)
+ *   - On-screen joystick (touch/pointer) + keyboard (desktop)
  *   - A back button that returns to the world map
  *
  * All movement logic lives in usePetWalkController (separate, reusable hook).
@@ -118,7 +118,6 @@ export default function WalkAroundScene({ config, petTemplateId, activePet, user
     onJoystickPointerDown,
     onJoystickPointerMove,
     onJoystickPointerUp,
-    resetPosition,
   } = usePetWalkController({
     bounds: movementBounds,
     spawn:  config.spawnPoint,

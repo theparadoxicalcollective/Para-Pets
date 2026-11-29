@@ -6,7 +6,7 @@ import { WORLD_ARTWORK_SIZES, worldArtworkSize, worldArtworkUrl } from "../share
 import { worldEditorCameraGeometry, worldEditorMinZoom } from "../client/src/lib/worldEditorCamera";
 import { clampPlayerWorldZoom } from "../shared/worlds/worldScenePublication";
 import { parkTerrainRasterTileWindow, PARK_TERRAIN_TILE_PIXELS } from "../client/src/lib/petParkTerrain";
-import { PLAYER_WORLD_INITIAL_ZOOM, PLAYER_WORLD_CULL_CELL, playerWorldCullOrigin, playerWorldRoomCamera, playerWorldArtworkVisibility, playerWorldSceneQuery } from "../client/src/lib/playerWorldScene";
+import { PLAYER_WORLD_INITIAL_ZOOM, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, PLAYER_WORLD_CAMERA_COMMIT_DISTANCE, playerWorldCameraNeedsCommit, playerWorldCullOrigin, playerWorldRoomCamera, playerWorldArtworkVisibility, playerWorldSceneQuery } from "../client/src/lib/playerWorldScene";
 import { createWorldArtworkService, encodeWorldArtwork, WorldArtworkBusyError } from "../server/routes/worldArtworkMedia.routes";
 
 const id = "12345678-1234-1234-1234-123456789abc";
@@ -131,9 +131,11 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(pointerDown, /event.isPrimary && points.current.size/);
   assert.match(page, /walkEnabled && visibleJoystick &&\s*<div/);
   assert.match(page, /enabled: walkEnabled && joystickCenter !== null/);
+  assert.match(page, /data-gameplay-touch-gesture="true"/);
+  assert.match(page, /renderMotion: false/);
   assert.match(page, /worldDoubleTap\(pendingEmptyTap.current, tap\)/);
-  assert.match(page, /document.elementFromPoint\(event.clientX, event.clientY\)/);
-  assert.match(page, /placementId === touchStartPlacement.current/);
+  assert.match(page, /document.elementsFromPoint\(clientX, clientY\)/);
+  assert.match(page, /hit.placement.id === origin.startPlacementId/);
   assert.match(page, /if \(points.current.size === 1\) \{/);
   assert.match(controller, /capturePointer = true/);
   assert.match(controller, /if \(capturePointer\) \{/);
@@ -147,7 +149,8 @@ test("world collision masks remain stable when placed artwork is culled or zoome
   const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   assert.doesNotMatch(page, /artworkMasks\.current\.size >=/);
   assert.match(page, /const activeArt = new Set\(placements\.flatMap/);
-  assert.match(page, /if \(!activeArt\.has\(url\)\) artworkMasks\.current\.delete\(url\)/);
+  const masks = readFileSync("client/src/hooks/useWorldArtworkMasks.ts", "utf8");
+  assert.match(masks, /if \(!active\.has\(url\)\) masks\.current\.delete\(url\)/);
 });
 
 test("player plots reuse Pet Park actions with world-scoped state and protected player routes", () => {
@@ -226,4 +229,23 @@ test("the terrain tile window covers both edges of any backing-pixel raster", ()
     }
     for(const t of tiles) assert.ok(t.x%tileSize===0&&t.y%tileSize===0);
   }
+});
+
+test("camera anchors move only across a spatial threshold or on zoom changes", () => {
+  const anchor = { pan: {x: -200, y: -300}, zoom: 1 };
+  assert.equal(playerWorldCameraNeedsCommit(anchor, { pan: {x: -200 + PLAYER_WORLD_CAMERA_COMMIT_DISTANCE - 1, y: -301}, zoom: 1 }), false);
+  assert.equal(playerWorldCameraNeedsCommit(anchor, { pan: {x: -200, y: -300 - PLAYER_WORLD_CAMERA_COMMIT_DISTANCE}, zoom: 1 }), true);
+  assert.equal(playerWorldCameraNeedsCommit(anchor, {...anchor, zoom: 1.01}), true);
+  assert.ok(PLAYER_WORLD_CAMERA_PADDING > PLAYER_WORLD_CAMERA_COMMIT_DISTANCE);
+});
+
+test("published-world gestures keep one pending camera and joystick owner, with accessible button activation", () => {
+  const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
+  const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
+  assert.doesNotMatch(page, /pendingCamera|walkingPointer|touchStartPlacement|onTerrainClick/);
+  assert.match(page, /commitCamera\(latestCamera.current\)/);
+  assert.match(page, /if \(event.detail === 0\) activateLatest.current\(p\)/);
+  assert.doesNotMatch(controller, /onSceneClick|targetRef|joyActiveRef/);
+  assert.match(controller, /if \(e.pointerId !== activePointerIdRef.current\) return/);
+  assert.match(controller, /if \(e.pointerId === activePointerIdRef.current\) stopMovement\(\)/);
 });

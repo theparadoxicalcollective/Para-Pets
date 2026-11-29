@@ -4,7 +4,6 @@
  * Supports:
  *   - On-screen joystick (touch/pointer) for mobile
  *   - WASD / arrow-key keyboard movement for desktop
- *   - Click-to-move for desktop (pass scene-fraction coords via onSceneClick)
  *   - Smooth RAF-based movement with configurable speed
  *   - Sprite facing direction (left / right)
  *   - Editable walkable-boundary clamping
@@ -31,6 +30,10 @@ interface Options {
   resolveStep?: (from: PetWalkPos, attempted: PetWalkPos) => PetWalkPos;
   onPositionChange?: (position: PetWalkPos) => void;
   keyboardEnabled?: boolean;
+  /** World scenes render continuous position/joystick motion via a small DOM
+   * sink. Legacy walk scenes retain their React position/offset updates. */
+  renderMotion?: boolean;
+  onJoystickOffsetChange?: (offset: PetWalkPos) => void;
 }
 
 export interface PetWalkController {
@@ -45,8 +48,6 @@ export interface PetWalkController {
   onJoystickPointerDown: (e: React.PointerEvent, origin: { x: number; y: number }, capturePointer?: boolean) => boolean;
   onJoystickPointerMove: (e: React.PointerEvent) => void;
   onJoystickPointerUp: (e: React.PointerEvent) => void;
-  /** Call with normalised scene coords (0–1) for click-to-move. */
-  onSceneClick: (normX: number, normY: number) => void;
   /** Return the pet to the configured safe spawn and clear current movement input. */
   resetPosition: (position?: PetWalkPos) => void;
   stopMovement: () => void;
@@ -62,7 +63,7 @@ function clamp(pos: PetWalkPos, b: WalkableBounds): PetWalkPos {
   };
 }
 
-export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = true, resolveStep, onPositionChange, keyboardEnabled = true }: Options): PetWalkController {
+export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = true, resolveStep, onPositionChange, keyboardEnabled = true, renderMotion = true, onJoystickOffsetChange }: Options): PetWalkController {
   const [petPos, setPetPos]             = useState<PetWalkPos>(() => clamp(spawn, bounds));
   const [facingLeft, setFacingLeft]     = useState(false);
   const [aimDirection, setAimDirection] = useState({ dx: 1, dy: 0 });
@@ -74,36 +75,41 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
   const posRef          = useRef<PetWalkPos>(clamp(spawn, bounds));
   const dirRef          = useRef({ dx: 0, dy: 0 });
   const aimRef          = useRef({ dx: 1, dy: 0 });
-  const updateAim = useCallback((dx:number,dy:number) => { const next=persistentAimDirection(aimRef.current,dx,dy); if(Math.hypot(next.dx-aimRef.current.dx,next.dy-aimRef.current.dy)>.002){aimRef.current=next;setAimDirection(next);}}, []);
-  const joyActiveRef    = useRef(false);
+  const updateAim = useCallback((dx:number,dy:number) => { const next=persistentAimDirection(aimRef.current,dx,dy); if(Math.hypot(next.dx-aimRef.current.dx,next.dy-aimRef.current.dy)>.002){aimRef.current=next;if (motionRef.current.renderMotion) setAimDirection(next);}}, []);
+  // A non-null pointer ID is the sole joystick ownership flag.
   // Only the pointer that began movement may move or end the joystick.
   // A second finger tapping combat controls must not steal its direction.
   const activePointerIdRef = useRef<number | null>(null);
   const joyOriginRef    = useRef({ x: 0, y: 0 });
-  const targetRef       = useRef<PetWalkPos | null>(null);
-  const rafRef          = useRef<number | null>(null);
-  const lastTRef        = useRef<number | null>(null);
   const movingRef       = useRef(false);
   const facingLeftRef   = useRef(false);
   const keysRef         = useRef<Set<string>>(new Set());
   const enabledRef      = useRef(enabled);
   const stepRef = useRef({ resolveStep, onPositionChange });
   stepRef.current = { resolveStep, onPositionChange };
+  const motionRef = useRef({ renderMotion, onJoystickOffsetChange });
+  motionRef.current = { renderMotion, onJoystickOffsetChange };
+  const emitOffset = useCallback((offset: PetWalkPos) => {
+    if (motionRef.current.renderMotion) setJoystickOffset(offset);
+    motionRef.current.onJoystickOffsetChange?.(offset);
+  }, []);
+
+  const stopMovement = useCallback(() => {
+    activePointerIdRef.current = null;
+    dirRef.current = { dx: 0, dy: 0 };
+    setIsJoystickActive(false);
+    emitOffset({ x: 0, y: 0 });
+  }, [emitOffset]);
 
   useEffect(() => {
     enabledRef.current = enabled;
     if (!enabled) {
       keysRef.current.clear();
-      joyActiveRef.current = false;
-      activePointerIdRef.current = null;
-      dirRef.current = { dx: 0, dy: 0 };
-      targetRef.current = null;
-      setIsJoystickActive(false);
-      setJoystickOffset({ x: 0, y: 0 });
+      stopMovement();
       setIsMoving(false);
       movingRef.current = false;
     }
-  }, [enabled]);
+  }, [enabled, stopMovement]);
 
   // ── Keyboard input ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -117,7 +123,6 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
         : e.key.toLowerCase() === "s" || e.key === "ArrowDown" ? "down"
         : e.key.toLowerCase() === "a" || e.key === "ArrowLeft" ? "left"
         : "right");
-      targetRef.current = null; // cancel click-to-move
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -139,10 +144,11 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
   // ── RAF movement loop ─────────────────────────────────────────────────────
   useEffect(() => {
     if (!enabled) return;
-    lastTRef.current = null;
+    let lastTime: number | null = null;
+    let frame: number;
     const tick = (t: number) => {
-      const dt = lastTRef.current !== null ? Math.min((t - lastTRef.current) / 1000, 0.05) : 0;
-      lastTRef.current = t;
+      const dt = lastTime !== null ? Math.min((t - lastTime) / 1000, 0.05) : 0;
+      lastTime = t;
 
       let dx = 0;
       let dy = 0;
@@ -150,7 +156,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
 
       if (!enabledRef.current) {
         usingInput = false;
-      } else if (joyActiveRef.current) {
+      } else if (activePointerIdRef.current !== null) {
         // Joystick has priority
         dx = dirRef.current.dx;
         dy = dirRef.current.dy;
@@ -168,46 +174,19 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
           dx /= len; dy /= len;
         }
         usingInput = dx !== 0 || dy !== 0;
-        if (usingInput) targetRef.current = null;
       }
-
-      let nx = posRef.current.x;
-      let ny = posRef.current.y;
-      let moved = false;
 
       if (usingInput) {
         updateAim(dx, dy);
-        nx += dx * speed * dt;
-        ny += dy * speed * dt;
-        moved = true;
         if (dx < 0 && !facingLeftRef.current)  { facingLeftRef.current = true;  setFacingLeft(true); }
         if (dx > 0 &&  facingLeftRef.current)  { facingLeftRef.current = false; setFacingLeft(false); }
-      } else if (targetRef.current) {
-        // Click-to-move: smoothly approach target
-        const tdx = targetRef.current.x - nx;
-        const tdy = targetRef.current.y - ny;
-        const dist = Math.sqrt(tdx * tdx + tdy * tdy);
-        if (dist > 0.006) {
-          updateAim(tdx, tdy);
-          const s = speed * dt / dist;
-          nx += tdx * s;
-          ny += tdy * s;
-          moved = true;
-          const goLeft = tdx < 0;
-          if (goLeft !== facingLeftRef.current) { facingLeftRef.current = goLeft; setFacingLeft(goLeft); }
-        } else {
-          targetRef.current = null;
-        }
-      }
-
-      if (moved) {
         const previous = posRef.current;
-        const attempted = { x: nx, y: ny };
+        const attempted = { x: previous.x + dx * speed * dt, y: previous.y + dy * speed * dt };
         const clamped = clamp(stepRef.current.resolveStep?.(previous, attempted) ?? attempted, bounds);
         const changed = previous.x !== clamped.x || previous.y !== clamped.y;
         if (changed) {
           posRef.current = clamped;
-          setPetPos(clamped);
+          if (motionRef.current.renderMotion) setPetPos(clamped);
           stepRef.current.onPositionChange?.(clamped);
         }
         // Legacy scenes keep their established movement animation semantics.
@@ -217,25 +196,15 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
         if (movingRef.current) { movingRef.current = false; setIsMoving(false); }
       }
 
-      rafRef.current = requestAnimationFrame(tick);
+      frame = requestAnimationFrame(tick);
     };
 
-    rafRef.current = requestAnimationFrame(tick);
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bounds.xMin, bounds.xMax, bounds.yMin, bounds.yMax, speed, updateAim, enabled]);
 
   // ── Joystick handlers ─────────────────────────────────────────────────────
-  const stopMovement = useCallback(() => {
-    joyActiveRef.current = false;
-    activePointerIdRef.current = null;
-    dirRef.current = { dx: 0, dy: 0 };
-    setIsJoystickActive(false);
-    setJoystickOffset({ x: 0, y: 0 });
-  }, []);
-
   useEffect(() => {
     const onVisibility = () => { if (document.visibilityState !== "visible") stopMovement(); };
     window.addEventListener("blur", stopMovement);
@@ -252,42 +221,36 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { stopMovement(); return false; }
     }
     activePointerIdRef.current = e.pointerId;
-    joyActiveRef.current = true;
     setIsJoystickActive(true);
     joyOriginRef.current = origin;
     dirRef.current = { dx: 0, dy: 0 };
-    targetRef.current = null;
     return true;
   }, [stopMovement]);
 
   const onJoystickPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!joyActiveRef.current || e.pointerId !== activePointerIdRef.current) return;
+    if (e.pointerId !== activePointerIdRef.current) return;
     const rawDx = e.clientX - joyOriginRef.current.x;
     const rawDy = e.clientY - joyOriginRef.current.y;
     const dist = Math.sqrt(rawDx * rawDx + rawDy * rawDy);
     const capped = Math.min(dist, MAX_JOY_RADIUS);
     const nx = dist > 0 ? (rawDx / dist) * capped : 0;
     const ny = dist > 0 ? (rawDy / dist) * capped : 0;
-    setJoystickOffset({ x: nx, y: ny });
+    emitOffset({ x: nx, y: ny });
     dirRef.current = {
       dx: dist > 2 ? rawDx / Math.max(dist, MAX_JOY_RADIUS) : 0,
       dy: dist > 2 ? rawDy / Math.max(dist, MAX_JOY_RADIUS) : 0,
     };
-  }, []);
+  }, [emitOffset]);
 
   const onJoystickPointerUp = useCallback((e: React.PointerEvent) => {
     if (e.pointerId === activePointerIdRef.current) stopMovement();
   }, [stopMovement]);
 
-  const onSceneClick = useCallback((normX: number, normY: number) => {
-    if (joyActiveRef.current || keysRef.current.size > 0) return;
-    targetRef.current = clamp({ x: normX, y: normY }, bounds);
-  }, [bounds]);
-
   const resetPosition = useCallback((position?: PetWalkPos) => {
     const safe = clamp(position ?? spawn, bounds);
-    posRef.current = safe; targetRef.current = null; dirRef.current = { dx: 0, dy: 0 };
+    posRef.current = safe;
     keysRef.current.clear(); stopMovement(); setPetPos({ ...safe });
+    if (!motionRef.current.renderMotion) stepRef.current.onPositionChange?.(safe);
   }, [bounds, spawn, stopMovement]);
 
   return {
@@ -300,7 +263,6 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     onJoystickPointerDown,
     onJoystickPointerMove,
     onJoystickPointerUp,
-    onSceneClick,
     resetPosition,
     stopMovement,
   };
