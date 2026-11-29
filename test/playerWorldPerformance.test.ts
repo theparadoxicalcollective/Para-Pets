@@ -6,7 +6,7 @@ import { WORLD_ARTWORK_SIZES, worldArtworkSize, worldArtworkUrl } from "../share
 import { worldEditorCameraGeometry, worldEditorMinZoom } from "../client/src/lib/worldEditorCamera";
 import { clampPlayerWorldZoom } from "../shared/worlds/worldScenePublication";
 import { parkTerrainRasterTileWindow, PARK_TERRAIN_TILE_PIXELS } from "../client/src/lib/petParkTerrain";
-import { PLAYER_WORLD_INITIAL_ZOOM, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, PLAYER_WORLD_CAMERA_COMMIT_DISTANCE, playerWorldCameraNeedsCommit, playerWorldStableActorDepth, playerWorldCullOrigin, playerWorldRoomCamera, playerWorldArtworkVisibility, playerWorldSceneQuery } from "../client/src/lib/playerWorldScene";
+import { PLAYER_WORLD_INITIAL_ZOOM, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, PLAYER_WORLD_CAMERA_COMMIT_DISTANCE, playerWorldCameraNeedsCommit, playerWorldCameraPreview, playerWorldCameraPreviewCoversViewport, playerWorldStableActorDepth, playerWorldCullOrigin, playerWorldRoomCamera, playerWorldArtworkVisibility, playerWorldSceneQuery } from "../client/src/lib/playerWorldScene";
 import { createWorldArtworkService, encodeWorldArtwork, WorldArtworkBusyError } from "../server/routes/worldArtworkMedia.routes";
 
 const id = "12345678-1234-1234-1234-123456789abc";
@@ -245,7 +245,8 @@ test("published-world gestures keep one pending camera and joystick owner, with 
   const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
   assert.doesNotMatch(page, /pendingCamera|walkingPointer|touchStartPlacement|onTerrainClick/);
-  assert.match(page, /playerWorldCameraNeedsCommit\(requestedCamera.current, next\)/);
+  assert.match(page, /const anchor = requestedCamera.current \?\? renderedCamera.current/);
+  assert.match(page, /playerWorldCameraNeedsCommit\(anchor, next, viewport, previewZoom\)/);
   assert.match(page, /commitCamera\(latestCamera.current\)/);
   assert.match(page, /if \(event.detail === 0\) activateLatest.current\(p\)/);
   assert.doesNotMatch(controller, /onSceneClick|targetRef|joyActiveRef/);
@@ -260,4 +261,34 @@ test("actor stacking only changes when crossing actual scenery depth", () => {
   assert.equal(playerWorldStableActorDepth(5_000_299,depths),5_000_001);
   assert.equal(playerWorldStableActorDepth(5_000_300,depths),5_000_301);
   assert.equal(playerWorldStableActorDepth(5_000_900,depths),5_000_801);
+});
+
+test("pinch previews share an exact affine transform until overscan runs out, then refresh at rest", () => {
+  const viewport = { width: 390, height: 844 };
+  const anchor = { pan: {x: -300, y: -600}, zoom: 1 };
+  const midpoint = { x: 195, y: 422 };
+  const zoomAround = (zoom: number) => ({
+    zoom, pan: { x: midpoint.x - (midpoint.x - anchor.pan.x) * zoom,
+      y: midpoint.y - (midpoint.y - anchor.pan.y) * zoom },
+  });
+  for (const zoom of [1.01, 1.2, 1.6, .9, .8]) {
+    const next = zoomAround(zoom);
+    const {ratio,dx,dy} = playerWorldCameraPreview(anchor,next);
+    assert.ok(Math.abs(midpoint.x*ratio+dx-midpoint.x)<1e-8);
+    assert.ok(Math.abs(midpoint.y*ratio+dy-midpoint.y)<1e-8);
+    assert.ok(Math.abs((-PLAYER_WORLD_CAMERA_PADDING)*ratio+dx-
+      (-PLAYER_WORLD_CAMERA_PADDING+dx+PLAYER_WORLD_CAMERA_PADDING*(1-ratio)))<1e-8,
+      "terrain wrapper and artwork use the same transform");
+    assert.equal(playerWorldCameraPreviewCoversViewport(anchor,next,viewport),true);
+    assert.equal(playerWorldCameraNeedsCommit(anchor,next,viewport,true),false);
+    assert.equal(playerWorldCameraNeedsCommit(anchor,next,viewport,false),true,"settling restores full-resolution art");
+  }
+  const zoomOut = zoomAround(.65);
+  assert.equal(playerWorldCameraPreviewCoversViewport(anchor,zoomOut,viewport),false);
+  assert.equal(playerWorldCameraNeedsCommit(anchor,zoomOut,viewport,true),true,"zoom out refreshes before cache edges are exposed");
+  const farPan = { ...anchor, zoom: 1.1, pan: {x: -1200,y:-600} };
+  assert.equal(playerWorldCameraNeedsCommit(anchor,farPan,viewport,true),true);
+  const pending = zoomAround(.8);
+  assert.equal(playerWorldCameraNeedsCommit(pending,anchor,viewport,false),true,
+    "finishing at the original zoom replaces an older pending zoom request");
 });

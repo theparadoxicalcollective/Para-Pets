@@ -37,7 +37,7 @@ import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds
 import { resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
-import { playerWorldSceneQuery, playerWorldArtworkVisibility, playerWorldCullOrigin, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, playerWorldCameraNeedsCommit, playerWorldStableActorDepth, PLAYER_WORLD_INITIAL_ZOOM, playerWorldRoomCamera, type PlayerScene } from "@/lib/playerWorldScene";
+import { playerWorldSceneQuery, playerWorldArtworkVisibility, playerWorldCullOrigin, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, playerWorldCameraNeedsCommit, playerWorldCameraPreview, playerWorldCameraPreviewCoversViewport, PLAYER_WORLD_ZOOM_SETTLE_MS, playerWorldStableActorDepth, PLAYER_WORLD_INITIAL_ZOOM, playerWorldRoomCamera, type PlayerScene } from "@/lib/playerWorldScene";
 import BeauPrizeWheelDialog from "@/components/world/BeauPrizeWheelDialog";
 import { useWorldSceneBeauWheel } from "@/components/world/useWorldSceneBeauWheel";
 
@@ -84,9 +84,10 @@ export default function WorldScenePlayerPage({
   const [zoom, setZoom] = useState(PLAYER_WORLD_INITIAL_ZOOM);
   const [pan, setPan] = useState<Point | null>(null);
   const points = useRef(new Map<number, Point>());
-  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk: boolean; startedAt: number } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk: boolean; startedAt: number; receivedAt: number } | null>(null);
   const pinch = useRef<{ distance: number; zoom: number; center: Point; pan: Point; scale: number } | null>(null);
   const cameraFrame = useRef<number | null>(null);
+  const zoomSettleTimer = useRef<number | null>(null);
   const latestCamera = useRef<{ pan: Point; zoom: number }>({ pan: {x: 0, y: 0}, zoom: PLAYER_WORLD_INITIAL_ZOOM });
   const displayedCamera = useRef(latestCamera.current);
   const requestedCamera = useRef<typeof latestCamera.current | null>(null);
@@ -111,6 +112,10 @@ export default function WorldScenePlayerPage({
   const cancelCameraFrame = useCallback(() => {
     if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
     cameraFrame.current = null;
+  }, []);
+  const cancelZoomSettle = useCallback(() => {
+    if (zoomSettleTimer.current !== null) window.clearTimeout(zoomSettleTimer.current);
+    zoomSettleTimer.current = null;
   }, []);
   const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
   const visibleJoystick = joystickCenter ? worldJoystickCenter(joystickCenter, viewport, joystickInset) : null;
@@ -138,10 +143,10 @@ export default function WorldScenePlayerPage({
     cameraNeedsReset.current = true;
     setZoom(PLAYER_WORLD_INITIAL_ZOOM); setPan(null); setInside(null);
     setSelectedGardenPlotId(null); setWateringGardenPlotId(null); setSelectedWaterSourceId(null);
-    cancelCameraFrame(); clearGesture(); notified.current = false;
+    cancelCameraFrame(); cancelZoomSettle(); clearGesture(); notified.current = false;
     setJoystick(null);
-  }, [worldId, cancelCameraFrame, clearGesture, setJoystick]);
-  useEffect(() => cancelCameraFrame, [cancelCameraFrame]);
+  }, [worldId, cancelCameraFrame, cancelZoomSettle, clearGesture, setJoystick]);
+  useEffect(() => () => { cancelCameraFrame(); cancelZoomSettle(); }, [cancelCameraFrame, cancelZoomSettle]);
   useEffect(() => {
     const target = viewportRef.current;
     if (!target) return;
@@ -201,29 +206,41 @@ export default function WorldScenePlayerPage({
   const lastCameraLayout = useRef(cameraLayoutKey);
   const cameraNeedsReset = useRef(true);
   const renderedCamera = useRef({ pan: actualPan, zoom: safeZoom, geometry: camera, maskX: 0, maskY: 0 });
-  // Translate the three art surfaces together; keep the fixed night tint,
-  // HUD and joystick in viewport coordinates. The React camera anchor is
-  // only committed at a spatial threshold or a zoom/viewport change.
+  // Reproject every world-space surface together. Pinching/scrolling does
+  // not resize the React tree or request a new artwork variant each frame.
+  // Only an exhausted overscan window or settled gesture needs new rasters.
   function paintCamera(next: { pan: Point; zoom: number }) {
     const rendered = renderedCamera.current;
-    if (rendered.zoom !== next.zoom) return;
-    const dx = next.pan.x - rendered.pan.x, dy = next.pan.y - rendered.pan.y;
-    // A very fast swipe can exceed the overscan. Let the imminent React
-    // commit install the new raster/cull window instead of exposing a gap.
-    if (Math.max(Math.abs(dx), Math.abs(dy)) > PLAYER_WORLD_CAMERA_PADDING) return;
-    if (artworkRef.current) artworkRef.current.style.transform = `translate3d(${next.pan.x}px,${next.pan.y}px,0)`;
-    if (terrainMotionRef.current) terrainMotionRef.current.style.transform = `translate3d(${dx}px,${dy}px,0)`;
-    if (sceneMaskRef.current) sceneMaskRef.current.style.transform =
-      `translate3d(${next.pan.x + rendered.maskX}px,${next.pan.y + rendered.maskY}px,0)`;
+    if (!playerWorldCameraPreviewCoversViewport(rendered, next, viewport)) return;
+    const { ratio, dx, dy } = playerWorldCameraPreview(rendered, next);
+    const pad = PLAYER_WORLD_CAMERA_PADDING;
+    if (artworkRef.current) artworkRef.current.style.transform =
+      `translate3d(${next.pan.x}px,${next.pan.y}px,0) scale(${ratio})`;
+    if (terrainMotionRef.current) terrainMotionRef.current.style.transform =
+      `translate3d(${dx + pad * (1 - ratio)}px,${dy + pad * (1 - ratio)}px,0) scale(${ratio})`;
+    if (sceneMaskRef.current) {
+      sceneMaskRef.current.style.transformOrigin = "0 0";
+      sceneMaskRef.current.style.transform =
+        `translate3d(${next.pan.x + rendered.maskX * ratio}px,${next.pan.y + rendered.maskY * ratio}px,0) scale(${ratio})`;
+    }
     displayedCamera.current = next;
   }
-  function commitCamera(next: { pan: Point; zoom: number }) {
+  function commitCamera(next: { pan: Point; zoom: number }, settle = false) {
     paintCamera(next);
-    if (playerWorldCameraNeedsCommit(renderedCamera.current, next) &&
-        (!requestedCamera.current || playerWorldCameraNeedsCommit(requestedCamera.current, next))) {
+    const previewZoom = !settle && (pinch.current !== null || zoomSettleTimer.current !== null);
+    // Compare against the outstanding request when React is still committing
+    // it. A final reversal must replace that request, even if we returned
+    // exactly to the previously rendered zoom.
+    const anchor = requestedCamera.current ?? renderedCamera.current;
+    if (playerWorldCameraNeedsCommit(anchor, next, viewport, previewZoom)) {
       requestedCamera.current = next;
       setPan(next.pan); setZoom(next.zoom);
     }
+  }
+  function finishCameraGesture() {
+    cancelZoomSettle();
+    cancelCameraFrame();
+    commitCamera(latestCamera.current, true);
   }
   function paintActor(position: Point) {
     const node = actorRef.current;
@@ -384,6 +401,7 @@ export default function WorldScenePlayerPage({
   useEffect(() => {
     const clear = () => {
       walk.stopMovement();
+      if (pinch.current || zoomSettleTimer.current !== null) finishCameraGesture();
       clearGesture();
     };
     // Resize/rotation invalidates the old viewport-relative pointer origin.
@@ -415,8 +433,11 @@ export default function WorldScenePlayerPage({
   // Position the shared garden arc in viewport pixels, not scene coordinates.
   const gardenAnchor = chosenPlot ? (() => {
     const placement = plotPlacements.get(chosenPlot.plotItemId)!;
-    const plotX = displayedCamera.current.pan.x + placement.xPct * camera.sceneWidth;
-    const plotY = displayedCamera.current.pan.y + placement.yPct * camera.sceneHeight;
+    const live = displayedCamera.current;
+    const rendered = renderedCamera.current;
+    const ratio = live.zoom / rendered.zoom;
+    const plotX = live.pan.x + placement.xPct * rendered.geometry.sceneWidth * ratio;
+    const plotY = live.pan.y + placement.yPct * rendered.geometry.sceneHeight * ratio;
     const side: "right" | "left" = plotX + 158 <= viewport.width ? "right" : "left";
     return { plotX, plotY, side,
       x: Math.max(6, Math.min(Math.max(6, viewport.width - 131), side === "right" ? plotX + 42 : plotX - 167)),
@@ -450,6 +471,7 @@ export default function WorldScenePlayerPage({
       requestedCamera.current = null;
       latestCamera.current = { pan: actualPan, zoom: safeZoom };
       cancelCameraFrame();
+      cancelZoomSettle();
     }
     if (requestedCamera.current?.zoom === safeZoom &&
         requestedCamera.current.pan.x === actualPan.x && requestedCamera.current.pan.y === actualPan.y)
@@ -497,7 +519,7 @@ export default function WorldScenePlayerPage({
     if (!walkEnabled) return;
     // Use browser input timestamps, not the time React gets to process
     // the event after a potentially expensive scenery/camera render.
-    const tap = { ...point, at: event.timeStamp, startedAt, pointerType: event.pointerType };
+    const tap = { ...point, at: event.timeStamp, startedAt, receivedAt: performance.now(), pointerType: event.pointerType };
     if (worldDoubleTap(pendingEmptyTap.current, tap)) {
       pendingEmptyTap.current = null;
       walk.stopMovement();
@@ -509,16 +531,16 @@ export default function WorldScenePlayerPage({
     if (!walk.onJoystickPointerDown(event, { x: rect.left + center.x, y: rect.top + center.y }, false)) return;
     // Commit the last queued exploration frame before walking owns camera
     // follow. A delayed drag/pinch RAF must never overwrite a walking frame.
-    if (cameraFrame.current !== null) {
-      cancelCameraFrame();
-      commitCamera(latestCamera.current);
-    }
+    if (cameraFrame.current !== null || latestCamera.current.zoom !== renderedCamera.current.zoom) finishCameraGesture();
   }
   function onDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (zoomSettleTimer.current !== null) finishCameraGesture();
     // A new primary touch recovers from a missed release/system gesture.
     if (event.isPrimary && points.current.size) {
-      walk.stopMovement(); clearGesture();
+      walk.stopMovement();
+      if (pinch.current) finishCameraGesture();
+      clearGesture();
     }
     if (points.current.size >= 2) return;
     if (!points.current.size) {
@@ -538,7 +560,7 @@ export default function WorldScenePlayerPage({
       // begin instantly even over a dense scene. Only completed taps resolve
       // the artwork at the beginning and end of their stationary gesture.
       drag.current = { id: event.pointerId, x: point.x, y: point.y, pan: current.pan, walk: joystick,
-        startedAt: event.timeStamp };
+        startedAt: event.timeStamp, receivedAt: performance.now() };
       pinch.current = null;
       // Capture immediately for touch (and joystick mouse) so culling or
       // nested artwork cannot steal a gesture. Mouse clicks retain native
@@ -621,14 +643,16 @@ export default function WorldScenePlayerPage({
     if (event.type !== "pointerup" || !tap) {
       moved.current = true; pendingEmptyTap.current = null;
     }
+    const wasPinching = pinch.current !== null;
     pinch.current = null;
+    if (wasPinching) finishCameraGesture();
     drag.current = null;
     if (points.current.size === 1) {
       // A remaining pinch finger can pan, but must lift and intentionally
       // touch the joystick again before it may move the character.
       const [id, position] = [...points.current][0];
       drag.current = { id, x: position.x, y: position.y, pan: latestCamera.current.pan,
-        walk: false, startedAt: event.timeStamp };
+        walk: false, startedAt: event.timeStamp, receivedAt: performance.now() };
     } else gestureRect.current = null;
     if (event.type === "pointerup") {
       // Resolve a genuine touch/mouse tap at the actual release point.
@@ -637,7 +661,7 @@ export default function WorldScenePlayerPage({
       touchTapPending.current = true;
       if (tap && origin) {
         event.preventDefault();
-        const shortTap = worldShortTap(origin.startedAt, event.timeStamp);
+        const shortTap = worldShortTap(origin.startedAt, event.timeStamp, performance.now() - origin.receivedAt);
         if (origin.walk) {
           // Taps on the enabled base have the SAME touch tolerance as taps
           // on the scene, so normal finger jitter cannot defeat hide/show.
@@ -660,9 +684,10 @@ export default function WorldScenePlayerPage({
   function worldPointAt(clientX: number, clientY: number, target: HTMLDivElement) {
     const rect = gestureRect.current ?? target.getBoundingClientRect();
     const live = displayedCamera.current;
-    const geometry = renderedCamera.current.geometry;
-    return { x: (clientX - rect.left - live.pan.x) / geometry.sceneWidth,
-      y: (clientY - rect.top - live.pan.y) / geometry.sceneHeight };
+    const rendered = renderedCamera.current;
+    const ratio = live.zoom / rendered.zoom;
+    return { x: (clientX - rect.left - live.pan.x) / (rendered.geometry.sceneWidth * ratio),
+      y: (clientY - rect.top - live.pan.y) / (rendered.geometry.sceneHeight * ratio) };
   }
   function sceneHitAt(clientX: number, clientY: number, target: HTMLDivElement): {
     placement?: WorldScenePlacement; empty: boolean;
@@ -766,7 +791,8 @@ export default function WorldScenePlayerPage({
       // Keep the original wider effect boundary so they don't pop out at
       // the edges of the viewport, while deferring distant raster art.
       const effectsNearby = (p.kind === "effect" || p.decorEffects.length > 0) &&
-        x >= -size && x <= cullViewport.width + size && y >= -size && y <= cullViewport.height + size;
+        x >= -size - PLAYER_WORLD_CAMERA_PADDING && x <= cullViewport.width + size + PLAYER_WORLD_CAMERA_PADDING &&
+        y >= -size - PLAYER_WORLD_CAMERA_PADDING && y <= cullViewport.height + size + PLAYER_WORLD_CAMERA_PADDING;
       if (!nearby && !effectsNearby && p.kind !== "npc" && !p.legacyLocationId) return null;
       const asset = p.assetId ? assetsById.get(p.assetId) : null;
       const npc = p.npcId ? npcsById.get(p.npcId) : null;
@@ -919,10 +945,12 @@ export default function WorldScenePlayerPage({
         const rect = event.currentTarget.getBoundingClientRect();
         changeZoom(latestCamera.current.zoom + (event.deltaY < 0 ? PLAYER_WORLD_ZOOM_STEP : -PLAYER_WORLD_ZOOM_STEP),
           { x: event.clientX - rect.left, y: event.clientY - rect.top });
+        cancelZoomSettle();
+        zoomSettleTimer.current = window.setTimeout(finishCameraGesture, PLAYER_WORLD_ZOOM_SETTLE_MS);
       }}>
       {sceneContent && viewportReady && !activeBuilding && <>
         <div ref={terrainMotionRef} className="absolute pointer-events-none" style={{
-          left: -PLAYER_WORLD_CAMERA_PADDING, top: -PLAYER_WORLD_CAMERA_PADDING,
+          left: -PLAYER_WORLD_CAMERA_PADDING, top: -PLAYER_WORLD_CAMERA_PADDING, transformOrigin: "0 0",
           width: viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING, height: viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING }}>
         <PetParkTerrain cacheRasterTiles
           groundTheme={worldGroundRenderTheme(groundTheme)}
@@ -934,10 +962,11 @@ export default function WorldScenePlayerPage({
           dirtPatches={terrain.dirt} stonePatches={terrain.stone} waterPatches={terrain.water} />
         </div>
         <div ref={artworkRef} data-testid="player-new-world-art" className="pointer-events-none absolute left-0 top-0 z-0"
-          style={{ width: camera.sceneWidth, height: camera.sceneHeight, transform: `translate3d(${actualPan.x}px,${actualPan.y}px,0)` }}>
+          style={{ width: camera.sceneWidth, height: camera.sceneHeight, transformOrigin: "0 0", transform: `translate3d(${actualPan.x}px,${actualPan.y}px,0)` }}>
         <WorldSwimFish areas={sceneContent?.swimAreas} fish={sceneContent?.swimFish} buildingId={null} groundLevel={groundLevel}
-          width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale} panX={actualPan.x} panY={actualPan.y}
-          viewportWidth={viewport.width} viewportHeight={viewport.height} />
+          width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
+          panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
+          viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
         {placementArtwork}
         {avatar?.base && <div ref={actorRef} data-testid="player-world-avatar" className="world-scene-player-avatar absolute pointer-events-none"
           style={{ left: 0, top: 0,
