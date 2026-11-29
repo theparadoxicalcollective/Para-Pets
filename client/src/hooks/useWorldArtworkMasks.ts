@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { parkSquareArtworkSampler } from "@/lib/petParkImageHit";
 import { WORLD_WALK_MASK_SIZE, worldWalkArtworkMask, type WorldWalkArtworkMask } from "@/lib/worldSceneWalk";
 
@@ -10,6 +10,17 @@ export function useWorldArtworkMasks() {
   const pending = useRef(new Map<string, HTMLImageElement>());
   const unreadable = useRef(new Map<string, string>());
   const scheduled = useRef<{ id: number; idle: boolean } | null>(null);
+  const [revision, setRevision] = useState(0);
+  const revisionTimer = useRef<number | null>(null);
+  const notifyDepth = useCallback(() => {
+    // A decoded mask changes collision immediately. Batch the corresponding
+    // visual depth updates; never commit the entire scene for every image.
+    if (revisionTimer.current !== null) return;
+    revisionTimer.current = window.setTimeout(() => {
+      revisionTimer.current = null;
+      setRevision(value => value + 1);
+    }, 200);
+  }, []);
   const prepare = useCallback((url: string, image: HTMLImageElement) => {
     const existing = masks.current.get(url);
     if (existing) return existing;
@@ -22,8 +33,9 @@ export function useWorldArtworkMasks() {
     const mask = worldWalkArtworkMask(opaque);
     masks.current.set(url, mask);
     unreadable.current.delete(url);
+    notifyDepth();
     return mask;
-  }, []);
+  }, [notifyDepth]);
   // A tap on a just-loaded interactive image must see its alpha immediately,
   // even if the background queue has not reached it yet. No readback on drag
   // or walking frames. Reuse the same prepared mask for later collisions.
@@ -44,9 +56,11 @@ export function useWorldArtworkMasks() {
       enqueueWork();
     };
     if (typeof window.requestIdleCallback === "function") {
-      scheduled.current = { idle: true, id: window.requestIdleCallback(run, { timeout: 100 }) };
+      scheduled.current = { idle: true, id: window.requestIdleCallback(run, { timeout: 250 }) };
     } else {
-      scheduled.current = { idle: false, id: window.setTimeout(run, 8) };
+      // Safari may not expose requestIdleCallback. Do not run several canvas
+      // readbacks within a single 16ms display frame on that fallback.
+      scheduled.current = { idle: false, id: window.setTimeout(run, 24) };
     }
   }, [prepare]);
   const queue = useCallback((url: string, image: HTMLImageElement) => {
@@ -68,7 +82,9 @@ export function useWorldArtworkMasks() {
       else window.clearTimeout(work.id);
     }
     scheduled.current = null;
+    if (revisionTimer.current !== null) window.clearTimeout(revisionTimer.current);
+    revisionTimer.current = null;
     pending.current.clear();
   }, []);
-  return { masks, queue, prune, forTap };
+  return { masks, queue, prune, forTap, revision };
 }

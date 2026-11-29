@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
-import { worldWalkDeflected, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, WORLD_JOYSTICK_HOLD_MS } from "../client/src/lib/worldSceneInput";
+import { worldWalkDeflected, worldJoystickDirection, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, WORLD_JOYSTICK_HOLD_MS } from "../client/src/lib/worldSceneInput";
 
 test("held joystick responds to a gentle deflection while quick taps tolerate jitter", () => {
   assert.ok(WORLD_JOYSTICK_HOLD_MS > 100 && WORLD_JOYSTICK_HOLD_MS < 300);
   assert.equal(worldWalkDeflected(14, "touch", false, false), false);
   assert.equal(worldWalkDeflected(16, "touch", false, false), true);
-  assert.equal(worldWalkDeflected(5, "touch", true, false), false);
-  assert.equal(worldWalkDeflected(6, "touch", true, false), true);
+  assert.equal(worldWalkDeflected(3, "touch", true, false), false);
+  assert.equal(worldWalkDeflected(4, "touch", true, false), true);
   assert.equal(worldWalkDeflected(0, "touch", true, true), true, "return to center stops movement");
   assert.equal(worldWalkDeflected(6, "mouse", false, false), true);
 });
@@ -45,4 +45,14 @@ test("terrain hit index returns precise rotated diamonds and prefers garden plot
   assert.equal(hit({x: .9, y: .9}), undefined);
   const uv = worldPlacementLocal({...water, flipped: true}, { x: .5, y: .5 + 75 / world.height }, world);
   assert.ok(Math.abs(uv.x - .25) < 1e-8 && Math.abs(uv.y - .5) < 1e-8);
+});
+
+test("published-world radial joystick has a continuous dead zone and normalized top speed", () => {
+  assert.deepEqual(worldJoystickDirection(0, 0, 26), {dx: 0, dy: 0});
+  assert.deepEqual(worldJoystickDirection(4, 0, 26), {dx: 0, dy: 0});
+  assert.ok(worldJoystickDirection(5, 0, 26).dx < .05);
+  assert.equal(worldJoystickDirection(15, 0, 26).dx, .5);
+  assert.deepEqual(worldJoystickDirection(0, -50, 26), {dx: 0, dy: -1});
+  const d = worldJoystickDirection(45, 45, 26);
+  assert.ok(Math.abs(Math.hypot(d.dx,d.dy)-1) < 1e-9);
 });

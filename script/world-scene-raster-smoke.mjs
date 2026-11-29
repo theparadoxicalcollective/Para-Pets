@@ -112,6 +112,20 @@ try{
   const returned=await canvas.evaluate(c=>({hits:+c.dataset.parkTerrainTileHits,misses:+c.dataset.parkTerrainTileMisses}));
   // One extra column on a tablet may exceed the bounded LRU by a tile.
   assert.ok(returned.hits>=initial.misses-1 && returned.misses<=1,JSON.stringify(returned));
+  // A same-scale camera commit entirely inside the current overscan
+  // must not schedule the old 110ms full-canvas redraw. Verify both the
+  // retained bitmap and its actual pixels against the direct renderer.
+  await page.evaluate(()=>window.setRasterState({panX:-748,panY:-916}));
+  await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkCameraPreview==="true");
+  await page.waitForTimeout(350);
+  assert.equal(await canvas.getAttribute("data-park-camera-preview"),"true",
+   "covered same-scale walking reuses the existing terrain raster after the old debounce interval");
+  assert.deepEqual(await canvas.evaluate(c=>({hits:+c.dataset.parkTerrainTileHits,misses:+c.dataset.parkTerrainTileMisses})),returned);
+  const retained=await snapshot();
+  await set({mode:"direct"});
+  const retainedDiff=await diff(retained,await snapshot());
+  assert.ok(retainedDiff.mean<3&&retainedDiff.large<.025,JSON.stringify(retainedDiff));
+  await set({mode:"cached",panX:-720,panY:-900});
   await set({revision:1});
   assert.equal(await canvas.getAttribute("data-park-terrain-tile-hits"),"0");
   await set({mode:"direct",revision:0,panX:-940});

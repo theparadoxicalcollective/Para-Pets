@@ -127,7 +127,7 @@ test("published worlds capture touches immediately, separate taps from walking, 
   const pointerDown = page.slice(page.indexOf("  function onDown"), page.indexOf("  function onMove"));
   assert.match(pointerDown, /safeSetPointerCapture\(event.currentTarget, event.pointerId\)/);
   assert.match(pointerDown, /walkEnabled && walk.onJoystickPointerDown\(event, \{ x: event.clientX, y: event.clientY \}, false\)/);
-  assert.match(pointerDown, /showJoystick\(origin\);\s*\}, WORLD_JOYSTICK_HOLD_MS\)/);
+  assert.match(pointerDown, /showJoystick\(origin\);[\s\S]*walk.updateJoystickPointer\(origin.id, held.x \+ rect.left, held.y \+ rect.top\)/);
   assert.match(pointerDown, /event.isPrimary && points.current.size/);
   assert.match(page, /walkEnabled && visibleJoystick &&\s*<div/);
   assert.match(page, /enabled: walkEnabled, keyboardEnabled: false/);
@@ -144,7 +144,11 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(page, /className="world-scene-player-avatar absolute/);
   assert.match(css, /\.world-scene-player-avatar \.player-character-renderer \{[\s\S]*?transform-origin: 50% 94%;[\s\S]*?transform: scaleY\(\.84\)/);
   assert.match(page, /advanceWorldWalkGait\(gait.current, \(position.x - previous.x\) \* worldSize.width/);
-  assert.match(css, /translate: var\(--world-step-x, 0px\) calc\(var\(--world-step-y, 0px\) - var\(--world-left-lift, 0px\)\)/);
+  assert.match(css, /transform: scaleY\(var\(--world-left-scale, 1\)\)/);
+  assert.match(css, /transform: scaleY\(var\(--world-right-scale, 1\)\)/);
+  assert.doesNotMatch(css, /--world-step-x|--world-step-y/);
+  assert.doesNotMatch(page, /walk.facingLeft/);
+  assert.match(page, /topTucked=\{avatar.topTucked\} worldGait/);
   assert.doesNotMatch(css, /pc-world-walk-squash/);
 });
 
@@ -251,7 +255,7 @@ test("published-world gestures keep one pending camera and joystick owner, with 
   assert.match(page, /commitCamera\(latestCamera.current\)/);
   assert.match(page, /if \(event.detail === 0\) activateLatest.current\(p\)/);
   assert.doesNotMatch(controller, /onSceneClick|targetRef|joyActiveRef/);
-  assert.match(controller, /if \(e.pointerId !== activePointerIdRef.current\) return/);
+  assert.match(controller, /if \(pointerId !== activePointerIdRef.current\) return/);
   assert.match(controller, /if \(e.pointerId === activePointerIdRef.current\) stopMovement\(\)/);
 });
 
@@ -292,4 +296,10 @@ test("pinch previews share an exact affine transform until overscan runs out, th
   const pending = zoomAround(.8);
   assert.equal(playerWorldCameraNeedsCommit(pending,anchor,viewport,false),true,
     "finishing at the original zoom replaces an older pending zoom request");
+});
+
+test("published-world terrain keeps an exact same-scale raster during camera motion", () => {
+  const terrain = readFileSync("client/src/components/PetParkTerrain.tsx", "utf8");
+  assert.match(terrain, /if \(!view.cacheRasterTiles \|\| Math.abs\(ratio - 1\) >= .0001\) \{[\s\S]*?setTimeout/);
+  assert.match(terrain, /!parkTerrainPreviewCoversViewport[\s\S]*?paint\(\)/);
 });

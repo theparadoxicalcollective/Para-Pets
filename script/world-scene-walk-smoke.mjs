@@ -63,7 +63,7 @@ try {
         {id:"grass-art",name:"Walkable mat",kind:"decor",worldId,imageUrl:solid},
         {id:"room-art",name:"Shop",kind:"building",worldId,imageUrl:buildingArt,interiorImageUrl:room}],
       placements:[{...base,id:"fence",assetId:"fence-art",xPct:.56,yPct:.487,size:120},
-        {...base,id:"tree",assetId:"tree-art",xPct:.64,yPct:.51,size:300},
+        {...base,id:"tree",assetId:"tree-art",xPct:.64,yPct:.51,size:300,isWaterSource:true},
         {...base,id:"mat",assetId:"grass-art",xPct:.46,yPct:.5,decorSurface:"ground",size:150},
         {...base,id:"building",kind:"building",assetId:"room-art",xPct:.5,yPct:.45,size:180},
         {...base,id:"water",kind:"terrain",effectType:"water_path",xPct:.5,yPct:.58,size:300},
@@ -182,7 +182,7 @@ try {
     assert.ok(roundTrip.commits-zoomed.commits<12,"zoom-out refreshes overscan only as needed");
     console.log("zoom preview React commits",width,height,{in:preview.commits-zoomStart.commits,out:roundTrip.commits-zoomed.commits});
     assert.equal(await joy.count(),0,"pinch cannot toggle the joystick");
-    const initial=await position();
+    let initial=await position();
     assert.equal(await joy.count(),0,"joystick starts hidden");
     await tapAt(x,y);
     await tapAt(x,y);
@@ -198,6 +198,18 @@ try {
     assert.ok(neutral<1,"joystick starts centered");
     await touch("touchEnd",[]);await hiddenJoystick();
     assert.deepEqual(await position(),initial,"a hold without deflection cannot pan the camera");
+    // A small deflection during the hold must start walking when the hold
+    // matures even when Safari delivers no further pointermove events.
+    await touch("touchStart",[{x,y,id:1}]);
+    await touch("touchMove",[{x:x-10,y,id:1}]);
+    await joy.waitFor({state:"visible"});
+    await page.waitForFunction(before=>{
+      const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
+      const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
+      return (a.x+a.width/2-w.x)/w.width<before-.001;
+    },initial.x);
+    await touch("touchEnd",[]);await hiddenJoystick();
+    initial=await position();
     // Two-finger translation with unchanged distance cannot drag the camera.
     await touch("touchStart",pair(near));
     await touch("touchMove",pair(near).map(p=>({...p,x:p.x+24,y:p.y+16})));
@@ -221,25 +233,40 @@ try {
     });
     await start(45,0);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
-    // The real renderer receives alternating, shallow leg translations
-    // from collision-resolved world distance, including matching garments.
+    // Legs, feet and clothes use the same hip-anchored scaleY. Front-facing
+    // limbs must never spread sideways or animate independently.
     const gait=await rig.evaluate(async el=>{
       const frames=[];
       for(let i=0;i<20;i++){
         await new Promise(requestAnimationFrame);
         const pose=Object.fromEntries([...el.querySelectorAll("[data-character-part],[data-clothing-part]")].map(part=>[
           (part.hasAttribute("data-character-part")?"body-":"clothing-")+(part.dataset.characterPart||part.dataset.clothingPart),
-          getComputedStyle(part).translate
+          (()=>{const layer=part.closest("[data-world-gait-side]");
+            const transform=layer?getComputedStyle(layer).transform:"none";
+            const matrix=new DOMMatrix(transform==="none"?undefined:transform);
+            return [matrix.a,matrix.d,matrix.e,matrix.f,layer?getComputedStyle(layer).transformOrigin:"none"].join("|");
+          })()
         ]));
         frames.push({pose,scale:new DOMMatrix(getComputedStyle(el).transform).d});
       }
       return frames;
     });
     assert.ok(new Set(gait.map(f=>f.pose["body-left_leg"])).size>3,"a visible step changes with movement");
+    assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
-      assert.ok(frame.scale>=.828&&frame.scale<=.852,"subtle whole-body compression");
-      for(const side of ["left","right"]) for(const part of ["leg","foot"]){
-        assert.equal(frame.pose["body-"+side+"_"+part],frame.pose["clothing-"+side+"_"+part],"clothing follows the corresponding body motion");
+      assert.ok(frame.scale>=.832&&frame.scale<=.841,"subtle whole-body compression");
+      assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
+      for(const side of ["left","right"]) {
+        assert.equal(frame.pose["body-"+side+"_leg"],frame.pose["body-"+side+"_foot"],"leg and foot share a hip pivot");
+        for(const part of ["leg","foot"]){
+          const pose=frame.pose["body-"+side+"_"+part];
+          assert.equal(pose,frame.pose["clothing-"+side+"_"+part],"clothing follows the corresponding body motion");
+          const [x,y,tx,ty]=pose.split("|").map(Number);
+          assert.equal(x,1,"no horizontal distortion");
+          assert.equal(tx,0,"no legs spreading");
+          assert.equal(ty,0,"no detached foot translation");
+          assert.ok(y>=.759&&y<=1,"shortening only");
+        }
       }
     }
     // Rightward walking stops at the opaque fence, not at the viewport edge.
@@ -400,6 +427,7 @@ try {
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
     assert.deepEqual(await rig.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.animationName).filter(name=>name?.startsWith("pc-"))),[]);
     assert.ok(await rig.locator('[data-character-part="left_leg"]').evaluate(el=>getComputedStyle(el).transform!=="none"));
+    assert.ok(await rig.locator('[data-world-gait-side]').evaluateAll(els=>els.every(el=>getComputedStyle(el).transform==="none")),"reduced motion keeps both legs full length");
     await touch("touchEnd",[]);
     await hiddenJoystick();
     assert.deepEqual(writes,[],"walking never writes player or authored scene data");

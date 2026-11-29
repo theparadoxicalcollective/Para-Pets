@@ -70,7 +70,7 @@ export function playerWorldRoomCamera(
 
 /** Keep continuous camera movement compositor-only between spatial commits.
  * Extra pixels cover both normal movement and a delayed React commit. */
-export const PLAYER_WORLD_CAMERA_COMMIT_DISTANCE = 64;
+export const PLAYER_WORLD_CAMERA_COMMIT_DISTANCE = 96;
 export const PLAYER_WORLD_CAMERA_PADDING = 128;
 export const PLAYER_WORLD_ZOOM_SETTLE_MS = 150;
 type ScenePoint = { x: number; y: number };

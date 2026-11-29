@@ -1,6 +1,7 @@
 import { decorAllowsWalking } from "@shared/decorSurface";
 import { worldSceneRotatedSquareExtent, type WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { worldEditorClampCamera } from "./worldEditorCamera";
+import { parkDepthIndex } from "./petParkDepth";
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -18,7 +19,11 @@ export const WORLD_WALK_SPAWN = { x: .5, y: .5 };
  * guessed lower third. The bottom tenth of the visible artwork is a ground
  * footprint; even there transparent pixels never obstruct the feet. */
 export const WORLD_WALK_MASK_SIZE = 192;
-export type WorldWalkArtworkMask = { opaque: Sampler; footprint: Sampler };
+export type WorldWalkArtworkMask = {
+  opaque: Sampler; footprint: Sampler;
+  /** Lowest visible ground-contact row, including rotation and mirroring. */
+  groundContact: (rotation: number, flipped: boolean) => number | undefined;
+};
 
 export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   const grid = WORLD_WALK_MASK_SIZE;
@@ -31,10 +36,39 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   let top = 0, bottom = grid - 1;
   while (top < grid && !rowHasInk(top)) top++;
   while (bottom >= top && !rowHasInk(bottom)) bottom--;
-  if (bottom < top) return { opaque, footprint: () => false };
+  if (bottom < top) return { opaque, footprint: () => false, groundContact: () => undefined };
   const base = (bottom + 1) / grid;
   const start = base - (bottom - top + 1) / grid * .1;
-  return { opaque, footprint: (u, v) => v >= start && v <= base && opaque(u, v) };
+  // Save only the two extremal opaque pixels per footprint row. Project
+  // these into scene Y for the same physical base used by the barrier solver.
+  // This avoids re-reading images or scanning the mask while the actor walks.
+  const edges: Array<{ min: number; max: number; y: number }> = [];
+  for (let y = Math.max(top, Math.floor(start * grid)); y <= bottom; y++) {
+    let min = grid, max = -1;
+    for (let x = 0; x < grid; x++) {
+      if (opaque((x + .5) / grid, (y + .5) / grid)) { min = Math.min(min, x); max = x; }
+    }
+    if (max >= min) edges.push({ min: min / grid, max: (max + 1) / grid, y: (y + 1) / grid });
+  }
+  return {
+    opaque, footprint: (u, v) => v >= start && v <= base && opaque(u, v),
+    groundContact: (rotation, flipped) => {
+      if (!rotation) return base;
+      if (!edges.length) return undefined;
+      const r = rotation * Math.PI / 180, c = Math.cos(r), s = Math.sin(r) * (flipped ? -1 : 1);
+      return .5 + Math.max(...edges.map(({min, max, y}) => ((s < 0 ? min : max) - .5) * s + (y - (c < 0 ? 1 / grid : 0) - .5) * c));
+    },
+  };
+}
+
+/** Depth must agree with the decoded visible base, not an arbitrary 90%
+ * of the padded square. Unknown/unreadable masks retain the prior fallback. */
+export function worldWalkPlacementDepth(placement: WorldScenePlacement, worldHeight: number, mask?: WorldWalkArtworkMask) {
+  return parkDepthIndex({
+    kind: placement.kind === "building" ? "building" : "item",
+    yPct: placement.yPct, worldHeight, size: placement.size,
+    contact: mask?.groundContact(placement.rotation ?? 0, !!placement.flipped) ?? .9,
+  });
 }
 
 export function worldWalkBounds(world: Size) {
@@ -87,10 +121,10 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       if (passable) {
         if (p.decorSurface === "ground" && mask?.opaque(sampleX, v)) ground = true;
       } else if (mask) {
-        // Small barriers still block every visible pixel, as do water
-        // sources. Large decor/buildings let the actor walk behind them.
-        // No expanded radius or filled-in transparent holes.
-        const sample = small || p.isWaterSource ? mask.opaque : mask.footprint;
+        // Small fences, rails and water sources still block every visible
+        // pixel. Large water-source decor must obey the SAME ground-base
+        // rule as any other tall object, not wall off its elevated artwork.
+        const sample = small ? mask.opaque : mask.footprint;
         if (sample(sampleX, v)) return true;
       }
     }

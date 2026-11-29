@@ -1,3 +1,6 @@
+import { useState, type ReactNode } from "react";
+import { getAlphaBounds, getAlphaBoundsSync } from "@/lib/alphaBounds";
+import { worldGaitHip } from "@/lib/worldWalkGait";
 import { playerCharacterCssTint } from "@/lib/playerCharacterCssTint";
 import type { PlayerCharacterPart, PlayerCharacterPartType } from "@shared/playerCharacter";
 import {
@@ -29,6 +32,8 @@ export interface PlayerCharacterRendererProps {
   /** Player-owned tuck option: only changes Tops versus Bottoms depth. */
   topTucked?: boolean;
   motion?: PlayerCharacterMotion;
+  /** Front-facing outdoor locomotion; never applied to Home or editor previews. */
+  worldGait?: boolean;
   selectedPartType?: PlayerCharacterPartType | null;
   ariaLabel?: string;
 }
@@ -43,9 +48,13 @@ export default function PlayerCharacterRenderer({
   skinTone = null,
   topTucked = false,
   motion = "static",
+  worldGait = false,
   selectedPartType = null,
   ariaLabel = "Player character",
 }: PlayerCharacterRendererProps) {
+  // Only the two world leg images need alpha-derived hip pivots. Read once
+  // after their own image load, never in the movement loop.
+  const [, refreshHip] = useState(0);
   const sorted = [...parts].sort((a, b) => a.zIndex - b.zIndex);
   const layers = [
     ...clothingSegments.map(segment => ({
@@ -105,13 +114,28 @@ export default function PlayerCharacterRenderer({
     });
   const compositeKeys = new Set(compositedGarments.map(item => item.itemKey));
 
+  // Use a common character-space hip pivot, not the individual image
+  // bounds. Full-canvas legs have centered authored transforms, so their
+  // anatomical hip is below that center. Cropped legacy legs use their
+  // saved joint. An identical wrapper moves the shin, foot, trousers and
+  // shoes without opening seams or changing their authored layer order.
+  const gaitLayer = (partType: PlayerCharacterPartType, key: string, depth: number, child: ReactNode) => {
+    if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
+    const side = partType.startsWith("left") ? "left" : "right";
+    const leg = partByType.get(side === "left" ? "left_leg" : "right_leg");
+    const hip = worldGaitHip(leg, leg ? getAlphaBoundsSync(leg.imageUrl) : null);
+    return <div key={key} data-world-gait-side={side} className="player-character-renderer__gait-layer"
+      style={{ zIndex: depth, transformOrigin: `50% ${hip}%` }}>{child}</div>;
+  };
+
   // Keep both legacy local-fit and new 1000px-canvas pieces in the exact
   // same rig. A nested colored piece receives NO independent filter; the
   // garment group's final composited alpha is recolored only once.
   const renderLegacy = (layer: (typeof layers)[number], grouped = false) => {
     const part = partByType.get(layer.segment.partType);
     if (!part) return null;
-    return (
+    const depth = grouped ? 1 : garmentDepth(layer);
+    return gaitLayer(layer.segment.partType, layer.key, depth,
       <div key={layer.key} data-clothing-part={layer.segment.partType}
         data-clothing-slot={layer.segment.slot ?? layer.segment.partType}
         data-clothing-plane={layer.segment.renderPlane}
@@ -121,7 +145,7 @@ export default function PlayerCharacterRenderer({
         style={{
           left: `${part.xPct}%`, top: `${part.yPct}%`,
           width: `${part.widthPct}%`,
-          zIndex: grouped ? 1 : garmentDepth(layer),
+          zIndex: depth,
           transformOrigin: `${part.pivotXPct}% ${part.pivotYPct}%`,
           transform: `translate(-${part.pivotXPct}%, -${part.pivotYPct}%) rotate(${part.rotationDeg}deg)`,
         }}>
@@ -150,7 +174,8 @@ export default function PlayerCharacterRenderer({
   };
   const renderCanvas = (layer: (typeof layers)[number], grouped = false) => {
     const attachment = partByType.get(layer.segment.partType);
-    return (
+    const depth = grouped ? 1 : garmentDepth(layer);
+    return gaitLayer(layer.segment.partType, layer.key, depth,
       <div key={layer.key}
         data-character-motion-part={layer.segment.partType}
         data-clothing-part={layer.segment.partType}
@@ -160,7 +185,7 @@ export default function PlayerCharacterRenderer({
         className={`player-character-renderer__canvas-motion player-character-renderer__motion--${motion}`}
         style={{
           transformOrigin: attachment ? `${attachment.xPct}% ${attachment.yPct}%` : "50% 50%",
-          zIndex: grouped ? 1 : garmentDepth(layer),
+          zIndex: depth,
           filter: grouped ? undefined : tintFilter(layer.colorTint),
         }}>
         <img src={layer.segment.imageUrl} alt="" aria-hidden="true" draggable={false}
@@ -174,6 +199,7 @@ export default function PlayerCharacterRenderer({
     <div data-testid="player-character-renderer"
       data-coordinate-space="character-relative"
       data-character-motion={motion}
+      data-world-gait={worldGait || undefined}
       data-preview-eyes-closed={previewEyesClosed}
       role="img" aria-label={ariaLabel}
       className="player-character-renderer">
@@ -183,7 +209,7 @@ export default function PlayerCharacterRenderer({
       <div className={`player-character-renderer__body${skinTone ? " player-character-renderer__skin-tint" : ""}`}
         data-testid={skinTone ? "avatar-skin-tint" : undefined}
         style={{ filter: tintFilter(skinTone) }}>
-      {sorted.map(part => (
+      {sorted.map(part => gaitLayer(part.partType, part.partType, part.zIndex,
         <div key={part.partType} data-character-part={part.partType}
           className="player-character-renderer__anchor"
           style={{
@@ -196,6 +222,11 @@ export default function PlayerCharacterRenderer({
             className={`player-character-renderer__motion player-character-renderer__motion--${motion}`}
             style={{ transformOrigin: `${part.pivotXPct}% ${part.pivotYPct}%` }}>
             <img src={part.imageUrl} alt="" aria-hidden="true" draggable={false}
+              onLoad={worldGait && (part.partType === "left_leg" || part.partType === "right_leg") && part.widthPct === 100
+                ? event => {
+                  if (!getAlphaBoundsSync(part.imageUrl))
+                    void getAlphaBounds(part.imageUrl, event.currentTarget).then(() => refreshHip(value => value + 1));
+                } : undefined}
               className="player-character-renderer__image"
               style={{
                 position: "relative", zIndex: 1,
