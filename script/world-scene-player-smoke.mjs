@@ -380,6 +380,25 @@ try{
     await page.waitForFunction(() => /68,\s*221,\s*136/.test(document.querySelector(
       '[data-testid="player-new-world-interior-item-room-lamp"] [data-testid="home-lamp-light-core"]')?.style.backgroundImage ?? ""),
       undefined, { timeout: 10000 });
+    const exitArt = "data:image/svg+xml;base64,"+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80"><rect width="200" height="80" fill="#795939"/></svg>').toString("base64");
+    scene.exitSigns=[{buildingId:"shop",imageUrl:exitArt,xPct:.5,yPct:.35,size:190}];
+    await page.evaluate(()=>window.refreshScene());
+    const customExit=page.getByTestId("player-new-world-exit-sign");
+    await customExit.waitFor({state:"visible"});
+    await page.waitForFunction(()=>!document.querySelector('[data-testid="player-new-world-exit-sign"]')?.disabled);
+    assert.equal(await page.getByTestId("player-new-world-close-building").count(),0,"artwork replaces the fallback without a header");
+    const exitBounds=await customExit.boundingBox(), roomBounds=await interior.boundingBox();
+    assert.ok(Math.abs(exitBounds.x+exitBounds.width/2-(roomBounds.x+roomBounds.width*.5))<2);
+    assert.ok(Math.abs(exitBounds.y+exitBounds.height/2-(roomBounds.y+roomBounds.height*.35))<2);
+    await customExit.tap();
+    await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
+    await shop.tap();await interior.waitFor({state:"visible"});
+    scene.exitSigns[0].imageUrl="/unavailable-exit-artwork.png";
+    await page.evaluate(()=>window.refreshScene());
+    await page.getByTestId("player-new-world-close-building").waitFor({state:"visible"});
+    await page.getByTestId("player-new-world-close-building").tap();
+    await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
+    await shop.tap();await interior.waitFor({state:"visible"});
     await page.getByTestId("player-new-world-enter-linked-page").tap();
     await page.getByTestId("legacy-view").waitFor({state:"visible"});
     await page.waitForFunction(()=>document.querySelector('[data-testid="opened-legacy"]')?.textContent==="old-shop");
@@ -395,7 +414,7 @@ try{
     await page.waitForURL(/fishHint=1/);
     assert.deepEqual(writes,[...["hoe","plant","water","water","water","harvest","water","harvest"].map(action=>"/api/worlds/swamp/garden/plots/garden/"+action),"/api/worlds/swamp/water-sources/spring/refill","/api/shop/world-scene/buy/"+merchandise.id,"/api/quests/janson/catch_fish/start"]);
     assert.deepEqual(errors,[]);
-    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, two-harvest world garden and refill, live room edits, linked retired entry, recovery, original Janson quest handoff");
+    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, two-harvest world garden and refill, live room edits, custom Exit and broken-art fallback, linked retired entry, recovery, original Janson quest handoff");
     await context.close();
   }
 }finally{await browser.close();await server.close();}

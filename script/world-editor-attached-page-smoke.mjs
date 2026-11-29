@@ -33,7 +33,7 @@ const place = (id,kind,xPct,yPct,legacyLocationId=null) => ({id,worldId,kind,ass
 const createScene = () => ({assets:[asset("spin","decor","Haunted Spin"),asset("ordinary","decor","Ordinary Decor"),
   asset("room","building","Cabin",room),asset("legacy","building","Original Hall")],
   placements:[place("spin","decor",.39,.37),place("ordinary","decor",.61,.37),
-    place("room","building",.39,.56),place("legacy","building",.61,.56,"original-hall")],interiorItems:[]});
+    place("room","building",.39,.56),place("legacy","building",.61,.56,"original-hall")],interiorItems:[],exitSigns:[]});
 const wheel = (isAdmin=true) => ({ready:false,layout:{left:26.6,top:21.6,size:46.8},pointerLayout:{x:50,y:15.1,size:40},ghostLayout:{x:84,y:25,size:22},
   slots:Array.from({length:8},(_,slot)=>({slot,configured:false,kind:null,label:"Empty",imageUrl:null,amount:null,shopItemId:null})),
   requiresActivePet:false,activePetReady:true,activePetName:"Fixture Pet",balances:{coins:5000,essence:10},freeSpinAvailable:true,nextSpinCost:0,isAdmin});
@@ -56,6 +56,12 @@ try {
       if(path==="/api/admin/world-editor/haunted_woods/scene")return route.fulfill({json:scene});
       if(path.endsWith("/legacy-pages")){legacyReads++;return route.fulfill({json:legacyAvailable?[{id:"original-hall",worldId:"swamp",name:"Original Hall",type:"scenic",bgUrl:room}]:[]});}
       if(path==="/api/beau-prize-wheel"){reads++;return route.fulfill({json:wheel(admin)});}
+      if(req.method()==="PATCH" && path.endsWith("/buildings/room/exit")){
+        const {imageData,...layout}=req.postDataJSON(), old=scene.exitSigns[0];
+        const saved={buildingId:"room",xPct:.5,yPct:.5,size:160,...old,...layout,...(imageData?{imageUrl:imageData}:{})};
+        if(imageData && old) Object.assign(saved,{xPct:old.xPct,yPct:old.yPct,size:old.size});
+        scene.exitSigns=[saved];return route.fulfill({json:saved});
+      }
       if(req.method()==="PATCH" && path.includes("/placements/")){
         const item=scene.placements.find(item=>item.id===path.split("/").pop());
         Object.assign(item,req.postDataJSON());return route.fulfill({json:item});
@@ -128,6 +134,40 @@ try {
     assert.equal(await page.getByTestId("world-editor-interior-darkness-slider").inputValue(),"35",
       name+": entering a room must not change the darkness slider");
     assert.equal(writes.length,1,"room entry is read-only");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=", "base64");
+    const upload = async (trigger, buffer=png) => {
+      const [chooser] = await Promise.all([page.waitForEvent("filechooser"), trigger()]);
+      await chooser.setFiles({name:"exit.png",mimeType:"image/png",buffer});
+    };
+    await upload(()=>page.getByRole("button",{name:"Upload Exit",exact:true}).click());
+    const sign = page.getByTestId("world-editor-exit-artwork");
+    await sign.waitFor({state:"visible"});
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-editor-exit-artwork"] img')?.naturalWidth>0);
+    const initial={...scene.exitSigns[0]}, signCenter=await center(sign);
+    if(touch){
+      const cdp=await context.newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...signCenter,id:1}]});
+      for(let i=1;i<=5;i++) await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:signCenter.x+7*i,y:signCenter.y+9*i,id:1}]});
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await cdp.detach();
+    }else{
+      await page.mouse.move(signCenter.x,signCenter.y);await page.mouse.down();
+      await page.mouse.move(signCenter.x+35,signCenter.y+45,{steps:5});await page.mouse.up();
+    }
+    await page.waitForFunction(()=>!document.querySelector('[data-testid="world-editor-exit-artwork"]')?.disabled);
+    assert.ok(scene.exitSigns[0].xPct>initial.xPct && scene.exitSigns[0].yPct>initial.yPct,"exit drag saves artwork-relative position");
+    await page.getByRole("button",{name:"Increase Exit sign size"}).click();
+    await page.getByRole("button",{name:"Decrease Exit sign size"}).waitFor();
+    await page.waitForFunction(()=>!document.querySelector('[data-testid="world-editor-exit-artwork"]')?.disabled);
+    assert.equal(scene.exitSigns[0].size,180);
+    await page.getByRole("button",{name:"Decrease Exit sign size"}).click();
+    await page.waitForFunction(()=>!document.querySelector('[data-testid="world-editor-exit-artwork"]')?.disabled);
+    assert.equal(scene.exitSigns[0].size,160);
+    const beforeReplace={...scene.exitSigns[0]};
+    await upload(()=>touch?sign.tap():sign.click(),Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=", "base64"));
+    await page.waitForFunction(()=>!document.querySelector('[data-testid="world-editor-exit-artwork"]')?.disabled);
+    assert.deepEqual(scene.exitSigns[0],beforeReplace,"replacement preserves position and size");
+    assert.equal(writes.filter(write=>write.path.endsWith("/exit")).length,5);
     await page.getByRole("button",{name:"Exit Room"}).click();
     assert.equal(await page.locator("[data-world-editor-artwork]").getAttribute("style"),cameraRoom);
     assert.match(await controls.innerText(),/Cabin/);
@@ -142,9 +182,9 @@ try {
     await page.waitForTimeout(520);
     await pair("legacy");
     await page.waitForURL("**/world/swamp?legacyLocationId=original-hall&returnEditor=haunted_woods");
-    assert.equal(writes.length,1,"only intended drag wrote scene position: "+JSON.stringify(writes));
+    assert.equal(writes.filter(write=>!write.path.endsWith("/exit")).length,1,"only intended outdoor drag wrote scene position");
     assert.deepEqual(errors,[]);
     await context.close();
-    console.log("PASS "+name+": selected-only double tap, no accidental drag/pan/pinch open, real admin wheel, ordinary decor, room return and legacy route");
+    console.log("PASS "+name+": selected-only double tap, no accidental drag/pan/pinch open, real admin wheel, ordinary decor, Exit upload, drag, resize and replace, room return and legacy route");
   }
 } finally {await browser.close();await server.close();}

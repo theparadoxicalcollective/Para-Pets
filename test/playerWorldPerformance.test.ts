@@ -126,9 +126,12 @@ test("published worlds capture touches immediately, separate taps from walking, 
   const css = readFileSync("client/src/components/PlayerCharacterRenderer.css", "utf8");
   const pointerDown = page.slice(page.indexOf("  function onDown"), page.indexOf("  function captureGesture"));
   assert.match(pointerDown, /safeSetPointerCapture\(event.currentTarget, event.pointerId\)/);
-  assert.match(pointerDown, /walkEnabled\) beginJoystick\(event, active\[0\]\)/);
+  assert.match(pointerDown, /walkEnabled && worldJoystickHit\(point, visibleJoystick,/);
+  assert.match(pointerDown, /if \(joystick && visibleJoystick\) beginJoystick\(event, visibleJoystick\)/);
   assert.match(pointerDown, /event.isPrimary && points.current.size/);
-  assert.match(page, /walkEnabled && walk.isJoystickActive &&\s*<div/);
+  assert.match(page, /walkEnabled && visibleJoystick &&\s*<div/);
+  assert.match(page, /enabled: walkEnabled && joystickCenter !== null/);
+  assert.match(page, /worldDoubleTap\(pendingEmptyTap.current, tap\)/);
   assert.match(page, /document.elementFromPoint\(event.clientX, event.clientY\)/);
   assert.match(page, /placementId === touchStartPlacement.current/);
   assert.match(page, /if \(points.current.size === 1\) \{/);
