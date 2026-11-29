@@ -260,7 +260,7 @@ try {
     assert.equal(await page.getByTestId("decor-preview").locator("[data-world-fish]").count(),0);
     await decorSurface.tap();
     await page.getByText("Golden Fish added.",{exact:true}).waitFor();
-    await page.getByText("1 fish in area",{exact:true}).waitFor();
+    await page.getByText("1 fish in tank",{exact:true}).waitFor();
     const decorPreview=page.getByTestId("decor-preview");
     const decorTrack=decorPreview.locator("[data-world-fish]");
     await decorTrack.waitFor();
@@ -275,7 +275,7 @@ try {
       await page.getByRole("button",{name:"Select "+name,exact:true}).tap();
       await page.getByRole("button",{name:"Select "+name,pressed:true,exact:true}).waitFor();
       await decorSurface.tap();
-      await page.getByText(`${count} fish in area`,{exact:true}).waitFor();
+      await page.getByText(`${count} fish in tank`,{exact:true}).waitFor();
       assert.equal(await decorTrack.count(),count);
     };
     await addDecorFish("Silver Fish",2);
@@ -287,7 +287,7 @@ try {
     assert.ok((await decorTrack.last().boundingBox()).width>three*1.2,"rarity differences remain visible");
     await page.getByRole("button",{name:"Undo Fish"}).tap();
     await page.getByRole("button",{name:"Undo Fish"}).tap();
-    await page.getByText("1 fish in area",{exact:true}).waitFor();
+    await page.getByText("1 fish in tank",{exact:true}).waitFor();
     await addDecorFish("Golden Fish",2);
     const school=await decorTrack.evaluateAll(els=>{
       const anim=els.map(el=>el.getAnimations()[0]);
@@ -304,7 +304,7 @@ try {
     assert.ok(school.frames.every(f=>Math.hypot(f[0].x-f[1].x,f[0].y-f[1].y)>.25),"school members don't overlap at the same position");
     assert.ok(Math.max(...school.frames.map(f=>f[0].x))-Math.min(...school.frames.map(f=>f[0].x))>surface.width*.02,"school keeps moving");
     await page.getByRole("button",{name:"Undo Fish"}).tap();
-    await page.getByText("1 fish in area",{exact:true}).waitFor();
+    await page.getByText("1 fish in tank",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Done Editing Fish"}).tap();
     assert.equal(await page.getByTestId("decor-swim-area-outline").count(),0);
     assert.ok(await decorTrack.isVisible());
@@ -331,6 +331,52 @@ try {
     }),"flipped, resized decor fish remains inside its own area");
     await page.getByRole("button",{name:"Undo Fish"}).tap();
     assert.equal(await decorTrack.count(),0);
+    // The first outline keeps its shape when a second visible window is
+    // authored. Each remains independently selectable, even with fish present.
+    await create.tap();
+    await page.getByRole("button",{name:"Create Swim Area",pressed:true}).waitFor();
+    await decorSurface.scrollIntoViewIfNeeded();
+    const secondBounds=await decorSurface.boundingBox();
+    await drag({x:secondBounds.x+secondBounds.width*.30,y:secondBounds.y+secondBounds.height*.77},
+      {x:secondBounds.x+secondBounds.width*.77,y:secondBounds.y+secondBounds.height*.94});
+    await page.getByRole("button",{name:"Create Swim Area",pressed:false}).waitFor();
+    const outlines=page.getByTestId("decor-swim-area-outline");
+    assert.equal(await outlines.count(),2);
+    assert.equal(await outlines.first().locator("polygon").getAttribute("points"),shape);
+    await page.getByRole("button",{name:"Area 2",exact:true}).tap();
+    await page.getByRole("button",{name:"Area 2",pressed:true}).waitFor();
+    const secondCorner=page.getByTestId("swim-corner-0");
+    await secondCorner.scrollIntoViewIfNeeded();
+    const secondBox=await secondCorner.boundingBox();
+    await drag({x:secondBox.x+secondBox.width/2,y:secondBox.y+secondBox.height/2},
+      {x:secondBox.x+secondBox.width/2+20,y:secondBox.y+secondBox.height/2+5});
+    await page.getByText("Swim area adjusted.",{exact:true}).waitFor();
+    const secondShape=await outlines.last().locator("polygon").getAttribute("points");
+    assert.notEqual(secondShape,"0,0 100,0 100,100 0,100");
+    assert.equal(await outlines.first().locator("polygon").getAttribute("points"),shape);
+    await addDecorFish("Golden Fish",1);
+    await page.getByRole("button",{name:"Select Silver Fish",exact:true}).tap();
+    await page.getByRole("button",{name:"Select Silver Fish",pressed:true,exact:true}).waitFor();
+    await decorSurface.tap({position:{x:surface.width*.55,y:surface.height*.86}});
+    await page.getByText("2 fish in tank",{exact:true}).waitFor();
+    assert.equal(await decorTrack.count(),2);
+    assert.equal(await decorPreview.locator("[data-decor-swim-habitat]").count(),1);
+    await page.getByRole("button",{name:"Area 1",exact:true}).tap();
+    await page.getByRole("button",{name:"Remove Area",exact:true}).tap();
+    await page.getByText("2 fish in tank",{exact:true}).waitFor();
+    assert.equal(await outlines.count(),1);
+    assert.equal(await outlines.first().locator("polygon").getAttribute("points"),secondShape);
+    assert.equal(await decorTrack.count(),2,"deleting one window keeps the pooled population");
+    await page.getByRole("button",{name:"Undo Fish"}).tap();
+    await page.getByText("1 fish in tank",{exact:true}).waitFor();
+    assert.equal(await decorTrack.getAttribute("data-fish-species"),fish.id,"undo works across windows");
+    await page.getByRole("button",{name:"Area 1",exact:true}).tap();
+    await page.getByRole("button",{name:"Remove Area",exact:true}).tap();
+    await page.getByRole("button",{name:"Remove last area & fish?",exact:true}).waitFor();
+    assert.equal(await decorTrack.count(),1,"last-window removal requires confirmation");
+    await page.getByRole("button",{name:"Remove last area & fish?",exact:true}).tap();
+    assert.equal(await decorTrack.count(),0);
+    assert.equal(await outlines.count(),0);
     assert.deepEqual(errors,[]);
     console.log("PASS "+label+": actual toggle draw, touch reshape, drag and tap fish, normalized save, room isolation, bounded swimming, reduced motion, offscreen culling, actual facing, rarity, bottom zones, intermittent schools and decor-local touch reshape, open/close outlines, placement, flip, resize and undo");
     } catch(error) {

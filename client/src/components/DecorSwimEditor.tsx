@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
-import { DECOR_SWIM_AREA_LIMIT, DECOR_SWIM_FISH_LIMIT, type DecorSwimScene } from "@shared/decorSwimAreas";
+import { DECOR_SWIM_AREA_LIMIT, DECOR_SWIM_FISH_LIMIT, removeDecorSwimArea, type DecorSwimScene } from "@shared/decorSwimAreas";
 import { containsSwimAreaPoint, reshapeSwimArea, swimAreaCorners, swimAreaFishPoint, swimShapePoint, type SwimBounds, type SwimPoint, type WorldFishCatalogEntry, type WorldSwimArea } from "@shared/worlds/worldSwimAreas";
 
 import DecorSwimFish from "./DecorSwimFish";
@@ -50,7 +50,10 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
     staleTime: 60_000,
   });
   const areas = value.swimAreas;
-  const count = areas.reduce((n,a) => n+a.fish.length,0);
+  const population = areas.flatMap(a=>a.fish);
+  const count = population.length;
+  const addedFish = useRef<string[]>([]);
+  const removeFish = (id: string) => update(areas.map(a=>a.fish.some(f=>f.id===id)?{...a,fish:a.fish.filter(f=>f.id!==id)}:a));
   const active = areas.find(a => a.id === selected);
   const point = (e: PointerEvent): SwimPoint => {
     const r = surface.current!.getBoundingClientRect();
@@ -95,6 +98,7 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
       if (!area) {setMessage("Tap inside an outlined swim area."); return;}
       if (count >= DECOR_SWIM_FISH_LIMIT) {setMessage("Fish limit reached. Remove a fish first."); return;}
       const placed = {id: crypto.randomUUID(), fishId: choice.id, ...swimAreaFishPoint(area,area,q)};
+      addedFish.current.push(placed.id);
       update(areas.map(a => a.id === area.id ? {...a, fish: [...a.fish, placed]} : a),
         [...value.swimFish.filter(f => f.id !== choice.id), choice]);
       setMessage(`${choice.name} added.`); return;
@@ -129,7 +133,7 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
       <SwimEditorButton type="button" className={button} aria-pressed={mode === "area"} disabled={disabled}
         style={mode === "area" ? {background:"#385745",borderColor:"#83e0cb"} : {}}
         onClick={() => {cancel();setMode(mode === "area" ? "fish" : "area");setChoice(null);setMessage("");}}>Create Swim Area</SwimEditorButton>
-      <p className="text-xs">{mode === "area" ? "Drag over the water to create a swim area. Toggle off to adjust corners." : choice ? "Tap inside a swim area to place the selected fish, or choose Select Area to edit." : "Tap an outlined swim area, then drag any of its four corners to fit the water. Choose a fish to place it."}</p>
+      <p className="text-xs">{mode === "area" ? "Drag over the water to create a swim area. Toggle off to adjust corners." : choice ? "Tap any outlined water area to add the selected fish to the whole tank, or choose Select Area to edit." : "Draw or select individual water areas and adjust their corners. Fish can swim between every area; gaps hide them behind the decor."}</p>
       <div ref={surface} data-testid="decor-swim-surface" className="relative mx-auto aspect-square w-full max-w-[320px] touch-none overflow-hidden rounded-lg border border-[#b99a4c]/65 bg-[#10291d]"
         onPointerDown={start} onPointerMove={move} onPointerUp={finish}
         onPointerCancel={cancel} onLostPointerCapture={e=>{if(e.target===e.currentTarget)cancel();}}>
@@ -141,7 +145,7 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
           return <SwimAreaOutline key={a.id} area={a} style={box(a)} testId="decor-swim-area-outline"
             selected={selected===a.id} editable={mode==="fish" && !choice && !disabled} onCornerDown={cornerStart}>
             {!livePreview && a.fish.map(f => {const entry=value.swimFish.find(item=>item.id===f.fishId),q=swimShapePoint(swimAreaCorners(a),f);return entry?.imageUrl && <img key={f.id} src={entry.imageUrl} alt="" className="absolute h-7 w-7 object-contain" style={{left:`${q.x*100}%`,top:`${q.y*100}%`,transform:"translate(-50%,-50%)"}}/>;})}
-            <span className="absolute top-0 left-0 bg-[#10291d]/90 px-1 text-[10px]">{a.fish.length} fish</span>
+            <span className="absolute top-0 left-0 bg-[#10291d]/90 px-1 text-[10px]">Area {areas.indexOf(original)+1}</span>
           </SwimAreaOutline>;
         })}
         {drawing && <div className="pointer-events-none absolute z-[4] border-2 border-dashed border-[#83e0cb] bg-[#72d6c0]/20" style={box(drawing)}/>}
@@ -162,19 +166,30 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
           <SwimEditorButton type="button" className={button} disabled={!catalog.data?.more} onClick={() => setPage(n=>n+1)}>Next</SwimEditorButton>
         </div>
       </>}
-      {active && <div className="flex flex-wrap items-center gap-1">
-        <span className="flex-1 text-xs">{active.fish.length} fish in area</span>
-        <SwimEditorButton type="button" className={button} disabled={disabled || !active.fish.length} onClick={() => {update(areas.map(a => a.id===active.id?{...a,fish:a.fish.slice(0,-1)}:a));setChoice(null);}}>Undo Fish</SwimEditorButton>
-        <SwimEditorButton type="button" className={button} disabled={disabled} onClick={() => {
-          if (!confirmRemove && active.fish.length) {setConfirmRemove(true);return;}
-          update(areas.filter(a=>a.id!==active.id));setSelected(null);setConfirmRemove(false);
-        }}>{confirmRemove?"Remove all?":"Remove Area"}</SwimEditorButton>
-      </div>}
-      {active && active.fish.length > 0 && <div className="flex flex-wrap gap-1">
-        {active.fish.map((fish,index) => {
+      {mode === "fish" && areas.length > 0 && <>
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="flex-1 text-xs">{count} fish in tank</span>
+          <SwimEditorButton type="button" className={button} disabled={disabled || !count} onClick={() => {
+            const last = [...addedFish.current].reverse().find(id=>population.some(f=>f.id===id)) ?? population.at(-1)?.id;
+            if(last){removeFish(last);addedFish.current=addedFish.current.filter(id=>id!==last);}
+            setChoice(null);
+          }}>Undo Fish</SwimEditorButton>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          {areas.map((a,i)=><SwimEditorButton key={a.id} type="button" className={button} aria-pressed={a.id===selected} disabled={disabled}
+            style={a.id===selected?{borderColor:"#83e0cb"}:undefined}
+            onClick={()=>{setSelected(a.id);setChoice(null);setConfirmRemove(false);}}>Area {i+1}</SwimEditorButton>)}
+          {active && <SwimEditorButton type="button" className={button} disabled={disabled} onClick={() => {
+            if (!confirmRemove && areas.length===1 && count) {setConfirmRemove(true);return;}
+            update(removeDecorSwimArea(areas,active.id));setSelected(null);setConfirmRemove(false);
+          }}>{confirmRemove?"Remove last area & fish?":"Remove Area"}</SwimEditorButton>}
+        </div>
+      </>}
+      {mode === "fish" && count > 0 && <div className="flex flex-wrap gap-1">
+        {population.map((fish,index) => {
           const entry=value.swimFish.find(f=>f.id===fish.fishId);
           return <SwimEditorButton key={fish.id} type="button" className={button} disabled={disabled}
-            aria-label={`Remove ${entry?.name ?? "fish"} ${index+1}`} onClick={() => update(areas.map(a=>a.id===active.id?{...a,fish:a.fish.filter(f=>f.id!==fish.id)}:a))}>
+            aria-label={`Remove ${entry?.name ?? "fish"} ${index+1}`} onClick={() => removeFish(fish.id)}>
             {entry?.name ?? "Fish"} ×
           </SwimEditorButton>;
         })}

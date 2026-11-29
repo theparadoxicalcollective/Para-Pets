@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { gameSettings, shopItems } from "../shared/schema";
-import { decorSwimKey, readDecorSwimAreas, validDecorSwimAreas, DECOR_SWIM_AREA_LIMIT, DECOR_SWIM_FISH_LIMIT } from "../shared/decorSwimAreas";
+import { decorSwimKey, removeDecorSwimArea, readDecorSwimAreas, validDecorSwimAreas, DECOR_SWIM_AREA_LIMIT, DECOR_SWIM_FISH_LIMIT } from "../shared/decorSwimAreas";
 import { DecorSwimInputError, prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "../server/decorSwimAreas";
+import { decorHabitatClip, planDecorHabitat } from "../client/src/lib/decorFishHabitat";
 import { planWorldFishMotion } from "../client/src/lib/worldFishMotion";
 import { containsSwimAreaPoint, reshapeSwimArea, type WorldSwimArea, type WorldFishCatalogEntry, type WorldSwimFish } from "../shared/worlds/worldSwimAreas";
 
@@ -178,4 +179,60 @@ test("decor bottom dwellers still stay in the bottom band and roam locally", () 
       assert.ok(Math.abs(p.x-t.points[0].x)<=250*.11+1e-8);
     }
   }
+});
+
+test("decor windows share every existing fish, including when an authored window is removed", () => {
+  const second = {...area,id:randomUUID(),x:.05,y:.05,width:.15,height:.15,fish:[{...fish,id:randomUUID()}]};
+  const third = {...area,id:randomUUID(),x:.7,y:.65,width:.2,height:.2,fish:[]};
+  const old=[area,second,third];
+  const removed=removeDecorSwimArea(old,area.id);
+  assert.deepEqual(removed.map(a=>a.id),[second.id,third.id]);
+  assert.deepEqual(removed.flatMap(a=>a.fish.map(f=>f.id)).sort(),old.flatMap(a=>a.fish.map(f=>f.id)).sort());
+  assert.ok(validDecorSwimAreas(removed));
+  assert.deepEqual(readDecorSwimAreas(JSON.stringify(old)),old,"legacy nested placements remain valid");
+  assert.equal(removeDecorSwimArea([area],area.id).length,0);
+});
+
+test("each pooled track visits all windows, crosses hidden gaps and retains a single fish id", () => {
+  const windows: WorldSwimArea[] = [
+    {...area,x:.05,y:.25,width:.22,height:.30},
+    {...area,id:randomUUID(),x:.36,y:.12,width:.18,height:.23,fish:[]},
+    {...area,id:randomUUID(),x:.60,y:.49,width:.15,height:.25,fish:[]},
+    {...area,id:randomUUID(),x:.81,y:.20,width:.14,height:.22,fish:[{...fish,id:randomUUID()}]},
+  ];
+  const map=new Map(catalog.map(f=>[f.id,f]));
+  const tracks=planDecorHabitat(windows,map,400);
+  assert.equal(tracks.length,2);
+  assert.equal(new Set(tracks.map(t=>t.id)).size,2);
+  for(const track of tracks){
+    const center=(p:{x:number,y:number})=>({x:(p.x+track.size/2)/400,y:(p.y+track.size/2)/400});
+    for(const window of windows)assert.ok(track.points.some(p=>containsSwimAreaPoint(window,window,center(p))),"every fish visits even empty windows");
+    assert.deepEqual(track.points[0],track.points[8]);
+    assert.ok(track.points.slice(0,-1).some((p,i)=>[.25,.5,.75].some(t=>{
+      const next=track.points[i+1],q=center({x:p.x+(next.x-p.x)*t,y:p.y+(next.y-p.y)*t});
+      return !windows.some(w=>containsSwimAreaPoint(w,w,q));
+    })),"fish move continuously across the intervening hidden artwork");
+    assert.ok(track.points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)));
+  }
+  assert.equal(tracks[0].duration,tracks[1].duration,"same-species fish in different windows school together");
+  for(let i=1;i<=4;i++) assert.notDeepEqual(tracks[0].points[i],tracks[1].points[i],"school keeps separate sprite positions");
+  assert.equal(decorHabitatClip(windows,400).match(/M/g)?.length,4,"clip contains every polygon");
+});
+
+test("connected habitat sizing counts all species and does not mistake gaps for water", () => {
+  const tiny = {...area,x:.03,y:.2,width:.06,height:.06};
+  const distant = {...tiny,id:randomUUID(),x:.90,fish:[]};
+  const large = {...area,x:.05,y:.1,width:.4,height:.45};
+  const largeOther = {...large,id:randomUUID(),x:.55,fish:[]};
+  const entries=[...catalog,{...catalog[0],id:randomUUID()},{...catalog[0],id:randomUUID()}];
+  const map=new Map(entries.map(e=>[e.id,e]));
+  const plan=(areas:WorldSwimArea[])=>planDecorHabitat(areas,map,400);
+  const solo=plan([large,largeOther])[0];
+  const pair=plan([large,{...largeOther,fish:[{...fish,id:randomUUID(),fishId:entries[1].id}]}])[0];
+  const crowded=plan([large,{...largeOther,fish:entries.slice(1).map(e=>({...fish,id:randomUUID(),fishId:e.id}))}])[0];
+  assert.ok(solo.size>pair.size && pair.size>crowded.size);
+  assert.ok(plan([tiny,distant])[0].size<solo.size*.2);
+  const shaped=reshapeSwimArea(large,large,0,{x:.18,y:.20})!;
+  const warped=plan([shaped,largeOther]);
+  assert.ok(warped.every(t=>t.points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))));
 });

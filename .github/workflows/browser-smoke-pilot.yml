@@ -132,6 +132,7 @@ jobs:
           set -euo pipefail
           node script/world-editor-smoke.mjs
           node script/world-swim-fish-smoke.mjs
+          node script/decor-habitat-pixels-smoke.mjs
           node script/aquarium-fish-motion-smoke.mjs
           node script/world-access-smoke.mjs
           node script/world-editor-attached-page-smoke.mjs
