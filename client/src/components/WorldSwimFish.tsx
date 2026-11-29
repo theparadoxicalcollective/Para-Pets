@@ -17,7 +17,13 @@ const SwimArea = memo(function SwimArea({ area, catalog, left, top, width, heigh
   const tracks = useMemo(() => planWorldFishMotion(area.fish, catalog, width, height, scale, area.corners, profile), [area.fish, catalog, width, height, scale, area.corners, profile]);
   return <div data-world-swim-area={area.id} data-swim-profile={profile} aria-hidden="true"
     className="pointer-events-none absolute overflow-hidden" style={{left, top, width, height, zIndex: 1, clipPath: area.corners ? `polygon(${swimAreaCorners(area).map(p=>`${p.x*100}% ${p.y*100}%`).join(",")})` : undefined}}>
-    {tracks.map(track => {
+    <WorldFishTracks tracks={tracks}/>
+  </div>;
+});
+
+/** Shared CSS compositor tracks for standalone swim areas and decor habitats. */
+export function WorldFishTracks({tracks}: {tracks: ReturnType<typeof planWorldFishMotion>}) {
+  return <>{tracks.map(track => {
       const style: Record<string, string | number> = {
         width: track.size, height: track.size, "--swim-duration": track.duration + "s",
       };
@@ -33,9 +39,8 @@ const SwimArea = memo(function SwimArea({ area, catalog, left, top, width, heigh
         <img className="world-swim-sprite" src={track.entry.imageUrl!}
           alt="" draggable={false} decoding="async" />
       </div>;
-    })}
-  </div>;
-});
+    })}</>;
+}
 
 export default memo(function WorldSwimFish({areas, fish, buildingId, groundLevel, width, height, scale, panX, panY, viewportWidth, viewportHeight, profile = "scene"}: Props) {
   const catalog = useMemo(() => new Map((fish ?? []).map(f => [f.id, f])), [fish]);

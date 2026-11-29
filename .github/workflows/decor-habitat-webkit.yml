@@ -1,0 +1,42 @@
+name: Decor fish habitat WebKit pixels
+
+on:
+  pull_request:
+    paths:
+      - 'client/src/components/DecorSwim*.tsx'
+      - 'client/src/components/WorldSwimFish.tsx'
+      - 'client/src/lib/decorFishHabitat.ts'
+      - 'client/src/lib/worldFishMotion.ts'
+      - 'client/src/lib/fishSwimMotion.ts'
+      - 'client/src/index.css'
+      - 'shared/decorSwimAreas.ts'
+      - 'shared/worlds/worldSwimAreas.ts'
+      - 'script/decor-habitat-pixels-smoke.mjs'
+      - '.github/workflows/decor-habitat-webkit.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: decor-habitat-webkit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  decor-habitat-webkit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Install isolated WebKit browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/decor-habitat-webkit" --no-package-lock --ignore-scripts playwright@1.56.1
+          ln -s "$RUNNER_TEMP/decor-habitat-webkit/node_modules/playwright" node_modules/playwright
+          ln -s "$RUNNER_TEMP/decor-habitat-webkit/node_modules/playwright-core" node_modules/playwright-core
+          node node_modules/playwright/cli.js install --with-deps webkit
+      - name: Check fish pixels behind intervening tank artwork
+        env:
+          DECOR_SWIM_BROWSER: webkit
+        run: node script/decor-habitat-pixels-smoke.mjs
