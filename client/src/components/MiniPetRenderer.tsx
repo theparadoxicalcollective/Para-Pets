@@ -139,9 +139,9 @@ function shopMotionClassForPart(partType: MiniPetPartType, hasBlinkPair: boolean
 }
 
 /** Shared layer ordering for equipped, scenery and shop Mini Pets. */
-export function MiniPetArtwork({ pet, animated = true, className = "", style, scene = false, shopDisplay = false, idleAnimation, placementId = "" }: {
+export function MiniPetArtwork({ pet, animated = true, className = "", style, scene = false, shopDisplay = false, worldRoam = false, idleAnimation, placementId = "" }: {
   pet: SceneMiniPet; animated?: boolean; className?: string; style?: React.CSSProperties;
-  scene?: boolean; shopDisplay?: boolean; idleAnimation?: MiniPetAnimation | null; placementId?: string;
+  scene?: boolean; shopDisplay?: boolean; worldRoam?: boolean; idleAnimation?: MiniPetAnimation | null; placementId?: string;
 }) {
   // Stable phase variation without timers or per-frame React state.
   const phase = `-${[...placementId].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 100, 0) / 10}s`;
@@ -170,7 +170,7 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
       style={{ display: scenery ? "block" : undefined, position: "relative", width: "100%", height: "100%", pointerEvents: "none", ...style }}
     >
       {!scenery && <style>{MINI_PET_MOTION}</style>}
-      <ArtworkContainer className={animated ? (shopDisplay ? "shop-mini-pet-breath" : scene ? (sceneIdleAnimation(idleAnimation, pet.animationStyle) === "float" ? "scene-mini-pet-float" : "scene-mini-pet-bounce") : (pet.animationStyle === "float" ? "mini-pet-float" : "mini-pet-breath")) : ""} style={{ position: "absolute", inset: 0, transformOrigin: "center bottom", animationDelay: scenery && animated ? phase : undefined }}>
+      <ArtworkContainer className={animated ? (shopDisplay ? "shop-mini-pet-breath" : scene && worldRoam ? sceneNpcIdleClass(idleAnimation ?? pet.animationStyle) : scene ? (sceneIdleAnimation(idleAnimation, pet.animationStyle) === "float" ? "scene-mini-pet-float" : "scene-mini-pet-bounce") : (pet.animationStyle === "float" ? "mini-pet-float" : "mini-pet-breath")) : ""} style={{ position: "absolute", inset: 0, transformOrigin: "center bottom", animationDelay: scenery && animated ? phase : undefined }}>
         {useLayeredParts ? renderParts.map(part => (
           <img
             key={part.id}

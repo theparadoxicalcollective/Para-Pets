@@ -11,6 +11,24 @@ test("double tap requires two nearby completed taps of the same pointer type", (
   assert.equal(worldDoubleTap(first, { ...first, at: 200, x: 70 + WORLD_DOUBLE_TAP_RADIUS + 1 }), false);
   assert.equal(worldDoubleTap(first, { ...first, at: 200, pointerType: "mouse" }), false);
   assert.equal(worldDoubleTap(first, { ...first, at: 99 }), false);
+  assert.equal(worldDoubleTap(first, { ...first, startedAt: 96, at: 115 }), true,
+    "sequential native touches may have slightly overlapping timestamps");
+  assert.equal(worldDoubleTap(first, { ...first, startedAt: 40, at: 115 }), false);
+  assert.equal(worldDoubleTap(first, { ...first, startedAt: 100 + WORLD_DOUBLE_TAP_INTERVAL - 30,
+    at: 100 + WORLD_DOUBLE_TAP_INTERVAL + 180 }), true, "second press begins in time even when its release is delayed");
+});
+
+test("delivered sequential taps survive reversed browser release timestamps", () => {
+  const first = { x: 64, y: 504, at: 8074, startedAt: 8064, receivedAt: 8080, pointerType: "touch" };
+  // Observed in a real native Chromium touch sequence: the second complete
+  // tap was delivered next, but its browser start AND release were earlier.
+  const second = { ...first, startedAt: 8033, at: 8048, receivedAt: 8096 };
+  assert.equal(worldDoubleTap(first, second), true);
+  assert.equal(worldDoubleTap(first, { ...second, receivedAt: 8080 + WORLD_DOUBLE_TAP_INTERVAL + 1 }), false);
+  assert.equal(worldDoubleTap(first, { ...second, receivedAt: 8079 }), false);
+  assert.equal(worldDoubleTap(first, { ...second, x: 500 }), false);
+  assert.equal(worldDoubleTap(first, { ...second, startedAt: 9000, at: 9020 }), false,
+    "normal late taps cannot borrow delivery time");
 });
 
 test("the joystick is hit-testable only inside its enabled circle", () => {
@@ -31,10 +49,13 @@ test("tap duration uses the event clock instead of handler execution time", () =
   assert.equal(worldShortTap(100, 100 + WORLD_TAP_MAX_DURATION), true);
   assert.equal(worldShortTap(100, 101 + WORLD_TAP_MAX_DURATION), false);
   assert.equal(worldShortTap(100, 99), false);
+  assert.equal(worldShortTap(100, 99, 20), true, "ordered short press with reversed native clock");
+  assert.equal(worldShortTap(100, 99, 600), false);
+  assert.equal(worldShortTap(100, 100 + WORLD_TAP_MAX_DURATION + 1, 20), false, "real long press remains excluded");
 });
 
 test("touch jitter has a forgiving tap threshold without loosening mouse drag", () => {
-  assert.ok(worldTapSlop("touch") > 8);
+  assert.ok(worldTapSlop("touch") > 14);
   assert.ok(worldTapSlop("mouse") < 8);
 });
 

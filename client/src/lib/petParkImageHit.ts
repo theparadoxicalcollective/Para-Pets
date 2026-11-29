@@ -34,17 +34,32 @@ export function parkImageHitAt(
   return parkImageAlphaSampler(image)(x, y);
 }
 
-/** Sample the object-contain square without reading DOM geometry. The mask is
- * prepared on artwork load, never by the walking frame. */
-export function parkSquareArtworkSampler(image: HTMLImageElement): (x: number, y: number) => boolean {
-  const fit = Math.max(1, image.naturalWidth, image.naturalHeight);
-  const width = image.naturalWidth / fit, height = image.naturalHeight / fit;
-  if (!width || !height) return () => true;
-  const sample = parkImageAlphaSampler(image);
-  return (x, y) => {
-    const u = (x - .5) / width + .5, v = (y - .5) / height + .5;
-    return u >= 0 && u <= 1 && v >= 0 && v <= 1 && sample(u, v);
-  };
+/** Strict world collision/tap sampler. Unlike the Park's admin hit test,
+ * unreadable artwork must NOT become a solid rectangle. Sample the actual
+ * object-contain square at a fixed resolution, without measuring the DOM.
+ * Nearest pixel sampling preserves openings rather than blurring alpha. */
+export function parkSquareArtworkSampler(image: HTMLImageElement, size: number): ((x: number, y: number) => boolean) | undefined {
+  if (!image.complete || !image.naturalWidth || !image.naturalHeight) return;
+  const canvas = document.createElement("canvas");
+  try {
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return;
+    const fit = size / Math.max(image.naturalWidth, image.naturalHeight);
+    const width = image.naturalWidth * fit, height = image.naturalHeight * fit;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+    const rgba = ctx.getImageData(0, 0, size, size).data;
+    const alpha = new Uint8Array(size * size);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = Number(rgba[i * 4 + 3] > ALPHA_THRESHOLD);
+    return (x, y) => x >= 0 && x <= 1 && y >= 0 && y <= 1 &&
+      alpha[Math.min(size - 1, Math.floor(y * size)) * size + Math.min(size - 1, Math.floor(x * size))] === 1;
+  } catch {
+    // A restricted or not-yet-decoded image never adds a phantom barrier.
+    return;
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
 }
 
 function parkImageAlphaSampler(image: HTMLImageElement): (x: number, y: number) => boolean {

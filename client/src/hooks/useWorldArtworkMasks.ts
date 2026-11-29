@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { parkSquareArtworkSampler } from "@/lib/petParkImageHit";
-import { worldWalkArtworkMask, type WorldWalkArtworkMask } from "@/lib/worldSceneWalk";
+import { WORLD_WALK_MASK_SIZE, worldWalkArtworkMask, type WorldWalkArtworkMask } from "@/lib/worldSceneWalk";
 
 /** Decoding a raster and reading its alpha channel can block mobile input.
  * Process at most one newly loaded image in an idle task, keyed by original
@@ -8,7 +8,29 @@ import { worldWalkArtworkMask, type WorldWalkArtworkMask } from "@/lib/worldScen
 export function useWorldArtworkMasks() {
   const masks = useRef(new Map<string, WorldWalkArtworkMask>());
   const pending = useRef(new Map<string, HTMLImageElement>());
+  const unreadable = useRef(new Map<string, string>());
   const scheduled = useRef<{ id: number; idle: boolean } | null>(null);
+  const prepare = useCallback((url: string, image: HTMLImageElement) => {
+    const existing = masks.current.get(url);
+    if (existing) return existing;
+    if (!image.complete || !image.naturalWidth || unreadable.current.get(url) === (image.currentSrc || image.src)) return;
+    const opaque = parkSquareArtworkSampler(image, WORLD_WALK_MASK_SIZE);
+    if (!opaque) {
+      unreadable.current.set(url, image.currentSrc || image.src);
+      return;
+    }
+    const mask = worldWalkArtworkMask(opaque);
+    masks.current.set(url, mask);
+    unreadable.current.delete(url);
+    return mask;
+  }, []);
+  // A tap on a just-loaded interactive image must see its alpha immediately,
+  // even if the background queue has not reached it yet. No readback on drag
+  // or walking frames. Reuse the same prepared mask for later collisions.
+  const forTap = useCallback((url: string, image: HTMLImageElement) => {
+    pending.current.delete(url);
+    return prepare(url, image);
+  }, [prepare]);
   const schedule = useCallback(function enqueueWork() {
     if (scheduled.current || !pending.current.size) return;
     const run = () => {
@@ -17,26 +39,27 @@ export function useWorldArtworkMasks() {
       if (next) {
         const [url, image] = next;
         pending.current.delete(url);
-        if (!masks.current.has(url) && image.complete && image.naturalWidth) {
-          masks.current.set(url, worldWalkArtworkMask(parkSquareArtworkSampler(image)));
-        }
+        prepare(url, image);
       }
       enqueueWork();
     };
     if (typeof window.requestIdleCallback === "function") {
-      scheduled.current = { idle: true, id: window.requestIdleCallback(run, { timeout: 220 }) };
+      scheduled.current = { idle: true, id: window.requestIdleCallback(run, { timeout: 100 }) };
     } else {
-      scheduled.current = { idle: false, id: window.setTimeout(run, 24) };
+      scheduled.current = { idle: false, id: window.setTimeout(run, 8) };
     }
-  }, []);
+  }, [prepare]);
   const queue = useCallback((url: string, image: HTMLImageElement) => {
-    if (masks.current.has(url) || pending.current.has(url)) return;
+    if (masks.current.has(url) || unreadable.current.get(url) === (image.currentSrc || image.src)) return;
+    // The visible image can be replaced during zoom/culling before its idle
+    // task runs. Always use the most recent loaded element for this URL.
     pending.current.set(url, image);
     schedule();
   }, [schedule]);
   const prune = useCallback((active: ReadonlySet<string>) => {
     for (const url of masks.current.keys()) if (!active.has(url)) masks.current.delete(url);
     for (const url of pending.current.keys()) if (!active.has(url)) pending.current.delete(url);
+    for (const url of unreadable.current.keys()) if (!active.has(url)) unreadable.current.delete(url);
   }, []);
   useEffect(() => () => {
     const work = scheduled.current;
@@ -47,5 +70,5 @@ export function useWorldArtworkMasks() {
     scheduled.current = null;
     pending.current.clear();
   }, []);
-  return { masks, queue, prune };
+  return { masks, queue, prune, forTap };
 }

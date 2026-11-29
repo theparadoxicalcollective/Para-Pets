@@ -99,7 +99,10 @@ try {
       await touch("touchStart",[{x:tx,y:ty,id:1}]);
       await touch("touchEnd",[]);
     };
-    const doubleTap=async(tx,ty)=>{await tapAt(tx,ty);await tapAt(tx,ty);};
+    // Model a rapid human double tap rather than two back-to-back CDP
+    // commands in the same compositor tick. There are no activation retries.
+    // Reversed native timestamps are covered separately by unit regressions.
+    const doubleTap=async(tx,ty)=>{await tapAt(tx,ty);await page.waitForTimeout(70);await tapAt(tx,ty);};
     const showJoystick=async(tx=x,ty=y)=>{
       assert.equal(await joy.count(),0,"joystick is hidden before the activation pair");
       await doubleTap(tx,ty);
@@ -153,6 +156,55 @@ try {
       assert.equal(await joy.getAttribute("data-world-theme"),worldId);
     };
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-new-world-object-fence"] img')?.naturalWidth>0);
+    // A long native pinch on a 390-placement scene must preview on the
+    // compositor, not resize every artwork / rebuild the React tree per move.
+    // Release restores the sharp, exact camera; zoom-out checkpoints refill
+    // the overscanned raster before exposing an edge.
+    const cameraSample=()=>page.evaluate(()=>{
+      const art=document.querySelector('[data-testid="player-new-world-art"]');
+      const terrain=document.querySelector('[data-testid="pet-park-painterly-terrain"]').parentElement;
+      const mask=document.querySelector('[data-testid="home-outdoor-darkness-layer"]');
+      const box=art.getBoundingClientRect(), t=terrain.getBoundingClientRect(), m=mask.getBoundingClientRect();
+      const baseWidth=parseFloat(art.style.width), baseHeight=parseFloat(art.style.height);
+      const ratio=box.width/baseWidth;
+      const viewBox=mask.viewBox.baseVal;
+      return { width:box.width,height:box.height,baseWidth,ratio,x:box.x,y:box.y,
+        commits:window.worldSceneCommits,terrainCovered:t.left<=1&&t.top<=1&&t.right>=innerWidth-1&&t.bottom>=innerHeight-1,
+        maskAligned:Math.abs(m.x-(box.x+viewBox.x*ratio))<1&&Math.abs(m.y-(box.y+viewBox.y*ratio))<1,
+        maskCovered:m.left<=1&&m.top<=1&&m.right>=innerWidth-1&&m.bottom>=innerHeight-1,
+        heightRatio:box.height/baseHeight };
+    });
+    const zoomStart=await cameraSample();
+    const centerX=Math.round(width/2),centerY=Math.round(height/2);
+    const near=Math.round(width*.14),far=Math.round(width*.22);
+    const pair=distance=>[{x:centerX-Math.round(distance),y:centerY,id:1},{x:centerX+Math.round(distance),y:centerY,id:2}];
+    await touch("touchStart",pair(near));
+    for(let i=1;i<=20;i++) await touch("touchMove",pair(near+(far-near)*i/20));
+    // Let the last native pointer sample and its queued compositor frame
+    // finish; Chromium rounds simulated touch coordinates to device pixels.
+    await page.waitForTimeout(100);
+    const preview=await cameraSample();
+    assert.ok(Math.abs(preview.ratio-far/near)<.025 && preview.ratio>1.35 && Math.abs(preview.baseWidth-zoomStart.baseWidth)<1,
+      "pinch-in scales the existing scene rather than resizing all artwork");
+    assert.ok(preview.commits-zoomStart.commits<=3,"pinch-in does not rebuild the scene per finger sample");
+    assert.ok(preview.terrainCovered&&preview.maskCovered&&preview.maskAligned,"terrain and lamp mask remain aligned and covered");
+    assert.ok(Math.abs(preview.ratio-preview.heightRatio)<.001,"uniform world scale");
+    await touch("touchEnd",[]);
+    await page.waitForFunction(()=>{const art=document.querySelector('[data-testid="player-new-world-art"]');return Math.abs(art.getBoundingClientRect().width-parseFloat(art.style.width))<1;});
+    const zoomed=await cameraSample();
+    assert.ok(Math.abs(zoomed.width-preview.width)<1&&zoomed.maskAligned, "release preserves the preview camera exactly: "+JSON.stringify({preview,zoomed}));
+    await touch("touchStart",pair(far));
+    for(let i=1;i<=20;i++) await touch("touchMove",pair(far+(near-far)*i/20));
+    await touch("touchEnd",[]);
+    await page.waitForFunction(original=>{const art=document.querySelector('[data-testid="player-new-world-art"]');return Math.abs(art.getBoundingClientRect().width/original-1)<.025&&Math.abs(art.getBoundingClientRect().width-parseFloat(art.style.width))<1;},zoomStart.width);
+    const roundTrip=await cameraSample();
+    assert.ok(roundTrip.terrainCovered&&roundTrip.maskCovered&&roundTrip.maskAligned);
+    assert.ok(Math.abs((centerX-roundTrip.x)/roundTrip.width-(centerX-zoomStart.x)/zoomStart.width)<.003 &&
+      Math.abs((centerY-roundTrip.y)/roundTrip.height-(centerY-zoomStart.y)/zoomStart.height)<.003,
+      "pinch midpoint stays over the same world point across the round trip");
+    assert.ok(roundTrip.commits-zoomed.commits<12,"zoom-out refreshes overscan only as needed");
+    console.log("zoom preview React commits",width,height,{in:preview.commits-zoomStart.commits,out:roundTrip.commits-zoomed.commits});
+    assert.equal(await joy.count(),0,"pinch cannot toggle the joystick");
     const initial=await position();
     assert.equal(await joy.count(),0,"joystick starts hidden");
     await tapAt(x,y);
@@ -163,13 +215,13 @@ try {
     assert.ok(panned.panX>initial.panX+20,"camera actually pans");
     assert.equal(await joy.count(),0,"drag cannot enable walking");
     await pan(x+50,y,-50,0);
-    // Native touch movement of 8px and a modest pause are both valid taps.
+    // Native touch movement of 14px and a modest pause are both valid taps.
     // The viewport must opt out of the app-wide iOS browser navigation guard.
     assert.equal(await page.getByTestId("player-new-world-viewport").getAttribute("data-gameplay-touch-gesture"),"true");
     await touch("touchStart",[{x,y,id:1}]);
-    await touch("touchMove",[{x:x+8,y:y+2,id:1}]);
+    await touch("touchMove",[{x:x+14,y:y+2,id:1}]);
     await touch("touchEnd",[]);
-    await page.waitForTimeout(220);
+    await page.waitForTimeout(360);
     await tapAt(x,y);
     await joy.waitFor({state:"visible"});
     const enabled=await position();
@@ -182,7 +234,12 @@ try {
     await doubleTap(20,Math.round(height*.4));
     await joy.waitFor({state:"hidden"});
     await showJoystick();
-    await doubleTap(x,y); // the same spot now contains the visible joystick
+    // Finger jitter on the visible base must still allow a double tap to hide it.
+    await touch("touchStart",[{x,y,id:1}]);
+    await touch("touchMove",[{x:x+7,y:y+5,id:1}]);
+    await touch("touchEnd",[]);
+    await page.waitForTimeout(70);
+    await tapAt(x,y);
     await joy.waitFor({state:"hidden"});
     await pan(x,y,40,0);
     sameFeet(await position(),initial,"hidden joystick cannot be dragged");
@@ -280,7 +337,7 @@ try {
     const stopped=await position();
     await page.waitForTimeout(150);
     assert.deepEqual(await position(),stopped,"release immediately stops walking and camera");
-    // A small barrier is solid over the entire silhouette. Walk around
+    // A small barrier blocks all its opaque pixels. Walk around
     // its upper edge, then try to enter the artwork from behind.
     const waitFeet = (axis, direction, threshold)=>page.waitForFunction(({axis,direction,threshold})=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
@@ -303,7 +360,7 @@ try {
     await start(0,45);
     await page.waitForTimeout(350);
     const rearBlocked=await position();
-    assert.ok(rearBlocked.y<.472,"small barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
+    assert.ok(rearBlocked.y<.4723,"small barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
     await touch("touchEnd",[]);
     await neutralJoystick();
     await start(45,0);
@@ -327,10 +384,10 @@ try {
     const treeDepth=await page.getByTestId("player-new-world-object-tree").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<treeDepth,"tree paints in front of actor behind its base");
     await start(0,45);
-    await waitFeet("y","above",.523);
+    await waitFeet("y","above",.535);
     await page.waitForTimeout(350);
     const treeBlocked=await position();
-    assert.ok(treeBlocked.y>.523 && treeBlocked.y<.530,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
+    assert.ok(treeBlocked.y>.535 && treeBlocked.y<.537,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
     await touch("touchEnd",[]);
     await neutralJoystick();
     await start(45,0);
@@ -402,11 +459,41 @@ try {
       const art=node.getBoundingClientRect();
       return {x:art.x+art.width*.5,y:art.y+art.height*.58};
     });
-    const waterBefore=await waterPoint();
+    const waterBefore=await waterPoint(), feetBeforeWaterPan=await position();
     const dx=Math.round(x-waterBefore.x),dy=Math.round(y-waterBefore.y);
-    if(Math.hypot(dx,dy)>=6)await pan(Math.round(width/2-dx/2),Math.round(height/2-dy/2),dx,dy);
-    const waterNow=await waterPoint();
-    assert.ok(Math.hypot(waterNow.x-x,waterNow.y-y)<7,"camera places water underneath the former joystick coordinate");
+    if(Math.hypot(dx,dy)>=6){
+      // This is a positioning gesture, not a latency benchmark. Keep the
+      // whole swipe on-screen and deliver several real pointer samples instead
+      // of one large move immediately followed by a release. For a small
+      // adjustment, first cross the 16px touch slop before reversing to the
+      // desired end point; otherwise the gesture is correctly ignored as jitter.
+      const sx=Math.round((width-dx)/2),sy=Math.round((height-dy)/2);
+      assert.ok(Math.min(sx,sx+dx)>0&&Math.max(sx,sx+dx)<width&&
+        Math.min(sy,sy+dy)>0&&Math.max(sy,sy+dy)<height,
+        "water alignment swipe fits the viewport: "+JSON.stringify({width,height,waterBefore,x,y,dx,dy}));
+      await touch("touchStart",[{x:sx,y:sy,id:1}]);
+      if(Math.hypot(dx,dy)<32){
+        await touch("touchMove",[{x:sx+40,y:sy,id:1}]);
+        await page.waitForTimeout(25);
+      }
+      for(let step=1;step<=6;step++){
+        await touch("touchMove",[{x:sx+Math.round(dx*step/6),y:sy+Math.round(dy*step/6),id:1}]);
+        await page.waitForTimeout(25);
+      }
+      await touch("touchEnd",[]);
+    }
+    // A big pan may exhaust overscan, requiring a queued React/raster commit.
+    // Wait for the real rendered coordinates, not an arbitrary 100ms delay.
+    // A lost or incorrect pan still fails; do not retry the gesture or tap a
+    // different location to work around a stale joystick.
+    await page.waitForFunction(({x,y})=>{
+      const art=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
+      return Math.hypot(art.x+art.width*.5-x,art.y+art.height*.58-y)<7;
+    },{x,y}).catch(async error=>{
+      throw new Error("camera failed to place water underneath the former joystick coordinate: "+
+        JSON.stringify({width,height,waterBefore,waterNow:await waterPoint(),x,y,dx,dy}),{cause:error});
+    });
+    sameFeet(await position(),feetBeforeWaterPan,"water alignment drag only pans the camera");
     await tapAt(x,y);
     const waterDialog=page.getByRole("dialog",{name:"Refill Water"});
     await waterDialog.waitFor({state:"visible"});

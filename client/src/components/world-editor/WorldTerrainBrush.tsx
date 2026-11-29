@@ -16,6 +16,8 @@ type Props = {
   raised: boolean; onSaved: () => void; onExit: () => void;
   groundTheme: WorldGroundTheme;
   worldId: string;
+  zoom: number; minZoom: number; onZoom: (value: number) => void;
+  hasTerrain: boolean;
   onGroundTheme: (theme: WorldGroundTheme) => Promise<void>;
 };
 
@@ -35,6 +37,19 @@ export default function WorldTerrainBrush(props: Props) {
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [changingGround, setChangingGround] = useState(false);
+  const [clearingTerrain, setClearingTerrain] = useState(false);
+  const clearTerrain = async () => {
+    if (clearingTerrain || savingRef.current || draftRef.current.length || !props.hasTerrain) return;
+    if (!window.confirm("Clear all painted paths and garden plots in this world? Buildings and decorations remain.")) return;
+    setClearingTerrain(true);
+    try {
+      await apiRequest("DELETE", `/api/admin/world-editor/${props.worldId}/terrain`);
+      props.onSaved();
+      toast({ title: "World terrain cleared" });
+    } catch (error) {
+      toast({ title: "Could not clear terrain", description: String(error), variant: "destructive" });
+    } finally { setClearingTerrain(false); }
+  };
 
   const pointAt = (event: PointerEvent<HTMLDivElement>) => {
     const rect = surface.current!.getBoundingClientRect();
@@ -65,7 +80,7 @@ export default function WorldTerrainBrush(props: Props) {
   };
   const extendStroke = isParkConnectedPath(type) || type === "garden_plot" ? parkExtendPathStroke : parkExtendBrushStroke;
   const selectGround = async (groundTheme: WorldGroundTheme) => {
-    if (changingGround || savingRef.current || draftRef.current.length || groundTheme === props.groundTheme) return;
+    if (changingGround || savingRef.current || clearingTerrain || draftRef.current.length || groundTheme === props.groundTheme) return;
     setChangingGround(true);
     try {
       await props.onGroundTheme(groundTheme);
@@ -78,7 +93,7 @@ export default function WorldTerrainBrush(props: Props) {
   };
   const start = (event: PointerEvent<HTMLDivElement>) => {
     event.stopPropagation();
-    if (!event.isPrimary || savingRef.current || draftRef.current.length || activePointer.current !== null) return;
+    if (!event.isPrimary || clearingTerrain || changingGround || savingRef.current || draftRef.current.length || activePointer.current !== null) return;
     activePointer.current = event.pointerId;
     const first = extendStroke([], pointAt(event), { width: props.worldWidth, height: props.worldHeight }, size);
     draftRef.current = first;
@@ -152,7 +167,7 @@ export default function WorldTerrainBrush(props: Props) {
           className={`min-h-10 shrink-0 rounded-lg border px-2 text-xs font-semibold disabled:opacity-40 ${erasing ? "border-red-300 bg-[#5d2a29] text-red-100" : "border-[#b99a4c]/65 bg-[#0b2016]"}`}>
           {erasing ? "Erase ON" : "Erase"}
         </button>
-        <button type="button" disabled={saving || changingGround || draft.length > 0}
+        <button type="button" disabled={saving || changingGround || clearingTerrain || draft.length > 0}
           onClick={props.onExit} className="min-h-10 shrink-0 rounded-lg border border-[#b99a4c]/65 bg-[#0b2016] px-2.5 text-xs disabled:opacity-40">
           Done
         </button>
@@ -187,6 +202,32 @@ export default function WorldTerrainBrush(props: Props) {
             </button>)}
           </div>
         </div>
+        <div className="space-y-2 border-t border-[#b99a4c]/35 pt-2">
+          <label htmlFor="world-editor-zoom" className="flex justify-between text-xs"><span>World zoom</span>
+            <output>{Math.round(props.zoom * 100)}%</output></label>
+          <input id="world-editor-zoom" type="range" aria-label="World zoom" data-testid="input-world-editor-zoom"
+            min={props.minZoom} max={1.6} step={0.01} value={Math.max(props.minZoom, props.zoom)}
+            disabled={saving || !!draft.length} onChange={event => props.onZoom(Number(event.currentTarget.value))}
+            className="w-full min-h-9 accent-[#e6c575]" />
+          <div className="grid grid-cols-4 gap-1.5">
+            {([{ label: "Fit", name: "Fit world to screen", value: props.minZoom },
+              { label: "−", name: "Zoom out", value: props.zoom * .90 },
+              { label: "+", name: "Zoom in", value: props.zoom * 1.10 },
+              { label: "100%", name: "Reset world zoom", value: 1 }]).map(button =>
+              <button key={button.name} type="button" aria-label={button.name}
+                data-testid={button.label === "Fit" ? "button-world-fit" : undefined}
+                disabled={saving || !!draft.length} onClick={() => button.label === "Fit" ? props.onZoom(props.minZoom) : props.onZoom(button.value)}
+                className="min-h-9 rounded border border-[#b99a4c]/65 bg-[#21422c] text-xs">{button.label}</button>)}
+          </div>
+        </div>
+        <details data-testid="world-settings-clear-terrain" className="space-y-2 border-t border-[#b99a4c]/35 pt-2">
+          <summary className="cursor-pointer text-xs">Clear painted terrain (advanced)</summary>
+          <p className="text-[11px]">Removes painted paths and garden plots from this world only.</p>
+          <button type="button" aria-label="Clear all world terrain"
+            disabled={saving || changingGround || clearingTerrain || !!draft.length || !props.hasTerrain}
+            onClick={() => void clearTerrain()} className="min-h-10 w-full rounded border border-red-300/40 bg-[#451f25] text-xs disabled:opacity-40">
+            {clearingTerrain ? "Clearing…" : "Clear terrain"}</button>
+        </details>
         {saveFailed && <div className="flex gap-2">
           <button type="button" disabled={saving} onClick={() => void saveStroke(draftRef.current)}
             className="min-h-10 flex-1 rounded-lg border border-[#e5c66a]/60 bg-[#245037] px-2 text-xs">Retry save</button>

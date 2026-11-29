@@ -1,0 +1,12 @@
+/* Slow, short loops with pauses; local percentage offsets scale with the
+   authored artwork and the world camera, never the screen or the hit box. */
+@keyframes worldSceneRoam {
+  0%, 10%, 100% { transform: translate(0,0); }
+  25%, 34% { transform: translate(var(--roam-right),calc(-1 * var(--roam-up))); }
+  48%, 57% { transform: translate(0,var(--roam-down)); }
+  74%, 84% { transform: translate(calc(-1 * var(--roam-left)),0); }
+}
+.world-scene-roaming { animation: worldSceneRoam 16s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .world-scene-roaming { animation: none !important; }
+}

@@ -46,6 +46,7 @@ const legacyPages = [
   { id:"a0000000-0000-4000-8000-000000000002", worldId:"elysian_bayou",
     worldName:"Elysian Bayou", name:"Janson's Market", type:"shop", isShop:true, bgUrl:oldPageArt },
 ];
+const savedEnemy = { id: "96000000-0000-4000-8000-000000000001", name: "Shadow Moth", imageUrl: art, atk: 12, health: 80, isBoss: false };
 const savedNpcs = [{
   id: "90000000-0000-4000-8000-000000000001",
   type: "npc", worldId: "__npc_catalog__", name: "Wisp Keeper",
@@ -170,6 +171,7 @@ try {
         petParkRequests.push(path);
       if (path.startsWith("/api/world/")) publicWorldRequests.push(path);
       if (path === "/api/inventory") return route.fulfill({ json: inventory });
+      if (path === "/api/admin/enemies") return route.fulfill({ json: [savedEnemy] });
       if (path === "/api/admin/mini-pets") return route.fulfill({ json: [savedMiniPet] });
       if (path === "/api/shop/__npc_catalog__") return route.fulfill({ json: savedNpcs });
       const match = path.match(/^\/api\/admin\/world-editor\/(haunted_woods|swamp)\/(.*)$/);
@@ -207,6 +209,26 @@ try {
           })), crops: [crop],
         } });
       if (req.method() !== "GET") apiWrites.push({ worldId, tail, method: req.method(), body: req.postDataJSON() });
+      if (req.method() === "POST" && tail === "enemy-placements") {
+        const created = { id: `96000000-0000-4000-8000-${String(createdIndex++).padStart(12,"0")}`,
+          groundLevel: record.draft.groundLevel, ...req.postDataJSON() };
+        (record.scene.enemyPlacements ??= []).push(created);
+        record.scene.enemies = [savedEnemy];
+        return route.fulfill({ status: 201, json: created });
+      }
+      if (tail.startsWith("enemy-placements/")) {
+        const id = tail.split("/")[1], items = record.scene.enemyPlacements ?? [];
+        const index = items.findIndex(p => p.id === id);
+        if (index < 0) return route.fulfill({status:404,json:{message:"Not found"}});
+        if (req.method() === "PATCH") {
+          Object.assign(items[index], req.postDataJSON());
+          return route.fulfill({json:items[index]});
+        }
+        if (req.method() === "DELETE") {
+          items.splice(index, 1);
+          return route.fulfill({json:{id}});
+        }
+      }
       if (req.method() === "POST" && tail === "assets") {
         const body = req.postDataJSON();
         const id = `30000000-0000-4000-8000-${String(createdIndex++).padStart(12, "0")}`;
@@ -814,7 +836,8 @@ try {
     assert.ok(atNormalZoom);
     // Optional scene settings replace the cramped second header row.
     assert.equal(await page.getByTestId("button-world-options").count(),0);
-    await page.getByTestId("button-world-settings").click();
+    await page.getByRole("button",{name:"Paint terrain"}).click();
+    await page.getByRole("button",{name:"Choose terrain brush"}).click();
     const zoomSlider=page.getByTestId("input-world-editor-zoom");
     await zoomSlider.waitFor({state:"visible"});
     await zoomSlider.focus();
@@ -836,7 +859,7 @@ try {
       name+": at minimum zoom, authored ground covers every phone/tablet viewport edge");
     await page.getByRole("button",{name:"Reset world zoom"}).click();
     assert.ok(Math.abs(Number(await zoomSlider.inputValue())-1)<.011);
-    await page.getByRole("button",{name:"Close World Settings"}).click();
+    await page.getByRole("button",{name:"Done",exact:true}).click();
     const rect=await worldSprite.boundingBox();
     assert.ok(rect, name + ": decoration is in viewport");
     // The outer 26px of the source SVG are transparent. Its rectangular
@@ -1231,16 +1254,16 @@ try {
     const ground = page.getByTestId("pet-park-painterly-terrain");
     assert.equal(await ground.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(57, 52, 65)",
       name + ": Haunted Woods uses a subtle purple world ground");
-    await page.getByTestId("button-world-settings").click();
-    const themeControl = page.getByTestId("select-world-draft-ground-theme");
-    await themeControl.selectOption("city");
+    await page.getByRole("button",{name:"Paint terrain"}).click();
+    await page.getByRole("button",{name:"Choose terrain brush"}).click();
     const savedCity = page.waitForResponse(r => r.url().endsWith("/draft") && r.request().method() === "PUT");
-    await page.getByTestId("button-save-world-draft").click();
+    await page.getByRole("group",{name:"World Editor ground style"}).getByRole("button",{name:"City",exact:true}).click();
     await savedCity;
     await page.waitForFunction(() =>
       getComputedStyle(document.querySelector('[data-testid="pet-park-painterly-terrain"]')).backgroundColor === "rgb(52, 62, 59)");
-    assert.equal(await themeControl.inputValue(), "city",
+    assert.equal(worlds.haunted_woods.draft.groundTheme,"city",
       name + ": City saves as its own world theme using the original gray palette");
+    await page.getByRole("button",{name:"Choose terrain brush"}).click();
     assert.equal(await page.getByRole("button", { name: "Test Gardening" }).count(), 0,
       name + ": no Test Gardening mode in the world editor");
     assert.equal(await page.getByTestId("world-scene-controls")
@@ -1248,10 +1271,12 @@ try {
     await page.getByTestId("world-settings-clear-terrain").locator("summary").click();
     const cleared = page.waitForResponse(r => r.url().endsWith("/terrain") &&
       r.request().method() === "DELETE");
+    page.once("dialog",dialog=>dialog.accept());
     await page.getByRole("button", { name: "Clear all world terrain" }).click();
     await cleared;
     assert.ok(apiWrites.some(write => write.worldId === "haunted_woods" && write.tail === "terrain" &&
-      write.method === "DELETE"), name + ": one-tap terrain cleanup belongs only to the current world");
+      write.method === "DELETE"), name + ": confirmed terrain cleanup belongs only to the current world");
+    await page.getByRole("button",{name:"Done",exact:true}).click();
 
     // The + NPC picker uses existing catalog assets and stores no duplicates.
     await page.getByRole("button", { name: "+ NPC" }).click();
@@ -1298,26 +1323,48 @@ try {
     await page.getByTestId("scene-idle-animation").selectOption("float");
     await miniIdleSave;
     await page.getByRole("button", {name:"Deselect world object"}).click();
-    await miniSprite.locator(".scene-mini-pet-float").waitFor({state:"visible"});
-    assert.equal(await miniSprite.locator(".scene-mini-pet-float").evaluate(el=>getComputedStyle(el).animationName),"sceneMiniPetFloat");
+    await miniSprite.locator(".scene-npc-float").waitFor({state:"visible"});
+    assert.equal(await miniSprite.locator(".scene-npc-float").evaluate(el=>getComputedStyle(el).animationName),"sceneNpcFloat");
     assert.equal(await miniSprite.locator(".mini-pet-eyes-closed").evaluate(el=>getComputedStyle(el).animationName),"miniPetBlinkClosed");
+    assert.equal(await miniSprite.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"worldSceneRoam");
     assert.equal(worlds.haunted_woods.scene.miniPets[0].animationStyle,"breath");
     assert.deepEqual(apiWrites.find(w=>w.tail==="placements/"+mini.id && w.body.idleAnimation==="float").body,{idleAnimation:"float"});
+
+    // The new enemy picker is outdoors only and edits a unique catalog reference.
+    assert.equal(await page.getByTestId("button-world-settings").count(),0);
+    await page.getByTestId("button-world-add-enemy").click();
+    await page.getByRole("searchbox",{name:"Search enemies"}).fill("Shadow Moth");
+    await page.getByTestId("button-place-world-enemy-"+savedEnemy.id).click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-scene-selected-controls"]')?.textContent.includes("Shadow Moth"));
+    const enemy=worlds.haunted_woods.scene.enemyPlacements[0];
+    const enemySprite=page.getByTestId("world-scene-placement-"+enemy.id);
+    await enemySprite.waitFor({state:"visible"});
+    assert.equal(await enemySprite.getByTestId("world-roaming-"+enemy.id).evaluate(el=>getComputedStyle(el).animationName),"none");
+    await page.getByRole("button",{name:"Increase selected object size"}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-scene-selected-controls"]')?.textContent.includes("Size 150"));
+    assert.equal(enemy.size,150);
+    await page.getByRole("button",{name:"Deselect world object"}).click();
+    await enemySprite.locator(".world-scene-roaming").waitFor({state:"visible"});
+    assert.equal(await enemySprite.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"worldSceneRoam");
+    assert.equal(worlds.swamp.scene.enemyPlacements,undefined);
+    // No duplicate enemy image or inventory data in the placement payload.
+    const enemyWrite=apiWrites.find(w=>w.tail==="enemy-placements" && w.method==="POST");
+    assert.deepEqual(Object.keys(enemyWrite.body).sort(),["enemyId","flipped","size","xPct","yPct"]);
 
     // The new scene is always selected. Ground edits save without publishing,
     // even when buildings haven't been linked or opened yet.
     assert.ok(worlds.haunted_woods.scene.placements.some(p => p.kind === "building" && !p.legacyLocationId));
-    await page.getByTestId("button-world-settings").click();
+    await page.getByRole("button",{name:"Paint terrain"}).click();
+    await page.getByRole("button",{name:"Choose terrain brush"}).click();
     assert.equal(await page.getByTestId("button-save-and-set-world-live").count(), 0);
     const publicationWrites = apiWrites.filter(w => w.tail === "publication").length;
-    await page.getByTestId("select-world-draft-ground-theme").selectOption("haunted");
     const liveGroundSave = page.waitForResponse(r => r.url().endsWith("/draft") && r.request().method() === "PUT");
-    await page.getByTestId("button-save-world-draft").click();
+    await page.getByRole("group",{name:"World Editor ground style"}).getByRole("button",{name:"Haunted",exact:true}).click();
     await liveGroundSave;
     assert.equal(worlds.haunted_woods.draft.groundTheme, "haunted");
     assert.equal(apiWrites.filter(w => w.tail === "publication").length, publicationWrites,
       name + ": editing a scene requires no publishing");
-    await page.getByRole("button", { name: "Close World Settings" }).click();
+    await page.getByRole("button", { name: "Done",exact:true }).click();
 
     // Crossing to another saved world cannot display or edit Haunted Woods assets.
     await page.goto("http://127.0.0.1:4194/fixture?world=swamp", { waitUntil: "commit" });
