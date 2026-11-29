@@ -1081,7 +1081,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
     // ends on its original enabled button can open an action.
     const target = drag.tapTarget;
     if (!roomMoved.current && target && !target.disabled && event.pointerType !== "mouse" &&
-        Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6 &&
+        Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < worldTapSlop(event.pointerType) &&
         event.currentTarget.contains(target) &&
         target.contains(document.elementFromPoint(event.clientX, event.clientY))) {
       onTouchAction();
@@ -1104,8 +1104,11 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
       roomDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, pan, tapTarget };
       // Match Pet Park: background gestures belong to the fixed room camera
       // from touch-down, not to a draggable image or a moving child.
-      // Leave a genuine tap on an interactive room object alone.
-      if (!(event.target instanceof Element && event.target.closest("button, a, input, select, textarea, [data-interactive]"))) {
+      // The Soul Exchange stone uses the room's tap-versus-pan recognizer.
+      // Capture its touch from the start so image decoding, iOS implicit
+      // capture and small finger movements cannot swallow its release.
+      const stoneTouch = event.pointerType !== "mouse" && tapTarget?.dataset.worldInteriorAction === "soul-exchange";
+      if (stoneTouch || !(event.target instanceof Element && event.target.closest("button, a, input, select, textarea, [data-interactive]"))) {
         safeSetPointerCapture(event.currentTarget, event.pointerId);
       }
     }}
@@ -1113,7 +1116,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
       const drag = roomDrag.current;
       if (drag?.id !== event.pointerId) return;
       const clientX = event.clientX - drag.x, clientY = event.clientY - drag.y;
-      if (!roomMoved.current && Math.hypot(clientX, clientY) < 6) return;
+      if (!roomMoved.current && Math.hypot(clientX, clientY) < worldTapSlop(event.pointerType)) return;
       roomMoved.current = true;
       if (!event.currentTarget.hasPointerCapture(event.pointerId)) safeSetPointerCapture(event.currentTarget, event.pointerId);
       event.preventDefault();
@@ -1165,10 +1168,10 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
             }}>
             {size > 0 && asset && (isSoulStone ? <button type="button"
               ref={soulStoneId === item.id ? soulStoneRef : undefined}
-              data-testid="world-soul-exchange-stone" aria-label="The Soul Exchange Stone"
-              className="pointer-events-auto absolute inset-0 h-full w-full touch-manipulation rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300"
+              data-testid="world-soul-exchange-stone" data-world-interior-action="soul-exchange" aria-label="The Soul Exchange Stone"
+              className="pointer-events-auto absolute inset-0 h-full w-full touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300"
               onClick={() => { if (!soulStone) setSoulStoneId(item.id); }}>
-              <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="h-full w-full object-contain" />
+              <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
             </button> : <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="h-full w-full object-contain" />)}
             {item.kind === "effect" && item.effectType && <span className="absolute inset-0"
               style={{ opacity: item.effectType === "warm_glow" ? lighting.daylightStrength : 1 }}>
@@ -1205,7 +1208,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
     {soulStone && <Suspense fallback={<div role="status" className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg border border-[#b99952] bg-[#122a20]/95 p-3 text-center text-amber-100">Opening Soul Exchange…</div>}>
       <WorldSceneSoulExchange key={soulStone.id} stoneRef={soulStoneRef}
         geometryKey={`${width}:${height}:${pan.x}:${pan.y}:${soulStone.xPct}:${soulStone.yPct}:${soulStone.size}:${soulStone.rotation ?? 0}`}
-        onClose={() => setSoulStoneId(null)} />
+        onTouchAction={onTouchAction} onClose={() => setSoulStoneId(null)} />
     </Suspense>}
   </div>
     {!exitReachable && <RoomExitFallback onClose={onClose} />}

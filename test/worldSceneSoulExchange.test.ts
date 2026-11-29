@@ -7,9 +7,14 @@ const world = "haunted_woods";
 const stone = { worldId: world, kind: "decor", name: HAUNTED_SOUL_EXCHANGE_STONE_NAME };
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("only the exact Haunted Woods interior stone opens the new Soul Exchange", () => {
+test("only deliberate Haunted Woods interior stone labels open the new Soul Exchange", () => {
   assert.equal(resolveWorldSceneInteriorAction(world, "decor", stone), "soul-exchange");
   assert.equal(resolveWorldSceneInteriorAction(world, "decor", { ...stone, name: " the soul exchange stone " }), "soul-exchange");
+  for (const name of ["Soul Exchange Stone", "The Soul Exchange Slab", "Soul Exchange Altar", "  soul   exchange stone ", "The_Soul-Exchange_Stone"]) {
+    assert.equal(resolveWorldSceneInteriorAction(world, "decor", { ...stone, name }), "soul-exchange");
+    assert.equal(resolveWorldSceneInteriorAction("swamp", "decor", { ...stone, worldId: "swamp", name }), null);
+    assert.equal(resolveWorldSceneAction(world, "decor", { ...stone, name }), null);
+  }
   for (const name of ["Soul Exchange", "The Soul Exchange Stone Sign", "Haunted Spin", "Fish Leaderboard"])
     assert.equal(resolveWorldSceneInteriorAction(world, "decor", { ...stone, name }), null);
   assert.equal(resolveWorldSceneInteriorAction("swamp", "decor", stone), null);
@@ -33,8 +38,10 @@ test("new stone reuses the server's ownership checks and values without altering
   assert.match(tray, /pet\.essenceValue/);
   assert.match(tray, /pet\.imageUrl/);
   assert.match(tray, /getBoundingClientRect\(\)/);
-  assert.match(tray, /setPointerCapture/);
-  assert.match(tray, /!cancelled[\s\S]*?isOverStone\(event\)/);
+  assert.match(tray, /safeSetPointerCapture/);
+  assert.match(tray, /if \(cancelled\) return;[\s\S]*?moved && isOverStone\(event\)/);
+  assert.match(tray, /const tappedPet = !moved && event.currentTarget.contains/);
+  assert.match(page, /worldTapSlop\(event.pointerType\)/);
   assert.match(tray, /AlertDialog\.Root/);
   assert.match(tray, /petInventoryIds: \[pending\.pet\.inventoryId\], exchangeActionId: pending\.actionId/);
   assert.ok(tray.indexOf("if (!response.ok) throw", tray.indexOf("async function confirmExchange")) <
