@@ -19,7 +19,7 @@ import { parkDepthIndex } from "@/lib/petParkDepth";
 import { decorDrawDepth } from "@shared/decorSurface";
 import { worldInteriorLights } from "@/lib/worldInteriorLighting";
 import type { ParkEffectType } from "@shared/petParkEffects";
-import { chooseNpcMessage, getNpcQuestAssociations, parseNpcMetadata } from "@/lib/npcMetadata";
+import { chooseNpcMessage, getNpcQuestAssociations, npcNamesMatch, parseNpcMetadata } from "@/lib/npcMetadata";
 import { ParkEffectVisual } from "@/components/ParkEffectVisual";
 import WorldDecorEffects from "@/components/world-editor/WorldDecorEffects";
 import { HomeOutdoorAtmosphereLayer as OutdoorAtmosphere, useHomeOutdoorLighting } from "@/components/HomeOutdoorAtmosphere";
@@ -33,6 +33,7 @@ import {
 import { clampPlayerWorldZoom, PLAYER_WORLD_ZOOM_STEP } from "@shared/worlds/worldScenePublication";
 import { worldSceneRotationCss, worldSceneRotatedSquareExtent } from "@shared/worlds/worldSceneContent";
 import type { WorldSceneAsset, WorldSceneInteriorItem, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
+import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds/elysianBayou";
 import { resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
@@ -61,8 +62,8 @@ const HomeOutdoorAtmosphereLayer = memo(OutdoorAtmosphere);
  * World Editor. Legacy game locations retain their original stable IDs.
  */
 export default function WorldScenePlayerPage({
-  worldId, userId, onContentReady,
-}: { worldId: string; userId?: string; onContentReady?: () => void }) {
+  worldId, userId, focusJanson = false, onContentReady,
+}: { worldId: string; userId?: string; focusJanson?: boolean; onContentReady?: () => void }) {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -305,6 +306,7 @@ export default function WorldScenePlayerPage({
       commitCamera(latestCamera.current);
     },
   });
+  const focusedJanson = useRef(false);
   const resetWalk = useRef(walk.resetPosition);
   resetWalk.current = walk.resetPosition;
   // Spawn once per account/world/ground size, not after live scene refetches.
@@ -322,6 +324,33 @@ export default function WorldScenePlayerPage({
     // must not teleport a player who is already in the world.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId, userId, worldSize, spawnReady]);
+  // Hub fishing opens the published map centered on the authored NPC, once
+  // per entry. Wait for the normal avatar spawn so it cannot override this
+  // camera position; do not recenter during drags or live scene refreshes.
+  useEffect(() => {
+    if (!focusJanson || worldId !== ELYSIAN_BAYOU_WORLD_ID) {
+      focusedJanson.current = false;
+      return;
+    }
+    if (focusedJanson.current || !viewportReady || !sceneContent || (userId && avatarQuery.isPending)) return;
+    const janson = placements.find(p => {
+      if (p.worldId !== worldId || p.kind !== "npc") return false;
+      const npc = npcsById.get(p.npcId ?? "");
+      return npcNamesMatch(npc?.name, "Janson") || npcNamesMatch(npc?.name, "Jenson");
+    });
+    if (!janson) return;
+    focusedJanson.current = true;
+    const current = latestCamera.current;
+    const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
+    const next = { pan: worldEditorClampCamera({
+      x: viewport.width / 2 - janson.xPct * geometry.sceneWidth,
+      y: viewport.height / 2 - janson.yPct * geometry.sceneHeight,
+    }, geometry, viewport), zoom: current.zoom };
+    cancelCameraFrame();
+    latestCamera.current = next;
+    setPan(next.pan);
+  }, [focusJanson, worldId, viewportReady, sceneContent, userId, avatarQuery.isPending,
+    placements, npcsById, viewport, groundLevel, cancelCameraFrame]);
   useEffect(() => {
     if (!walkEnabled) {
       setJoystickCenter(null);
@@ -651,6 +680,10 @@ export default function WorldScenePlayerPage({
     }
     setSelectedGardenPlotId(null);
     const action = sceneActions.get(item.id);
+    if (action === "mixing-tree") {
+      navigate(ELYSIAN_MIXING_TREE_HREF);
+      return;
+    }
     if (action === "beau-prize-wheel") {
       void beauWheel.open();
       return;
@@ -733,7 +766,7 @@ export default function WorldScenePlayerPage({
             event.stopPropagation();
             if (event.detail === 0) activateLatest.current(p);
           }}
-          aria-label={isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? "Open Haunted Woods fishing spot" : asset?.name ?? npc?.name ?? miniPet?.name ?? p.kind}
+          aria-label={isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : asset?.name ?? npc?.name ?? miniPet?.name ?? p.kind}
           className="absolute inset-0 h-full w-full border-0 bg-transparent p-0"
           style={{ pointerEvents: isInteractive ? "auto" : "none", touchAction: "none",
             clipPath: isGardenPlot ? "polygon(50% 0%,100% 50%,50% 100%,0% 50%)" : undefined }}>
@@ -964,7 +997,7 @@ export default function WorldScenePlayerPage({
     </div>}
     {beauWheel.state && <BeauPrizeWheelDialog state={beauWheel.state} onClose={beauWheel.close} onStateChange={beauWheel.onStateChange} />}
     {fishingAction && <Suspense fallback={<div role="status" className="absolute inset-0 z-50 grid place-items-center bg-black/75 text-amber-100">Opening fishing…</div>}>
-      <WorldSceneFishingDialog action={fishingAction} onClose={() => setFishingAction(null)} />
+      <WorldSceneFishingDialog worldId={worldId} action={fishingAction} onClose={() => setFishingAction(null)} />
     </Suspense>}
     {(scene.isLoading || !viewportReady) && <div className="absolute inset-0 z-50 bg-[#0a1811] flex items-center justify-center text-[#f5dc9e]">
       Loading world…

@@ -36,6 +36,7 @@ import WorldLoadingScreen from "@/components/WorldLoadingScreen";
 import NewWorldLoadingOverlay from "@/components/world/NewWorldLoadingOverlay";
 import { playerWorldSceneQuery } from "@/lib/playerWorldScene";
 import type { WorldScenePublication } from "@shared/worlds/worldScenePublication";
+import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { canPreviewLockedWorld, shouldUseLegacyWorld, worldLockedForPlayer } from "@shared/worlds/worldAccess";
 import WelcomeGiftScreen from "@/components/WelcomeGiftScreen";
@@ -194,7 +195,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
           hidden-first background. */}
       <div style={{ visibility: !isThemed || screenDone || newWorldActive ? "visible" : "hidden", width: "100%", height: "100%" }}>
         {(!publicationLoading || admin) && (newWorldActive
-          ? <Suspense fallback={null}><WorldScenePlayerPage worldId={worldId} userId={user?.id} onContentReady={() => setWorldReady(true)} /></Suspense>
+          ? <Suspense fallback={null}><WorldScenePlayerPage worldId={worldId} userId={user?.id} focusJanson={worldId === ELYSIAN_BAYOU_WORLD_ID && params.get("focusNpc") === "janson"} onContentReady={() => setWorldReady(true)} /></Suspense>
           : <WorldPage key={legacyLocationId ?? "original"} user={user} onContentReady={() => setWorldReady(true)} />)}
       </div>
       {!screenDone && (

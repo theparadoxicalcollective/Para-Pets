@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { resolveWorldSceneAction, HAUNTED_FISH_LEADERBOARD_DECOR_NAME } from "../shared/worlds/worldSceneActions";
 import { HAUNTED_WOODS_WORLD_ID, HAUNTED_WOODS_FISHING_SPOTS } from "../shared/worlds/hauntedWoods";
-import { readHauntedFishingSpot } from "../client/src/lib/hauntedFishingSpot";
+import { readHauntedFishingSpot } from "../client/src/lib/worldFishingSpot";
 
 const world = HAUNTED_WOODS_WORLD_ID;
 const asset = { worldId: world, name: HAUNTED_FISH_LEADERBOARD_DECOR_NAME, kind: "decor", imageUrl: "/art.png" };
@@ -25,14 +25,14 @@ test("the exact Haunted Woods fishing leaderboard decoration names open the fish
   assert.equal(resolveWorldSceneAction("swamp", "decor", { ...asset, worldId: "swamp" }), null);
 });
 
-test("standalone water ripples open fishing only in Haunted Woods, without an art asset", () => {
+test("standalone water ripples open fishing in Haunted Woods, without an art asset", () => {
   assert.equal(resolveWorldSceneAction(world, "effect", null, "water_ripple"), "fishing-spot");
   assert.equal(resolveWorldSceneAction(world, "effect", undefined, "water_ripple"), "fishing-spot");
   for (const other of ["water_shimmer", "waterfall_mist", "water_flow", "water_drop", "fireflies", null])
     assert.equal(resolveWorldSceneAction(world, "effect", null, other), null);
   for (const kind of ["terrain", "decor", "building", "npc"])
     assert.equal(resolveWorldSceneAction(world, kind, null, "water_ripple"), null);
-  for (const worldId of ["swamp", "island", "enchanted_grove", "volcanic", "desert"])
+  for (const worldId of ["island", "enchanted_grove", "volcanic", "desert"])
     assert.equal(resolveWorldSceneAction(worldId, "effect", null, "water_ripple"), null);
 });
 
