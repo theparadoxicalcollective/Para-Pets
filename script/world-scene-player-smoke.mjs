@@ -96,8 +96,13 @@ try{
       linkedPages:[oldShop,oldJanson,{id:"old-distant",worldId:"swamp",name:"Distant Building",type:"building",bgUrl:null}],npcs:[npc],miniPets:[miniPet]};
     let state={quests:[quest,{...quest,questKey:"sell_fish",title:"Sell Fish",status:"locked"}],dailyQuest:{...quest,questKey:"daily_catch_fish",status:"locked"},marketUnlocked:false};
     let plot={plotItemId:"garden",xPct:.46,yPct:.60,size:150,phase:"empty",cropId:null,waterApplied:0,harvestReady:false,pickedUntil:null};
+    const crop={id:"crop",seedItemId:"seed-item",fruitItemId:"fruit-item",seedName:"Seed",fruitName:"Berry",ready:true,
+      images:{seedPack:art,planted:art,seedling:art,partial:art,grown:image(200,200,"#477a49"),
+        picked:image(200,200,"#907044"),fruit:art},drops:{planted:2,seedling:2,partial:2,grown:3},stagePlacements:{}};
     const gardenInventory=[{inventoryId:"hoe",shopItemId:"hoe-item",name:"Hoe",type:"garden_tool",specialType:"hoe",quantity:1},
-      {inventoryId:"pail",shopItemId:"pail-item",name:"Watering Pail",type:"garden_tool",specialType:"watering_pail",quantity:1,isRefillable:true,gardenWaterLeft:50}];
+      {inventoryId:"pail",shopItemId:"pail-item",name:"Watering Pail",type:"garden_tool",specialType:"watering_pail",quantity:1,isRefillable:true,gardenWaterLeft:50},
+      {inventoryId:"seed",shopItemId:crop.seedItemId,name:"Seed",type:"garden_seed",quantity:1,imageUrl:art},
+      {inventoryId:"scythe",shopItemId:"scythe-item",name:"Scythe",type:"garden_tool",specialType:"scythe",quantity:1}];
     await page.route("**/api/**",route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
       if(req.method()!=="GET")writes.push(path);
@@ -105,12 +110,36 @@ try{
         mediaReads.push(path);
         return route.fulfill({body:artBody,contentType:"image/svg+xml"});
       }
-      if(path==="/api/worlds/swamp/garden")return route.fulfill({json:{serverNow:new Date().toISOString(),plots:[plot],crops:[]}});
+      if(path==="/api/worlds/swamp/garden")return route.fulfill({json:{serverNow:new Date().toISOString(),plots:[plot],crops:[crop]}});
       if(path==="/api/inventory")return route.fulfill({json:gardenInventory});
-      if(path==="/api/worlds/swamp/garden/plots/garden/hoe"){
-        assert.equal(req.postDataJSON().inventoryId,"hoe");
-        plot={...plot,phase:"tilled"};
-        return route.fulfill({json:{plot,replayed:false}});
+      const gardenAction=path.match(/^\/api\/worlds\/swamp\/garden\/plots\/garden\/(hoe|plant|water|harvest)$/)?.[1];
+      if(gardenAction){
+        const inventoryId=req.postDataJSON().inventoryId;
+        const result={replayed:false};
+        if(gardenAction==="hoe"){
+          assert.equal(plot.phase,"empty");assert.equal(inventoryId,"hoe");
+          plot={...plot,phase:"tilled"};
+        }else if(gardenAction==="plant"){
+          assert.equal(plot.phase,"tilled");assert.equal(inventoryId,"seed");
+          plot={...plot,phase:"planted",cropId:crop.id};
+          gardenInventory[2].quantity=0;
+        }else if(gardenAction==="water"){
+          assert.equal(inventoryId,"pail");assert.equal(plot.harvestReady,false);
+          const drops=crop.drops[plot.phase==="picked"?"grown":plot.phase];
+          gardenInventory[1].gardenWaterLeft-=drops;
+          const phase=plot.phase==="picked"?"picked":{planted:"seedling",seedling:"partial",partial:"grown"}[plot.phase];
+          plot={...plot,phase,waterApplied:phase==="picked"?drops:0,harvestReady:phase==="grown"||phase==="picked"};
+          result.waterUsed=drops;result.waterLeft=gardenInventory[1].gardenWaterLeft;
+        }else{
+          assert.equal(inventoryId,"scythe");assert.equal(plot.harvestReady,true);
+          const final=plot.phase==="picked";
+          plot={...plot,phase:final?"empty":"picked",cropId:final?null:crop.id,waterApplied:0,harvestReady:false,pickedUntil:null};
+          const fruit=gardenInventory.find(item=>item.shopItemId===crop.fruitItemId);
+          if(fruit)fruit.quantity++;
+          else gardenInventory.push({inventoryId:"fruit",shopItemId:crop.fruitItemId,name:"Berry",type:"garden_fruit",quantity:1,imageUrl:art});
+          result.reward={fruitItemId:crop.fruitItemId,quantity:1};
+        }
+        return route.fulfill({json:{...result,plot}});
       }
       if(path==="/api/worlds/swamp/water-sources/spring/refill"){
         assert.equal(req.postDataJSON().inventoryId,"pail");
@@ -189,10 +218,32 @@ try{
     const gardenPlot=page.getByRole("button",{name:"Open Garden Plot"});
     await gardenPlot.tap();
     await page.getByTestId("pet-park-garden-menu").waitFor({state:"visible"});
-    const hoe=page.getByTestId("pet-park-garden-action-hoe");
-    await Promise.all([page.waitForResponse(response=>response.url().includes("/garden/plots/garden/hoe")&&response.ok()),hoe.tap()]);
-    await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-garden-action-hoe"]')?.disabled===true);
-    assert.ok(writes.includes("/api/worlds/swamp/garden/plots/garden/hoe"));
+    const gardenButton=action=>page.getByTestId("pet-park-garden-action-"+action);
+    const gardenAction=async(action,next)=>{
+      await Promise.all([page.waitForResponse(response=>response.url().includes("/garden/plots/garden/"+action)&&response.ok()),gardenButton(action).tap()]);
+      await page.getByTestId("pet-park-garden-animation").waitFor({state:"hidden"});
+      await page.waitForFunction(next=>document.querySelector('[data-testid="pet-park-garden-action-'+next+'"]')?.disabled===false,next);
+    };
+    await gardenAction("hoe","plant");
+    await gardenAction("plant","water");
+    await gardenAction("water","water");
+    await gardenAction("water","water");
+    await gardenAction("water","harvest");
+    assert.equal(await gardenButton("water").isDisabled(),true,"no extra watering before the first harvest");
+    const growthArt=page.getByTestId("pet-park-garden-visible-art");
+    await page.waitForFunction(src=>document.querySelector('[data-testid="pet-park-garden-visible-art"]')?.getAttribute("src")===src,crop.images.grown);
+    await gardenAction("harvest","water");
+    await page.waitForFunction(src=>document.querySelector('[data-testid="pet-park-garden-visible-art"]')?.getAttribute("src")===src,crop.images.picked);
+    assert.equal(await gardenButton("harvest").isDisabled(),true,"picked plant requires regrowth");
+    await page.getByRole("button",{name:"Close harvest notice"}).tap();
+    await gardenAction("water","harvest");
+    await page.waitForFunction(src=>document.querySelector('[data-testid="pet-park-garden-visible-art"]')?.getAttribute("src")===src,crop.images.grown);
+    await gardenAction("harvest","hoe");
+    await growthArt.waitFor({state:"hidden"});
+    await page.getByTestId("pet-park-untilled-soil").waitFor({state:"visible"});
+    assert.equal(gardenInventory.find(item=>item.shopItemId===crop.fruitItemId).quantity,2);
+    assert.equal(gardenInventory[1].gardenWaterLeft,41);
+    await page.getByRole("button",{name:"Close harvest notice"}).tap();
     // Water is a canvas tile without a sprite button. Tap the saved diamond.
     const artBounds=await page.getByTestId("player-new-world-art").boundingBox();
     await page.touchscreen.tap(artBounds.x+artBounds.width*.35,artBounds.y+artBounds.height*.57);
@@ -342,9 +393,9 @@ try{
     // Use the original quest start button, not a copied quest transaction.
     await page.getByTestId("button-start-janson-catch_fish").tap();
     await page.waitForURL(/fishHint=1/);
-    assert.deepEqual(writes,["/api/worlds/swamp/garden/plots/garden/hoe","/api/worlds/swamp/water-sources/spring/refill","/api/shop/world-scene/buy/"+merchandise.id,"/api/quests/janson/catch_fish/start"]);
+    assert.deepEqual(writes,[...["hoe","plant","water","water","water","harvest","water","harvest"].map(action=>"/api/worlds/swamp/garden/plots/garden/"+action),"/api/worlds/swamp/water-sources/spring/refill","/api/shop/world-scene/buy/"+merchandise.id,"/api/quests/janson/catch_fish/start"]);
     assert.deepEqual(errors,[]);
-    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, Pet Park garden and refill, live room edits, linked retired entry, recovery, original Janson quest handoff");
+    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, two-harvest world garden and refill, live room edits, linked retired entry, recovery, original Janson quest handoff");
     await context.close();
   }
 }finally{await browser.close();await server.close();}

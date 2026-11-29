@@ -184,12 +184,25 @@ test("World garden: same inventory across worlds, scoped plots and water sources
       request("POST", publicBase + "/garden/plots/:plotId/" + type, "haunted_woods",
         { plotId: "woods-plot" }, { inventoryId, requestId: randomUUID() }, "visitor");
     assert.equal((await visitorAction("plant", "visitor-seeds")).statusCode, 200);
-    for (let i = 0; i < 4; i++) assert.equal((await visitorAction("water", "visitor-pail")).statusCode, 200);
+    for (let i = 0; i < 3; i++) assert.equal((await visitorAction("water", "visitor-pail")).statusCode, 200);
+    assert.equal((await visitorAction("water", "visitor-pail")).statusCode, 409, "fully grown plants can harvest without an extra pour");
     const visitorHarvest = await visitorAction("harvest", "visitor-scythe");
     assert.equal(visitorHarvest.statusCode, 200);
     assert.deepEqual(visitorHarvest.payload.reward, { fruitItemId: "fruit", quantity: 2 });
+    assert.equal(visitorHarvest.payload.plot.phase, "picked");
+    assert.equal(visitorHarvest.payload.plot.pickedUntil, null);
+    assert.equal((await visitorAction("harvest", "visitor-scythe")).statusCode, 409);
+    const regrown = await visitorAction("water", "visitor-pail");
+    assert.equal(regrown.statusCode, 200);
+    assert.equal(regrown.payload.waterUsed, 2);
+    assert.equal(regrown.payload.plot.harvestReady, true);
+    const visitorFinal = await visitorAction("harvest", "visitor-scythe");
+    assert.equal(visitorFinal.statusCode, 200);
+    assert.equal(visitorFinal.payload.plot.phase, "empty");
+    assert.equal(visitorFinal.payload.plot.cropId, null);
+    assert.equal((await visitorAction("harvest", "visitor-scythe")).statusCode, 409);
     assert.equal((await pool.query("SELECT garden_water_left FROM user_inventory WHERE id='visitor-pail'")).rows[0].garden_water_left, 92);
-    assert.equal((await pool.query("SELECT SUM(quantity)::int AS total FROM user_inventory WHERE user_id='visitor' AND shop_item_id='fruit'")).rows[0].total, 2);
+    assert.equal((await pool.query("SELECT SUM(quantity)::int AS total FROM user_inventory WHERE user_id='visitor' AND shop_item_id='fruit'")).rows[0].total, 4);
     const denied = await request("GET", base + "/garden", "swamp", {}, {}, "visitor");
     assert.equal(denied.statusCode, 403, "unpublished worlds remain private");
     assert.equal((await request("GET", base + "/garden", "not_a_world")).statusCode, 404);
@@ -225,7 +238,7 @@ test("World garden: same inventory across worlds, scoped plots and water sources
     assert.equal((await action("water", "swamp", "swamp-plot", "owner-pail")).statusCode, 200);
     assert.equal(await waterLeft(), 98);
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const response = await action("water", "haunted_woods", "woods-plot", "owner-pail");
       assert.equal(response.statusCode, 200);
     }
@@ -237,6 +250,25 @@ test("World garden: same inventory across worlds, scoped plots and water sources
     const fruit = await pool.query(
       "SELECT COALESCE(SUM(quantity),0)::int AS total FROM user_inventory WHERE user_id='admin' AND shop_item_id='fruit' AND is_listed=false");
     assert.equal(fruit.rows[0].total, 2, "harvest credits the global player inventory once");
+    assert.equal(harvest.payload.plot.phase, "picked");
+    assert.equal(harvest.payload.plot.pickedUntil, null);
+    const swampState = (await request("GET", base + "/garden", "swamp")).payload.plots[0];
+    assert.equal(swampState.phase, "partial", "other world crop remains independent");
+    const ownerRegrow = await action("water", "haunted_woods", "woods-plot", "owner-pail");
+    assert.equal(ownerRegrow.payload.plot.harvestReady, true);
+    const finalKey = randomUUID();
+    const [final, retry] = await Promise.all([
+      action("harvest", "haunted_woods", "woods-plot", "owner-scythe", finalKey),
+      action("harvest", "haunted_woods", "woods-plot", "owner-scythe", finalKey),
+    ]);
+    assert.equal(final.statusCode, 200);
+    assert.equal(retry.statusCode, 200);
+    assert.deepEqual(final.payload.plot, { plotItemId: "woods-plot", phase: "empty", waterApplied: 0,
+      harvestReady: false, cropId: null, pickedUntil: null });
+    assert.equal((await request("GET", base + "/garden", "haunted_woods")).payload.plots[0].phase, "empty");
+    assert.equal((await action("harvest", "haunted_woods", "woods-plot", "owner-scythe")).statusCode, 409);
+    assert.equal((await pool.query("SELECT SUM(quantity)::int AS total FROM user_inventory WHERE user_id='admin' AND shop_item_id='fruit'")).rows[0].total, 4);
+    assert.equal((await action("hoe", "haunted_woods", "woods-plot", "owner-hoe")).payload.plot.phase, "tilled");
   } finally {
     await pool.end();
     await bootstrap.query(`DROP SCHEMA "${schema}" CASCADE`);

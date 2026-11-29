@@ -203,7 +203,6 @@ test("Garden server: real Postgres ownership, serial taps, escrow, cooldown, har
       ["partial", 9, 0],
       ["partial", 10, 10],
       ["grown", 2, 0],
-      ["grown", 5, 5],
     ] as const) {
       const watered = await request(path("water"), { plotId: "plot1" },
         { requestId: key(), inventoryId: "alice-pail" });
@@ -212,13 +211,13 @@ test("Garden server: real Postgres ownership, serial taps, escrow, cooldown, har
       assert.equal(watered.payload.plot.waterApplied, progress);
       assert.equal(watered.payload.waterUsed, used);
     }
-    assert.equal(await charges(), 57, "total 43 drops equals four admin-authored stage requirements");
+    assert.equal(await charges(), 62, "only the first three requirements are needed for the initial harvest");
     const ready = await request("GET /api/pet-park/garden");
     assert.equal(ready.payload.plots[0].harvestReady, true);
     const overwater = await request(path("water"), { plotId: "plot1" },
       { requestId: key(), inventoryId: "alice-pail" });
     assert.equal(overwater.statusCode, 409);
-    assert.equal(await charges(), 57, "ready crops don't consume extra drops");
+    assert.equal(await charges(), 62, "ready crops don't consume extra drops");
 
     const harvestId = key();
     const [harvest, duplicateHarvest] = await Promise.all([
@@ -233,10 +232,40 @@ test("Garden server: real Postgres ownership, serial taps, escrow, cooldown, har
     assert.equal((await request(path("harvest"), { plotId: "plot1" },
       { requestId: key(), inventoryId: "alice-scythe" })).statusCode, 409,
     "new requests cannot harvest a picked plot");
-    assert.equal((await request("GET /api/pet-park/garden")).payload.plots[0].phase, "picked");
+    const picked = (await request("GET /api/pet-park/garden")).payload.plots[0];
+    assert.equal(picked.phase, "picked");
+    assert.equal(picked.cropId, "crop1");
+    assert.equal(picked.pickedUntil, null, "first harvest leaves the plant, without the old expiry");
+    assert.equal(picked.waterApplied, 0);
     now += 30_000;
+    assert.equal((await request("GET /api/pet-park/garden")).payload.plots[0].phase, "picked",
+      "regrowth must not disappear at the old cooldown deadline");
+    const regrow = await request(path("water"), { plotId: "plot1" },
+      { requestId: key(), inventoryId: "alice-pail" });
+    assert.equal(regrow.statusCode, 200);
+    assert.equal(regrow.payload.waterUsed, 5);
+    assert.equal(regrow.payload.plot.harvestReady, true);
+    assert.equal(await charges(), 57, "post-harvest regrowth uses the fourth configured requirement");
+    assert.equal((await request(path("water"), { plotId: "plot1" },
+      { requestId: key(), inventoryId: "alice-pail" })).statusCode, 409);
+    const finalKey = key();
+    const [finalHarvest, finalReplay] = await Promise.all([
+      request(path("harvest"), { plotId: "plot1" }, { requestId: finalKey, inventoryId: "alice-scythe" }),
+      request(path("harvest"), { plotId: "plot1" }, { requestId: finalKey, inventoryId: "alice-scythe" }),
+    ]);
+    assert.equal(finalHarvest.statusCode, 200);
+    assert.equal(finalReplay.statusCode, 200);
+    assert.deepEqual(finalHarvest.payload.reward, { fruitItemId: "fruit", quantity: 2 });
+    assert.equal(finalHarvest.payload.plot.phase, "empty");
+    assert.equal(finalHarvest.payload.plot.cropId, null);
+    assert.equal(finalHarvest.payload.plot.waterApplied, 0);
+    assert.equal(finalHarvest.payload.plot.pickedUntil, null);
     assert.equal((await request("GET /api/pet-park/garden")).payload.plots[0].phase, "empty",
-      "server clock, not client clock, releases the 30-second picked cooldown");
+      "final harvest clears the saved plot immediately");
+    assert.equal((await request(path("harvest"), { plotId: "plot1" },
+      { requestId: key(), inventoryId: "alice-scythe" })).statusCode, 409, "third harvest is forbidden");
+    assert.equal((await pool.query("SELECT COALESCE(SUM(quantity),0)::int AS n FROM user_inventory WHERE user_id='alice' AND shop_item_id='fruit' AND is_listed=false")).rows[0].n, 4,
+      "each harvest pays once, including concurrent retries");
 
     const bob = await request("GET /api/pet-park/garden", {}, {}, "bob");
     assert.equal(bob.payload.plots[0].phase, "empty", "per-user plots never leak");
@@ -259,7 +288,7 @@ test("Garden server: real Postgres ownership, serial taps, escrow, cooldown, har
       { sourceId: "plain-decor" }, { inventoryId: "alice-pail" })).statusCode, 404);
 
     const receiptCount = Number((await pool.query("SELECT count(*)::int AS n FROM garden_action_receipts WHERE user_id='alice'")).rows[0].n);
-    assert.equal(receiptCount, 9, "only successful unique mutations have committed receipts");
+    assert.equal(receiptCount, 10, "only successful unique mutations have committed receipts");
 
     // Server-clock accelerated time: natural progression is resolved on GET
     // (no background job or untrusted client clock), then incorporated into
@@ -301,6 +330,31 @@ test("Garden server: real Postgres ownership, serial taps, escrow, cooldown, har
     assert.equal(reaped.statusCode, 200, "scythe is still required after natural ripening");
     assert.deepEqual(reaped.payload.reward, { fruitItemId: "fruit", quantity: 2 });
     assert.equal((await getPlot2()).phase, "picked");
+    assert.equal((await getPlot2()).waterApplied, 0, "no banked hours after first harvest");
+    now += 59 * 60_000;
+    assert.equal((await getPlot2()).harvestReady, false);
+    now += 3 * 3_600_000 + 60_000;
+    assert.equal((await getPlot2()).waterApplied, 4);
+    assert.equal((await getPlot2()).harvestReady, false);
+    now += 3_600_000;
+    assert.equal((await getPlot2()).harvestReady, true, "five passive hours can regrow a picked plant");
+    const finalPassive = await request(path("harvest"), plot2,
+      { requestId: key(), inventoryId: "alice-scythe" });
+    assert.equal(finalPassive.statusCode, 200);
+    assert.equal((await getPlot2()).phase, "empty");
+    assert.equal(await charges(), startingWater - 10, "passive regrowth spends no pail water");
+    // The existing schema and old states must remain valid through deployment.
+    await pool.query("UPDATE garden_player_plots SET phase='grown', crop_id='crop1', water_applied=2, harvest_ready=false WHERE user_id='alice' AND plot_item_id='plot2'");
+    assert.equal((await getPlot2()).harvestReady, true, "legacy fully grown plot is immediately ripe");
+    assert.equal((await request(path("harvest"), plot2,
+      { requestId: key(), inventoryId: "alice-scythe" })).payload.plot.phase, "picked");
+    await pool.query("UPDATE garden_player_plots SET picked_until=$1, passive_growth_at=NULL WHERE user_id='alice' AND plot_item_id='plot2'", [new Date(now+30_000)]);
+    assert.equal((await request(path("water"), plot2,
+      { requestId: key(), inventoryId: "alice-pail" })).statusCode, 409, "legacy final cooldown stays closed");
+    now += 30_000;
+    assert.equal((await getPlot2()).phase, "empty");
+    assert.equal((await request(path("hoe"), plot2,
+      { requestId: key(), inventoryId: "alice-hoe" })).payload.plot.phase, "tilled", "recycle the plot");
 
   } finally {
     await pool.end();

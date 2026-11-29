@@ -253,14 +253,15 @@ export default function GardenAdminPanel() {
             </div>
             <div className="space-y-3 border-t border-[#b99752]/35 pt-3">
               <h4 className="text-sm font-semibold text-[#f4d98e]">Plant Growth Stages</h4>
-              <p className="text-[11px] text-[#d0c0a1]">Upload each stage here, then use Adjust Plants on Plot to set its exact size and position. Each phase has its own saved placement. Set the water needed to advance to the next phase.</p>
+              <p className="text-[11px] text-[#d0c0a1]">Upload each stage here, then use Adjust Plants on Plot to set its exact size and position. Each phase has its own saved placement. Set the water needed to grow the plant and regrow it after its first harvest. Each seed allows two harvests.</p>
               {GARDEN_PHASES.map(phase => <div key={phase.key} className="flex gap-3 rounded-xl border border-[#baa15f]/35 bg-[#09251a]/65 p-2">
                 <div className="w-[110px] shrink-0"><ImageSlot label={phase.label.toLowerCase()} image={preview(phase.key)}
                   onFile={f => void setImage(phase.key, f)} /></div>
                 <div className="min-w-0 flex-1 pt-1">
                   <p className="text-sm font-semibold text-[#f3d68a]">{phase.label}</p>
-                  {phase.key === "picked" ? <p className="mt-2 text-[11px] text-[#ccbd9f]">After picking, this stage stays for 30 seconds, then the plot resets to empty.</p> :
+                  {phase.key === "picked" ? <p className="mt-2 text-[11px] text-[#ccbd9f]">After the first harvest, the picked plant stays here until it regrows. After the second harvest, the plant disappears and the plot resets to unused soil.</p> :
                   <label className="mt-2 block text-xs text-[#d8c7a4]">{phase.waterLabel}
+                    {phase.key === "grown" && <p className="mt-1 text-[11px] text-[#ccbd9f]">The fully grown plant is ready to harvest immediately. This amount applies only after that first harvest.</p>}
                     <input aria-label={phase.waterLabel} type="number" min={1} max={1000}
                       className={inputs+" mt-1"} value={draft[(phase.key+"Drops") as keyof CropDraft]}
                       onChange={e => setDraft(v => ({ ...v, [(phase.key+"Drops")]: e.target.value }))} />

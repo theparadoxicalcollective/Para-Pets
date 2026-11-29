@@ -13,8 +13,9 @@ interaction checks, real inventory behavior and visual review still matter.
    its visible base sits over the plot center despite transparent padding.
 2. Admin defines Hoe, Scythe, Watering Pail (100 drops) and crops. A crop has
    separate seed packet (shop/market), planted, seedling, partial, grown,
-   picked, and fruit (bag/market) artwork. Each of the first four stages
-   has a configurable 1–1000 water-drop requirement.
+   picked, and fruit (bag/market) artwork. Three configurable 1–1000 drop
+   requirements lead to the first ripe plant; the fourth (grownDrops)
+   controls regrowth after its first harvest.
 3. An **admin-tagged Water Source** is an otherwise normal uploaded Pet Park
    decoration. New decor can be flagged during creation, and existing decor
    can be toggled in its usual selection editor; copies preserve the tag.
@@ -37,10 +38,13 @@ interaction checks, real inventory behavior and visual review still matter.
    suggest a nearby station but server must validate that location/interaction
    consistently with the player scene and ensure repeated requests cannot
    create additional resources. Pails at 100 drops should not trigger a refill.
-7. Grown-stage watering reaches harvest-ready state; Scythe harvest credits
-   the owner's fruit inventory in a transaction. Yield is server-drawn:
-   75% ×1, 20% ×2, 5% ×3. Harvest cannot be repeated during the 30-second
-   `picked` cooldown; after it expires the plot returns to empty soil.
+7. Reaching full growth makes the first Scythe harvest available. Each
+   harvest credits fruit in a transaction (75% ×1, 20% ×2, 5% ×3). The first
+   harvest leaves the picked plant; watering or established passive hourly
+   growth completes the fourth configured requirement and restores grown
+   artwork, enabling the final harvest. The final harvest immediately clears
+   the crop and returns the plot to unused soil. Legacy picked deadlines still
+   expire normally; no new final-harvest cooldown is written.
 8. Harvested fruit is not purchasable by spoofing a shop item ID and
    uses the existing player-market listing / inventory transaction flow.
    Catalog seeds and harvests must remain correctly typed in Bag / Market.
@@ -92,8 +96,9 @@ interaction checks, real inventory behavior and visual review still matter.
 
 - Empty/tilled/seedling/partial/grown/ready/picked stage correctness;
   stages need exact drops, no skips, and 100-drop consumption across reloads.
-- Two concurrent harvests never give two rewards; double taps and mobile
-  retries cannot double-consume seeds, water, or items.
+- Concurrent harvests of the same ripe plant never give duplicate rewards;
+  a single seed yields at most two harvests, separated by regrowth. Double
+  taps and mobile retries cannot double-consume seeds, water, or items.
 - Refillable true vs false; Water Source true vs false; non-decor cannot be
   tagged; no permission to alter other players' pails or garden plots.
 - Existing saved decor has false default and is not changed by migration;
@@ -125,10 +130,11 @@ interaction checks, real inventory behavior and visual review still matter.
   with darker patches; tilled soil is visibly deeper brown with soft
   furrows and specks. Crop artwork stays centered above its own soil at
   every zoom level without visual clipping, blurring or occlusion errors.
-- Complete Hoe → Seed Pack → configured water drops in all four phases →
-  Scythe → Bag fruit → 30-second rest → Hoe again. Switching devices,
-  opening/closing the menu and reloading must retain the authoritative
-  plot state and pail charges; each press deducts exactly one drop.
+- Complete Hoe → Seed Pack → three configured growth requirements →
+  Scythe → picked plant → configured regrowth water → Scythe → unused
+  plot → Hoe again. Switching devices, opening/closing the menu and
+  reloading must retain authoritative plot state and pail charges; a
+  pour deducts at most ten drops and never exceeds a stage boundary.
 - A pail at 0 must not water. Tapping a labeled Water Source must refill
   only eligible pails to 100, never an arbitrary flagged item. The server
   validates ownership; no plant/harvest on another player's plot state.

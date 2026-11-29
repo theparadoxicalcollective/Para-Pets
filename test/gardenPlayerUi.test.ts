@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
-  gardenActionForPlot, gardenCropProgress, gardenAfterWaterPour, GARDEN_WATER_POUR_DROPS,
+  gardenActionForPlot, gardenCropProgress, gardenAfterWaterPour, gardenCropArtPhase, gardenPlotIsTilled, GARDEN_WATER_POUR_DROPS,
   type GardenPlayerCrop, type GardenPlayerPlot,
 } from "../shared/garden";
 const source = (path: string) => readFileSync(path, "utf8");
@@ -24,10 +24,23 @@ function plot(phase: GardenPlayerPlot["phase"], waterApplied = 0, harvestReady =
 test("garden controls offer only the next server-legal action, not client-authorized growth", () => {
   assert.equal(gardenActionForPlot(plot("empty")), "hoe");
   assert.equal(gardenActionForPlot(plot("tilled")), "plant");
-  for (const phase of ["planted", "seedling", "partial", "grown"] as const)
+  for (const phase of ["planted", "seedling", "partial"] as const)
     assert.equal(gardenActionForPlot(plot(phase)), "water");
   assert.equal(gardenActionForPlot(plot("grown", 1, true)), "harvest");
-  assert.equal(gardenActionForPlot(plot("picked")), null);
+  assert.equal(gardenActionForPlot(plot("grown")), "harvest", "legacy ripe plant");
+  assert.equal(gardenActionForPlot(plot("picked")), "water");
+  assert.equal(gardenActionForPlot(plot("picked", 1, true)), "harvest");
+  const legacy = { ...plot("picked"), pickedUntil: "2026-11-06T00:00:30.000Z" };
+  assert.equal(gardenActionForPlot(legacy), null);
+  assert.equal(gardenCropProgress(legacy, crop), null);
+  assert.equal(gardenCropArtPhase(plot("picked")), "picked");
+  assert.equal(gardenCropArtPhase(plot("picked", 1, true)), "grown");
+  assert.equal(gardenCropArtPhase(plot("empty")), null);
+  assert.equal(gardenPlotIsTilled(plot("picked")), true);
+  assert.equal(gardenPlotIsTilled(legacy), false);
+  assert.equal(gardenPlotIsTilled(plot("empty")), false);
+  assert.deepEqual(gardenCropProgress(plot("picked"), crop), { value: 0, required: 1 });
+  assert.equal(gardenCropProgress(plot("picked", 1, true), crop), null);
   assert.deepEqual(gardenCropProgress(plot("planted", 1), crop), { value: 1, required: 2 });
   assert.deepEqual(gardenCropProgress(plot("seedling", 2), crop), { value: 2, required: 5 });
   assert.deepEqual(gardenCropProgress(plot("partial", 3), crop), { value: 3, required: 3 });
@@ -113,8 +126,11 @@ test("10-drop pours stay within a stage and only charge actual pail capacity", (
   const lowPail = gardenAfterWaterPour({ phase: "partial", waterApplied: 2, harvestReady: false }, required, 3);
   assert.equal(lowPail.dropsUsed, 3);
   assert.equal(lowPail.growth.waterApplied, 5);
-  const ready = gardenAfterWaterPour({ phase: "grown", waterApplied: 0, harvestReady: false }, required, 100);
-  assert.deepEqual(ready, { growth: { phase: "grown", waterApplied: 4, harvestReady: true }, dropsUsed: 4 });
+  const ripe = gardenAfterWaterPour({ phase: "partial", waterApplied: 18, harvestReady: false }, required, 100);
+  assert.deepEqual(ripe, { growth: { phase: "grown", waterApplied: 0, harvestReady: true }, dropsUsed: 2 });
+  assert.throws(() => gardenAfterWaterPour(ripe.growth, required, 100), /cannot be watered/);
+  const ready = gardenAfterWaterPour({ phase: "picked", waterApplied: 0, harvestReady: false }, required, 100);
+  assert.deepEqual(ready, { growth: { phase: "picked", waterApplied: 4, harvestReady: true }, dropsUsed: 4 });
   assert.throws(() => gardenAfterWaterPour(first.growth, required, 0), /empty/);
 });
 

@@ -5,7 +5,7 @@ import {
   GARDEN_HARVEST_COUNTS, GARDEN_IMAGE_KEYS, GARDEN_PHASES,
   GARDEN_PICKED_COOLDOWN_MS, GARDEN_TOOL_OPTIONS, GARDEN_WATER_CAPACITY,
   GARDEN_PLANT_ANCHOR, gardenHarvestQuantity, gardenAfterWaterDrop,
-  gardenAfterPassiveTime, GARDEN_PASSIVE_GROWTH_INTERVAL_MS, gardenEffectivePhase,
+  gardenAfterPassiveTime, GARDEN_PASSIVE_GROWTH_INTERVAL_MS, gardenEffectivePhase, gardenAfterHarvest, gardenNormalizeGrowth,
   isCompleteGardenCrop, validGardenArtwork, validGardenDrops, validGardenPrice,
 } from "../shared/garden";
 import { getGameItemCategory } from "../shared/itemTaxonomy";
@@ -32,7 +32,7 @@ test("garden phase, watering, cooldown and harvest probabilities are defined onc
   assert.throws(() => gardenHarvestQuantity(-1));
 });
 
-test("water only grows one phase per earned drop and never bypasses harvest readiness", () => {
+test("water grows one phase per drop; each seed yields two harvests separated by regrowth", () => {
   const required = { planted: 2, seedling: 1, partial: 3, grown: 2 };
   let state: ReturnType<typeof gardenAfterWaterDrop> =
     { phase: "planted", waterApplied: 0, harvestReady: false };
@@ -43,17 +43,33 @@ test("water only grows one phase per earned drop and never bypasses harvest read
   state = gardenAfterWaterDrop(state, required);
   assert.deepEqual(state, { phase: "partial", waterApplied: 0, harvestReady: false });
   for(let i=0;i<3;i++) state = gardenAfterWaterDrop(state, required);
-  assert.deepEqual(state, { phase: "grown", waterApplied: 0, harvestReady: false });
-  state = gardenAfterWaterDrop(state, required);
-  assert.deepEqual(state, { phase: "grown", waterApplied: 1, harvestReady: false });
-  state = gardenAfterWaterDrop(state, required);
-  assert.deepEqual(state, { phase: "grown", waterApplied: 2, harvestReady: true });
+  assert.deepEqual(state, { phase: "grown", waterApplied: 0, harvestReady: true },
+    "partial-to-grown water makes the first harvest ready immediately");
   assert.throws(() => gardenAfterWaterDrop(state, required));
+  state = gardenAfterHarvest(state);
+  assert.deepEqual(state, { phase: "picked", waterApplied: 0, harvestReady: false });
+  assert.throws(() => gardenAfterHarvest(state), /not ready/);
+  state = gardenAfterWaterDrop(state, required);
+  assert.deepEqual(state, { phase: "picked", waterApplied: 1, harvestReady: false });
+  state = gardenAfterWaterDrop(state, required);
+  assert.deepEqual(state, { phase: "picked", waterApplied: 2, harvestReady: true });
+  assert.throws(() => gardenAfterWaterDrop(state, required));
+  state = gardenAfterHarvest(state);
+  assert.deepEqual(state, { phase: "empty", waterApplied: 0, harvestReady: false });
+  assert.throws(() => gardenAfterHarvest(state), /not ready/);
   assert.throws(() => gardenAfterWaterDrop({ phase: "empty", waterApplied: 0, harvestReady: false }, required));
   const pickedAt = new Date("2026-11-06T00:00:00.000Z");
   assert.equal(gardenEffectivePhase("picked", new Date(pickedAt.getTime()+30_000), new Date(pickedAt.getTime()+29_999)), "picked");
   assert.equal(gardenEffectivePhase("picked", new Date(pickedAt.getTime()+30_000), new Date(pickedAt.getTime()+30_000)), "empty");
   assert.equal(gardenEffectivePhase("tilled", null, pickedAt), "tilled");
+  assert.equal(gardenEffectivePhase("picked", null, new Date(pickedAt.getTime()+120_000)), "picked",
+    "new first harvests never expire");
+  const oldCooldown = { phase: "picked" as const, waterApplied: 0, harvestReady: false, pickedUntil: pickedAt };
+  assert.throws(() => gardenAfterWaterDrop(oldCooldown, required), /cannot be watered/);
+  assert.throws(() => gardenAfterHarvest(oldCooldown), /not ready/);
+  assert.deepEqual(gardenNormalizeGrowth({ phase: "grown", waterApplied: 1, harvestReady: false }),
+    { phase: "grown", waterApplied: 1, harvestReady: true },
+    "already grown legacy plants can now be harvested without more water");
 });
 
 test("passive garden progress accumulates hourly without spending pail water or skipping harvest", () => {
@@ -75,10 +91,21 @@ test("passive garden progress accumulates hourly without spending pail water or 
   assert.deepEqual(next.growth, { phase: "seedling", waterApplied: 0, harvestReady: false });
   assert.equal(next.checkpoint?.toISOString(), at(120).toISOString());
   const offline = gardenAfterPassiveTime(next.growth, required, next.checkpoint, at(60 * 40));
-  assert.deepEqual(offline.growth, { phase: "grown", waterApplied: 2, harvestReady: true },
-    "offline hours move across all growth stages, but only to harvest readiness");
-  assert.equal(offline.hoursApplied, 5, "long offline periods cannot grow past the crop's remaining stages");
+  assert.deepEqual(offline.growth, { phase: "grown", waterApplied: 0, harvestReady: true },
+    "offline hours stop at the first ripe plant");
+  assert.equal(offline.hoursApplied, 3, "long offline periods cannot skip the first harvest");
   assert.deepEqual(gardenAfterPassiveTime(offline.growth, required, offline.checkpoint, at(60 * 90)).growth, offline.growth);
+  const picked = gardenAfterHarvest(offline.growth);
+  const harvestedAt = at(60 * 90);
+  assert.deepEqual(gardenAfterPassiveTime(picked, required, harvestedAt, at(60 * 90 + 59)).growth, picked,
+    "the first harvest starts a fresh regrowth clock; no banked time");
+  const regrown = gardenAfterPassiveTime(picked, required, harvestedAt, at(60 * 100));
+  assert.deepEqual(regrown.growth, { phase: "picked", waterApplied: 2, harvestReady: true });
+  assert.equal(regrown.hoursApplied, 2);
+  assert.deepEqual(gardenAfterPassiveTime(regrown.growth, required, regrown.checkpoint, at(60 * 200)).growth, regrown.growth);
+  const legacyPicked = { ...picked, pickedUntil: at(60 * 91) };
+  assert.deepEqual(gardenAfterPassiveTime(legacyPicked, required, harvestedAt, at(60 * 100)).growth, picked,
+    "a legacy final-harvest cooldown cannot regrow");
   assert.deepEqual(gardenAfterPassiveTime(planted, required, null, at(60 * 12)).growth, planted,
     "old plots without a checkpoint must not gain retroactive hours");
   assert.deepEqual(gardenAfterPassiveTime({ phase: "tilled", waterApplied: 0, harvestReady: false },
@@ -239,6 +266,7 @@ test("Admin Realm provides stages and image upload controls without duplicating 
   assert.match(panel, /<ImageSlot label="fruit \(bag & market\)"/);
   assert.match(panel, /Upload \$\{label\}/);
   assert.match(panel, /phase\.waterLabel/);
-  assert.match(panel, /30 seconds/);
+  assert.match(panel, /After the second harvest, the plant disappears/);
+  assert.equal(GARDEN_PHASES.find(phase => phase.key === "grown")?.waterLabel, "Drops to regrow after first harvest");
   assert.match(routes, /registerGardenAdminRoutes\(app, \{ db, isAdmin, processWorldImage \}\)/);
 });

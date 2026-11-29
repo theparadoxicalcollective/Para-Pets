@@ -80,7 +80,7 @@ export default function PetParkGardenMenu({
     suggested === "plant" && neededItems.length === 0 ? "Bring a Seed Pack to plant here." :
     suggested === "hoe" && neededItems.length === 0 ? "Bring a Hoe to prepare the soil." :
     suggested === "harvest" && neededItems.length === 0 ? "Bring a Scythe to harvest." :
-    plot.phase === "picked" ? "The soil is resting after harvest." : null;
+    plot.phase === "picked" && plot.pickedUntil ? "The soil is resting after harvest." : null;
   const isBusy = !!motion;
   const mutation = useMutation({
     mutationFn: async (request: Request) => {
