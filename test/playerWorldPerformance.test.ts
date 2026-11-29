@@ -161,6 +161,8 @@ test("world collision masks remain stable when placed artwork is culled or zoome
   assert.match(page, /const activeArt = new Set\(placements\.flatMap/);
   const masks = readFileSync("client/src/hooks/useWorldArtworkMasks.ts", "utf8");
   assert.match(masks, /if \(!active\.has\(url\)\) masks\.current\.delete\(url\)/);
+  assert.match(masks, /next\[1\]\.collision \|\| \(!activeInput\.current\(\)/);
+  assert.doesNotMatch(page, /!needsMask \|\| \(!avatar/);
 });
 
 test("player plots reuse Pet Park actions with world-scoped state and protected player routes", () => {

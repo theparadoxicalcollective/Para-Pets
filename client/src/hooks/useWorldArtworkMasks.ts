@@ -52,8 +52,12 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
       // for genuine idle time (or be prepared synchronously for a real tap).
       const next = [...pending.current.entries()].sort(([,a],[,b]) =>
         Number(b.collision)-Number(a.collision)||a.priority-b.priority)[0];
-      if (next && (!deadline || deadline.didTimeout || deadline.timeRemaining() >= 3) &&
-          (next[1].collision || !activeInput.current())) {
+      // Collision work MUST advance on every scheduled turn. An idle
+      // callback can report a tiny remaining budget over and over, and
+      // rescheduling its timeout would otherwise starve a physical barrier.
+      // For optional tap-only masks, keep respecting input and idle budget.
+      if (next && (next[1].collision || (!activeInput.current() &&
+          (!deadline || deadline.didTimeout || deadline.timeRemaining() >= 3)))) {
         const [url, entry] = next;
         pending.current.delete(url);
         prepare(url, entry.image);
@@ -66,7 +70,7 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     } else if (typeof window.requestIdleCallback === "function") {
       // Don't force a non-collision readback into a walking/joystick frame.
       // Necessary barrier masks still get bounded delivery.
-      scheduled.current = { idle: true, id: window.requestIdleCallback(run, critical ? { timeout: 400 } : undefined) };
+      scheduled.current = { idle: true, id: window.requestIdleCallback(run, critical ? { timeout: 250 } : undefined) };
     } else {
       // WebKit fallback: one readback per interval, never a burst of
       // synchronous canvases competing with input and camera RAF.

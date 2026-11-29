@@ -879,10 +879,10 @@ export default function WorldScenePlayerPage({
                 className={`absolute inset-0 h-full w-full object-contain ${sceneNpcIdleClass("breath", visible)}`} draggable={false} />}
           </WorldSceneRoamingArtwork>}
           {nearby && art && <WorldSceneArtwork imageUrl={art} cssSize={size} alt=""
-            loading="eager" fetchPriority={needsMask || visible ? "auto" : "low"} queue={artworkQueue} loadPriority={loadPriority}
+            loading="eager" fetchPriority={needsMask ? "high" : visible ? "auto" : "low"} queue={artworkQueue} loadPriority={loadPriority}
             data-world-collision-art={needsMask ? p.id : undefined}
             onLoad={event => {
-              if (!needsMask || (!avatar && !isInteractive)) return;
+              if (!needsMask) return;
               // Keep masks for placed artwork across camera culling. Evicting
               // an in-use mask would suddenly remove a real collision footprint.
               // Never retain decoded images or read canvas in a frame.
