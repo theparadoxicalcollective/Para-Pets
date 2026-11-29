@@ -1,4 +1,4 @@
-import { SCENE_SHOP_FILTERS, sceneShopItemLabel, type SceneShopCatalogPage, type SceneShopFilter } from "@shared/sceneShopCatalog";
+import { SCENE_SHOP_FILTERS, sceneShopItemLabel, sceneShopItemArt as itemArt, type SceneShopCatalogPage, type SceneShopFilter, type SceneShopStockArtwork } from "@shared/sceneShopCatalog";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlipHorizontal, RotateCcw, RotateCw, Search } from "lucide-react";
@@ -9,6 +9,7 @@ import PARK_SHOP_PRICE_TAG_IMAGE from "@assets/price_tag.png?url";
 import { baseGardenToolKind } from "@shared/garden";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
+import ShopMerchandiseArtwork from "@/components/ShopMerchandiseArtwork";
 import {
   defaultParkShopPlacement, flipParkShopPlacement, rotateParkShopPlacement, withParkShopDefaults,
   parkShopPriceTagPoint, parkShopPriceTagFromPointer, parkShopPriceTagSize, rotateParkShopPriceTag, resizeParkShopPriceTag,
@@ -17,15 +18,10 @@ import {
   type ParkShopPlacement,
 } from "@shared/petParkShopPlacements";
 
-export type ParkShopItemPreview = {
-  id: string; name: string; type: string; price: number;
-  imageUrl: string | null; eggImageUrl: string | null; hatchedImageUrl: string | null;
+export type ParkShopItemPreview = SceneShopStockArtwork & {
+  price: number;
   description?: string | null; specialType?: string | null; placement?: ParkShopPlacement | null;
 };
-function itemArt(item: ParkShopItemPreview) {
-  return item.type === "pet" ? item.eggImageUrl || item.imageUrl || item.hatchedImageUrl
-    : item.imageUrl || item.eggImageUrl || item.hatchedImageUrl;
-}
 
 /** Existing wooden tag artwork, sized relative to the merchandise so small
  * items are not hidden behind a fixed-width price badge. The coin indicates
@@ -335,12 +331,9 @@ export default function PetParkShopShelf({
           style={{ left: placement.xPct * imageWidth, top: placement.yPct * imageHeight,
             width: dimension, height: dimension, transform: "translate(-50%,-50%)",
             filter: "drop-shadow(0 3px 4px rgba(0,0,0,.42))" }}>
-          {itemArt(item) ? <img src={itemArt(item) ?? ""} alt="" draggable={false} loading="lazy"
-            data-testid="pet-park-shop-artwork"
-            className="pointer-events-none h-full w-full select-none object-contain"
-            style={{ transform: `rotate(${placement.rotation ?? 0}deg) scaleX(${placement.flippedX ? -1 : 1})`, transformOrigin: "center center" }} />
-            : <span aria-hidden="true" className="text-xl text-[#f3d58d]"
-                style={{ transform: `rotate(${placement.rotation ?? 0}deg) scaleX(${placement.flippedX ? -1 : 1})` }}>✦</span>}
+          <ShopMerchandiseArtwork item={item} testId="pet-park-shop-artwork"
+            transform={`rotate(${placement.rotation ?? 0}deg) scaleX(${placement.flippedX ? -1 : 1})`}
+            paused={canEditPark && isDraggingMerchandise && selectedEdit === item.id} />
           <span data-testid="pet-park-shop-price-on-art"
             className="pointer-events-none absolute z-[1]"
             style={priceTagAnchorStyle(placement)}>

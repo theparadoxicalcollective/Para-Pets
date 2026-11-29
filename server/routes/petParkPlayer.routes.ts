@@ -1,5 +1,5 @@
 import { sceneShopImage } from "../sceneShopCatalog";
-import { loadSceneMiniPets } from "../sceneMiniPets";
+import { loadSceneMiniPets, withSceneShopMiniPets } from "../sceneMiniPets";
 import type { Express, RequestHandler } from "express";
 import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { playerClothingDrafts, petParkBuildings, petParkDeposits, petParkPresence, petParkRewardClaims, petParkPlayerSlots, petParkSceneItems, petParkSettings, shopItems, userInventory, users } from "@shared/schema";
@@ -395,10 +395,10 @@ export function registerPetParkPlayerRoutes(app: Express, isAuthenticated: Reque
       }).from(shopItems).leftJoin(playerClothingDrafts, eq(playerClothingDrafts.shopItemId, shopItems.id)).where(inArray(shopItems.id, ids));
       const byId = new Map(catalog.map(item => [item.id, item]));
       const placementMap = new Map((building.shopItemPlacements ?? []).map(item => [item.itemId, item]));
-      return res.json(ids.flatMap(id => {
+      return res.json(await withSceneShopMiniPets(db, ids.flatMap(id => {
         const item = byId.get(id);
         return item ? [{ ...item, placement: placementMap.get(id) ?? null }] : [];
-      }));
+      })));
     } catch (error) {
       console.error("[pet-park] shop item read failed", error);
       return res.status(500).json({ message: "Unable to view shop building" });

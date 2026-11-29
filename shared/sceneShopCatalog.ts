@@ -1,3 +1,5 @@
+import type { SceneMiniPet } from "./miniPet";
+
 // The same merchandise groups are used by both building stock pickers.
 // Only actual game catalog types belong here, never character/NPC assets.
 export const SCENE_SHOP_FILTERS = [
@@ -37,6 +39,29 @@ export type SceneShopCatalogItem = {
   fishingType: string | null;
   imageUrl: string | null; eggImageUrl: string | null; hatchedImageUrl: string | null;
 };
+/** Only placed merchandise needs layered Mini Pet artwork; paged search
+ * results continue to use their single catalog thumbnail. */
+export type SceneShopStockArtwork = Pick<SceneShopCatalogItem,
+  "id" | "name" | "type" | "imageUrl" | "eggImageUrl" | "hatchedImageUrl"> & {
+  miniPet?: SceneMiniPet;
+};
+
+export function sceneShopItemArt(item: SceneShopStockArtwork) {
+  return item.type === "pet" || item.type === "pet_egg"
+    ? item.eggImageUrl || item.imageUrl || item.hatchedImageUrl
+    : item.imageUrl || item.eggImageUrl || item.hatchedImageUrl;
+}
+
+/** Never shake a known hatched-pet fallback or ordinary merchandise. Older
+ * egg records use imageUrl rather than a dedicated eggImageUrl. */
+export function sceneShopArtworkMotion(item: SceneShopStockArtwork): "egg" | "mini_pet" | "none" {
+  const art = sceneShopItemArt(item);
+  if (item.type === "mini_pet") return item.miniPet || art ? "mini_pet" : "none";
+  if (item.type !== "pet" && item.type !== "pet_egg") return "none";
+  return art && (art === item.eggImageUrl || (art === item.imageUrl && art !== item.hatchedImageUrl))
+    ? "egg" : "none";
+}
+
 export type SceneShopCatalogPage = {
   items: SceneShopCatalogItem[];
   hasMore: boolean;

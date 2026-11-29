@@ -2,7 +2,7 @@ import { readSceneShopCatalog, sceneShopImage } from "../sceneShopCatalog";
 import { loadWorldSceneExits } from "../worldSceneExits";
 import { readWorldRoomExit, worldRoomExitKey, validWorldExitSize, WORLD_EXIT_DEFAULT_SIZE, type WorldRoomExit } from "@shared/worlds/worldRoomExit";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
-import { loadSceneMiniPets } from "../sceneMiniPets";
+import { loadSceneMiniPets, withSceneShopMiniPets } from "../sceneMiniPets";
 import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
 import type { Express, Request, RequestHandler } from "express";
 import { and, asc, count, eq, inArray, isNotNull, ne } from "drizzle-orm";
@@ -274,7 +274,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         inArray(shopItems.id, building.shopItemIds),
         ne(shopItems.type, "garden_fruit"),
       ));
-      return res.json(items);
+      return res.json(await withSceneShopMiniPets(db, items));
     } catch (error) {
       console.error("[world-editor] shop stock read failed", error);
       return res.status(500).json({ message: "Could not load shop merchandise" });

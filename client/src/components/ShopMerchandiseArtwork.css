@@ -1,0 +1,62 @@
+/* The placement wrapper retains its original rotation, flip and hit box.
+   These shop-only keyframes animate its inner artwork. */
+@keyframes shopEggWiggle {
+  0%, 67%, 79%, 100% { transform: rotate(0deg); }
+  69% { transform: rotate(-1.35deg); }
+  71% { transform: rotate(1.35deg); }
+  73% { transform: rotate(-.9deg); }
+  75% { transform: rotate(.7deg); }
+  77% { transform: rotate(-.3deg); }
+}
+@keyframes shopMiniPetBreath {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.006, 1.018); }
+}
+@keyframes shopMiniPetBlinkOpen {
+  0%, 46%, 50%, 100% { opacity: 1; }
+  47%, 49% { opacity: 0; }
+}
+@keyframes shopMiniPetBlinkClosed {
+  0%, 46%, 50%, 100% { opacity: 0; }
+  47%, 49% { opacity: 1; }
+}
+@keyframes shopMiniPetBlinkFallback {
+  0%, 46%, 50%, 100% { opacity: 1; }
+  47%, 49% { opacity: .04; }
+}
+
+[data-shop-artwork-motion] .shop-egg-wiggle {
+  transform-origin: center 88%;
+  animation: shopEggWiggle 8s ease-in-out infinite;
+}
+[data-shop-artwork-motion] .shop-mini-pet-breath {
+  animation: shopMiniPetBreath 4.8s ease-in-out infinite;
+}
+[data-shop-artwork-motion] .shop-mini-eyes-open {
+  opacity: 1;
+  animation: shopMiniPetBlinkOpen 6.2s steps(1, end) infinite;
+}
+[data-shop-artwork-motion] .shop-mini-eyes-closed {
+  opacity: 0;
+  animation: shopMiniPetBlinkClosed 6.2s steps(1, end) infinite;
+}
+[data-shop-artwork-motion] .shop-mini-eyes-fallback {
+  opacity: 1;
+  animation: shopMiniPetBlinkFallback 6.2s steps(1, end) infinite;
+}
+
+[data-shop-motion-visible="false"] :is(.shop-egg-wiggle, .shop-mini-pet-breath,
+  .shop-mini-eyes-open, .shop-mini-eyes-closed, .shop-mini-eyes-fallback) {
+  animation-play-state: paused;
+}
+/* Precise admin placement keeps visuals in their neutral pose during drags. */
+[data-shop-motion-paused="true"] :is(.shop-egg-wiggle, .shop-mini-pet-breath,
+  .shop-mini-eyes-open, .shop-mini-eyes-closed, .shop-mini-eyes-fallback) {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-shop-artwork-motion] :is(.shop-egg-wiggle, .shop-mini-pet-breath,
+    .shop-mini-eyes-open, .shop-mini-eyes-closed, .shop-mini-eyes-fallback) {
+    animation: none !important;
+  }
+}
