@@ -232,12 +232,13 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     image.addEventListener("load", ready);
     return () => image.removeEventListener("load", ready);
   }, [hasWater, waterStyle]);
-  const rasterCache = useRef({ scale: 0, ratio: 0, tiles: new Map<string, HTMLCanvasElement>() });
+  const rasterCache = useRef({ scale: 0, ratio: 0, tiles: new Map<string, HTMLCanvasElement>(), speculative: new Set<string>() });
   const clearRasterCache = () => {
     // Explicitly release backing stores instead of leaving WebKit to retain
     // abandoned large canvases until an unpredictable garbage collection.
     for (const tile of rasterCache.current.tiles.values()) tile.width = tile.height = 1;
     rasterCache.current.tiles.clear();
+    rasterCache.current.speculative.clear();
   };
   useEffect(() => () => clearRasterCache(), []);
   // Camera movement used to re-run all watercolor and connected-path loops
@@ -276,7 +277,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     };
     let frame: number | undefined;
     let timer: number | undefined;
-    let warmWork: {id:number;idle:boolean}|undefined;
+    let warmWork: number|undefined;
     const drawRaster = (ctx: CanvasRenderingContext2D, rasterView: typeof view, ratio: number) => {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       paintTerrain(ctx, rasterView);
@@ -296,7 +297,11 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       return tile;
     };
     const warmAdjacent = () => {
-      if(!view.cacheRasterTiles||warmWork)return;
+      if(!view.cacheRasterTiles||warmWork!==undefined||typeof window.requestIdleCallback!=="function"||!previous||staticChanged)return;
+      // Without an idle budget (older mobile WebKit), avoid optional
+      // synchronous painting entirely instead of interrupting a gesture.
+      const dx=previous.view.panX-view.panX,dy=previous.view.panY-view.panY;
+      if(Math.hypot(dx,dy)<1)return;
       const cache=rasterCache.current,ratio=cache.ratio;
       if(!ratio||cache.scale!==view.scale||!cache.tiles.size)return;
       const width=Math.ceil(expanded.viewportWidth*ratio),height=Math.ceil(expanded.viewportHeight*ratio);
@@ -306,31 +311,26 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       // bounded cache. Reserve every actual painted tile first.
       if(visible.length>=PARK_TERRAIN_TILE_LIMIT)return;
       const candidates=parkTerrainWarmTileWindow(originX,originY,width,height,
-        (previous?.view.panX??view.panX)-view.panX,(previous?.view.panY??view.panY)-view.panY);
+        dx,dy);
       const wanted=candidates.slice(0,Math.min(4,PARK_TERRAIN_TILE_LIMIT-visible.length));
-      const protectedKeys=new Set([...visible,...wanted].map(p=>p.x+":"+p.y));
       const needed=wanted.filter(p=>!cache.tiles.has(p.x+":"+p.y));
       const schedule = () => {
-        if(!needed.length)return;
+        if(!needed.length||cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT)return;
         const run=(deadline?:IdleDeadline)=>{
           warmWork=undefined;
-          if(deadline&&deadline.timeRemaining()<5){schedule();return;}
+          if(deadline&&deadline.timeRemaining()<10){schedule();return;}
           const p=needed.shift()!,key=p.x+":"+p.y;
           if(!cache.tiles.has(key)){
-            if(cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT){
-              const stale=[...cache.tiles.keys()].find(k=>!protectedKeys.has(k));
-              if(stale===undefined)return;
-              const old=cache.tiles.get(stale)!;old.width=old.height=1;cache.tiles.delete(stale);
-            }
+            // Speculative tiles must never evict real previously visited
+            // terrain. Only fill spare slots; real paints reclaim these first.
+            if(cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT)return;
             const tile=makeTile(p,ratio);
-            if(tile)cache.tiles.set(key,tile);
+            if(tile){cache.tiles.set(key,tile);cache.speculative.add(key);}
           }
           schedule();
         };
         // Optional warm work never gets a forced animation-frame deadline.
-        warmWork=typeof window.requestIdleCallback==="function"
-          ? {idle:true,id:window.requestIdleCallback(run)}
-          : {idle:false,id:window.setTimeout(()=>run(),80)};
+        warmWork=window.requestIdleCallback(run);
       };
       schedule();
     };
@@ -399,14 +399,17 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
           }
         }
         cache.tiles.set(key, tile);
+        cache.speculative.delete(key);
         ctx.drawImage(tile, gutter, gutter, tileSize, tileSize,
           position.x - originX, position.y - originY, tileSize, tileSize);
         if (cache.tiles.size > PARK_TERRAIN_TILE_LIMIT) {
-          const oldest = [...cache.tiles.keys()].find(key => !visibleKeys.has(key));
+          const oldest = [...cache.speculative].find(key => !visibleKeys.has(key)) ??
+            [...cache.tiles.keys()].find(key => !visibleKeys.has(key));
           if (oldest !== undefined) {
             const discarded = cache.tiles.get(oldest)!;
             discarded.width = discarded.height = 1;
             cache.tiles.delete(oldest);
+            cache.speculative.delete(oldest);
           }
         }
       }
@@ -470,9 +473,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
       if (frame !== undefined) window.cancelAnimationFrame(frame);
-      if(warmWork) {
-        if(warmWork.idle)window.cancelIdleCallback(warmWork.id);else window.clearTimeout(warmWork.id);
-      }
+      if(warmWork!==undefined)window.cancelIdleCallback(warmWork);
     };
   }, [view.viewportWidth, view.viewportHeight, view.worldWidth, view.worldHeight,
       view.scale, view.panX, view.panY, view.dirtPatches, view.stonePatches,
