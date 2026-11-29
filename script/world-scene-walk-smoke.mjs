@@ -88,6 +88,28 @@ try {
     const cdp=await context.newCDPSession(page);
     const x=Math.round(width*.20),y=Math.round(height*.72);
     const touch=(type,points)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:points});
+    const tapAt=async(tx,ty)=>{
+      await touch("touchStart",[{x:tx,y:ty,id:1}]);
+      await touch("touchEnd",[]);
+    };
+    const doubleTap=async(tx,ty)=>{await tapAt(tx,ty);await tapAt(tx,ty);};
+    const showJoystick=async()=>{await doubleTap(x,y);await joy.waitFor({state:"visible"});};
+    const neutralJoystick=async()=>{
+      await joy.waitFor({state:"visible"});
+      await page.waitForFunction(()=>{
+        const thumb=document.querySelector('[data-testid="joystick-thumb"]'), base=document.querySelector('[data-testid="joystick-base"]');
+        if(!thumb||!base)return false;
+        const t=thumb.getBoundingClientRect(), b=base.getBoundingClientRect();
+        return Math.abs(t.x+t.width/2-b.x-b.width/2)<1 && Math.abs(t.y+t.height/2-b.y-b.height/2)<1;
+      });
+    };
+    const sameFeet=(a,b,message)=>{assert.ok(Math.abs(a.x-b.x)<.0001&&Math.abs(a.y-b.y)<.0001,message);};
+    const pan=async(tx,ty,dx,dy)=>{
+      await touch("touchStart",[{x:tx,y:ty,id:1}]);
+      await touch("touchMove",[{x:tx+dx,y:ty+dy,id:1}]);
+      await touch("touchEnd",[]);
+      await page.waitForTimeout(100);
+    };
     const start=async(dx,dy)=>{
       await touch("touchStart",[{x,y,id:1}]);
       await joy.waitFor({state:"visible"});
@@ -96,12 +118,32 @@ try {
     };
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-new-world-object-fence"] img')?.naturalWidth>0);
     const initial=await position();
-    assert.equal(await joy.count(),0,"no permanent joystick when idle");
-    await touch("touchStart",[{x,y,id:1}]);
-    await joy.waitFor({state:"visible"});
-    await touch("touchEnd",[]);
+    assert.equal(await joy.count(),0,"joystick starts hidden");
+    await tapAt(x,y);
+    assert.equal(await joy.count(),0,"a single empty tap cannot enable walking");
+    await pan(x,y,50,0);
+    const panned=await position();
+    sameFeet(panned,initial,"hidden-joystick drag pans without moving the avatar");
+    assert.ok(panned.panX>initial.panX+20,"camera actually pans");
+    assert.equal(await joy.count(),0,"drag cannot enable walking");
+    await pan(x+50,y,-50,0);
+    await showJoystick();
+    const enabled=await position();
+    sameFeet(enabled,initial,"double tap enables joystick without walking");
+    await pan(x+95,y,-60,0); // crosses the joystick boundary
+    const explored=await position();
+    sameFeet(explored,enabled,"even while enabled, dragging outside the joystick only pans");
+    assert.ok(explored.panX<enabled.panX-20);
+    await pan(x+95,y,60,0);
+    await doubleTap(20,Math.round(height*.4));
     await joy.waitFor({state:"hidden"});
-    assert.deepEqual(await position(),initial,"a stationary touch shows the joystick but does not move the actor");
+    await showJoystick();
+    await doubleTap(x,y); // the same spot now contains the visible joystick
+    await joy.waitFor({state:"hidden"});
+    await pan(x,y,40,0);
+    sameFeet(await position(),initial,"hidden joystick cannot be dragged");
+    await pan(x+40,y,-40,0);
+    await showJoystick();
     await start(45,0);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
     // Sample the real CSS cycle on the live walking actor. Both the original
@@ -164,7 +206,7 @@ try {
     const blocked=await position();
     assert.ok(blocked.x>initial.x+.03 && blocked.x<=.539,`opaque fence stops actor: ${JSON.stringify(blocked)}`);
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="idle"]'));
     assert.equal(await page.getByTestId("player-new-world-building").count(),0);
     const stopped=await position();
@@ -181,11 +223,11 @@ try {
     await start(0,-45);
     await waitFeet("y","below",.470);
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     await start(45,0);
     await waitFeet("x","above",.548);
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     const behind=await position();
     assert.ok(behind.x>.548 && behind.x<.56 && behind.y<.470, "walk around the top of the small barrier");
     const fenceDepth=await page.getByTestId("player-new-world-object-fence").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
@@ -195,15 +237,15 @@ try {
     const rearBlocked=await position();
     assert.ok(rearBlocked.y<.472,"small barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     await start(45,0);
     await waitFeet("x","above",.566);
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     await start(0,45);
     await waitFeet("y","above",.507);
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))>fenceDepth,"avatar paints in front when ahead of the base");
     // A tall tree has a raised canopy and a shallow ground-contact base.
     // Unlike the short fence, a player can traverse the trunk artwork
@@ -211,7 +253,7 @@ try {
     await start(45,0);
     await waitFeet("x","above",.638);
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     const treeBehind=await position();
     assert.ok(treeBehind.x<.652 && treeBehind.y<.524,"walking behind tall tree artwork is permitted");
     const treeDepth=await page.getByTestId("player-new-world-object-tree").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
@@ -222,15 +264,15 @@ try {
     const treeBlocked=await position();
     assert.ok(treeBlocked.y>.523 && treeBlocked.y<.530,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     await start(45,0);
     await waitFeet("x","above",.660);
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     await start(0,45);
     await waitFeet("y","above",.545);
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))>treeDepth,"avatar paints in front of tree base");
     await start(-45,0);
     await page.waitForFunction(before=>{
@@ -238,7 +280,7 @@ try {
       return w.x>before+10;
     },blocked.panX,{timeout:10000});
     await touch("touchCancel",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     const afterCancel=await position();
     await page.waitForTimeout(180);
     assert.deepEqual(await position(),afterCancel,"cancel never leaves a stuck joystick");
@@ -246,20 +288,24 @@ try {
     // resume movement when just one finger remains.
     await start(40,0);
     await touch("touchStart",[{x:x+40,y,id:1},{x:x+130,y:y-55,id:2}]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     const beforePinch=await page.getByTestId("player-new-world-art").boundingBox();
     await touch("touchMove",[{x:x+20,y,id:1},{x:x+155,y:y-55,id:2}]);
+    const afterPinchFeet=await position();
+    await touch("touchEnd",[{x:x+20,y,id:1}]);
+    await touch("touchMove",[{x:x+20,y:y+35,id:1}]);
     await touch("touchEnd",[]);
+    await page.waitForTimeout(100);
+    sameFeet(await position(),afterPinchFeet,"remaining pinch finger cannot resume joystick walking");
     await page.waitForFunction(before=>document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect().width>before*1.04,beforePinch.width);
-    assert.equal(await joy.count(),0);
+    await neutralJoystick();
     // Dragging over an interactive building must not accidentally open it.
     const building=page.getByTestId("player-new-world-object-building");
     const box=await building.boundingBox(), bx=Math.round(box.x+box.width/2), by=Math.round(box.y+box.height/2);
-    await touch("touchStart",[{x:bx,y:by,id:1}]);
-    await touch("touchMove",[{x:bx-32,y:by,id:1}]);
-    await joy.waitFor({state:"visible"});
-    await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    const beforeBuildingDrag=await position();
+    await pan(bx,by,-32,0);
+    await neutralJoystick();
+    sameFeet(await position(),beforeBuildingDrag,"dragging interactive artwork pans instead of walking");
     assert.equal(await page.getByTestId("player-new-world-building").count(),0);
     // A simple building tap still opens the room after joystick and pinch.
     await building.tap();
@@ -271,15 +317,16 @@ try {
     // Reduced motion must leave both the body and full-canvas clothing still,
     // without disabling joystick travel or discarding authored transforms.
     await page.emulateMedia({reducedMotion:"reduce"});
+    await showJoystick();
     await start(45,0);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
     assert.deepEqual(await rig.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.animationName).filter(name=>name?.startsWith("pc-"))),[]);
     assert.ok(await rig.locator('[data-character-part="left_leg"]').evaluate(el=>getComputedStyle(el).transform!=="none"));
     await touch("touchEnd",[]);
-    await joy.waitFor({state:"hidden"});
+    await neutralJoystick();
     assert.deepEqual(writes,[],"walking never writes player or authored scene data");
     assert.deepEqual(errors,[]);
     await cdp.detach();await context.close();
-    console.log("PASS world squash/gait/clothing, reduced motion, immediate joystick, short solid and tall ground-contact barriers, camera, pinch and building",width,height,worldId);
+    console.log("PASS world squash/gait/clothing, reduced motion, double-tap joystick and independent drag, short solid and tall ground-contact barriers, camera, pinch and building",width,height,worldId);
   }
 } finally {await browser.close();await server.close();}

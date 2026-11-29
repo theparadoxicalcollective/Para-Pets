@@ -44,6 +44,7 @@ import FloatingWalkJoystick, { FLOATING_WALK_JOYSTICK_SIZE, FLOATING_WALK_JOYSTI
 import PlayerCharacterRenderer from "@/components/PlayerCharacterRenderer";
 import { fetchPlayerAvatar, playerAvatarQueryKey, wardrobeLayers, type PlayerAvatarState } from "@/lib/playerAvatarWardrobe";
 import { usePetWalkController } from "@/hooks/usePetWalkController";
+import { worldDoubleTap, worldJoystickCenter, worldJoystickHit, WORLD_TAP_MAX_DURATION, WORLD_TAP_SLOP, type WorldEmptyTap } from "@/lib/worldSceneInput";
 import { parkSquareArtworkSampler } from "@/lib/petParkImageHit";
 import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkArtworkMask, worldWalkBounds, worldWalkCameraPan, worldWalkCollision, worldWalkSpawn, worldWalkStep, type WorldWalkArtworkMask } from "@/lib/worldSceneWalk";
 
@@ -72,7 +73,7 @@ export default function WorldScenePlayerPage({
   const [zoom, setZoom] = useState(PLAYER_WORLD_INITIAL_ZOOM);
   const [pan, setPan] = useState<Point | null>(null);
   const points = useRef(new Map<number, Point>());
-  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk?: boolean } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk: boolean; startedAt: number; emptyStart: boolean } | null>(null);
   const pinch = useRef<{ distance: number; zoom: number; center: Point; pan: Point; scale: number } | null>(null);
   const cameraFrame = useRef<number | null>(null);
   const pendingCamera = useRef<{ pan: Point; zoom: number } | null>(null);
@@ -82,7 +83,10 @@ export default function WorldScenePlayerPage({
   const touchTapPending = useRef(false);
   const touchStartPlacement = useRef<string | null>(null);
   const walkingPointer = useRef<number | null>(null);
-  const [joystickCenter, setJoystickCenter] = useState<Point>({ x: 0, y: 0 });
+  const [joystickCenter, setJoystickCenter] = useState<Point | null>(null);
+  const pendingEmptyTap = useRef<WorldEmptyTap | null>(null);
+  const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
+  const visibleJoystick = joystickCenter ? worldJoystickCenter(joystickCenter, viewport, joystickInset) : null;
   const [selectedNpc, setSelectedNpc] = useState<{ name: string; message: string } | null>(null);
   const artworkMasks = useRef(new Map<string, WorldWalkArtworkMask>());
   const [inside, setInside] = useState<string | null>(null);
@@ -105,6 +109,7 @@ export default function WorldScenePlayerPage({
     if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
     cameraFrame.current = null; pendingCamera.current = null; gestureRect.current = null;
     points.current.clear(); drag.current = null; pinch.current = null; walkingPointer.current = null; touchStartPlacement.current = null; notified.current = false;
+    pendingEmptyTap.current = null; setJoystickCenter(null);
   }, [worldId]);
   useEffect(() => () => {
     if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
@@ -227,7 +232,7 @@ export default function WorldScenePlayerPage({
     !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction &&
     !beauWheel.state && !beauWheel.isOpening);
   const walk = usePetWalkController({
-    bounds, spawn: WORLD_WALK_SPAWN, speed: 1, enabled: walkEnabled, keyboardEnabled: false,
+    bounds, spawn: WORLD_WALK_SPAWN, speed: 1, enabled: walkEnabled && joystickCenter !== null, keyboardEnabled: false,
     resolveStep: (from, attempted) => worldWalkStep(from, attempted, worldSize, blocked),
     onPositionChange: position => {
       const current = latestCamera.current;
@@ -255,22 +260,28 @@ export default function WorldScenePlayerPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [worldId, userId, worldSize, spawnReady]);
   useEffect(() => {
-    if (!walkEnabled && walkingPointer.current !== null) {
+    if (!walkEnabled) {
+      setJoystickCenter(null);
+      pendingEmptyTap.current = null;
       walkingPointer.current = null;
       points.current.clear(); drag.current = null; pinch.current = null; gestureRect.current = null;
+      touchStartPlacement.current = null;
     }
   }, [walkEnabled]);
   useEffect(() => {
     const clear = () => {
+      walk.stopMovement();
       walkingPointer.current = null; points.current.clear();
       drag.current = null; pinch.current = null; gestureRect.current = null;
-      moved.current = true; touchStartPlacement.current = null;
+      moved.current = true; touchStartPlacement.current = null; pendingEmptyTap.current = null;
     };
+    // Resize/rotation invalidates the old viewport-relative pointer origin.
+    clear();
     const visibility = () => { if (document.hidden) clear(); };
     window.addEventListener("blur", clear);
     document.addEventListener("visibilitychange", visibility);
     return () => { window.removeEventListener("blur", clear); document.removeEventListener("visibilitychange", visibility); };
-  }, []);
+  }, [viewport.width, viewport.height, walk.stopMovement]);
   // Keep the exact same Pet Park tools and private crop state, scoped by world.
   const gardenPrefix = `/api/worlds/${encodeURIComponent(worldId)}/garden`;
   const gardenKey = [gardenPrefix];
@@ -354,23 +365,34 @@ export default function WorldScenePlayerPage({
     const rect = gestureRect.current ?? event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
-  function beginJoystick(event: ReactPointerEvent<HTMLDivElement>, origin: Point) {
+  function registerEmptyTap(event: ReactPointerEvent<HTMLDivElement>, point: Point) {
+    if (!walkEnabled) return;
+    const tap = { ...point, at: performance.now(), pointerType: event.pointerType };
+    if (worldDoubleTap(pendingEmptyTap.current, tap)) {
+      pendingEmptyTap.current = null;
+      walk.stopMovement();
+      setJoystickCenter(current => current ? null : worldJoystickCenter(point, viewport, joystickInset));
+    } else pendingEmptyTap.current = tap;
+  }
+  function beginJoystick(event: ReactPointerEvent<HTMLDivElement>, center: Point) {
     const rect = gestureRect.current ?? event.currentTarget.getBoundingClientRect();
-    if (!walk.onJoystickPointerDown(event, { x: rect.left + origin.x, y: rect.top + origin.y }, false)) return;
+    if (!walk.onJoystickPointerDown(event, { x: rect.left + center.x, y: rect.top + center.y }, false)) return;
     walkingPointer.current = event.pointerId;
-    const inset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
-    setJoystickCenter({
-      x: Math.max(inset, Math.min(Math.max(inset, viewport.width - inset), origin.x)),
-      y: Math.max(inset, Math.min(Math.max(inset, viewport.height - inset), origin.y)),
-    });
+    // Commit the last queued exploration frame before walking owns camera
+    // follow. A delayed drag/pinch RAF must never overwrite a walking frame.
+    if (pendingCamera.current) {
+      if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
+      const camera = pendingCamera.current;
+      cameraFrame.current = null; pendingCamera.current = null;
+      setPan(camera.pan); setZoom(camera.zoom);
+    }
   }
   function onDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    // If a browser missed a prior release (e.g. system gesture), a new
-    // primary touch must never be mistaken for the second finger of a pinch.
-    if (event.pointerType !== "mouse" && event.isPrimary && points.current.size) {
+    // A new primary touch recovers from a missed release/system gesture.
+    if (event.isPrimary && points.current.size) {
       walk.stopMovement(); walkingPointer.current = null;
-      points.current.clear(); drag.current = null; pinch.current = null;
+      points.current.clear(); drag.current = null; pinch.current = null; pendingEmptyTap.current = null;
     }
     if (points.current.size >= 2) return;
     if (!points.current.size) {
@@ -382,19 +404,28 @@ export default function WorldScenePlayerPage({
     const active = [...points.current.values()];
     const current = latestCamera.current;
     if (active.length === 1) {
-      drag.current = { id: event.pointerId, x: active[0].x, y: active[0].y, pan: current.pan, walk: !!avatar && event.pointerType !== "mouse" };
+      const point = active[0];
+      // Decide the gesture owner ONCE at pointerdown. The joystick is a
+      // small, explicitly enabled control; every other drag pans the room.
+      const joystick = walkEnabled && worldJoystickHit(point, visibleJoystick, FLOATING_WALK_JOYSTICK_SIZE / 2);
+      const target = event.target instanceof Element ? event.target : null;
+      const button = target?.closest<HTMLButtonElement>("button[data-player-world-placement]");
+      touchStartPlacement.current = !joystick && button && !button.disabled ? button.dataset.playerWorldPlacement ?? null : null;
+      const emptyStart = joystick || (!!target && !target.closest("button, a, input, select, textarea, [data-interactive]") &&
+        !terrainAt(event.clientX, event.clientY, event.currentTarget));
+      if (!emptyStart) pendingEmptyTap.current = null;
+      drag.current = { id: event.pointerId, x: point.x, y: point.y, pan: current.pan, walk: joystick,
+        startedAt: performance.now(), emptyStart };
       pinch.current = null;
-      if (event.pointerType !== "mouse") {
-        const button = event.target instanceof Element
-          ? event.target.closest<HTMLButtonElement>("button[data-player-world-placement]") : null;
-        touchStartPlacement.current = button?.dataset.playerWorldPlacement ?? null;
-        // Capture on DOWN, while the touch is known to be active, so culling,
-        // nested art and native mobile click behavior cannot steal movement.
-        safeSetPointerCapture(event.currentTarget, event.pointerId);
-        if (drag.current.walk && walkEnabled) beginJoystick(event, active[0]);
-      }
+      // Capture immediately for touch (and joystick mouse) so culling or
+      // nested artwork cannot steal a gesture. Mouse clicks retain native
+      // focus; all actual pointer taps are resolved at release.
+      if (event.pointerType !== "mouse" || joystick) safeSetPointerCapture(event.currentTarget, event.pointerId);
+      if (joystick && visibleJoystick) beginJoystick(event, visibleJoystick);
+      else { walk.stopMovement(); walkingPointer.current = null; }
     } else if (active.length === 2) {
       walk.stopMovement(); walkingPointer.current = null;
+      pendingEmptyTap.current = null;
       drag.current = null;
       pinch.current = {
         distance: Math.max(1, Math.hypot(active[0].x - active[1].x, active[0].y - active[1].y)),
@@ -432,18 +463,14 @@ export default function WorldScenePlayerPage({
     } else if (active.length === 1 && drag.current?.id === event.pointerId) {
       const dx = active[0].x - drag.current.x, dy = active[0].y - drag.current.y;
       if (drag.current.walk) {
-        if (!walkEnabled) { if (Math.hypot(dx, dy) >= 3) moved.current = true; return; }
-        // A tap must still open the original plot/NPC/building. Once the
-        // finger travels a few pixels the gesture is exclusively walking.
-        if ((!moved.current || walkingPointer.current !== event.pointerId) && Math.hypot(dx, dy) < 3) return;
-        if (walkingPointer.current !== event.pointerId) beginJoystick(event, { x: drag.current.x, y: drag.current.y });
-        moved.current = true;
-        walk.onJoystickPointerMove(event);
+        if (Math.hypot(dx, dy) < WORLD_TAP_SLOP && !moved.current) return;
+        moved.current = true; pendingEmptyTap.current = null;
+        if (walkEnabled && walkingPointer.current === event.pointerId) walk.onJoystickPointerMove(event);
         event.preventDefault();
         return;
       }
-      if (Math.hypot(dx, dy) < 6 && !moved.current) return;
-      moved.current = true;
+      if (Math.hypot(dx, dy) < WORLD_TAP_SLOP && !moved.current) return;
+      moved.current = true; pendingEmptyTap.current = null;
       captureGesture(event.currentTarget);
       const current = latestCamera.current;
       const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
@@ -452,63 +479,74 @@ export default function WorldScenePlayerPage({
       }, geometry, viewport);
       // Rebase on the clamped position: reversing direction at a world edge
       // must move immediately instead of retracing discarded overscroll.
-      drag.current = { id: event.pointerId, x: active[0].x, y: active[0].y, pan: next };
+      drag.current = { ...drag.current, x: active[0].x, y: active[0].y, pan: next };
       queueCamera(next, current.zoom);
       event.preventDefault();
     }
   }
   function onEnd(event: ReactPointerEvent<HTMLDivElement>) {
-    // Touch pointers initially belong to the object being touched. Transferring
-    // capture to the viewport emits a bubbling lostpointercapture FROM that
-    // object, not a cancelled gesture. Only the viewport's own loss ends it.
+    // Transferring touch capture emits bubbling lostpointercapture FROM
+    // the artwork, not a cancelled gesture.
     if (event.type === "lostpointercapture" && event.target !== event.currentTarget) return;
     if (!points.current.delete(event.pointerId)) return;
     const release = local(event);
     const origin = drag.current;
     const tap = !moved.current && event.type === "pointerup" &&
-      event.pointerType !== "mouse" && points.current.size === 0 && origin?.id === event.pointerId &&
-      Math.hypot(release.x - origin.x, release.y - origin.y) < 3;
+      points.current.size === 0 && origin?.id === event.pointerId &&
+      Math.hypot(release.x - origin.x, release.y - origin.y) < WORLD_TAP_SLOP;
     if (walkingPointer.current === event.pointerId) {
       walk.onJoystickPointerUp(event); walkingPointer.current = null;
     }
-    if (event.type !== "pointerup") moved.current = true;
+    if (event.type !== "pointerup" || !tap) {
+      moved.current = true; pendingEmptyTap.current = null;
+    }
     pinch.current = null;
     drag.current = null;
     if (points.current.size === 1) {
-      // After a pinch, the remaining finger can start a fresh joystick at
-      // its current position without first lifting it. The pinch is still
-      // marked as moved, so releasing it cannot activate a plot or building.
+      // A remaining pinch finger can pan, but must lift and intentionally
+      // touch the joystick again before it may move the character.
       const [id, position] = [...points.current][0];
-      drag.current = { id, x: position.x, y: position.y, pan: latestCamera.current.pan, walk: !!avatar && event.pointerType !== "mouse" };
+      drag.current = { id, x: position.x, y: position.y, pan: latestCamera.current.pan,
+        walk: false, startedAt: performance.now(), emptyStart: false };
     } else gestureRect.current = null;
-    // After a swipe, mobile browser compatibility clicks may be suppressed.
-    // Resolve a real touch tap at pointerup, but never turn a drag/pinch into
-    // a page launch or dispatch a second action from the synthesized click.
-    if (event.pointerType !== "mouse" && event.type === "pointerup") {
-      // Captured pointerup targets the viewport, not the artwork. Resolve
-      // the real release position, and suppress any compatibility click
-      // (including a click emitted after a walking or pinch gesture).
+    if (event.type === "pointerup") {
+      // Resolve a genuine touch/mouse tap at the actual release point.
+      // Suppress its native/compatibility click so it can't double-open an
+      // action or click through a modal. Keyboard activation stays native.
       touchTapPending.current = true;
-      if (tap) {
+      if (tap && origin) {
         event.preventDefault();
         const target = document.elementFromPoint(event.clientX, event.clientY);
         const button = target?.closest<HTMLButtonElement>("button[data-player-world-placement]");
         const placementId = button && !button.disabled ? button.dataset.playerWorldPlacement : null;
-        if (placementId && placementId === touchStartPlacement.current) {
+        const shortTap = performance.now() - origin.startedAt <= WORLD_TAP_MAX_DURATION;
+        if (origin.walk) {
+          // Two still taps on the already-visible base can also hide it;
+          // the player's fingers cannot accidentally activate underlying art.
+          if (shortTap && worldJoystickHit(release, visibleJoystick, FLOATING_WALK_JOYSTICK_SIZE / 2)) registerEmptyTap(event, release);
+          else pendingEmptyTap.current = null;
+        } else if (placementId && placementId === touchStartPlacement.current) {
+          pendingEmptyTap.current = null;
           const placement = placements.find(p => p.id === placementId);
           if (placement) activate(placement);
         } else if (target && event.currentTarget.contains(target) && !target.closest("button, a, input, select, textarea, [data-interactive]")) {
-          hitTerrainAt(event.clientX, event.clientY, event.currentTarget);
-        }
+          const terrain = terrainAt(event.clientX, event.clientY, event.currentTarget);
+          if (terrain) {
+            pendingEmptyTap.current = null;
+            activateTerrain(terrain);
+          } else if (origin.emptyStart && shortTap) registerEmptyTap(event, release);
+          else pendingEmptyTap.current = null;
+        } else pendingEmptyTap.current = null;
       }
       touchStartPlacement.current = null;
     }
   }
   function onTerrainClick(event: ReactMouseEvent<HTMLDivElement>) {
     if (moved.current) { moved.current = false; return; }
-    hitTerrainAt(event.clientX, event.clientY, event.currentTarget);
+    const terrain = terrainAt(event.clientX, event.clientY, event.currentTarget);
+    if (terrain) activateTerrain(terrain);
   }
-  function hitTerrainAt(clientX: number, clientY: number, target: HTMLDivElement) {
+  function terrainAt(clientX: number, clientY: number, target: HTMLDivElement) {
     const rect = target.getBoundingClientRect();
     const px = clientX - rect.left, py = clientY - rect.top;
     // Connected water is painted into one canvas. Hit-test its saved diamond
@@ -523,10 +561,11 @@ export default function WorldScenePlayerPage({
     };
     // A crop's artwork is decorative, so the authored soil remains tappable
     // even if a browser returns the viewport instead of its clipped button.
-    const plot = [...plotPlacements.values()].find(hitsDiamond);
-    if (plot) { activate(plot); return; }
-    const tile = terrain.water.find(hitsDiamond);
-    if (tile) { setSelectedGardenPlotId(null); setSelectedWaterSourceId(tile.id); }
+    return [...plotPlacements.values()].find(hitsDiamond) ?? terrain.water.find(hitsDiamond);
+  }
+  function activateTerrain(placement: WorldScenePlacement) {
+    if (placement.effectType === "garden_plot") activate(placement);
+    else { setSelectedGardenPlotId(null); setSelectedWaterSourceId(placement.id); }
   }
   function activate(item: WorldScenePlacement) {
     if (moved.current) { moved.current = false; return; }
@@ -729,7 +768,8 @@ export default function WorldScenePlayerPage({
         if (points.current.has(event.pointerId) && !event.currentTarget.hasPointerCapture(event.pointerId)) onEnd(event);
       }}
       onWheel={event => {
-        if (inside || walk.isJoystickActive) return;
+        if (inside || walk.isJoystickActive || points.current.size) return;
+        pendingEmptyTap.current = null;
         event.preventDefault();
         const rect = event.currentTarget.getBoundingClientRect();
         changeZoom(latestCamera.current.zoom + (event.deltaY < 0 ? PLAYER_WORLD_ZOOM_STEP : -PLAYER_WORLD_ZOOM_STEP),
@@ -774,9 +814,9 @@ export default function WorldScenePlayerPage({
             imgWidth={camera.sceneWidth} sceneHeight={camera.sceneHeight}
             transitionMs={lighting.transitionMs} zIndex={2} />
         </div>
-        {walkEnabled && walk.isJoystickActive &&
+        {walkEnabled && visibleJoystick &&
           <div className="absolute inset-0 z-20 pointer-events-none"><FloatingWalkJoystick
-            worldId={worldId} center={joystickCenter} offset={walk.joystickOffset} /></div>}
+            worldId={worldId} center={visibleJoystick} offset={walk.joystickOffset} /></div>}
       </>}
     </div>
     <div className="absolute z-30 flex gap-2 items-center" style={{ left: "max(12px, env(safe-area-inset-left))", top: "max(16px, calc(env(safe-area-inset-top) + 8px))" }}>
