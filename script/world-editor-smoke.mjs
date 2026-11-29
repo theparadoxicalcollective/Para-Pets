@@ -378,17 +378,17 @@ try {
         const r=el.getBoundingClientRect();
         return r.width>0 && el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
       });
-      const handleBox = await rightHandle.boundingBox();
-      const rim = {x:handleBox.x+handleBox.width/2,y:handleBox.y+handleBox.height/2};
-      assert.ok(await rightHandle.evaluate((el,p)=>el.contains(document.elementFromPoint(p.x,p.y)),rim),
-        "the entry handle is a touch target above the artwork");
-      const box = await marker.boundingBox();
-      // Real touchscreen tap (also in WebKit), then mouse pointer drag for
-      // WebKit, which does not expose Chromium's multi-touch CDP API.
-      await page.touchscreen.tap(rim.x,rim.y);
+      // A DOM client rect and Playwright's main-frame input coordinates can
+      // differ during WebKit's tablet viewport layout. Locator.tap performs
+      // the live hit/actionability check and delivers a real touchscreen tap
+      // using the browser's own coordinate conversion.
+      await rightHandle.tap();
       await page.waitForFunction(()=>document.querySelector('[data-testid="world-entry-point-toggle"]').getAttribute("aria-pressed")==="true");
+      // WebKit has no Playwright multi-touch CDP API; exercise actual mouse
+      // pointer capture/drag after the native touch selected the marker.
       const save=page.waitForResponse(r=>r.url().endsWith("/entry-point")&&r.request().method()==="PUT");
-      await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+      await marker.hover();
+      const box = await marker.boundingBox();
       await page.mouse.down();
       await page.mouse.move(box.x+box.width/2+30,box.y+box.height/2-20,{steps:5});
       await page.mouse.up();
