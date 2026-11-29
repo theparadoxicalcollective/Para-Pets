@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { createServer } from "vite";
 import { chromium } from "playwright";
+import sharp from "sharp";
 
 // Real editor and wheel dialog, isolated mock API; no player spins or production writes.
 const moduleId = "/__world-editor-attached-page-fixture.tsx";
@@ -33,7 +34,9 @@ const place = (id,kind,xPct,yPct,legacyLocationId=null) => ({id,worldId,kind,ass
 const createScene = () => ({assets:[asset("spin","decor","Haunted Spin"),asset("ordinary","decor","Ordinary Decor"),
   asset("room","building","Cabin",room),asset("legacy","building","Original Hall")],
   placements:[place("spin","decor",.39,.37),place("ordinary","decor",.61,.37),
-    place("room","building",.39,.56),place("legacy","building",.61,.56,"original-hall")],interiorItems:[],exitSigns:[]});
+    place("room","building",.39,.56),place("legacy","building",.61,.56,"original-hall")],
+  interiorItems:[{id:"room-lamp",worldId,buildingId:"room",kind:"effect",assetId:null,effectType:"lamp_light",
+    effectColor:"#7722ff",xPct:.4,yPct:.33,size:65,flipped:false}],exitSigns:[]});
 const wheel = (isAdmin=true) => ({ready:false,layout:{left:26.6,top:21.6,size:46.8},pointerLayout:{x:50,y:15.1,size:40},ghostLayout:{x:84,y:25,size:22},
   slots:Array.from({length:8},(_,slot)=>({slot,configured:false,kind:null,label:"Empty",imageUrl:null,amount:null,shopItemId:null})),
   requiresActivePet:false,activePetReady:true,activePetName:"Fixture Pet",balances:{coins:5000,essence:10},freeSpinAvailable:true,nextSpinCost:0,isAdmin});
@@ -134,6 +137,32 @@ try {
     assert.equal(await page.getByTestId("world-editor-interior-darkness-slider").inputValue(),"35",
       name+": entering a room must not change the darkness slider");
     assert.equal(writes.length,1,"room entry is read-only");
+    const editorRoom=page.getByTestId("world-editor-interior");
+    await editorRoom.getByTestId("world-interior-item-room-lamp").waitFor();
+    const roomMask=editorRoom.getByTestId("home-interior-darkness-layer");
+    await roomMask.locator("mask circle").waitFor({state:"attached"});
+    // Hide the floating editor controls so the sampled pixels are room artwork.
+    const roomTools=page.getByTestId("button-world-room-toggle-tools");
+    await roomTools.click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="button-world-room-toggle-tools"]')?.getAttribute("aria-expanded")==="false");
+    const hideGlow=await page.addStyleTag({content:
+      '[data-testid^="world-interior-item-"] [data-testid^="home-outdoor-effect-"] { visibility: hidden !important; }'});
+    const box=await editorRoom.boundingBox();
+    const {data,info}=await sharp(await page.screenshot()).raw().toBuffer({resolveWithObject:true});
+    const roomPixel=(x,y)=>{
+      const px=Math.round(box.x+x*box.width),py=Math.round(box.y+y*box.height);
+      assert.ok(px>=0&&px<info.width&&py>=0&&py<info.height,"editor lamp sample is visible");
+      const i=(py*info.width+px)*info.channels;
+      return [...data.subarray(i,i+3)];
+    };
+    const restored=roomPixel(.4,.35), distant=roomPixel(.5,.72);
+    assert.ok(restored.every((channel,i)=>Math.abs(channel-[98,81,59][i])<=2),
+      `${name}: editor lamp reveals original room artwork: ${restored}`);
+    assert.ok(distant.every((channel,i)=>Math.abs(channel-[64,53,38][i])<=2),
+      `${name}: rest of editor room stays dimmed: ${distant}`);
+    await hideGlow.evaluate(node=>node.remove());
+    await roomTools.click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="button-world-room-toggle-tools"]')?.getAttribute("aria-expanded")==="true");
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=", "base64");
     const upload = async (trigger, buffer=png) => {
       const [chooser] = await Promise.all([page.waitForEvent("filechooser"), trigger()]);

@@ -5,6 +5,8 @@ import { parkOutdoorLightEffects, parkOutdoorFireflyFields, parkOutdoorLightRadi
 import { isNightInteriorArtworkActive, getParkFireflyStrength, getParkLampStrength } from "../client/src/lib/homeOutdoorLighting";
 import { parkSceneLampMaskChannel, parkSceneFireflyMaskChannel } from "../client/src/lib/parkSceneLighting";
 
+import { WORLD_INTERIOR_LAMP_FALLOFF, worldInteriorLampRadius } from "../client/src/lib/worldInteriorLighting";
+
 const src=(path:string)=>readFileSync(path,"utf8");
 
 test("World building and decor forms keep every tool but fold optional sections",()=>{
@@ -38,9 +40,26 @@ test("interior colored lamps use the same darkness cutouts as indoor lamp lights
   for (const page of ["WorldSceneEditorPage", "WorldScenePlayerPage"]) {
     const component = src("client/src/pages/" + page + ".tsx");
     assert.match(component, /worldInteriorLights\(/);
-    assert.match(component, /<HomeInteriorDarknessLayer/);
+    assert.match(component, /<HomeInteriorDarknessLayer[\s\S]{0,400}worldLampCutouts/);
     assert.match(component, /zIndex: kind === "decor" \? 1 : 3/);
   }
+});
+test("world room lamps fully reveal a neighborhood and gradually fade with authored size",()=>{
+  const lamp={id:"lamp",type:"lamp_light" as const,x:.5,y:.5,size:10};
+  assert.equal(worldInteriorLampRadius(lamp,800),280);
+  assert.equal(worldInteriorLampRadius({...lamp,size:20},800),560);
+  assert.equal(worldInteriorLampRadius(lamp,400),140);
+  assert.equal(WORLD_INTERIOR_LAMP_FALLOFF[0][1],1);
+  assert.equal(WORLD_INTERIOR_LAMP_FALLOFF[1][1],1);
+  for(let i=1;i<WORLD_INTERIOR_LAMP_FALLOFF.length;i++){
+    assert.ok(WORLD_INTERIOR_LAMP_FALLOFF[i][0]>WORLD_INTERIOR_LAMP_FALLOFF[i-1][0]);
+    assert.ok(WORLD_INTERIOR_LAMP_FALLOFF[i][1]<=WORLD_INTERIOR_LAMP_FALLOFF[i-1][1]);
+  }
+  assert.deepEqual(WORLD_INTERIOR_LAMP_FALLOFF.at(-1),[100,0]);
+  // Existing Park and Pet Home callers do not opt into this profile.
+  assert.match(src("client/src/components/HomeInteriorEffect.tsx"),/worldLampCutouts = false/);
+  assert.doesNotMatch(src("client/src/components/PetParkInteriorRoom.tsx"),/worldLampCutouts/);
+  assert.doesNotMatch(src("client/src/pages/PetHousePage.tsx"),/worldLampCutouts/);
 });
 test("World and Pet Park lights and fireflies retain aligned size and scene coordinates",()=>{
   const scene={width:1000,height:1000,scale:1};
