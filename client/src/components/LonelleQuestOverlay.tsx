@@ -136,15 +136,10 @@ export default function LonelleQuestOverlay() {
   });
 
   const navMap = document.querySelector<HTMLElement>('[data-testid="nav-item-map"]');
-  // Map is a direct Home shortcut now. Keep the old fan target for every
-  // other world page: removing those controls breaks existing quest pointers.
-  const homeMapShortcut = pathname === "/" && !mainNavOpen &&
-    !!document.querySelector<HTMLElement>('[data-testid="home-shortcut-map"]');
-  // The fan-out begins at opacity 0. Let the spotlight observe its animation
-  // instead of freezing this route choice on the first frame of menu opening.
+  // Both Home and the other pages reveal Map through the main book.
+  // The spotlight tracks the tile as the corner/fan animation finishes.
   const mapOpen = mainNavOpen && !!navMap;
-  const mapTarget = homeMapShortcut ? '[data-testid="home-shortcut-map"]'
-    : mapOpen ? '[data-testid="nav-item-map"]' : '[data-testid="button-floating-nav"]';
+  const mapTarget = mapOpen ? '[data-testid="nav-item-map"]' : '[data-testid="button-floating-nav"]';
   const adornmentPicker = document.querySelector<HTMLElement>('[data-testid="adornment-inventory-picker"]');
   const guiding = state && (["accepted", "found", "taken"].includes(state.status));
   let target: string | null = null;
@@ -183,8 +178,7 @@ export default function LonelleQuestOverlay() {
     target = `[data-testid="button-talk-lonelle"]`; instruction = "Talk to Lonelle";
   } else if (guiding && state.status === "taken" && state.scarfEquipped) {
     target = mapTarget;
-    instruction = homeMapShortcut || mapOpen ? "Tap World Map to return to Lonelle"
-      : pathname === "/" && mainNavOpen ? "Close main navigation to use World Map"
+    instruction = mapOpen ? "Tap World Map to return to Lonelle"
       : "Open main navigation to return to Lonelle";
   } else if (guiding && state.status === "accepted" && !inBayou && pathname !== CLEARING) {
     target = pathname === "/map" ? '[data-testid="button-location-swamp"]' : mapTarget;

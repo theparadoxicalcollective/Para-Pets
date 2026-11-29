@@ -40,7 +40,7 @@ await server.listen();
 const browser = await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?
   {executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
 try {
-  for (const [label,width,height] of [["phone",390,844],["tablet",834,1194]]) {
+  for (const [label,width,height] of [["compact phone",320,568],["phone",390,844],["tablet",834,1194]]) {
     const context = await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
     try {
       const page = await context.newPage();
@@ -48,7 +48,10 @@ try {
       page.on("pageerror",error=>errors.push(error.message));
       await page.route("**/api/**",route=>{
         const path=new URL(route.request().url()).pathname;
-        return route.fulfill({json:path==="/api/quests/daily"?{quests:[]}:path==="/api/quests/janson"?{quests:[]}:{}});
+        return route.fulfill({json:path==="/api/quests/daily"?{quests:[{
+          id:"ready",quest_key:"feed_pet",title:"Feed a pet",description:"Feed a pet",
+          target_count:1,progress:1,completed:true,reward_claimed:false,coin_reward:5,
+        }]}:path==="/api/quests/janson"?{quests:[]}:path==="/api/friends/requests/count"?{count:2}:{}});
       });
       const button=page.getByTestId("button-floating-nav");
       async function checkBook(open) {
@@ -64,12 +67,48 @@ try {
         await page.goto("http://127.0.0.1:4196"+route);
         await checkBook(false);
         const before=await button.boundingBox();
+        if(route==="/") {
+          assert.equal(before.width,64);
+          assert.ok(Math.abs(before.y+before.height/2-196)<=20,
+            label+": larger book is centered on the old Map slot");
+          for(const id of ["map","quest","pvp"])assert.equal(await page.getByTestId("nav-item-"+id).count(),0);
+          await page.getByTestId("badge-quest-notification").waitFor({state:"visible"});
+          await page.getByTestId("badge-friend-request-count").waitFor({state:"visible"});
+          const quest=await page.getByTestId("badge-quest-notification").boundingBox();
+          const friend=await page.getByTestId("badge-friend-request-count").boundingBox();
+          assert.ok(quest.x+quest.width<=friend.x,label+": closed quest and friend badges do not collide");
+        }
         await button.tap(); await checkBook(true);
         assert.equal(await page.getByTestId(route==="/"?"home-realm-nav-panel":"nav-item-home").isVisible(),true);
         await page.waitForFunction(before=>{
           const r=document.querySelector('[data-testid="button-floating-nav"]').getBoundingClientRect();
           return [r.x-before.x,r.y-before.y,r.width-before.width,r.height-before.height].every(delta=>Math.abs(delta)<0.1);
         },before);
+        if(route==="/") {
+          const panel=page.getByTestId("home-realm-nav-panel");
+          await page.waitForFunction(()=>document.querySelector('[data-testid="home-realm-nav-panel"]')
+            ?.getAnimations({subtree:true}).every(a=>a.playState==="finished"||a.playState==="idle"));
+          const tiles=await panel.locator("button").evaluateAll(els=>els.map(el=>{
+            const r=el.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+            return {id:el.dataset.testid,x:r.x,y:r.y,w:r.width,h:r.height,hit:target===el||el.contains(target)};
+          }));
+          assert.deepEqual(tiles.map(t=>t.id),["map","quest","pvp","home","inventory","bag","keepers",
+            "pethouse","market","aquarium","cards","badges","support"].map(id=>"nav-item-"+id));
+          assert.ok(tiles.filter(t=>Math.abs(t.y+t.h/2-before.y-before.height/2)<1).length>=3);
+          assert.ok(tiles.some(t=>Math.abs(t.x+t.w/2-before.x-before.width/2)<1&&t.y>=before.y+before.height));
+          for(const t of tiles){
+            assert.ok(t.w>=44&&t.h>=44&&t.x>=0&&t.y>=0&&t.x+t.w<=width&&t.y+t.h<=height&&t.hit,
+              label+": all tiles fit and receive touch: "+JSON.stringify(t));
+          }
+          for(let i=0;i<tiles.length;i++)for(let j=i+1;j<tiles.length;j++){
+            const a=tiles[i],b=tiles[j];
+            assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,
+              label+": no overlapping menu hit targets");
+          }
+          assert.equal(await page.getByTestId("nav-item-quest").getByLabel("Quest reward ready to claim").count(),1);
+          assert.equal(await page.getByTestId("badge-quest-notification").count(),0);
+          if(process.env.NAV_SMOKE_SCREENSHOTS)await page.screenshot({path:process.env.NAV_SMOKE_SCREENSHOTS+"/"+label.replaceAll(" ","-")+".png"});
+        }
         await button.tap(); await checkBook(false);
         await button.tap(); await checkBook(true);
         await page.touchscreen.tap(5,height/2); await checkBook(false);

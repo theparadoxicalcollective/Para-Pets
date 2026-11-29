@@ -1,36 +1,23 @@
-/* Home-only two-row horizontal menu. Each icon remains a full tappable
-   target, while the translucent background reveals the forest beneath. */
+/* Home-only left/down corner fan. The book owns the anchor; positions
+   are measured against its actual HUD so each target stays on-screen. */
 .home-realm-nav {
   position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  display: grid;
-  width: min(calc(100vw - 16px), 460px);
-  height: auto;
-  min-height: 146px;
-  box-sizing: border-box;
-  padding: 7px 6px;
-  border: 1px solid rgba(218, 180, 97, .44);
-  border-radius: 17px;
-  background: linear-gradient(155deg, rgba(21, 63, 40, .52), rgba(8, 36, 25, .62));
-  box-shadow: 0 9px 24px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(244, 217, 151, .1);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  inset: 0;
   pointer-events: none;
   z-index: 98;
-  animation: home-realm-rail-open 160ms ease-out both;
 }
 .home-realm-nav__tile {
-  position: relative;
+  position: absolute;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 0;
   box-sizing: border-box;
-  width: 100%;
-  height: 66px;
-  min-width: 0;
+  width: 50px;
+  height: 54px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 10px;
@@ -40,6 +27,7 @@
   pointer-events: auto;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  animation: home-realm-corner-open 230ms ease-out both;
 }
 .home-realm-nav__icon {
   display: grid;
@@ -78,112 +66,15 @@
   white-space: nowrap;
   text-align: center;
   text-overflow: clip;
-  font: 700 clamp(9px, 2.4vw, 11px)/12px Georgia, serif;
+  font: 700 9px/11px Georgia, serif;
   color: #f3da9f;
   text-shadow: 0 1px 3px #03130b, 0 0 5px #03130b;
   pointer-events: none;
 }
-@keyframes home-realm-rail-open {
-  from { opacity: 0; transform: translateY(-5px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes home-realm-corner-open {
+  from { opacity: 0; transform: translate(var(--nav-from-x), var(--nav-from-y)) scale(.65); }
+  to { opacity: 1; transform: translate(0, 0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-realm-nav { animation: none; }
-}
-
-/* Three Home shortcuts: artwork as prominent as the 52px Main Nav icon.
-   Map uses the slightly larger 60px visual. No old side offsets or wide
-   vertical spacing; route behavior and tap-to-reveal labels are unchanged. */
-.home-realm-shortcuts {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: -4px;
-  z-index: 97;
-  width: 62px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0;
-  pointer-events: none;
-}
-.home-realm-shortcuts__tile {
-  position: relative;
-  width: 62px;
-  min-width: 44px;
-  height: 60px;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: #f7dea3;
-  cursor: pointer;
-  touch-action: manipulation;
-  pointer-events: auto;
-  -webkit-tap-highlight-color: transparent;
-}
-.home-realm-shortcuts__tile:active { scale: .94; }
-.home-realm-shortcuts__tile:focus-visible {
-  outline: 2px solid #f7d989;
-  outline-offset: 1px;
-}
-.home-realm-shortcuts__icon {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 54px;
-  flex: 0 0 54px;
-}
-.home-realm-shortcuts__icon img {
-  display: block;
-  width: 51px;
-  height: 51px;
-  object-fit: contain;
-  pointer-events: none;
-  filter: drop-shadow(1px 0 0 rgba(239, 204, 129, .8))
-    drop-shadow(-1px 0 0 rgba(239, 204, 129, .75))
-    drop-shadow(0 1px 0 rgba(239, 204, 129, .75))
-    drop-shadow(0 2px 4px rgba(0, 0, 0, .8));
-}
-.home-realm-shortcuts__tile:first-child .home-realm-shortcuts__icon {
-  width: 61px;
-  height: 61px;
-  flex-basis: 61px;
-}
-.home-realm-shortcuts__tile:first-child .home-realm-shortcuts__icon img {
-  width: 60px;
-  height: 60px;
-}
-.home-realm-shortcuts__label {
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  font: 700 10px/12px Georgia, serif;
-  text-shadow: 0 1px 3px #051409, 0 0 5px #051409;
-  white-space: nowrap;
-  pointer-events: none;
-}
-@media (max-width: 360px) {
-  .home-realm-nav { min-height: 134px; padding: 6px 3px; }
-  .home-realm-nav__tile { height: 60px; gap: 0; }
-  .home-realm-nav__icon { width: 37px; height: 36px; flex-basis: 36px; }
-  .home-realm-nav__icon img { width: 35px; height: 35px; }
-  .home-realm-nav__tile-label { font-size: 9px; line-height: 11px; }
-
-  /* Keep the shortcuts legible on small phones rather than reverting
-     them to the former 35px sprites. */
-  .home-realm-shortcuts { right: -2px; }
-  .home-realm-shortcuts__tile { width: 58px; height: 60px; }
-  .home-realm-shortcuts__icon { width: 53px; height: 52px; flex-basis: 52px; }
-  .home-realm-shortcuts__icon img { width: 49px; height: 49px; }
-  .home-realm-shortcuts__tile:first-child .home-realm-shortcuts__icon { width: 58px; height: 58px; flex-basis: 58px; }
-  .home-realm-shortcuts__tile:first-child .home-realm-shortcuts__icon img { width: 57px; height: 57px; }
-  .home-realm-shortcuts__label { font-size: 9px; }
+  .home-realm-nav__tile { animation: none; }
 }
