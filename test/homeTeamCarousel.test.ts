@@ -146,16 +146,15 @@ test("Home keeps five stable slot sizes while alpha-fitting padded pet artwork",
   }
 });
 
-test("Home shortcut icons are comparable to Main Nav, with Map largest and no large gaps", () => {
+test("Home navigation book grows and all icons expand from its origin", () => {
   const css = read("client/src/components/FloatingNavHome.css");
   const nav = read("client/src/components/FloatingNav.tsx");
-  assert.match(nav, /const mainButtonSize = isHome \? 52/);
-  assert.match(css, /\.home-realm-shortcuts \{[\s\S]*?gap: 0/);
-  assert.match(css, /\.home-realm-shortcuts__icon img \{[\s\S]*?width: 51px/);
-  assert.match(css, /\.home-realm-shortcuts__tile:first-child \.home-realm-shortcuts__icon img \{\s*width: 60px/);
-  assert.doesNotMatch(css, /home-realm-shortcuts__tile:nth-child\(2\).*translateX/);
-  assert.match(nav, /activeHomeShortcut === item\.id && \(/);
-  assert.match(nav, /onClick=\{\(\) => handleHomeShortcut\(item\.id\)\}/);
+  assert.match(nav, /const HOME_BUTTON_SIZE = 64/);
+  assert.match(nav, /const mainButtonSize = isHome \? HOME_BUTTON_SIZE/);
+  assert.match(css, /translate\(var\(--nav-from-x\), var\(--nav-from-y\)\)/);
+  assert.match(css, /min-width: 44px/);
+  assert.match(css, /min-height: 44px/);
+  assert.doesNotMatch(css, /home-realm-shortcuts/);
 });
 
 test("XP retains its saved cover-art coordinates but no longer offers position dragging", () => {

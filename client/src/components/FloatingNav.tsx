@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef, type CSSProperties } from "react";
+import { useState, useCallback, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { getNextZ } from "@/lib/layerManager";
@@ -68,8 +68,7 @@ interface QuestResponse {
   hasUnseenCompletion: boolean;
 }
 
-// Preserve the existing fan and world quest pointers on non-Home pages.
-// Only Home promotes Map, Quest and PvP out of its opened navigation panel.
+// Shared destinations: Home uses a left/down corner menu; other pages retain the fan.
 const LEFT_ITEMS = [
   { id: "badges",    label: "Badges",    icon: badgesIcon },
   { id: "quest",     label: "Quest",     icon: questIcon  },
@@ -88,32 +87,41 @@ const RIGHT_ITEMS = [
   { id: "home",     label: "Main",     icon: activePetIcon },
 ];
 
-// Same icon assets and existing actions as before; no duplicate Quest state.
-const HOME_SHORTCUT_ITEMS = [
-  { id: "map",   label: "Map",   icon: mapIcon },
-  { id: "quest", label: "Quest", icon: questIcon },
-  { id: "pvp",   label: "PvP",   icon: pvpIcon },
-] as const;
-
-// Common destinations first; progress/collections later; Support always last.
-// Ten entries fit two rows without a largely empty third row.
+// The former quick destinations are closest to the book. Keep the other
+// familiar destinations and Support (last) in the same relative order.
 const HOME_NAV_ORDER = [
+  "map", "quest", "pvp",
   "home", "inventory", "bag", "keepers", "pethouse",
   "market", "aquarium", "cards", "badges", "support",
 ] as const;
-const HOME_NAV_COLUMNS = 5;
-const HOME_NAV_ROWS = 2;
 
-/** Reading order is left-to-right, then down; Support remains last,
- * occupying the lower-right slot of the two-row Home menu. */
-function homeNavPosition(index: number) {
-  if (index === HOME_NAV_ORDER.length - 1) {
-    return { gridColumn: HOME_NAV_COLUMNS, gridRow: HOME_NAV_ROWS };
-  }
+const HOME_BUTTON_SIZE = 64;
+const HOME_NAV_TILE_WIDTH = 50;
+const HOME_NAV_TILE_HEIGHT = 54;
+const HOME_NAV_STEP = 54;
+// Old Map tile center: previous 52px book + 6px gap + 30px tile half.
+const HOME_NAV_TOP = "clamp(164px, calc(env(safe-area-inset-top, 0px) + 150px), 184px)";
+
+/** Start at the book, expand left first, then directly down the right
+ * edge. On shorter portrait screens, continue in another downward column
+ * instead of clipping destinations or reducing their touch targets. */
+function homeNavPosition(index: number, hudWidth: number, hudHeight: number): CSSProperties {
+  const leftCount = Math.min(6, Math.max(1, Math.floor((hudWidth - 88 - HOME_BUTTON_SIZE - 6) / HOME_NAV_STEP)));
+  // The upper bound on the safe-area anchor guarantees the last row fits.
+  const downCount = Math.max(1, Math.floor((hudHeight - 184 - HOME_BUTTON_SIZE - 12) / HOME_NAV_STEP));
+  const downIndex = index - leftCount;
+  const x = index < leftCount
+    ? -(HOME_BUTTON_SIZE / 2 + HOME_NAV_TILE_WIDTH / 2 + 4 + index * HOME_NAV_STEP)
+    : -Math.floor(downIndex / downCount) * HOME_NAV_STEP;
+  const y = index < leftCount ? 0
+    : HOME_BUTTON_SIZE / 2 + HOME_NAV_TILE_HEIGHT / 2 + 4 + (downIndex % downCount) * HOME_NAV_STEP;
   return {
-    gridColumn: index % HOME_NAV_COLUMNS + 1,
-    gridRow: Math.floor(index / HOME_NAV_COLUMNS) + 1,
-  };
+    left: (HOME_BUTTON_SIZE - HOME_NAV_TILE_WIDTH) / 2 + x,
+    top: (HOME_BUTTON_SIZE - HOME_NAV_TILE_HEIGHT) / 2 + y,
+    "--nav-from-x": `${-x}px`,
+    "--nav-from-y": `${-y}px`,
+    animationDelay: `${Math.min(index * 18, 126)}ms`,
+  } as CSSProperties;
 }
 
 const ICON_SIZE   = 50;
@@ -169,7 +177,7 @@ function HomeNavTile({
   onClick: () => void;
   testId: string;
   showQuestReward: boolean;
-  position: { gridColumn: number; gridRow: number };
+  position: CSSProperties;
 }) {
   return (
     <button
@@ -194,7 +202,6 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   const navHidden = useNavHidden();
   const isHome = location === "/";
   const [isOpen, setIsOpen]             = useState(false);
-  const [activeHomeShortcut, setActiveHomeShortcut] = useState<string | null>(null);
   // Warm the open-book artwork so the first tap can swap the icon promptly.
   useEffect(() => {
     const openBook = new Image();
@@ -223,19 +230,20 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   const [showPvpNote, setShowPvpNote]   = useState(false);
   const [showAquarium, setShowAquarium] = useState(false);
   const [panelZ, setPanelZ]             = useState(300);
-  // A Home shortcut reveals its name only while its existing navigation delay runs.
-  useEffect(() => {
-    if (!isHome || isOpen || showQuest || showPvpNote || showAquarium) setActiveHomeShortcut(null);
-  }, [isHome, isOpen, showQuest, showPvpNote, showAquarium]);
   const [claimingKey, setClaimingKey]   = useState<string | null>(null);
   const [spacing, setSpacing]   = useState(() => calcSpacing(typeof window !== "undefined" ? window.innerWidth : 390));
-  const homeAnchorRef = useRef<HTMLDivElement>(null);
+  const [hudSize, setHudSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   useEffect(() => {
     const hud = document.getElementById("game-viewport-hud");
-    const measure = () => setSpacing(calcSpacing(hud?.getBoundingClientRect().width || window.innerWidth));
+    const measure = () => {
+      const width = hud?.getBoundingClientRect().width || window.innerWidth;
+      const height = hud?.getBoundingClientRect().height || window.innerHeight;
+      setSpacing(calcSpacing(width));
+      setHudSize(current => current.width === width && current.height === height ? current : { width, height });
+    };
     measure();
     const observer = hud && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
     if (hud && observer) observer.observe(hud);
@@ -337,11 +345,6 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
     if (id === "badges")    { setTimeout(() => navigate("/badges"), NAV_DELAY); return; }
   };
 
-  const handleHomeShortcut = (id: string) => {
-    setActiveHomeShortcut(id);
-    handleLeft(id); // Already waits NAV_DELAY before opening the destination.
-  };
-
   const openPetPark = async () => {
     // Administrators must always be able to preview and edit a closed park.
     if (user.isAdmin) { navigate("/pet-park"); return; }
@@ -385,8 +388,8 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   if (navHidden) return null;
 
   const anyPanelOpen = showQuest || showPvpNote || showAquarium;
-  // Only Home's launcher shrinks; non-Home nav arcs retain their sizes.
-  const mainButtonSize = isHome ? 52 : BUTTON_SIZE;
+  // Move Home's larger book into the former Map slot; other pages stay put.
+  const mainButtonSize = isHome ? HOME_BUTTON_SIZE : BUTTON_SIZE;
   return (
     <>
       <ViewportHudPortal>
@@ -401,53 +404,23 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
 
       {/* ── Nav container ─────────────────────────────────────────────────── */}
       <div
-        ref={homeAnchorRef}
         className="absolute"
         style={{
-          // Home menu grows across the upper viewport in two rows.
           // Other pages retain the original bottom-right fan anchor.
-          top: isHome ? "clamp(108px, calc(env(safe-area-inset-top, 0px) + 94px), 128px)" : undefined,
+          top: isHome ? HOME_NAV_TOP : undefined,
           bottom: isHome ? undefined : 16,
-          right: 12,
+          right: isHome ? 6 : 12,
           width: mainButtonSize,
           height: mainButtonSize,
           zIndex: isOpen ? 9999 : (anyPanelOpen ? panelZ + 1 : 95),
           pointerEvents: "auto",
         }}
       >
-        {/* Home shortcuts show their labels only after a tap, during the existing
-            route/panel opening delay. Non-Home navigation is unchanged. */}
-        {isHome && !isOpen && !anyPanelOpen && (
-          <nav className="home-realm-shortcuts" aria-label="Home quick destinations"
-            data-testid="home-realm-shortcuts">
-            {HOME_SHORTCUT_ITEMS.map(item => (
-              <button key={item.id} type="button" aria-label={item.label}
-                data-testid={`home-shortcut-${item.id}`}
-                className="home-realm-shortcuts__tile"
-                onClick={() => handleHomeShortcut(item.id)}>
-                <span className="home-realm-shortcuts__icon">
-                  <img src={item.icon} alt="" aria-hidden="true" draggable={false} />
-                </span>
-                {activeHomeShortcut === item.id && (
-                  <span className="home-realm-shortcuts__label">{item.label}</span>
-                )}
-                {item.id === "quest" && questRewardReady && (
-                  <QuestRewardBadge style={{ top: -4, right: -3 }} />
-                )}
-              </button>
-            ))}
-          </nav>
-        )}
-
-        {/* Home navigation now has two concise rows of the remaining destinations.
-            All original page actions, badges and the Support handoff are reused. */}
+        {/* Every Home destination rolls out from the book along the corner.
+            No separate shortcuts stay on the scene when navigation is closed. */}
         {isHome && isOpen && (
           <nav id="home-realm-nav-panel" data-testid="home-realm-nav-panel"
-            aria-label="Realm navigation" className="home-realm-nav"
-            style={{
-              gridTemplateColumns: `repeat(${HOME_NAV_COLUMNS}, minmax(0, 1fr))`,
-              gridTemplateRows: `repeat(${HOME_NAV_ROWS}, minmax(0, 1fr))`,
-            }}>
+            aria-label="Realm navigation" className="home-realm-nav">
             {HOME_NAV_ORDER.map((id, index) => {
               const leftItem = LEFT_ITEMS.find(item => item.id === id);
               const item = leftItem ?? RIGHT_ITEMS.find(item => item.id === id);
@@ -458,8 +431,8 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
                   icon={isSupport ? supportIcon : item!.icon}
                   label={isSupport ? "Support" : item!.label}
                   testId={`nav-item-${id}`}
-                  position={homeNavPosition(index)}
-                  showQuestReward={false}
+                  position={homeNavPosition(index, hudSize.width, hudSize.height)}
+                  showQuestReward={id === "quest" && questRewardReady}
                   onClick={() => isSupport ? handleRight("support")
                     : leftItem ? handleLeft(id) : handleRight(id)}
                 />
@@ -534,10 +507,10 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
             }}
           />
           {/* Quest notification badge — visible on main button when nav is closed */}
-          {questRewardReady && !isHome && !isOpen && (
+          {questRewardReady && !isOpen && (
             <QuestRewardBadge
               testId="badge-quest-notification"
-              style={{ top: -5, right: -5, zIndex: 100 }}
+              style={{ top: -5, ...(friendRequestCount > 0 ? { left: -5 } : { right: -5 }), zIndex: 100 }}
             />
           )}
           {/* Friend requests live in the Friends page; this badge keeps

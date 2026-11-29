@@ -15,8 +15,8 @@ test("Pet Menu is anchored to the opposite lower corner with circular upward opt
   assert.match(home, /className="absolute flex flex-col-reverse items-center gap-3"/);
   for (const label of ["Power-Up", "Level Up", "Closet", "Pet Care"]) assert.ok(home.includes(`>${label}</span>`));
   assert.match(nav, /bottom: isHome \? undefined : 16/);
-  assert.match(nav, /top: isHome \? "clamp\(108px/);
-  assert.match(nav, /right: 12/);
+  assert.match(nav, /top: isHome \? HOME_NAV_TOP/);
+  assert.match(nav, /right: isHome \? 6 : 12/);
 });
 
 test("main navigation and pet menu close each other when opened", () => {

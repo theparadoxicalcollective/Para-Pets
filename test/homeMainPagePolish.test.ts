@@ -41,14 +41,13 @@ test("Home pets rotate over fixed ground ovals with stars along each oval and ca
   assert.doesNotMatch(css, /width: min\(100%, clamp\(58px, 17vw, 68px\)\)/);
 });
 
-test("Home quick icons reveal labels only once selected, while routes reuse their delay", () => {
+test("Home destinations use the original route delay and only appear inside the open menu", () => {
   const nav = read("client/src/components/FloatingNav.tsx");
-  assert.match(nav, /activeHomeShortcut === item\.id && \(/);
-  assert.match(nav, /onClick=\{\(\) => handleHomeShortcut\(item\.id\)\}/);
-  assert.match(nav, /setActiveHomeShortcut\(id\);\s*handleLeft\(id\)/);
+  assert.doesNotMatch(nav, /activeHomeShortcut|handleHomeShortcut/);
+  assert.match(nav, /isHome && isOpen && \(/);
+  assert.match(nav, /leftItem \? handleLeft\(id\) : handleRight\(id\)/);
   assert.match(nav, /setTimeout\(\(\) => navigate\("\/map"\), NAV_DELAY\)/);
   assert.match(nav, /setTimeout\(\(\) => navigate\("\/pvp"\), NAV_DELAY\)/);
-  assert.match(nav, /!isHome \|\| isOpen \|\| showQuest/);
 });
 
 test("level follows above the XP rim across flat, default, and deep admin curves", () => {

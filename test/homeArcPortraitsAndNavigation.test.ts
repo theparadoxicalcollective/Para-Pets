@@ -89,42 +89,40 @@ test("Home keeps username above smaller Watcher without changing its tap target 
   assert.match(topBar, /onClick=\{\(\) => navigate\("\/coins"\)\}/);
 });
 
-test("only Home navigation uses a translucent forest panel with outlined icon silhouettes", () => {
+test("only Home navigation fans out with outlined icon silhouettes", () => {
   assert.match(nav, /const HOME_NAV_ORDER = \[/);
   assert.match(nav, /!isHome && LEFT_ITEMS\.map/);
   assert.match(nav, /!isHome && RIGHT_ITEMS\.map/);
   assert.match(nav, /data-testid="home-realm-nav-panel"/);
-  assert.match(nav, /homeNavPosition\(index\)/);
-  assert.match(navCss, /background: linear-gradient\(155deg, rgba\(21, 63, 40, \.52\)/);
+  assert.match(nav, /homeNavPosition\(index, hudSize.width, hudSize.height\)/);
+  assert.match(navCss, /home-realm-corner-open/);
   assert.match(navCss, /\.home-realm-nav__icon \{/);
   assert.match(navCss, /border: 0;\s*border-radius: 0;\s*background: transparent/);
   assert.match(navCss, /filter: drop-shadow\(1px 0 0/);
   assert.match(navCss, /\.home-realm-nav__tile:focus-visible/);
-  assert.match(nav, /const HOME_NAV_ROWS = 2/);
-  assert.match(nav, /const HOME_NAV_COLUMNS = 5/);
+  assert.match(nav, /const leftCount =/);
+  assert.match(nav, /const downCount =/);
 });
 
 
-test("Home promotes Map, Quest and PvP outside the reordered navigation", () => {
+test("Home restores Map, Quest and PvP inside the book without duplicates", () => {
   const menu = nav.match(/const HOME_NAV_ORDER = \[([\s\S]*?)\] as const;/)?.[1];
   assert.ok(menu, "Home menu order is defined");
   const order = [...menu.matchAll(/"([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(order, [
+    "map", "quest", "pvp",
     "home", "inventory", "bag", "keepers", "pethouse",
     "market", "aquarium", "cards", "badges", "support",
   ]);
   assert.equal(order.at(-1), "support");
   for (const route of ["map", "quest", "pvp"]) {
-    assert.ok(!order.includes(route), route + " no longer clutters Main Navigation");
+    assert.equal(order.filter(id => id === route).length, 1);
     assert.match(nav, new RegExp('id: "' + route + '"'));
-    assert.match(nav, new RegExp('home-shortcut-'));
   }
-  assert.match(nav, /HOME_SHORTCUT_ITEMS\.map\(item =>/);
-  assert.match(nav, /onClick=\{\(\) => handleHomeShortcut\(item\.id\)\}/);
-  assert.match(nav, /questRewardReady && \(/);
-  assert.match(nav, /questRewardReady && !isHome && !isOpen/);
-  assert.match(navCss, /\.home-realm-shortcuts \{/);
-  assert.match(navCss, /\.home-realm-shortcuts__tile:focus-visible/);
+  assert.doesNotMatch(nav, /HOME_SHORTCUT_ITEMS|home-shortcut-/);
+  assert.match(nav, /showQuestReward=\{id === "quest" && questRewardReady\}/);
+  assert.match(nav, /questRewardReady && !isOpen/);
+  assert.match(navCss, /\.home-realm-nav__tile:focus-visible/);
   assert.match(navCss, /min-height: 44px/);
 });
 
@@ -139,6 +137,7 @@ test("non-Home navigation keeps existing World Map and quest pointers", () => {
   assert.match(nav, /if \(id === "quest"\)/);
   assert.match(nav, /if \(id === "pvp"\)/);
   const guide=readFileSync("client/src/components/LonelleQuestOverlay.tsx","utf8");
-  assert.match(guide, /home-shortcut-map/);
+  assert.doesNotMatch(guide, /home-shortcut-map/);
+  assert.match(guide, /const mapOpen = mainNavOpen && !!navMap/);
   assert.match(guide, /mapTarget/);
 });

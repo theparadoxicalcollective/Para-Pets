@@ -753,7 +753,7 @@ try {
       assert.ok(maxMovement(beforeSwap,afterSwap)<1,
         sc.name+": new pet replaces only slot content without moving the row");
     }
-    assert.ok(homeLayout.navButton && homeLayout.navButton.width === 52,
+    assert.ok(homeLayout.navButton && homeLayout.navButton.width === 64,
       sc.name+": Home navigation launcher maintains its tap area");
     const navStyle = await page.getByTestId("button-floating-nav").evaluate(el => ({
       border: getComputedStyle(el).borderStyle,
@@ -765,72 +765,34 @@ try {
       sc.name+": contour accent follows the nontransparent nav icon");
     assert.ok((homeLayout.navButton.left >= homeLayout.headerName.right + 6 ||
         homeLayout.navButton.top >= homeLayout.headerName.bottom + 6) &&
-      homeLayout.navButton.top < homeLayout.actor.top - 14,
-      sc.name+": main nav stays separate from the account name and above avatar stars");
+      homeLayout.navButton.top >= 164 && homeLayout.navButton.top <= 184,
+      sc.name+": main nav stays separate from the account name in the former Map slot");
     assert.ok(homeLayout.navButton.left >= sc.width - 88 &&
       homeLayout.navButton.right <= sc.width,
       sc.name+": Home navigation is aligned to the right viewport edge");
 
-    // The three moved routes are persistent, one-tap Home shortcuts beside
-    // the main emblem, outside the account/resource and companion areas.
-    const quickIds=["map","quest","pvp"];
-    assert.equal(await page.getByTestId("home-realm-shortcuts").isVisible(),true,
-      sc.name+": Home shows the relocated quick destinations");
-    const quickButtons=await page.evaluate(()=>{
-      return Array.from(document.querySelectorAll('[data-testid^="home-shortcut-"]'))
-        .map(el=>{
-          const r=el.getBoundingClientRect();
-          const front=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-          return {name:el.getAttribute("data-testid"),left:r.left,right:r.right,
-            top:r.top,bottom:r.bottom,hit:front===el||el.contains(front)};
-        });
-    });
-    assert.deepEqual(quickButtons.map(q=>q.name),quickIds.map(id=>"home-shortcut-"+id),
-      sc.name+": Map, Quest and PvP appear in shortcut order");
-    for(const q of quickButtons){
-      assert.ok(q.left>=sc.width-100 && q.right<=sc.width+1 &&
-        q.top>=homeLayout.navButton.bottom+5 && q.bottom<=sc.height-6,
-        sc.name+": Home shortcut stays in the right-hand free space: "+JSON.stringify(q));
-      assert.ok(q.hit,sc.name+": shortcut is actually tappable: "+q.name);
-    }
-    for(let i=1;i<quickButtons.length;i++)
-      assert.ok(quickButtons[i].top>=quickButtons[i-1].bottom-1,
-        sc.name+": vertical shortcuts don't cover one another");
-    await page.getByTestId("home-shortcut-quest").tap();
-    await page.getByTestId("quest-log-viewport-overlay").waitFor({state:"visible"});
-    assert.equal(await page.getByTestId("home-realm-shortcuts").count(),0,
-      sc.name+": shortcuts disappear while Quest is open");
-    await page.getByTestId("quest-log-viewport-backdrop").tap({position:{x:4,y:4}});
-    await page.getByTestId("home-realm-shortcuts").waitFor({state:"visible"});
-
-    // Main now shows the ten remaining routes in frequency-first order,
-    // five columns over two rows. Support is still the very last tile.
+    // All destinations now open from the same larger book.
     const mainNav = page.getByTestId("button-floating-nav");
+    assert.equal(await page.getByTestId("home-realm-nav-panel").count(),0);
+    for (const id of ["map","quest","pvp"]) {
+      assert.equal(await page.getByTestId("nav-item-"+id).count(),0,
+        sc.name+": collapsed book leaves no standalone shortcut");
+    }
+    await mainNav.tap();
+    await page.getByTestId("nav-item-quest").tap();
+    await page.getByTestId("quest-log-viewport-overlay").waitFor({state:"visible"});
+    assert.equal(await page.getByTestId("home-realm-nav-panel").count(),0,
+      sc.name+": menu closes before opening Quest");
+    await page.getByTestId("quest-log-viewport-backdrop").tap({position:{x:4,y:4}});
     await mainNav.tap();
     await page.getByTestId("home-realm-nav-panel").waitFor({state:"visible"});
-    assert.equal(await page.getByTestId("home-realm-shortcuts").count(),0,
-      sc.name+": relocated shortcut buttons are not duplicated inside open menu");
-    // The opening CSS animation begins 5px above its resting position.
-    // Wait for the actual animations (including the launcher's press transition)
-    // rather than elapsed wall time: busy CI browsers can miss rendering frames.
     await page.waitForFunction(() => {
       const panel = document.querySelector('[data-testid="home-realm-nav-panel"]');
       const launcher = document.querySelector('[data-testid="button-floating-nav"]');
-      return panel && launcher && [...panel.getAnimations(), ...launcher.getAnimations()]
+      return panel && launcher && [...panel.getAnimations({subtree:true}), ...launcher.getAnimations()]
         .every(animation => !animation.pending &&
           (animation.playState === "finished" || animation.playState === "idle"));
     });
-    const panelGeometry = await page.getByTestId("home-realm-nav-panel").evaluate(el => {
-      const r = el.getBoundingClientRect(), style=getComputedStyle(el);
-      const launcher = document.querySelector('[data-testid="button-floating-nav"]').getBoundingClientRect();
-      return { left:r.left,right:r.right,top:r.top,bottom:r.bottom,
-        launcherBottom:launcher.bottom,background:style.backgroundImage,color:style.backgroundColor };
-    });
-    assert.ok(panelGeometry.left >= -1 && panelGeometry.right <= sc.width + 1 &&
-      panelGeometry.top >= panelGeometry.launcherBottom + 6 && panelGeometry.bottom <= sc.height - 8,
-      sc.name+": icon rail fits below main nav and within viewport: "+JSON.stringify(panelGeometry));
-    assert.ok(panelGeometry.background.includes("rgba(21, 63, 40, 0.52)"),
-      sc.name+": Home navigation is genuinely translucent over the forest");
     const iconChrome = await page.getByTestId("nav-item-home").locator(".home-realm-nav__icon").evaluate(el=>({
       border:getComputedStyle(el).borderStyle,
       radius:getComputedStyle(el).borderRadius,
@@ -853,25 +815,30 @@ try {
           top:r.top,bottom:r.bottom,hit:el===atCenter||el.contains(atCenter)};
       });
     });
-    assert.equal(navigation.length,10,sc.name+": nine common destinations plus Support remain");
-    assert.equal(new Set(navigation.map(item=>item.id)).size,10,
+    assert.equal(navigation.length,13,sc.name+": all thirteen destinations remain");
+    assert.equal(new Set(navigation.map(item=>item.id)).size,13,
       sc.name+": no duplicated destinations");
     assert.deepEqual(navigation.map(item=>item.id),[
+      "nav-item-map","nav-item-quest","nav-item-pvp",
       "nav-item-home","nav-item-inventory","nav-item-bag","nav-item-keepers",
       "nav-item-pethouse","nav-item-market","nav-item-aquarium",
       "nav-item-cards","nav-item-badges","nav-item-support",
     ],sc.name+": frequently used actions lead and Support remains last");
     assert.equal(navigation[navigation.length-1].id,"nav-item-support",
       sc.name+": Support is always the last navigation action");
-    const columns=[...new Set(navigation.map(item=>Math.round(item.left)))].sort((x,y)=>x-y);
-    const rows=[...new Set(navigation.map(item=>Math.round(item.top)))].sort((x,y)=>x-y);
-    assert.equal(columns.length,5,sc.name+": five horizontal icon columns");
-    assert.equal(rows.length,2,sc.name+": two compact rows");
-    assert.ok(Math.abs(navigation[0].left - panelGeometry.left)<=19,
-      sc.name+": first navigation icon starts on the left");
+    const book = await mainNav.boundingBox();
+    const centerX = book.x + book.width / 2;
+    const centerY = book.y + book.height / 2;
+    const left = navigation.filter(item=>Math.abs((item.top+item.bottom)/2-centerY)<1);
+    const down = navigation.filter(item=>Math.abs((item.left+item.right)/2-centerX)<1);
+    assert.ok(left.length >= 3 && down.length >= 1,sc.name+": icons expand along both requested directions");
+    assert.ok(left.every((item,i)=>item.right<=book.x && (i===0 || item.right<=left[i-1].left)),
+      sc.name+": leftward row starts at book and runs toward the left");
+    assert.ok(down.every((item,i)=>item.top>=book.y+book.height && (i===0 || item.top>=down[i-1].bottom)),
+      sc.name+": right column runs downward");
     for(const item of navigation){
       assert.ok(item.left>=-1 && item.right<=sc.width+1 &&
-        item.top>=panelGeometry.launcherBottom+5 && item.bottom<=sc.height-8,
+        item.top>=0 && item.bottom<=sc.height-8,
         sc.name+": navigation icon remains on screen: "+JSON.stringify(item));
       assert.ok(item.hit,sc.name+": floating icon remains tappable: "+item.id);
     }
@@ -881,27 +848,23 @@ try {
         Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)<=0,
         sc.name+": no overlapping icon hit targets: "+a.id+" / "+b.id);
     }
-    const support=navigation[navigation.length-1];
-    assert.ok(Math.abs(support.bottom - Math.max(...navigation.map(item=>item.bottom))) <= 2,
-      sc.name+": Support is at the bottom of the navigation rail");
-    assert.ok(Math.abs(support.right - Math.max(...navigation.map(item=>item.right)))<=2,
-      sc.name+": Support remains last at the lower-right of the new grid");
     await page.getByTestId("nav-item-support").tap();
     await page.getByTestId("button-close-support-modal").waitFor({state:"visible"});
     await page.getByTestId("button-close-support-modal").tap();
     await page.waitForFunction(() =>
       document.querySelector('[data-testid="button-floating-nav"]')?.getAttribute("aria-expanded") === "false");
-    await page.getByTestId("home-realm-shortcuts").waitFor({state:"visible"});
     // Map and PvP use the original navigation handlers without adding duplicate
     // dialogs or new route logic. The isolated fixture exposes their path changes.
     for(const id of ["map","pvp"]){
-      await page.getByTestId("home-shortcut-"+id).tap();
+      await mainNav.tap();
+      await page.getByTestId("nav-item-"+id).tap();
       await page.waitForURL("**/"+id,{timeout:9000});
       assert.equal(new URL(page.url()).pathname,"/"+id,
         sc.name+": relocated "+id+" shortcut opens the original route");
       await page.goBack({waitUntil:"domcontentloaded"});
       await page.waitForURL(url=>url.pathname==="/",{timeout:9000});
-      await page.getByTestId("home-realm-shortcuts").waitFor({state:"visible"});
+      await mainNav.waitFor({state:"visible"});
+      assert.equal(await page.getByTestId("home-realm-nav-panel").count(),0);
     }
     assert.equal(homeLayout.equippedDots,0,
       sc.name+": selected party pets have no duplicate dot indicators");
