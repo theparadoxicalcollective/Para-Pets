@@ -24,3 +24,18 @@ export async function loadSceneMiniPets(db: typeof database, ids: (string | null
   return rows.map(row => ({ ...row, animationStyle: sceneIdleAnimation(row.animationStyle), parts: byPet.get(row.shopItemId) ?? [] }))
     .filter(pet => !!pet.imageUrl || pet.parts.some(part => part.partType !== "closed_eyes"));
 }
+
+/** Attach catalog-only layers for the Mini Pets in an already-authorized
+ * shop stock response. No extra query for shops without Mini Pets, and no
+ * global catalog, player-owned inventory, equipment or stat reads. */
+export async function withSceneShopMiniPets<T extends { id: string; type: string }>(
+  db: typeof database, stock: T[],
+): Promise<Array<T & { miniPet?: SceneMiniPet }>> {
+  const ids = stock.filter(item => item.type === "mini_pet").map(item => item.id);
+  if (!ids.length) return stock;
+  const byId = new Map((await loadSceneMiniPets(db, ids)).map(pet => [pet.shopItemId, pet]));
+  return stock.map(item => {
+    const miniPet = item.type === "mini_pet" ? byId.get(item.id) : undefined;
+    return miniPet ? { ...item, miniPet } : item;
+  });
+}

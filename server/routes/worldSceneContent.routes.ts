@@ -1,8 +1,9 @@
+import { loadWorldEnemyScene, registerWorldEnemyPlacementRoutes } from "./worldEnemyPlacements.routes";
 import { readSceneShopCatalog, sceneShopImage } from "../sceneShopCatalog";
 import { loadWorldSceneExits } from "../worldSceneExits";
 import { readWorldRoomExit, worldRoomExitKey, validWorldExitSize, WORLD_EXIT_DEFAULT_SIZE, type WorldRoomExit } from "@shared/worlds/worldRoomExit";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
-import { loadSceneMiniPets } from "../sceneMiniPets";
+import { loadSceneMiniPets, withSceneShopMiniPets } from "../sceneMiniPets";
 import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
 import type { Express, Request, RequestHandler } from "express";
 import { and, asc, count, eq, inArray, isNotNull, ne } from "drizzle-orm";
@@ -98,6 +99,7 @@ function artworkValidationMessage(value: unknown, label: string) {
 export function registerWorldSceneContentRoutes(app: Express, {
   db, isAdmin, processWorldImage,
 }: { db: Store; isAdmin: RequestHandler; processWorldImage: (data: string, size: number) => Promise<string> }): void {
+  registerWorldEnemyPlacementRoutes(app, { db, isAdmin });
   // All scene reads and writes are private; no publication switch or Pet Park endpoint.
   app.get("/api/admin/world-editor/:worldId/scene", isAdmin, async (req, res) => {
     const worldId = worldFrom(req);
@@ -114,7 +116,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (assets.length > MAX_ASSETS || placements.length > MAX_OBJECTS || interiorItems.length > MAX_OBJECTS) {
         return res.status(409).json({ message: "World draft exceeds supported scene limits" });
       }
-      return res.json({ assets, placements, interiorItems, exitSigns: await loadWorldSceneExits(db, worldId, placements), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)) });
+      return res.json({ assets, placements, interiorItems, exitSigns: await loadWorldSceneExits(db, worldId, placements), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)), ...await loadWorldEnemyScene(db, worldId) });
     } catch (error) {
       console.error("[world-editor] scene read failed", error);
       return res.status(500).json({ message: "Could not read private world scene" });
@@ -274,7 +276,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         inArray(shopItems.id, building.shopItemIds),
         ne(shopItems.type, "garden_fruit"),
       ));
-      return res.json(items);
+      return res.json(await withSceneShopMiniPets(db, items));
     } catch (error) {
       console.error("[world-editor] shop stock read failed", error);
       return res.status(500).json({ message: "Could not load shop merchandise" });

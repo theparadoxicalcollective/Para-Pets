@@ -5,24 +5,25 @@ import { WORLD_EDITOR_ZOOM_MIN, worldEditorMinZoom, worldEditorClampCamera,
   worldEditorCameraGeometry } from "../client/src/lib/worldEditorCamera";
 
 const read=(p: string)=>readFileSync(p,"utf8");
-test("World Editor keeps Pet Park's clean header and a single settings entry", () => {
+test("World Editor keeps its clean header and moves redundant settings into Paint Terrain", () => {
   const page=read("client/src/pages/WorldSceneEditorPage.tsx");
   const controls=read("client/src/components/world-editor/WorldSceneControls.tsx");
   assert.match(page, /button-world-draft-back/);
   assert.match(page, /aria-label="Expand Ground"/);
   assert.doesNotMatch(page, /button-world-options|showWorldOptions/);
-  assert.match(controls, /button-world-settings/);
-  assert.match(controls, /input-world-editor-zoom/);
-  assert.match(controls, /button-world-fit/);
-  assert.match(controls, /select-world-draft-ground-theme/);
-  assert.match(controls, /button-save-world-draft/);
-  assert.match(controls, /world-settings-clear-terrain/);
+  const terrain=read("client/src/components/world-editor/WorldTerrainBrush.tsx");
+  assert.doesNotMatch(controls, /button-world-settings|World Settings/);
+  assert.match(controls, /button-world-add-enemy/);
+  assert.match(terrain, /input-world-editor-zoom/);
+  assert.match(terrain, /button-world-fit/);
+  assert.match(terrain, /WORLD_GROUND_THEMES/);
+  assert.match(terrain, /world-settings-clear-terrain/);
   // Clearing terrain stays accessible but is not a primary creation action.
   const quick=controls.split('data-testid="world-scene-controls"')[1]
     ?.split('{!expanded && selectedItem')[0];
   assert.ok(quick);
   assert.doesNotMatch(quick, /Clear all world terrain|Clear terrain/);
-  for (const label of ['+ Building','+ NPC','+ Decor','+ Effects','Paint terrain','World Settings'])
+  for (const label of ['+ Building','+ NPC','+ Decor','+ Effects','Paint terrain','+ Enemy'])
     assert.ok(quick.includes(label), label+" remains in the editor toolbar");
   assert.doesNotMatch(controls,/onClick=\{props\.onExit\}/);
   assert.doesNotMatch(controls,/type Panel =[^;]*"terrain"/);
@@ -43,8 +44,8 @@ test("World Editor Fit keeps ground behind every pixel of the viewport", () => {
   const pan=worldEditorClampCamera({x:0,y:0},wide,{width:390,height:844});
   assert.ok(wide.sceneWidth>=390 && wide.sceneHeight>=844);
   assert.deepEqual(pan,{x:0,y:0});
-  const controls=read("client/src/components/world-editor/WorldSceneControls.tsx");
-  assert.match(controls,/props\.onZoom\(props\.minZoom\)/);
-  assert.match(controls,/max=\{1\.6\}/);
-  assert.match(controls,/step=\{0\.01\}/);
+  const terrain=read("client/src/components/world-editor/WorldTerrainBrush.tsx");
+  assert.match(terrain,/props\.onZoom\(props\.minZoom\)/);
+  assert.match(terrain,/max=\{1\.6\}/);
+  assert.match(terrain,/step=\{0\.01\}/);
 });

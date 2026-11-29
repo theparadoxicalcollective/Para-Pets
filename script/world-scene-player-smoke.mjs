@@ -94,7 +94,10 @@ try{
         {id:"room-lamp",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"lamp_light",effectColor:"#7b5cff",xPct:.3,yPct:.3,size:70,flipped:false},
         {id:"room-colored-lamp",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"colored_light",effectColor:"#ee7755",xPct:.7,yPct:.21,size:55,flipped:false},
         {id:"room-fire",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"fire",xPct:.64,yPct:.42,size:60,flipped:false}],
-      linkedPages:[oldShop,oldJanson,{id:"old-distant",worldId:"swamp",name:"Distant Building",type:"building",bgUrl:null}],npcs:[npc],miniPets:[miniPet]};
+      linkedPages:[oldShop,oldJanson,{id:"old-distant",worldId:"swamp",name:"Distant Building",type:"building",bgUrl:null}],npcs:[npc],miniPets:[miniPet],
+      enemies:[{id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:art,atk:12,health:80,isBoss:false}],
+      enemyPlacements:[{id:"96000000-0000-4000-8000-000000000002",enemyId:"96000000-0000-4000-8000-000000000001",
+        xPct:.51,yPct:.42,size:95,flipped:false,groundLevel:1}]};
     let state={quests:[quest,{...quest,questKey:"sell_fish",title:"Sell Fish",status:"locked"}],dailyQuest:{...quest,questKey:"daily_catch_fish",status:"locked"},marketUnlocked:false};
     let plot={plotItemId:"garden",xPct:.46,yPct:.60,size:150,phase:"empty",cropId:null,waterApplied:0,harvestReady:false,pickedUntil:null};
     const crop={id:"crop",seedItemId:"seed-item",fruitItemId:"fruit-item",seedName:"Seed",fruitName:"Berry",ready:true,
@@ -183,17 +186,35 @@ try{
     const janson=page.getByTestId("player-new-world-object-janson");
     await janson.locator(".scene-npc-float").waitFor({state:"visible"});
     const mini=page.getByTestId("player-new-world-object-mini-wisp");
-    await mini.locator(".scene-mini-pet-bounce").waitFor({state:"visible"});
+    await mini.locator(".world-scene-roaming").waitFor({state:"visible"});
     assert.ok(await mini.isDisabled(),"scenery Mini Pets are not player actions");
+    assert.equal(await mini.locator(".scene-npc-breath").evaluate(el=>getComputedStyle(el).animationName),"sceneNpcBreath");
+    const enemy=page.getByTestId("player-new-world-object-96000000-0000-4000-8000-000000000002");
+    await enemy.locator(".world-scene-roaming").waitFor({state:"visible"});
+    assert.equal(await enemy.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"worldSceneRoam");
     assert.equal(await page.getByTestId("player-new-world-object-distant-mini").count(),0,"offscreen layered Mini Pets stay unmounted");
     assert.equal(await mini.locator(".mini-pet-eyes-closed").evaluate(el=>getComputedStyle(el).animationName),"miniPetBlinkClosed");
     const anchorBefore=await mini.boundingBox();
     // Advance the visual animation directly rather than waiting for its long cycle.
-    await mini.locator(".scene-mini-pet-bounce").evaluate(el=>{for(const animation of el.getAnimations()) animation.currentTime=4000;});
+    for (const sprite of [mini,enemy]) {
+      const travel=await sprite.locator(".world-scene-roaming").evaluate(el=>{
+        const animation=el.getAnimations()[0];
+        animation.pause();
+        // Negative ID-derived delay offsets the start of the cycle.
+        const start=-Number(animation.effect.getTiming().delay);
+        animation.currentTime=-start;
+        const origin=new DOMMatrixReadOnly(getComputedStyle(el).transform);
+        animation.currentTime=4800-start;
+        const moved=new DOMMatrixReadOnly(getComputedStyle(el).transform);
+        animation.play();
+        return Math.hypot(origin.m41-moved.m41,origin.m42-moved.m42);
+      });
+      assert.ok(travel>1,"outdoor sprite really moves, not just an animation class");
+    }
     const anchorAfter=await mini.boundingBox();
     assert.deepEqual(anchorBefore,anchorAfter,"visual movement never changes placement hit/quest bounds");
     await page.emulateMedia({reducedMotion:"reduce"});
-    assert.equal(await mini.locator(".scene-mini-pet-bounce").evaluate(el=>getComputedStyle(el).animationName),"none");
+    assert.equal(await mini.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"none");
     await page.emulateMedia({reducedMotion:"no-preference"});
     assert.equal(await page.getByTestId("player-world-zoom-in").count(),0,"zoom buttons are hidden");
     assert.equal(await page.getByTestId("player-world-zoom-out").count(),0);

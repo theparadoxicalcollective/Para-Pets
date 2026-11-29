@@ -129,10 +129,19 @@ export default function MiniPetRenderer({ petInventoryId, access = "owner", anim
   );
 }
 
-/** Shared layer ordering and blink artwork for equipped and scenery Mini Pets. */
-export function MiniPetArtwork({ pet, animated = true, className = "", style, scene = false, idleAnimation, placementId = "" }: {
+/** Shop eyes use independent classes so display idles never override the
+ * equipped companion or free-roaming scenery animations. */
+function shopMotionClassForPart(partType: MiniPetPartType, hasBlinkPair: boolean, animated: boolean): string {
+  if (!animated) return "";
+  if (partType === "eyes") return hasBlinkPair ? "shop-mini-eyes-open" : "shop-mini-eyes-fallback";
+  if (partType === "closed_eyes") return "shop-mini-eyes-closed";
+  return "";
+}
+
+/** Shared layer ordering for equipped, scenery and shop Mini Pets. */
+export function MiniPetArtwork({ pet, animated = true, className = "", style, scene = false, shopDisplay = false, worldRoam = false, idleAnimation, placementId = "" }: {
   pet: SceneMiniPet; animated?: boolean; className?: string; style?: React.CSSProperties;
-  scene?: boolean; idleAnimation?: MiniPetAnimation | null; placementId?: string;
+  scene?: boolean; shopDisplay?: boolean; worldRoam?: boolean; idleAnimation?: MiniPetAnimation | null; placementId?: string;
 }) {
   // Stable phase variation without timers or per-frame React state.
   const phase = `-${[...placementId].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 100, 0) / 10}s`;
@@ -149,18 +158,19 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
   // when there are no usable authored parts.
   const useLayeredParts = renderParts.length > 0;
 
-  const ArtworkContainer = scene ? "span" : "div";
+  const scenery = scene || shopDisplay;
+  const ArtworkContainer = scenery ? "span" : "div";
   return (
     <ArtworkContainer
       className={className}
-      data-testid={scene ? "scene-mini-pet" : "equipped-mini-pet"}
+      data-testid={shopDisplay ? "shop-mini-pet" : scene ? "scene-mini-pet" : "equipped-mini-pet"}
       data-mini-pet-render-mode={useLayeredParts ? "layers" : "preview"}
       data-mini-pet-motion={animated ? "animated" : "static"}
       aria-label={pet.name}
-      style={{ display: scene ? "block" : undefined, position: "relative", width: "100%", height: "100%", pointerEvents: "none", ...style }}
+      style={{ display: scenery ? "block" : undefined, position: "relative", width: "100%", height: "100%", pointerEvents: "none", ...style }}
     >
-      {!scene && <style>{MINI_PET_MOTION}</style>}
-      <ArtworkContainer className={animated ? (scene ? (sceneIdleAnimation(idleAnimation, pet.animationStyle) === "float" ? "scene-mini-pet-float" : "scene-mini-pet-bounce") : (pet.animationStyle === "float" ? "mini-pet-float" : "mini-pet-breath")) : ""} style={{ position: "absolute", inset: 0, transformOrigin: "center bottom", animationDelay: scene && animated ? phase : undefined }}>
+      {!scenery && <style>{MINI_PET_MOTION}</style>}
+      <ArtworkContainer className={animated ? (shopDisplay ? "shop-mini-pet-breath" : scene && worldRoam ? sceneNpcIdleClass(idleAnimation ?? pet.animationStyle) : scene ? (sceneIdleAnimation(idleAnimation, pet.animationStyle) === "float" ? "scene-mini-pet-float" : "scene-mini-pet-bounce") : (pet.animationStyle === "float" ? "mini-pet-float" : "mini-pet-breath")) : ""} style={{ position: "absolute", inset: 0, transformOrigin: "center bottom", animationDelay: scenery && animated ? phase : undefined }}>
         {useLayeredParts ? renderParts.map(part => (
           <img
             key={part.id}
@@ -168,7 +178,9 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
             alt=""
             draggable={false}
             data-mini-pet-part={part.partType}
-            className={motionClassForPart(part.partType, hasBlinkPair, animated && (!scene || part.partType === "eyes" || part.partType === "closed_eyes"))}
+            loading={shopDisplay ? "lazy" : undefined}
+            className={shopDisplay ? shopMotionClassForPart(part.partType, hasBlinkPair, animated)
+              : motionClassForPart(part.partType, hasBlinkPair, animated && (!scene || part.partType === "eyes" || part.partType === "closed_eyes"))}
             style={{
               position: "absolute",
               inset: 0,
@@ -176,8 +188,8 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
               height: "100%",
               objectFit: "contain",
               transformOrigin: "center center",
-              filter: scene ? undefined : "drop-shadow(0 4px 7px rgba(0,0,0,.5))",
-              animationDelay: scene && animated ? phase : undefined,
+              filter: scenery ? undefined : "drop-shadow(0 4px 7px rgba(0,0,0,.5))",
+              animationDelay: scenery && animated ? phase : undefined,
               opacity: !animated && part.partType === "closed_eyes" ? 0 : undefined,
             }}
           />
@@ -187,7 +199,8 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
             alt=""
             draggable={false}
             data-mini-pet-preview
-            style={{ width: "100%", height: "100%", objectFit: "contain", filter: scene ? undefined : "drop-shadow(0 4px 7px rgba(0,0,0,.5))" }}
+            loading={shopDisplay ? "lazy" : undefined}
+            style={{ width: "100%", height: "100%", objectFit: "contain", filter: scenery ? undefined : "drop-shadow(0 4px 7px rgba(0,0,0,.5))" }}
           />
         ) : null}
       </ArtworkContainer>

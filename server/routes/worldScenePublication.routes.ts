@@ -1,3 +1,4 @@
+import { loadWorldEnemyScene } from "./worldEnemyPlacements.routes";
 import { resolvePlayerWorldShop, readPlayerWorldShopStock } from "../worldSceneShop";
 import { loadWorldSceneExits } from "../worldSceneExits";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
@@ -235,6 +236,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         exitSigns: await loadWorldSceneExits(db, worldId, placements),
         ...await loadWorldSwimScene(db, worldId, placements),
         miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)),
+        ...await loadWorldEnemyScene(db, worldId),
       });
     } catch (error) {
       console.error("[world-publication] player scene read failed", error);

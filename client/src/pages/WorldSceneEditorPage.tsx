@@ -1,3 +1,5 @@
+import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
+import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
 import WorldRoomExitEditor from "@/components/world-editor/WorldRoomExitEditor";
 import { readWorldArtwork } from "@/lib/worldArtworkUpload";
 import { type WorldRoomExit } from "@shared/worlds/worldRoomExit";
@@ -183,10 +185,14 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const emptyScene: WorldSceneContent = useMemo(() => ({
     assets: [], placements: [], interiorItems: [],
   }), []);
-  const content = scene.data ?? emptyScene;
+  const rawContent = scene.data ?? emptyScene;
   const initial = known ? defaultWorldSceneDraft(worldId) : null;
   const settings = edited ?? draft.data ?? initial;
   const groundLevel = settings?.groundLevel ?? 1;
+  const content = useMemo(() => ({ ...rawContent, placements: [...rawContent.placements,
+    ...(rawContent.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel))] }),
+    [rawContent, worldId, groundLevel]);
+  const enemiesById = useMemo(() => new Map((content.enemies ?? []).map(enemy => [enemy.id, enemy])), [content.enemies]);
   const groundTheme = settings?.groundTheme ?? "grass";
 
   useEffect(() => {
@@ -455,7 +461,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
 
   const updatePosition = async (kind: "outdoor" | "interior", id: string, position: { xPct: number; yPct: number }) => {
     setBusyPlacement(true);
-    const endpoint = kind === "interior" ? "interior-items" : "placements";
+    const endpoint = kind === "interior" ? "interior-items" : content.placements.find(p => p.id === id)?.kind === "enemy" ? "enemy-placements" : "placements";
     try {
       await apiRequest("PATCH", `/api/admin/world-editor/${worldId}/${endpoint}/${id}`, position);
       await cache.invalidateQueries({ queryKey: sceneQueryKey });
@@ -817,6 +823,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             const npc = p.kind === "npc" && p.npcId ? npcById.get(p.npcId) : undefined;
             const miniPet = p.kind === "mini_pet" && p.miniPetId ? miniPetsById.get(p.miniPetId) : undefined;
             if (p.kind === "mini_pet" && !miniPet) return null;
+            const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;
             const artworkUrl = asset?.imageUrl ?? npc?.imageUrl;
             const connected = p.kind === "terrain" && isParkConnectedPath(p.effectType);
             // Connected paths are painted on the camera canvas. Do not create
@@ -843,7 +850,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                 transform: `translate(-50%, -50%)${worldSceneRotationCss(p.rotation)}`,
 
               }}
-              aria-label={asset?.name ?? npc?.name ?? miniPet?.name ?? p.effectType ?? p.kind}
+              aria-label={asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.effectType ?? p.kind}
               onClick={event => {
                 // Pointer selection is handled at pointer-up on opaque art.
                 // Ignore rectangular button clicks in transparent PNG padding.
@@ -851,8 +858,16 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                 event.stopPropagation();
               }}>
               <span className="absolute inset-0 pointer-events-none" style={{ transform: p.flipped ? "scaleX(-1)" : undefined }}>
-                {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={p.id} idleAnimation={p.idleAnimation}
-                  animated={selectedId !== p.id} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />}
+                {(miniPet || p.kind === "enemy") && <WorldSceneRoamingArtwork id={p.id}
+                  xPct={position.xPct} yPct={position.yPct} size={p.size} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
+                  flipped={p.flipped} animated={selectedId !== p.id}>
+                  {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam placementId={p.id} idleAnimation={p.idleAnimation}
+                    animated={selectedId !== p.id} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
+                    : enemy ? <img src={enemy.imageUrl} alt="" draggable={false} loading="lazy"
+                        className={`absolute inset-0 h-full w-full object-contain ${sceneNpcIdleClass("breath", selectedId !== p.id)}`}
+                        style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
+                      : <span className="absolute inset-0 flex items-center justify-center rounded border border-amber-200/60 bg-black/50 text-xs">Missing enemy</span>}
+                </WorldSceneRoamingArtwork>}
                 {artworkUrl && <img src={artworkUrl} alt="" draggable={false}
                   className={`absolute inset-0 h-full w-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, selectedId !== p.id) : ""}`}
                   style={selectedId === p.id && (p.kind === "building" || p.kind === "decor" || p.kind === "npc")
@@ -999,6 +1014,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
         panX={actualPan.x} panY={actualPan.y} scale={camera.scale}
         groundTheme={groundTheme} onExit={() => setPaintMode(false)}
+        zoom={zoom} minZoom={minZoom} onZoom={value => changeZoom(value)}
+        hasTerrain={content.placements.some(p => p.kind === "terrain")}
         onSaved={() => void cache.invalidateQueries({ queryKey: sceneQueryKey })}
         onGroundTheme={async (theme: WorldGroundTheme) => {
           const response = await apiRequest("PUT", `/api/admin/world-editor/${worldId}/draft`,
@@ -1074,16 +1091,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         onEnter={id => { setActiveBuildingId(id); setSelectedInteriorId(null); }}
         onPaint={() => setPaintMode(true)}
         onFish={() => { if (!activeBuilding || roomArtworkReady) { setSelectedId(null); setSelectedInteriorId(null); setFishMode(true); } }}
-        groundTheme={groundTheme}
-        zoom={zoom} minZoom={minZoom}
-        onZoom={value => changeZoom(value)}
-        onResetZoom={() => changeZoom(1)}
-        onSaveGroundTheme={async theme => {
-          const response = await apiRequest("PUT", `/api/admin/world-editor/${worldId}/draft`,
-            { groundLevel, groundTheme: theme });
-          cache.setQueryData(queryKey, await response.json());
-          setEdited(null);
-        }} />}
+        />}
     {beauWheel.notice && <div role="status" className="pointer-events-none absolute inset-x-5 top-20 z-50 rounded-xl border border-[#b99952] bg-[#122a20]/95 p-3 text-center text-sm text-[#f6da97]">
       {beauWheel.notice}
     </div>}

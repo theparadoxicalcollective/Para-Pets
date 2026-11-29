@@ -19,9 +19,9 @@ import type {
   WorldSceneContent, WorldSceneInteriorItem, WorldScenePlacement,
 } from "@shared/worlds/worldSceneContent";
 import type { ParkEffectType } from "@shared/petParkEffects";
-import { WORLD_GROUND_THEMES, type WorldGroundTheme } from "@shared/worlds/worldGroundTheme";
+import type { WorldEnemyCatalogEntry } from "@shared/worlds/worldEnemyPlacements";
 
-type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet" | "settings";
+type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet" | "enemy";
 const EFFECT_CHOICES: Array<{
   type: ParkEffectType; label: string; description: string; size: number; group: "outdoor" | "water";
 }> = [
@@ -57,12 +57,6 @@ type Props = {
   selectedPageAvailable?: boolean;
   onPaint: () => void;
   onFish: () => void;
-  groundTheme: WorldGroundTheme;
-  zoom: number;
-  minZoom: number;
-  onZoom: (value: number) => void;
-  onResetZoom: () => void;
-  onSaveGroundTheme: (theme: WorldGroundTheme) => Promise<void>;
 };
 
 export default function WorldSceneControls(props: Props) {
@@ -70,7 +64,6 @@ export default function WorldSceneControls(props: Props) {
   const [panel, setPanel] = useState<Panel>("library");
   const [busy, setBusy] = useState(false);
   const [pendingDecorRole, setPendingDecorRole] = useState<{ id: string; role: DecorRole } | null>(null);
-  const [themeDraft, setThemeDraft] = useState<WorldGroundTheme>(props.groundTheme);
   const [buildingNameDraft, setBuildingNameDraft] = useState("");
   const [decorNameDraft, setDecorNameDraft] = useState("");
   const [lampLightColor, setColoredLightColor] = useState(DEFAULT_PARK_LIGHT_COLOR);
@@ -108,7 +101,11 @@ export default function WorldSceneControls(props: Props) {
   const [assetKindFilter, setAssetKindFilter] = useState<"decor" | "building" | null>(null);
   const root = `/api/admin/world-editor/${props.worldId}`;
   const npcCatalog = useWorldNpcCatalog(!props.activeBuilding);
-  useEffect(() => { setThemeDraft(props.groundTheme); }, [props.groundTheme, props.worldId]);
+  const enemyCatalog = useQuery<WorldEnemyCatalogEntry[]>({
+    queryKey: ["/api/admin/enemies"],
+    enabled: expanded && panel === "enemy" && !props.activeBuilding,
+  });
+  const [enemySearch, setEnemySearch] = useState("");
 
   useEffect(() => {
     setPanel("library");
@@ -163,6 +160,14 @@ export default function WorldSceneControls(props: Props) {
     }) as WorldScenePlacement | null;
     if (result) { props.onSelect(result.id); setPanel("selected"); setExpanded(false); }
   };
+  const addEnemy = async (enemy: WorldEnemyCatalogEntry) => {
+    const result = await mutate("POST", "/enemy-placements", {
+      enemyId: enemy.id, xPct: props.placementPoint.xPct, yPct: props.placementPoint.yPct,
+      size: 130, flipped: false,
+    }) as {id: string} | null;
+    if (result) { props.onSelect(result.id); setPanel("selected"); setExpanded(false); }
+  };
+  const selectedRoute = props.selected?.kind === "enemy" ? "enemy-placements" : "placements";
   const addInside = async (kind: "decor" | "effect", assetId: string | null, effectType: string | null, size: number) => {
     if (!props.activeBuilding) return;
     const result = await mutate("POST", "/interior-items", {
@@ -174,7 +179,7 @@ export default function WorldSceneControls(props: Props) {
   };
   const patchSelected = async (values: Record<string, unknown>) => {
     if (!props.selected) return null;
-    return mutate("PATCH", `/placements/${props.selected.id}`, values);
+    return mutate("PATCH", `/${selectedRoute}/${props.selected.id}`, values);
   };
   const changeDecorRole = async (role: DecorRole) => {
     const selectedId = props.selected?.id;
@@ -247,7 +252,7 @@ export default function WorldSceneControls(props: Props) {
   };
   const removeSelected = async () => {
     if (!props.selected) return;
-    const changed = await mutate("DELETE", `/placements/${props.selected.id}`);
+    const changed = await mutate("DELETE", `/${selectedRoute}/${props.selected.id}`);
     if (changed) { props.onSelect(null); setPanel("library"); }
   };
   const removeInterior = async () => {
@@ -278,7 +283,6 @@ export default function WorldSceneControls(props: Props) {
   }, [selectedDecorAsset?.id, selectedDecorAsset?.name, expanded]);
   const control = "rounded-md border border-[#a88b49]/70 bg-[#21422c] px-2.5 py-2 text-[11px] font-semibold disabled:opacity-40";
   const danger = "rounded-md border border-red-300/40 bg-[#451f25] px-2.5 py-2 text-[11px] text-[#ffd4c9] disabled:opacity-40";
-  const field = "w-full rounded-md border border-[#a88b49]/60 bg-[#132a20] p-2 text-xs text-[#f5e5bb]";
   // 16 CSS pixels prevents mobile Safari's input-focus zoom; keep the normal
   // text selection/callout rather than treating name editing as a map gesture.
   const nameField = "w-full min-h-11 rounded-md border border-[#a88b49]/60 bg-[#132a20] p-2 text-base text-[#f5e5bb] select-text touch-auto";
@@ -290,29 +294,8 @@ export default function WorldSceneControls(props: Props) {
     setPanel(mode);
     setExpanded(true);
   };
-  const clearTerrain = async () => {
-    if (busy || !props.scene.placements.some(item => item.kind === "terrain")) return;
-    const result = await mutate("DELETE", "/terrain");
-    if (result) {
-      toast({ title: "World terrain cleared",
-  description: "Saved terrain changes update the player scene." });
-      setExpanded(false);
-    }
-  };
-  const saveTheme = async () => {
-    if (busy || themeDraft === props.groundTheme) return;
-    setBusy(true);
-    try {
-      await props.onSaveGroundTheme(themeDraft);
-      toast({ title: "World ground updated",
-  description: "Saved ground changes update the player scene." });
-    } catch (error) {
-      toast({ title: "World ground could not be saved", description: String(error), variant: "destructive" });
-    } finally {
-      setBusy(false);
-    }
-  };
   const selectedNpc = props.selected?.npcId ? npcCatalog.data?.find(n => n.id === props.selected?.npcId) : null;
+  const selectedEnemy = props.scene.enemies?.find(enemy => enemy.id === props.selected?.enemyId);
   const selectedMiniPet = props.scene.miniPets?.find(p => p.shopItemId === props.selected?.miniPetId);
   const characterSelected = !props.activeBuilding && (props.selected?.kind === "npc" || props.selected?.kind === "mini_pet");
   const changeIdleAnimation = async (idleAnimation: MiniPetAnimation) => {
@@ -327,10 +310,9 @@ export default function WorldSceneControls(props: Props) {
     ? props.scene.assets.find(asset => asset.id === props.selectedInterior?.assetId)?.name ??
       props.selectedInterior?.effectType?.replaceAll("_", " ") ?? "Interior object"
     : props.scene.assets.find(asset => asset.id === props.selected?.assetId)?.name ??
-      selectedNpc?.name ?? selectedMiniPet?.name ?? props.selected?.effectType?.replaceAll("_", " ") ?? "World object";
+      selectedNpc?.name ?? selectedMiniPet?.name ?? selectedEnemy?.name ?? (props.selected?.kind === "enemy" ? "Missing enemy" : null) ?? props.selected?.effectType?.replaceAll("_", " ") ?? "World object";
   const quickButton = "min-h-12 rounded-xl border border-[#b99a4c]/65 bg-[#10291d]/95 px-2 py-2 text-xs font-semibold text-[#f5d77b] shadow-lg disabled:opacity-40";
   const quickAccent = "min-h-12 rounded-xl border border-[#b99a4c]/65 bg-[#20442e]/95 px-2 py-2 text-xs font-semibold text-[#f5d77b] shadow-lg disabled:opacity-40";
-  const quickDanger = "min-h-12 rounded-xl border border-[#be8d62]/65 bg-[#463028]/95 px-2 py-2 text-xs font-semibold text-[#f9d6a6] shadow-lg disabled:opacity-40";
 
   return <>
     {!expanded && !props.roomToolsHidden && !selectedItem && !props.shopItemEditing && <div
@@ -377,8 +359,8 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={quickButton} onClick={props.onFish}>+ Fish</button>
         <button type="button" className={quickAccent} aria-label="Paint terrain"
           onClick={props.onPaint}>Paint terrain</button>
-        <button type="button" className={quickAccent} data-testid="button-world-settings"
-          aria-label="World Settings" onClick={() => openCreator("settings")}>World Settings</button>
+        <button type="button" className={quickButton} data-testid="button-world-add-enemy"
+          aria-label="Add Enemy" onClick={() => { setEnemySearch(""); openCreator("enemy"); }}>+ Enemy</button>
       </>}
     </div>}
     {!expanded && selectedItem && !props.roomToolsHidden && !props.shopItemEditing && <section
@@ -442,70 +424,9 @@ export default function WorldSceneControls(props: Props) {
         Double-tap selected artwork to open its attached page
       </p>}
     </section>}
-    {expanded && panel === "settings" && !props.activeBuilding && <section
-      role="dialog" aria-label="World Settings"
-      data-testid="world-options-panel"
-      className="pointer-events-auto absolute bottom-[max(65px,env(safe-area-inset-bottom))] right-3 z-[90] w-[min(310px,calc(100vw-24px))] max-h-[min(67dvh,440px)] overflow-y-auto rounded-xl border border-[#c4a363]/70 bg-[#10291d]/95 p-3 font-fantasy text-[#f1ddb0] shadow-2xl"
-      onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
-      <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#b99a4c]/40 pb-2">
-        <strong className="text-sm text-[#f5d77b]">World Settings</strong>
-        <button type="button" aria-label="Close World Settings" className={control}
-          onClick={() => setExpanded(false)}>Done</button>
-      </div>
-      <div className="space-y-3">
-        <div className="space-y-2 rounded-lg border border-[#b99a4c]/55 bg-[#153523]/90 p-3">
-          <label htmlFor="world-editor-zoom" className="flex justify-between text-xs">
-            <span>World zoom</span>
-            <output className="tabular-nums text-[#f5d77b]">{Math.round(props.zoom * 100)}%</output>
-          </label>
-          <input id="world-editor-zoom" type="range" aria-label="World zoom"
-            data-testid="input-world-editor-zoom"
-            min={props.minZoom} max={1.6} step={0.01}
-            value={Math.max(props.minZoom, props.zoom)}
-            onChange={event => props.onZoom(Number(event.currentTarget.value))}
-            className="w-full min-h-9 accent-[#e6c575]"/>
-          <div className="grid grid-cols-4 gap-1.5">
-            <button type="button" data-testid="button-world-fit"
-              aria-label="Fit world to screen" className={control}
-              disabled={props.zoom <= props.minZoom + .001}
-              onClick={() => props.onZoom(props.minZoom)}>Fit</button>
-            <button type="button" aria-label="Zoom out" className={control}
-              disabled={props.zoom <= props.minZoom + .001}
-              onClick={() => props.onZoom(props.zoom * .90)}>−</button>
-            <button type="button" aria-label="Zoom in" className={control}
-              disabled={props.zoom >= 1.6}
-              onClick={() => props.onZoom(props.zoom * 1.10)}>+</button>
-            <button type="button" aria-label="Reset world zoom" className={control}
-              onClick={props.onResetZoom}>100%</button>
-          </div>
-          <p className="text-[11px] text-[#d3bc8e]">Pinch to zoom or drag to pan. Fit shows the widest view without exposing the ground edges.</p>
-        </div>
-        <div className="space-y-2 rounded-lg border border-[#b99a4c]/55 bg-[#153523]/90 p-3">
-          <label htmlFor="world-ground-theme" className="block text-xs text-[#f4d69b]">Ground theme</label>
-          <select id="world-ground-theme" aria-label="Ground theme"
-            data-testid="select-world-draft-ground-theme" className={field}
-            value={themeDraft} disabled={busy} onChange={event => setThemeDraft(event.target.value as WorldGroundTheme)}>
-            {WORLD_GROUND_THEMES.map(theme => <option value={theme.type} key={theme.type}>{theme.label}</option>)}
-          </select>
-          <button type="button" className={quickAccent} data-testid="button-save-world-draft"
-            disabled={busy || themeDraft === props.groundTheme}
-            onClick={() => void saveTheme()}>{busy ? "Saving…" : "Save Ground Theme"}</button>
-        </div>
-        <p className="text-[11px] text-[#e8caa0]">
-          Saved changes update the new world automatically. Manage player access in Admin Realm → Worlds.
-        </p>
-        <details className={disclosure} data-testid="world-settings-clear-terrain">
-          <summary>Clear painted terrain (advanced)</summary>
-          <p className="pt-1 text-[11px] text-[#e8caa0]">Removes painted paths and garden plots from this world only. If live, players will see this change. Buildings and decorations remain.</p>
-          <button type="button" className={quickDanger} aria-label="Clear all world terrain"
-            disabled={busy || !props.scene.placements.some(item => item.kind === "terrain")}
-            onClick={() => void clearTerrain()}>{busy ? "Clearing…" : "Clear terrain"}</button>
-        </details>
-      </div>
-    </section>}
-    {expanded && panel !== "settings" && <div className="absolute inset-0 z-[90] flex items-end justify-center"
+    {expanded && <div className="absolute inset-0 z-[90] flex items-end justify-center"
       role="dialog" aria-modal="true"
-      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : "Edit world object"}>
+      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : "Edit world object"}>
       <button type="button" aria-label="Close add object" className="absolute inset-0 bg-black/65"
         onClick={() => setExpanded(false)} />
       <section data-testid="world-scene-creator-panel"
@@ -517,6 +438,7 @@ export default function WorldSceneControls(props: Props) {
               : panel === "effects" ? (props.activeBuilding ? "Interior Effects" : "World Effects")
               : panel === "npc" ? "Add NPC"
               : panel === "miniPet" ? "Add Mini Pet"
+              : panel === "enemy" ? "Add Enemy"
               : panel === "selected" ? "Edit " + selectedName
               : panel === "interior" ? "Building Interior" : "World Tools"}
           </h2>
@@ -539,6 +461,24 @@ export default function WorldSceneControls(props: Props) {
           }}/>}
         
         {panel === "miniPet" && !props.activeBuilding && <SceneMiniPetPicker busy={busy} onPlace={pet => void addMiniPet(pet)} />}
+        {panel === "enemy" && !props.activeBuilding && <section data-testid="world-editor-enemy-picker" className="space-y-3">
+          <p className="text-xs text-amber-100/75">Choose an enemy from the Enemy Database. Each placement roams near its saved position.</p>
+          <input aria-label="Search enemies" placeholder="Search enemies" type="search" className={nameField}
+            value={enemySearch} onChange={event => setEnemySearch(event.target.value)} />
+          {enemyCatalog.isLoading ? <p className="text-xs">Loading enemies…</p>
+            : enemyCatalog.isError ? <p className="text-xs text-red-200">Could not load enemies.</p>
+            : <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {(enemyCatalog.data ?? []).filter(enemy => enemy.imageUrl && enemy.name.toLowerCase().includes(enemySearch.trim().toLowerCase())).map(enemy =>
+                <button type="button" key={enemy.id} disabled={busy} data-testid={"button-place-world-enemy-" + enemy.id}
+                  aria-label={"Place Enemy " + enemy.name} onClick={() => void addEnemy(enemy)}
+                  className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-xl border border-[#b99a4c]/60 bg-[#173726] p-3 text-xs disabled:opacity-40">
+                  <img src={enemy.imageUrl} alt="" loading="lazy" className="h-24 w-full object-contain" draggable={false}/>
+                  <span className="break-words text-[#f5d77b]">{enemy.name}</span>
+                </button>)}
+                {!(enemyCatalog.data ?? []).some(enemy => enemy.imageUrl && enemy.name.toLowerCase().includes(enemySearch.trim().toLowerCase())) &&
+                  <p className="col-span-2 text-xs">No matching enemies with artwork.</p>}
+              </div>}
+        </section>}
         {panel === "npc" && !props.activeBuilding && <section
           data-testid="world-editor-npc-picker" className="space-y-3">
           <p className="text-xs text-amber-100/75">
@@ -612,6 +552,9 @@ export default function WorldSceneControls(props: Props) {
 
         {panel === "selected" && <div className="space-y-3" data-testid="world-scene-details-panel">
           {idleSelector}
+          {props.selected?.kind === "enemy" && <p className="rounded-lg border border-[#b99a4c]/50 p-3 text-xs">
+            Enemy: {selectedEnemy?.name ?? "Missing catalog enemy"} · Drag, resize or flip this placement; its artwork stays linked to the Enemy Database.
+          </p>}
           {props.selected?.kind === "npc" && <p className="rounded-lg border border-[#b99a4c]/50 p-3 text-xs">
             NPC: {selectedNpc?.name ?? "Loading NPC"} · Artwork and dialogue are shared with
             Admin → NPCs. This placement has its own position, size and flip.

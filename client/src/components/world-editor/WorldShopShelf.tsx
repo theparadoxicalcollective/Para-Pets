@@ -1,4 +1,4 @@
-import { SCENE_SHOP_FILTERS, sceneShopItemLabel, type SceneShopCatalogPage, type SceneShopFilter } from "@shared/sceneShopCatalog";
+import { SCENE_SHOP_FILTERS, sceneShopItemLabel, sceneShopItemArt as itemArt, type SceneShopCatalogPage, type SceneShopFilter, type SceneShopStockArtwork } from "@shared/sceneShopCatalog";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FlipHorizontal, RotateCcw, RotateCw, Search } from "lucide-react";
@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { PARA_PETS_COIN_IMAGE } from "@/lib/coinAssets";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
+import ShopMerchandiseArtwork from "@/components/ShopMerchandiseArtwork";
 import {
   defaultParkShopPlacement, withParkShopDefaults, parkShopPriceTagPoint,
   parkShopPriceTagFromPointer, parkShopPriceTagSize, rotateParkShopPriceTag, resizeParkShopPriceTag,
@@ -18,19 +19,11 @@ import {
 import type { WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import PRICE_TAG_ART from "@assets/price_tag.png?url";
 
-type Merchandise = {
-  id: string; name: string; type: string; price: number;
-  imageUrl: string | null; eggImageUrl: string | null; hatchedImageUrl: string | null;
-};
+type Merchandise = SceneShopStockArtwork & { price: number };
 type ItemDrag = {
   pointerId: number; itemId: string; x: number; y: number;
   start: ParkShopPlacement; moved: boolean;
 };
-function itemArt(item: Merchandise) {
-  return item.type === "pet"
-    ? item.eggImageUrl || item.imageUrl || item.hatchedImageUrl
-    : item.imageUrl || item.eggImageUrl || item.hatchedImageUrl;
-}
 function tagAnchor(placement: ParkShopPlacement) {
   const point = parkShopPriceTagPoint(placement);
   return { left: (point.xPct * 100) + "%", top: (point.yPct * 100) + "%",
@@ -301,7 +294,6 @@ export default function WorldShopShelf({
         const item = byId.get(p.itemId);
         if (!item) return null;
         const imageSize = roomHeight * p.size / 100;
-        const artwork = itemArt(item);
         return <button key={p.itemId} type="button"
           data-testid={"world-shop-merchandise-" + p.itemId}
           aria-label={"Place " + item.name} aria-pressed={selectedId === p.itemId}
@@ -318,11 +310,9 @@ export default function WorldShopShelf({
             outline: selectedId === p.itemId ? "2px solid #f1d081" : undefined,
             filter: "drop-shadow(0 3px 4px rgba(0,0,0,.42))",
           }}>
-          {artwork ? <img src={artwork} alt="" draggable={false} loading="lazy"
-            className="pointer-events-none h-full w-full select-none object-contain"
-            style={{ transform: "rotate(" + (p.rotation ?? 0) + "deg) scaleX(" +
-              (p.flippedX ? -1 : 1) + ")", transformOrigin: "center center" }} />
-            : <span aria-hidden="true" className="text-xl text-[#f3d58d]">✦</span>}
+          <ShopMerchandiseArtwork item={item} testId="world-shop-artwork"
+            transform={`rotate(${p.rotation ?? 0}deg) scaleX(${p.flippedX ? -1 : 1})`}
+            paused={draggingItem && selectedId === item.id} />
           <span data-testid="world-shop-price-on-art"
             className="pointer-events-none absolute z-[1]" style={tagAnchor(p)}>
             <ShopPriceTag itemBoxSize={imageSize} placement={p} />

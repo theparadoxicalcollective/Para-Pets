@@ -1,3 +1,5 @@
+import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
+import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
 import { worldRoomExitArtworkBox, worldRoomExitReachable, type WorldRoomExit } from "@shared/worlds/worldRoomExit";
 import WorldSwimFish from "@/components/WorldSwimFish";
 import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
@@ -269,7 +271,11 @@ export default function WorldScenePlayerPage({
   const equippedLayers = useMemo(() => avatar ? wardrobeLayers(avatar) : [], [avatar]);
   const lighting = useHomeOutdoorLighting("auto");
   const sceneContent = scene.data;
-  const placements = useMemo(() => sceneContent?.placements ?? [], [sceneContent?.placements]);
+  const placements = useMemo(() => [
+    ...(sceneContent?.placements ?? []),
+    ...(sceneContent?.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
+  ], [sceneContent?.placements, sceneContent?.enemyPlacements, worldId, groundLevel]);
+  const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
   const renderPlacements = useMemo(() => placements.filter(p =>
     p.kind !== "terrain" || !isParkConnectedPath(p.effectType)), [placements]);
   const assetsById = useMemo(() => new Map((sceneContent?.assets ?? []).map(a => [a.id, a])),
@@ -797,6 +803,8 @@ export default function WorldScenePlayerPage({
       const asset = p.assetId ? assetsById.get(p.assetId) : null;
       const npc = p.npcId ? npcsById.get(p.npcId) : null;
       const miniPet = p.kind === "mini_pet" && p.miniPetId ? miniPetsById.get(p.miniPetId) : undefined;
+      const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;
+      if (p.kind === "enemy" && !enemy) return null;
       const art = asset?.imageUrl ?? npc?.imageUrl ?? null;
       const action = sceneActions.get(p.id);
       const isGardenPlot = p.kind === "terrain" && p.effectType === "garden_plot";
@@ -813,6 +821,7 @@ export default function WorldScenePlayerPage({
         data-testid={localLegacyId ? `location-${localLegacyId}` : undefined}
         data-new-world-npc={localLegacyId && p.kind === "npc" ? "true" : undefined}
         data-world-scene-action={action}
+        data-world-enemy={enemy ? p.id : undefined}
         className="absolute pointer-events-none"
         style={{
           left: p.xPct * camera.sceneWidth, top: p.yPct * camera.sceneHeight, width: size, height,
@@ -831,14 +840,20 @@ export default function WorldScenePlayerPage({
             event.stopPropagation();
             if (event.detail === 0) activateLatest.current(p);
           }}
-          aria-label={isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : asset?.name ?? npc?.name ?? miniPet?.name ?? p.kind}
+          aria-label={isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.kind}
           className="absolute inset-0 h-full w-full border-0 bg-transparent p-0"
           style={{ pointerEvents: isInteractive ? "auto" : "none", touchAction: "none",
             clipPath: isGardenPlot ? "polygon(50% 0%,100% 50%,50% 100%,0% 50%)" : undefined }}>
         <span className="pointer-events-none absolute inset-0" style={{
           transform: p.flipped ? "scaleX(-1)" : undefined,
         }}>
-          {nearby && miniPet && <MiniPetArtwork pet={miniPet} scene placementId={p.id} idleAnimation={p.idleAnimation} animated={visible} />}
+          {nearby && (miniPet || enemy) && <WorldSceneRoamingArtwork id={p.id}
+            xPct={p.xPct} yPct={p.yPct} size={p.size} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
+            flipped={p.flipped} animated={visible}>
+            {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam placementId={p.id} idleAnimation={p.idleAnimation} animated={visible} />
+              : enemy && <WorldSceneArtwork imageUrl={enemy.imageUrl} cssSize={size} alt="" loading="lazy"
+                className={`absolute inset-0 h-full w-full object-contain ${sceneNpcIdleClass("breath", visible)}`} draggable={false} />}
+          </WorldSceneRoamingArtwork>}
           {nearby && art && <WorldSceneArtwork imageUrl={art} cssSize={size} alt=""
             loading="eager" fetchPriority={visible ? "auto" : "low"}
             data-world-collision-art={needsMask ? p.id : undefined}
@@ -867,9 +882,9 @@ export default function WorldScenePlayerPage({
         aria-label="Beau has a free spin available"><span aria-hidden="true">!</span></span>}
       </div>;
     });
-  }, [renderPlacements, assetsById, npcsById, miniPetsById, sceneActions, legacyMounts, savedPlots,
+  }, [renderPlacements, assetsById, npcsById, miniPetsById, enemiesById, sceneActions, legacyMounts, savedPlots,
     cullX, cullY, viewport.width, viewport.height, camera.sceneWidth, camera.sceneHeight,
-    camera.worldHeight, camera.scale, !!avatar, lighting.daylightStrength, lighting.nightStrength,
+    camera.worldHeight, camera.worldWidth, camera.scale, !!avatar, lighting.daylightStrength, lighting.nightStrength,
     lighting.fireflyStrength, lighting.lampStrength, beauWheel.freeSpinAvailable]);
 
   useEffect(() => {

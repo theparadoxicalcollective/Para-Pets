@@ -4,6 +4,7 @@ import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { validSceneId, validShopIds } from "@shared/worlds/worldSceneContent";
 import { merchandiseFilter, sceneShopImage } from "./sceneShopCatalog";
+import { withSceneShopMiniPets } from "./sceneMiniPets";
 import type { db as database } from "./db";
 
 type Store = typeof database;
@@ -51,7 +52,7 @@ export async function readPlayerWorldShopStock(db: Store, ids: string[]) {
   }).from(shopItems).leftJoin(playerClothingDrafts, eq(playerClothingDrafts.shopItemId, shopItems.id))
     .where(stockFilter(ids));
   const byId = new Map(rows.map(row => [row.id, row]));
-  return ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : []);
+  return withSceneShopMiniPets(db, ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : []));
 }
 
 export async function playerWorldShopSells(db: Store, ids: string[], itemId: string) {
