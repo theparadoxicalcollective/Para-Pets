@@ -108,8 +108,8 @@ try {
     await board.waitFor({state:"visible",timeout:30000});
     const rippleRim=()=>ripple.locator(".park-water-effect--water_ripple").evaluate(el=>getComputedStyle(el,":before").borderTopColor);
     assert.equal(await rippleRim(),"rgba(190, 197, 239, 0.8)");
-    assert.equal(await object("ordinary").isDisabled(),true);
-    assert.equal(await object("shimmer").isDisabled(),true);
+    assert.equal(await object("ordinary").evaluate(el=>el.tagName),"DIV");
+    assert.equal(await object("shimmer").evaluate(el=>el.tagName),"DIV");
     assert.equal(await board.isEnabled(),true,boardName+" must be tappable");
     await board.tap();
     await panel.getByText("HAUNTED HOOKS",{exact:true}).waitFor();
@@ -169,7 +169,7 @@ try {
     await page.goto("http://127.0.0.1:4203/world/swamp",{waitUntil:"commit"});
     await object("board").waitFor();
     for(const id of ["board","ripple","ripple2","mixing"])assert.equal(await object(id).isEnabled(),true);
-    for(const id of ["shimmer","ordinary"])assert.equal(await object(id).isDisabled(),true);
+    for(const id of ["shimmer","ordinary"])assert.equal(await object(id).evaluate(el=>el.tagName),"DIV");
     assert.equal(await rippleRim(),"rgba(232, 252, 255, 0.7)");
     const bayouReads = reads.length;
     await object("board").tap();

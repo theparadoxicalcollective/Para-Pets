@@ -108,3 +108,20 @@ export function parkTerrainRasterTileWindow(originX: number, originY: number, wi
   }
   return tiles;
 }
+
+/** Adjacent raster candidates ordered toward travel, then by nearness.
+ * They are optional cache entries; the exact synchronous fallback remains
+ * in charge whenever the camera outruns the warm work. */
+export function parkTerrainWarmTileWindow(originX:number,originY:number,width:number,height:number,dx:number,dy:number) {
+  const size=PARK_TERRAIN_TILE_PIXELS;
+  const visible=new Set(parkTerrainRasterTileWindow(originX,originY,width,height).map(p=>p.x+":"+p.y));
+  const cx=originX+width/2,cy=originY+height/2;
+  const length=Math.hypot(dx,dy);
+  const score=(p:{x:number;y:number})=>{
+    const x=p.x+size/2-cx,y=p.y+size/2-cy;
+    const ahead=length>0?(x*dx+y*dy)/length:0;
+    return Math.hypot(x,y)-2*ahead;
+  };
+  return parkTerrainRasterTileWindow(originX-size,originY-size,width+2*size,height+2*size)
+    .filter(p=>!visible.has(p.x+":"+p.y)).sort((a,b)=>score(a)-score(b));
+}

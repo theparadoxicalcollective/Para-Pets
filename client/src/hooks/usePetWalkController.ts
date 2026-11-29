@@ -35,6 +35,8 @@ interface Options {
    * sink. Legacy walk scenes retain their React position/offset updates. */
   renderMotion?: boolean;
   onJoystickOffsetChange?: (offset: PetWalkPos) => void;
+  /** Imperative world rig owns its local idle/walk state. */
+  onMovingChange?: (moving: boolean) => void;
 }
 
 export interface PetWalkController {
@@ -66,7 +68,7 @@ function clamp(pos: PetWalkPos, b: WalkableBounds): PetWalkPos {
   };
 }
 
-export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = true, resolveStep, onPositionChange, keyboardEnabled = true, renderMotion = true, onJoystickOffsetChange }: Options): PetWalkController {
+export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = true, resolveStep, onPositionChange, keyboardEnabled = true, renderMotion = true, onJoystickOffsetChange, onMovingChange }: Options): PetWalkController {
   const [petPos, setPetPos]             = useState<PetWalkPos>(() => clamp(spawn, bounds));
   const [facingLeft, setFacingLeft]     = useState(false);
   const [aimDirection, setAimDirection] = useState({ dx: 1, dy: 0 });
@@ -91,36 +93,38 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
   enabledRef.current = enabled;
   const stepRef = useRef({ resolveStep, onPositionChange });
   stepRef.current = { resolveStep, onPositionChange };
-  const motionRef = useRef({ renderMotion, onJoystickOffsetChange });
-  motionRef.current = { renderMotion, onJoystickOffsetChange };
+  const motionRef = useRef({ renderMotion, onJoystickOffsetChange, onMovingChange });
+  motionRef.current = { renderMotion, onJoystickOffsetChange, onMovingChange };
   const emitOffset = useCallback((offset: PetWalkPos) => {
     if (motionRef.current.renderMotion) setJoystickOffset(offset);
     motionRef.current.onJoystickOffsetChange?.(offset);
   }, []);
 
+  const emitMoving = useCallback((moving: boolean) => {
+    if(movingRef.current === moving) return;
+    movingRef.current = moving;
+    if(motionRef.current.renderMotion || !motionRef.current.onMovingChange) setIsMoving(moving);
+    motionRef.current.onMovingChange?.(moving);
+  }, []);
   const stopMovement = useCallback(() => {
     const wasActive = activePointerIdRef.current !== null;
     activePointerIdRef.current = null;
     dirRef.current = { dx: 0, dy: 0 };
     if (wasActive) {
-      setIsJoystickActive(false);
+      if (motionRef.current.renderMotion) setIsJoystickActive(false);
       emitOffset({ x: 0, y: 0 });
     }
-    if (!motionRef.current.renderMotion && movingRef.current) {
-      movingRef.current = false;
-      setIsMoving(false);
-    }
-  }, [emitOffset]);
+    if (!motionRef.current.renderMotion) emitMoving(false);
+  }, [emitOffset, emitMoving]);
 
   useEffect(() => {
     enabledRef.current = enabled;
     if (!enabled) {
       keysRef.current.clear();
       stopMovement();
-      setIsMoving(false);
-      movingRef.current = false;
+      emitMoving(false);
     }
-  }, [enabled, stopMovement]);
+  }, [enabled, stopMovement, emitMoving]);
 
   // ── Keyboard input ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -212,10 +216,10 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
         // Legacy scenes keep their established movement animation semantics.
         const walking = !stepRef.current.resolveStep || changed ||
           (!motionRef.current.renderMotion && movingRef.current && t - lastProgressAt < 90);
-        if (movingRef.current !== walking) { movingRef.current = walking; setIsMoving(walking); }
+        emitMoving(walking);
       } else {
         lastProgressAt = -Infinity;
-        if (movingRef.current) { movingRef.current = false; setIsMoving(false); }
+        emitMoving(false);
       }
 
       frame = requestAnimationFrame(tick);
@@ -224,7 +228,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bounds.xMin, bounds.xMax, bounds.yMin, bounds.yMax, speed, updateAim, enabled]);
+  }, [bounds.xMin, bounds.xMax, bounds.yMin, bounds.yMax, speed, updateAim, enabled, emitMoving]);
 
   // ── Joystick handlers ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -243,7 +247,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { stopMovement(); return false; }
     }
     activePointerIdRef.current = e.pointerId;
-    setIsJoystickActive(true);
+    if (motionRef.current.renderMotion) setIsJoystickActive(true);
     joyOriginRef.current = origin;
     dirRef.current = { dx: 0, dy: 0 };
     return true;

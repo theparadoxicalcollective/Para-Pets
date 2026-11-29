@@ -189,7 +189,7 @@ try{
     await janson.locator(".scene-npc-float").waitFor({state:"visible"});
     const mini=page.getByTestId("player-new-world-object-mini-wisp");
     await mini.locator(".world-scene-roaming").waitFor({state:"visible"});
-    assert.ok(await mini.isDisabled(),"scenery Mini Pets are not player actions");
+    assert.equal(await mini.evaluate(el=>el.tagName),"DIV","scenery Mini Pets are passive artwork, not buttons");
     assert.equal(await mini.locator(".scene-npc-breath").evaluate(el=>getComputedStyle(el).animationName),"sceneNpcBreath");
     const enemy=page.getByTestId("player-new-world-object-96000000-0000-4000-8000-000000000002");
     await enemy.locator(".world-scene-roaming").waitFor({state:"visible"});

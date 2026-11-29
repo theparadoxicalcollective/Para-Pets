@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { parkSquareArtworkSampler } from "@/lib/petParkImageHit";
 import { WORLD_WALK_MASK_SIZE, worldWalkArtworkMask, type WorldWalkArtworkMask } from "@/lib/worldSceneWalk";
 
 /** Decoding a raster and reading its alpha channel can block mobile input.
  * Process at most one newly loaded image in an idle task, keyed by original
  * artwork URL. Keep the small prepared masks even when offscreen. */
-export function useWorldArtworkMasks() {
+export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
+  const activeInput=useRef(inputActive);activeInput.current=inputActive;
   const masks = useRef(new Map<string, WorldWalkArtworkMask>());
-  const pending = useRef(new Map<string, HTMLImageElement>());
+  const pending = useRef(new Map<string, {image:HTMLImageElement; collision:boolean; priority:number}>());
   const unreadable = useRef(new Map<string, string>());
   const scheduled = useRef<{ id: number; idle: boolean } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -18,7 +19,7 @@ export function useWorldArtworkMasks() {
     if (revisionTimer.current !== null) return;
     revisionTimer.current = window.setTimeout(() => {
       revisionTimer.current = null;
-      setRevision(value => value + 1);
+      startTransition(() => setRevision(value => value + 1));
     }, 200);
   }, []);
   const prepare = useCallback((url: string, image: HTMLImageElement) => {
@@ -45,29 +46,42 @@ export function useWorldArtworkMasks() {
   }, [prepare]);
   const schedule = useCallback(function enqueueWork() {
     if (scheduled.current || !pending.current.size) return;
-    const run = () => {
+    const run = (deadline?: IdleDeadline) => {
       scheduled.current = null;
-      const next = pending.current.entries().next().value;
-      if (next) {
-        const [url, image] = next;
+      // Traversal masks lead the queue. Tap-only NPCs and actions can wait
+      // for genuine idle time (or be prepared synchronously for a real tap).
+      const next = [...pending.current.entries()].sort(([,a],[,b]) =>
+        Number(b.collision)-Number(a.collision)||a.priority-b.priority)[0];
+      if (next && (!deadline || deadline.didTimeout || deadline.timeRemaining() >= 3) &&
+          (next[1].collision || !activeInput.current())) {
+        const [url, entry] = next;
         pending.current.delete(url);
-        prepare(url, image);
+        prepare(url, entry.image);
       }
       enqueueWork();
     };
-    if (typeof window.requestIdleCallback === "function") {
-      scheduled.current = { idle: true, id: window.requestIdleCallback(run, { timeout: 250 }) };
+    const critical=[...pending.current.values()].some(p=>p.collision);
+    if(!critical && activeInput.current()) {
+      scheduled.current = {idle:false,id:window.setTimeout(()=>{scheduled.current=null;enqueueWork();},100)};
+    } else if (typeof window.requestIdleCallback === "function") {
+      // Don't force a non-collision readback into a walking/joystick frame.
+      // Necessary barrier masks still get bounded delivery.
+      scheduled.current = { idle: true, id: window.requestIdleCallback(run, critical ? { timeout: 400 } : undefined) };
     } else {
-      // Safari may not expose requestIdleCallback. Do not run several canvas
-      // readbacks within a single 16ms display frame on that fallback.
-      scheduled.current = { idle: false, id: window.setTimeout(run, 24) };
+      // WebKit fallback: one readback per interval, never a burst of
+      // synchronous canvases competing with input and camera RAF.
+      scheduled.current = { idle: false, id: window.setTimeout(() => run(), activeInput.current()?64:32) };
     }
   }, [prepare]);
-  const queue = useCallback((url: string, image: HTMLImageElement) => {
+  const queue = useCallback((url: string, image: HTMLImageElement, collision=false, priority=0) => {
     if (masks.current.has(url) || unreadable.current.get(url) === (image.currentSrc || image.src)) return;
-    // The visible image can be replaced during zoom/culling before its idle
-    // task runs. Always use the most recent loaded element for this URL.
-    pending.current.set(url, image);
+    const previous=pending.current.get(url);
+    pending.current.set(url, {image,collision:collision||!!previous?.collision,priority:Math.min(priority,previous?.priority??Infinity)});
+    // If critical work arrives behind an idle-only task, give it the bounded
+    // collision delivery deadline rather than waiting indefinitely.
+    if(collision && scheduled.current?.idle && !previous?.collision) {
+      window.cancelIdleCallback(scheduled.current.id);scheduled.current=null;
+    }
     schedule();
   }, [schedule]);
   const prune = useCallback((active: ReadonlySet<string>) => {

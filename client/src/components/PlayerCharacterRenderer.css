@@ -173,7 +173,8 @@
 }
 /* Outdoor locomotion keeps the front-facing silhouette intact. The side
    wrappers share the exact hip pivot across cropped and full-canvas art.
-   No horizontal spread, independent foot translation, or free-running clock. */
+   A tiny inward shear follows each lifted foot; no outward spread, detached
+   foot translation, or free-running clock. */
 .world-scene-player-avatar .player-character-renderer {
   transform-origin: 50% 94%;
   transform: scaleY(.84);
@@ -191,10 +192,10 @@
   animation: none;
 }
 .world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side="left"] {
-  transform: scaleY(var(--world-left-scale, 1));
+  transform: scaleY(var(--world-left-scale, 1)) skewX(var(--world-left-inward, 0deg));
 }
 .world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side="right"] {
-  transform: scaleY(var(--world-right-scale, 1));
+  transform: scaleY(var(--world-right-scale, 1)) skewX(var(--world-right-inward, 0deg));
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is(
   [data-character-part="left_arm"], [data-clothing-part="left_arm"]) {
