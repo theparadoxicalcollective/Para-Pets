@@ -89,7 +89,9 @@ try {
       },true);
     });
     try {
-    await page.route("**/fish-catalog?*",route=>route.fulfill({json:{fish:[fish],more:false}}));
+    await page.route("**/fish-catalog?*",route=>route.fulfill({json:{fish:route.request().url().includes("/decor-swim/")
+      ? [fish,{...fish,id:"60000000-0000-4000-8000-000000000006",name:"Silver Fish"},{...fish,id:"60000000-0000-4000-8000-000000000007",name:"Rare Violet Fish",starRarity:4}]
+      : [fish],more:false}}));
     await page.route("**/swim-areas",route=>{
       const {areas}=route.request().postDataJSON();writes.push(areas);
       return route.fulfill({json:{swimAreas:areas,swimFish:[fish]}});
@@ -262,6 +264,47 @@ try {
     const decorPreview=page.getByTestId("decor-preview");
     const decorTrack=decorPreview.locator("[data-world-fish]");
     await decorTrack.waitFor();
+    const editorTracks=decorSurface.locator("[data-world-fish]");
+    assert.equal(await editorTracks.count(),1,"live editor preview uses the same decor fish renderer");
+    await page.getByRole("button",{name:"Show placement markers"}).tap();
+    assert.equal(await editorTracks.count(),0);
+    await page.getByRole("button",{name:"Preview Swimming"}).tap();
+    await editorTracks.waitFor();
+    const solo=(await decorTrack.boundingBox()).width;
+    const addDecorFish=async(name,count)=>{
+      await page.getByRole("button",{name:"Select "+name,exact:true}).tap();
+      await page.getByRole("button",{name:"Select "+name,pressed:true,exact:true}).waitFor();
+      await decorSurface.tap();
+      await page.getByText(`${count} fish in area`,{exact:true}).waitFor();
+      assert.equal(await decorTrack.count(),count);
+    };
+    await addDecorFish("Silver Fish",2);
+    const two=(await decorTrack.first().boundingBox()).width;
+    assert.ok(two<solo*.92,"two species are scaled down from a solitary fish");
+    await addDecorFish("Rare Violet Fish",3);
+    const three=(await decorTrack.first().boundingBox()).width;
+    assert.ok(three<two*.85,"three species stay smaller");
+    assert.ok((await decorTrack.last().boundingBox()).width>three*1.2,"rarity differences remain visible");
+    await page.getByRole("button",{name:"Undo Fish"}).tap();
+    await page.getByRole("button",{name:"Undo Fish"}).tap();
+    await page.getByText("1 fish in area",{exact:true}).waitFor();
+    await addDecorFish("Golden Fish",2);
+    const school=await decorTrack.evaluateAll(els=>{
+      const anim=els.map(el=>el.getAnimations()[0]);
+      const duration=Number(anim[0].effect.getTiming().duration);
+      anim.forEach(a=>a.pause());
+      const frames=[.125,.25,.375,.499].map(t=>{
+        anim.forEach(a=>a.currentTime=Number(a.effect.getTiming().duration)*t);
+        return els.map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y};});
+      });
+      anim.forEach(a=>a.play());
+      return {duration,same:anim.every(a=>Number(a.effect.getTiming().duration)===duration),frames};
+    });
+    assert.ok(school.same&&school.duration<50000,"common decor fish follow a faster shared swim cycle");
+    assert.ok(school.frames.every(f=>Math.hypot(f[0].x-f[1].x,f[0].y-f[1].y)>.25),"school members don't overlap at the same position");
+    assert.ok(Math.max(...school.frames.map(f=>f[0].x))-Math.min(...school.frames.map(f=>f[0].x))>surface.width*.02,"school keeps moving");
+    await page.getByRole("button",{name:"Undo Fish"}).tap();
+    await page.getByText("1 fish in area",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Done Editing Fish"}).tap();
     assert.equal(await page.getByTestId("decor-swim-area-outline").count(),0);
     assert.ok(await decorTrack.isVisible());

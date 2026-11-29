@@ -1,3 +1,4 @@
+import PetSleepZzz from "@/components/PetSleepZzz";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -137,9 +138,9 @@ function shopMotionClassForPart(partType: MiniPetPartType, hasBlinkPair: boolean
 }
 
 /** Shared layer ordering for equipped, scenery and shop Mini Pets. */
-export function MiniPetArtwork({ pet, animated = true, className = "", style, scene = false, shopDisplay = false, worldRoam = false, idleAnimation, placementId = "" }: {
+export function MiniPetArtwork({ pet, animated = true, className = "", style, scene = false, shopDisplay = false, worldRoam = false, idleAnimation, placementId = "", sleeping = false }: {
   pet: SceneMiniPet; animated?: boolean; className?: string; style?: React.CSSProperties;
-  scene?: boolean; shopDisplay?: boolean; worldRoam?: boolean; idleAnimation?: MiniPetAnimation | null; placementId?: string;
+  scene?: boolean; shopDisplay?: boolean; worldRoam?: boolean; sleeping?: boolean; idleAnimation?: MiniPetAnimation | null; placementId?: string;
 }) {
   // Stable phase variation without timers or per-frame React state.
   const phase = `-${[...placementId].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 100, 0) / 10}s`;
@@ -166,11 +167,12 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
       data-testid={shopDisplay ? "shop-mini-pet" : scene ? "scene-mini-pet" : "equipped-mini-pet"}
       data-mini-pet-render-mode={useLayeredParts ? "layers" : "preview"}
       data-mini-pet-motion={animated ? "animated" : "static"}
+      data-mini-pet-sleeping={sleeping ? "true" : undefined}
       aria-label={pet.name}
       style={{ display: scenery ? "block" : undefined, position: "relative", width: "100%", height: "100%", pointerEvents: "none", ...style }}
     >
       {!scenery && <style>{MINI_PET_MOTION}</style>}
-      <ArtworkContainer className={animated ? (shopDisplay ? "shop-mini-pet-breath" : scene && worldRoam ? sceneNpcIdleClass(idleAnimation ?? pet.animationStyle) : scene ? (sceneIdleAnimation(idleAnimation, pet.animationStyle) === "float" ? "scene-mini-pet-float" : "scene-mini-pet-bounce") : (pet.animationStyle === "float" ? "mini-pet-float" : "mini-pet-breath")) : ""} style={{ position: "absolute", inset: 0, transformOrigin: "center bottom", animationDelay: scenery && animated ? phase : undefined }}>
+      <ArtworkContainer className={animated ? (sleeping ? "mini-pet-breath" : shopDisplay ? "shop-mini-pet-breath" : scene && worldRoam ? sceneNpcIdleClass(idleAnimation ?? pet.animationStyle) : scene ? (sceneIdleAnimation(idleAnimation, pet.animationStyle) === "float" ? "scene-mini-pet-float" : "scene-mini-pet-bounce") : (pet.animationStyle === "float" ? "mini-pet-float" : "mini-pet-breath")) : ""} style={{ position: "absolute", inset: 0, transformOrigin: "center bottom", animationDelay: scenery && animated ? phase : undefined }}>
         {useLayeredParts ? renderParts.map(part => (
           <img
             key={part.id}
@@ -179,7 +181,7 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
             draggable={false}
             data-mini-pet-part={part.partType}
             loading={shopDisplay ? "lazy" : undefined}
-            className={shopDisplay ? shopMotionClassForPart(part.partType, hasBlinkPair, animated)
+            className={sleeping ? "" : shopDisplay ? shopMotionClassForPart(part.partType, hasBlinkPair, animated)
               : motionClassForPart(part.partType, hasBlinkPair, animated && (!scene || part.partType === "eyes" || part.partType === "closed_eyes"))}
             style={{
               position: "absolute",
@@ -191,6 +193,7 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
               filter: scenery ? undefined : "drop-shadow(0 4px 7px rgba(0,0,0,.5))",
               animationDelay: scenery && animated ? phase : undefined,
               opacity: !animated && part.partType === "closed_eyes" ? 0 : undefined,
+              ...(sleeping ? { opacity: part.partType === "closed_eyes" ? 1 : part.partType === "eyes" ? (hasBlinkPair ? 0 : .04) : undefined } : {}),
             }}
           />
         )) : pet.imageUrl ? (
@@ -204,6 +207,7 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
           />
         ) : null}
       </ArtworkContainer>
+      {sleeping && animated && <PetSleepZzz />}
     </ArtworkContainer>
   );
 }

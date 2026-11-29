@@ -94,7 +94,9 @@ try{
       interiorItems:[{id:"room-decor",worldId:"swamp",buildingId:"shop",kind:"decor",assetId:"decor-art",effectType:null,xPct:.55,yPct:.6,size:130,flipped:false},
         {id:"room-lamp",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"lamp_light",effectColor:"#7b5cff",xPct:.3,yPct:.3,size:70,flipped:false},
         {id:"room-colored-lamp",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"colored_light",effectColor:"#ee7755",xPct:.7,yPct:.21,size:55,flipped:false},
-        {id:"room-fire",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"fire",xPct:.64,yPct:.42,size:60,flipped:false}],
+        {id:"room-fire",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"fire",xPct:.64,yPct:.42,size:60,flipped:false},
+        {id:"room-sleep",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"sleep",xPct:.14,yPct:.78,size:100,flipped:false},
+        {id:"room-mini",worldId:"swamp",buildingId:"shop",kind:"mini_pet",assetId:miniPet.shopItemId,effectType:null,xPct:.14,yPct:.78,size:65,flipped:false}],
       linkedPages:[oldShop,oldJanson,{id:"old-distant",worldId:"swamp",name:"Distant Building",type:"building",bgUrl:null}],npcs:[npc],miniPets:[miniPet],
       enemies:[{id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:art,atk:12,health:80,isBoss:false,parts:[{id:"body",partType:"body",imageUrl:art,posX:0,posY:0,width:400,height:400,zIndex:1},{id:"wing",partType:"left_wing",imageUrl:art,posX:0,posY:70,width:160,height:200,zIndex:0}]}],
       enemyPlacements:[{id:"96000000-0000-4000-8000-000000000002",enemyId:"96000000-0000-4000-8000-000000000001",
@@ -220,6 +222,18 @@ try{
     assert.equal(await mini.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"none");
     assert.equal(await enemy.locator("[data-enemy-part=left_wing]").evaluate(el=>getComputedStyle(el).animationName),"none");
     await page.emulateMedia({reducedMotion:"no-preference"});
+    scene.placements.push({...base,id:"outdoor-sleep",kind:"effect",effectType:"sleep",xPct:.5,yPct:.46,size:108});
+    await page.evaluate(()=>window.refreshScene());
+    await mini.locator('[data-mini-pet-sleeping="true"]').waitFor();
+    assert.equal(await mini.locator(".world-scene-roaming").count(),0,"sleeping stops the outdoor patrol");
+    assert.equal(await mini.locator('[data-mini-pet-part="closed_eyes"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+    assert.equal(await mini.locator('[data-mini-pet-part="eyes"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+    await mini.getByTestId("pet-sleep-zzz").waitFor();
+    assert.equal(await page.getByTestId("player-new-world-object-outdoor-sleep").count(),0,"sleep region is invisible to players");
+    scene.placements=scene.placements.filter(item=>item.id!=="outdoor-sleep");
+    await page.evaluate(()=>window.refreshScene());
+    await mini.locator(".world-scene-roaming").waitFor();
+    assert.equal(await mini.getByTestId("pet-sleep-zzz").count(),0,"removing the spot wakes the pet");
     assert.equal(await page.getByTestId("player-world-zoom-in").count(),0,"zoom buttons are hidden");
     assert.equal(await page.getByTestId("player-world-zoom-out").count(),0);
     // Without a created avatar, swiping the outdoors neither pans nor opens an action.
@@ -285,6 +299,13 @@ try{
     const interior=page.getByTestId("player-new-world-interior");
     await interior.waitFor({state:"visible"});
     await page.getByTestId("player-new-world-interior-item-room-decor").waitFor({state:"visible"});
+    const roomMini=page.getByTestId("player-new-world-interior-item-room-mini");
+    await roomMini.locator('[data-mini-pet-sleeping="true"]').waitFor({state:"attached"});
+    assert.equal(await roomMini.locator('[data-mini-pet-part="closed_eyes"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+    assert.equal(await roomMini.locator('[data-mini-pet-part="eyes"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+    assert.equal(await roomMini.getByTestId("pet-sleep-zzz").count(),1);
+    assert.equal(await page.getByTestId("player-new-world-interior-item-room-sleep").count(),0);
+
     const roomLamp = page.getByTestId("player-new-world-interior-item-room-lamp");
     await roomLamp.waitFor({state:"visible"});
     assert.match(await roomLamp.getByTestId("home-lamp-light-core").evaluate(node => node.style.backgroundImage), /123,\s*92,\s*255/,

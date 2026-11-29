@@ -3,6 +3,7 @@ import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene } from "./worldEnemyPlacements.routes";
 import { resolvePlayerWorldShop, readPlayerWorldShopStock } from "../worldSceneShop";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
+import { worldSceneMiniPetIds, decodeWorldInteriorItem } from "@shared/worlds/worldSceneContent";
 import { loadSceneMiniPets } from "../sceneMiniPets";
 import type { Express, RequestHandler } from "express";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -87,12 +88,12 @@ export function registerWorldScenePublicationRoutes(app: Express, {
           db.select({ id: worldLocations.id, worldId: worldLocations.worldId, name: worldLocations.name,
             type: worldLocations.type, isShop: worldLocations.isShop }).from(worldLocations),
           db.select({ kind: worldSceneInteriorItems.kind, assetId: worldSceneInteriorItems.assetId,
-            buildingId: worldSceneInteriorItems.buildingId }).from(worldSceneInteriorItems)
+            buildingId: worldSceneInteriorItems.buildingId, effectType: worldSceneInteriorItems.effectType }).from(worldSceneInteriorItems)
             .where(eq(worldSceneInteriorItems.worldId, worldId)).limit(4501),
         ]);
         const blockers = auditWorldActivation(worldId, {
-          hasGround: true, placements, assets, npcs, locations, interiorItems,
-          miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)),
+          hasGround: true, placements, assets, npcs, locations, interiorItems: interiorItems.map(decodeWorldInteriorItem),
+          miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))),
         });
         if (blockers.length) return res.status(409).json({
           message: "Resolve these scene errors before unlocking. " + blockers.join(" "), blockers,
@@ -235,9 +236,9 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const ground = draft[0] ?? defaultWorldSceneDraft(worldId);
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
-        assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: visiblePlacements, interiorItems, linkedPages, npcs: connectedNpcs,
+        assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: visiblePlacements, interiorItems: interiorItems.map(decodeWorldInteriorItem), linkedPages, npcs: connectedNpcs,
         ...await loadWorldSwimScene(db, worldId, placements),
-        miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)),
+        miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))),
         ...await loadWorldEnemyScene(db, worldId),
       });
     } catch (error) {

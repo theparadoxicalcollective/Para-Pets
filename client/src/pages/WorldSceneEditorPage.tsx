@@ -46,7 +46,7 @@ import type { WorldGroundTheme } from "@shared/worlds/worldGroundTheme";
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
 import type { ParkEffectType } from "@shared/petParkEffects";
 
-import { worldSceneRotationCss } from "@shared/worlds/worldSceneContent";
+import { worldSceneRotationCss, worldSleepSpots, worldMiniPetSleeping } from "@shared/worlds/worldSceneContent";
 import type {
   WorldSceneContent, WorldSceneInteriorItem, WorldScenePlacement,
 } from "@shared/worlds/worldSceneContent";
@@ -454,7 +454,12 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     if (!event.isPrimary || (event.button !== 0 && event.pointerType === "mouse") ||
         busyPlacement || paintMode || objectDrag.current) return false;
     const image = selectedImage === undefined ? event.currentTarget.querySelector("img") : selectedImage;
-    if (image && !parkImageHitAt(image, event.clientX, event.clientY, item.flipped, item.rotation)) return false;
+    if (kind === "interior" && item.kind === "mini_pet") {
+      // Check every authored visible layer, just as on the outdoor map.
+      // The first image may be transparent padding or a hidden eye frame.
+      if (image && !Array.from(event.currentTarget.querySelectorAll<HTMLImageElement>("img")).some(part =>
+        getComputedStyle(part).opacity !== "0" && parkImageHitAt(part, event.clientX, event.clientY, item.flipped))) return false;
+    } else if (image && !parkImageHitAt(image, event.clientX, event.clientY, item.flipped, item.rotation)) return false;
     if (kind === "outdoor" && selectedId !== item.id) return false;
     if (kind === "interior") {
       if (!roomArtworkReady || interiorDrag.current) return false;
@@ -652,6 +657,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
 
   const objectPosition = (item: { id: string; xPct: number; yPct: number }) =>
     objectPreview?.id === item.id ? objectPreview : item;
+  const outdoorSleepSpots = worldSleepSpots(content.placements).map(spot => ({ ...spot, ...objectPosition(spot) }));
+  const roomSleepSpots = worldSleepSpots(roomItems).map(spot => ({ ...spot, ...objectPosition(spot) }));
   const groundBackdrop = (worldGroundPalette(groundTheme) ??
     PARK_GROUND_PALETTES[worldGroundRenderTheme(groundTheme)]).base;
   return <div className="relative w-full h-full overflow-hidden text-[#f3e5c5]"
@@ -796,6 +803,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             if (p.kind === "npc" && !npc) return null;
             const miniPet = p.kind === "mini_pet" && p.miniPetId ? miniPetsById.get(p.miniPetId) : undefined;
             if (p.kind === "mini_pet" && !miniPet) return null;
+            const sleeping = !!miniPet && worldMiniPetSleeping({ ...p, ...position }, outdoorSleepSpots, camera.worldWidth, camera.worldHeight);
             const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;
             const artworkUrl = asset?.imageUrl ?? npc?.imageUrl;
             const connected = p.kind === "terrain" && isParkConnectedPath(p.effectType);
@@ -814,7 +822,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               style={{
                 left: position.xPct * camera.sceneWidth, top: position.yPct * camera.sceneHeight,
                 width: p.size * camera.scale, height,
-                zIndex: p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
+                zIndex: sleeping ? 12_000_001 : p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
                   kind: p.kind === "building" ? "building" : "item",
                   yPct: position.yPct, worldHeight: camera.worldHeight, size: p.size,
                   contact: 0.9,
@@ -833,9 +841,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               <span className="absolute inset-0 pointer-events-none" style={{ transform: p.flipped ? "scaleX(-1)" : undefined }}>
                 {(miniPet || p.kind === "enemy") && <WorldSceneRoamingArtwork id={p.id}
                   xPct={position.xPct} yPct={position.yPct} size={p.size} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
-                  flipped={p.flipped} animated={selectedId !== p.id}>
-                  {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam placementId={p.id} idleAnimation={p.idleAnimation}
-                    animated={selectedId !== p.id} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
+                  flipped={p.flipped} animated={selectedId !== p.id && !sleeping}>
+                  {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam sleeping={sleeping} placementId={p.id} idleAnimation={p.idleAnimation}
+                    animated={selectedId !== p.id || sleeping} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
                     : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} animated={selectedId !== p.id}
                         className={sceneNpcIdleClass("breath", selectedId !== p.id)} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
                     : enemy ? <img src={enemy.imageUrl} alt="" draggable={false} loading="lazy"
@@ -912,18 +920,21 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             visible effects above the mask. Depth sorting stays within each layer. */}
         {(["decor", "effect"] as const).map(kind => <div key={kind}
           className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
-          {roomItems.filter(item => item.kind === kind).map(item => {
+          {roomItems.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" || item.effectType === "sleep" : item.kind === "effect" && item.effectType !== "sleep").map(item => {
             const pos = objectPosition(item);
-            const asset = assetFor(item.assetId);
+            const asset = item.kind === "decor" ? assetFor(item.assetId) : undefined;
+            const miniPet = item.kind === "mini_pet" ? miniPetsById.get(item.assetId ?? "") : undefined;
+            const sleeping = !!miniPet && worldMiniPetSleeping({ ...item, ...pos }, roomSleepSpots, interiorW, interiorH, interiorW / 850);
             const px = item.size * interiorW / 850;
             return <button key={item.id} type="button"
               data-testid={`world-interior-item-${item.id}`}
               className="pointer-events-auto absolute touch-none rounded border border-transparent focus-visible:border-[#f5ce73]"
               style={{
                 left: pos.xPct * interiorW, top: pos.yPct * interiorH, width: px, height: px,
-                transform: `translate(-50%, -50%)${worldSceneRotationCss(item.rotation)}`, zIndex: Math.round(pos.yPct * 10000),
+                transform: `translate(-50%, -50%)${worldSceneRotationCss(item.rotation)}`, zIndex: sleeping ? 20001 : item.effectType === "sleep" ? 20000 : Math.round(pos.yPct * 10000),
 
               }}
+              aria-label={asset?.name ?? miniPet?.name ?? item.effectType ?? item.kind}
               onPointerDown={event => startObject(event, item, "interior")}
               onPointerMove={moveObject} onPointerUp={finishObject}
               onPointerCancel={cancelObject} onLostPointerCapture={cancelObject}
@@ -937,6 +948,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   style={selectedInteriorId === item.id ? {
                     filter: "drop-shadow(1px 0 0 #efca79) drop-shadow(-1px 0 0 #efca79) drop-shadow(0 0 4px #e7ba70)",
                   } : undefined} draggable={false} />}
+                {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={item.id} sleeping={sleeping}
+                  animated={selectedInteriorId !== item.id || sleeping} />}
                 {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={px} />}
                 {item.kind === "effect" && item.effectType &&
                   <span className="absolute inset-0" style={{

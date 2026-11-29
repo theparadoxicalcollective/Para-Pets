@@ -100,6 +100,8 @@ export function auditWorldActivation(worldId: string, input: {
   for (const item of input.interiorItems ?? []) {
     if (!buildings.has(item.buildingId) || (item.kind === "decor" && art.get(item.assetId ?? "")?.kind !== "decor"))
       blockers.add("A room decoration or its parent building is missing.");
+    if (item.kind === "mini_pet" && !miniPets.has(item.assetId ?? ""))
+      blockers.add("A room Mini Pet is missing its catalog artwork.");
   }
   return [...blockers];
 }
