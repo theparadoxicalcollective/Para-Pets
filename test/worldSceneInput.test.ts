@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { worldDoubleTap, worldShortTap, WORLD_TAP_MAX_DURATION, worldJoystickCenter, worldJoystickHit, WORLD_DOUBLE_TAP_INTERVAL, WORLD_DOUBLE_TAP_RADIUS } from "../client/src/lib/worldSceneInput";
+import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
+import { worldDoubleTap, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, worldJoystickHit, WORLD_DOUBLE_TAP_INTERVAL, WORLD_DOUBLE_TAP_RADIUS } from "../client/src/lib/worldSceneInput";
 
 test("double tap requires two nearby completed taps of the same pointer type", () => {
   const first = { x: 70, y: 100, at: 100, pointerType: "touch" };
@@ -30,4 +31,23 @@ test("tap duration uses the event clock instead of handler execution time", () =
   assert.equal(worldShortTap(100, 100 + WORLD_TAP_MAX_DURATION), true);
   assert.equal(worldShortTap(100, 101 + WORLD_TAP_MAX_DURATION), false);
   assert.equal(worldShortTap(100, 99), false);
+});
+
+test("touch jitter has a forgiving tap threshold without loosening mouse drag", () => {
+  assert.ok(worldTapSlop("touch") > 8);
+  assert.ok(worldTapSlop("mouse") < 8);
+});
+
+test("terrain hit index returns precise rotated diamonds and prefers garden plots over water", () => {
+  const world = { width: 2700, height: 4050 };
+  const water = { id: "water", kind: "terrain", effectType: "water_path", xPct: .5, yPct: .5, size: 300, rotation: 90 } as WorldScenePlacement;
+  const plot = { ...water, id: "plot", effectType: "garden_plot", size: 120, rotation: 0 } as WorldScenePlacement;
+  const distant = Array.from({length: 900}, (_, i) => ({ ...water, id: "other-" + i, xPct: .05 + (i % 30) * .005, yPct: .05 + Math.floor(i / 30) * .004 }));
+  const hit = worldTerrainHitIndex([water, ...distant, plot], world);
+  assert.equal(hit({x: .5, y: .5}), plot);
+  assert.equal(hit({x: .5, y: .5 + 130 / world.height}), water);
+  assert.equal(hit({x: .5 + 90 / world.width, y: .5}), undefined);
+  assert.equal(hit({x: .9, y: .9}), undefined);
+  const uv = worldPlacementLocal({...water, flipped: true}, { x: .5, y: .5 + 75 / world.height }, world);
+  assert.ok(Math.abs(uv.x - .25) < 1e-8 && Math.abs(uv.y - .5) < 1e-8);
 });

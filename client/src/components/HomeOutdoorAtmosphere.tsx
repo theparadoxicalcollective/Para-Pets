@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useId, useMemo, useState, type CSSProperties, type Ref } from "react";
 import { Moon, Sun } from "lucide-react";
 import { getHouseInteriorLightCutoutStrength, isHouseInteriorLightEffectType, type HouseInteriorEffect } from "@shared/housing";
 import { parkOutdoorLightRadius, type ParkFireflyField } from "@shared/petParkAtmosphere";
@@ -221,6 +221,7 @@ export function HomeOutdoorAtmosphereLayer({
   fireflyStrength = 0,
   reducedMotion = false,
   sceneWindow,
+  sceneMaskRef,
 }: {
   darkness: number;
   nightStrength: number;
@@ -241,6 +242,7 @@ export function HomeOutdoorAtmosphereLayer({
   /** Player worlds only: restrict the same mask to an overscanned camera
    * window in scene pixels instead of rasterizing the whole expanded world. */
   sceneWindow?: { x: number; y: number; width: number; height: number };
+  sceneMaskRef?: Ref<SVGSVGElement>;
 }) {
   const safeNight = Math.max(0, Math.min(1, nightStrength));
   const safeLamp = Math.max(0, Math.min(1, lampStrength));
@@ -430,6 +432,7 @@ export function HomeOutdoorAtmosphereLayer({
       />
 
       <svg
+        ref={sceneMaskRef}
         aria-hidden="true"
         colorInterpolation="sRGB"
         data-testid="home-outdoor-darkness-layer"

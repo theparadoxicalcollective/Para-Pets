@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, Ref } from "react";
 import "./FloatingWalkJoystick.css";
 
 /**
@@ -12,11 +12,12 @@ export const FLOATING_WALK_JOYSTICK_SIZE = 72;
 export const FLOATING_WALK_JOYSTICK_EDGE_GAP = 8;
 
 export default function FloatingWalkJoystick({
-  center, offset, worldId,
+  center, offset, worldId, thumbRef,
 }: {
   worldId?: string;
   center: { x: number; y: number };
   offset: { x: number; y: number };
+  thumbRef?: Ref<HTMLDivElement>;
 }) {
   return (
     <div
@@ -28,6 +29,7 @@ export default function FloatingWalkJoystick({
     >
       <div data-testid="joystick-base" className="floating-walk-joystick__base" />
       <div
+        ref={thumbRef}
         data-testid="joystick-thumb"
         className="floating-walk-joystick__thumb"
         style={{ transform: `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))` }}
