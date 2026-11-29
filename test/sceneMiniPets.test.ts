@@ -15,7 +15,9 @@ const petId = "10000000-0000-4000-8000-000000000002";
 const pet: SceneMiniPet = {
   shopItemId: petId, name: "Willow Wisp", imageUrl: "/wisp.webp", animationStyle: "float",
   parts: [{ id: "eyes", partType: "eyes", imageUrl: "/eyes.webp" },
-    { id: "closed", partType: "closed_eyes", imageUrl: "/closed.webp" }],
+    { id: "closed", partType: "closed_eyes", imageUrl: "/closed.webp" },
+    ...(["left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back"] as const)
+      .map(partType => ({ id: partType, partType, imageUrl: "/" + partType + ".webp" }))],
 };
 const transform = { xPct: .45, yPct: .42, size: 88, flipped: false, layer: 0 };
 const miniPlacement = { ...transform, kind: "mini_pet", miniPetId: petId };

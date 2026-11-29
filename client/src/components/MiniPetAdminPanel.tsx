@@ -89,7 +89,7 @@ export default function MiniPetAdminPanel() {
       reset();
       qc.invalidateQueries({ queryKey: ["/api/admin/mini-pets"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/shop-items-all"] });
-      toast({ title: wasEditing ? "Mini Pet updated" : "Mini Pet added", description: wasEditing ? "Price and details saved." : "Now add and position its animation parts. Closed Eyes and Head Accessory are optional." });
+      toast({ title: wasEditing ? "Mini Pet updated" : "Mini Pet added", description: wasEditing ? "Price and details saved." : "Now add and position its animation parts. Closed Eyes and accessory parts are optional." });
     },
     onError: (error: any) => toast({ title: editingPet ? "Could not update Mini Pet" : "Could not add Mini Pet", description: error.message, variant: "destructive" }),
   });
@@ -130,7 +130,7 @@ export default function MiniPetAdminPanel() {
                   <p className="text-xs text-amber-300">{"★".repeat(pet.rarity)}{"☆".repeat(5 - pet.rarity)}</p>
                   <p className="text-[10px] text-yellow-200">{pet.price.toLocaleString()} coins</p>
                   <p className="mt-1 text-[10px] text-stone-300">+{pet.atkBoost || 0} ATK · +{pet.healthBoost || 0} HP · +{pet.defBoost || 0} DEF</p>
-                  <p className="text-[10px] capitalize text-emerald-300/70">{pet.animationStyle} animation · {pet.parts.length}/10 parts</p>
+                  <p className="text-[10px] capitalize text-emerald-300/70">{pet.animationStyle} animation · {pet.parts.length}/{MINI_PET_PART_TYPES.length} parts</p>
                 </div>
                 <div className="flex flex-col">
                   <button type="button" data-testid={`button-edit-mini-pet-${pet.shopItemId}`} aria-label={`Edit ${pet.name}`} onClick={() => openEdit(pet)} className="p-2 text-amber-200"><Pencil size={15} /></button>
@@ -151,7 +151,7 @@ export default function MiniPetAdminPanel() {
                       return (
                         <div key={partType} className="flex items-center gap-2 rounded-lg p-2 text-[9px]" style={{ border: "1px solid rgba(255,255,255,.1)", background: "rgba(255,255,255,.025)", color: part ? "#86efac" : "#d6d3d1" }}>
                           {part ? <img src={part.imageUrl} alt="" className="h-9 w-9 shrink-0 object-contain" /> : <Upload size={14} className="shrink-0" />}
-                          <span className="min-w-0 flex-1 truncate">{label(partType)}</span>
+                          <span className="min-w-0 flex-1 break-words">{label(partType)}</span>
                           <div className="flex shrink-0 gap-1">
                             {part && (
                               <button type="button" onClick={() => openPartEditor(pet, partType, part.imageUrl)} disabled={savePart.isPending} className="rounded-md border border-emerald-300/20 px-2 py-1 text-[8px] text-emerald-200 disabled:opacity-40" data-testid={`button-edit-mini-pet-part-${pet.shopItemId}-${partType}`}>
@@ -161,6 +161,8 @@ export default function MiniPetAdminPanel() {
                             <label className="cursor-pointer rounded-md border border-white/10 px-2 py-1 text-[8px] text-stone-300">
                               {part ? "REPLACE" : "UPLOAD"}
                               <input type="file" accept="image/png,image/webp" className="hidden" disabled={savePart.isPending}
+                                aria-label={`${part ? "Replace" : "Upload"} ${label(partType)}`}
+                                data-testid={`input-mini-pet-part-${pet.shopItemId}-${partType}`}
                                 onChange={event => { const file = event.target.files?.[0]; void openUploadedPart(pet, partType, file); event.currentTarget.value = ""; }} />
                             </label>
                           </div>

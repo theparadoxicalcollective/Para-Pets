@@ -204,7 +204,7 @@ export async function runEssentialBoot(): Promise<void> {
       CREATE TABLE IF NOT EXISTS mini_pet_parts (
         id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
         shop_item_id VARCHAR NOT NULL REFERENCES shop_items(id) ON DELETE CASCADE,
-        part_type TEXT NOT NULL CHECK(part_type IN ('eyes','closed_eyes','head','head_accessory','left_ear','right_ear','body','tail','left_wing','right_wing')),
+        part_type TEXT NOT NULL CHECK(part_type IN ('eyes','closed_eyes','head','head_accessory','left_ear','right_ear','body','tail','left_wing','right_wing','left_accessory_front','right_accessory_front','left_accessory_back','right_accessory_back')),
         image_url TEXT NOT NULL,
         created_at TIMESTAMP NOT NULL DEFAULT now(),
         UNIQUE(shop_item_id, part_type)
@@ -216,7 +216,7 @@ export async function runEssentialBoot(): Promise<void> {
       );
       CREATE INDEX IF NOT EXISTS mini_pet_parts_item_idx ON mini_pet_parts(shop_item_id);
       -- Existing installations retain the original check after CREATE TABLE IF NOT EXISTS.
-      -- Replace it only when the optional animation layers are not yet allowed.
+      -- Expand the existing check only if optional animation/accessory layers are missing.
       DO $$ BEGIN
         IF EXISTS (
           SELECT 1 FROM pg_constraint
@@ -225,11 +225,15 @@ export async function runEssentialBoot(): Promise<void> {
             AND (
               pg_get_constraintdef(oid) NOT LIKE '%closed_eyes%'
               OR pg_get_constraintdef(oid) NOT LIKE '%head_accessory%'
+              OR pg_get_constraintdef(oid) NOT LIKE '%left_accessory_front%'
+              OR pg_get_constraintdef(oid) NOT LIKE '%right_accessory_front%'
+              OR pg_get_constraintdef(oid) NOT LIKE '%left_accessory_back%'
+              OR pg_get_constraintdef(oid) NOT LIKE '%right_accessory_back%'
             )
         ) THEN
           ALTER TABLE mini_pet_parts DROP CONSTRAINT mini_pet_parts_part_type_check;
           ALTER TABLE mini_pet_parts ADD CONSTRAINT mini_pet_parts_part_type_check
-            CHECK(part_type IN ('eyes','closed_eyes','head','head_accessory','left_ear','right_ear','body','tail','left_wing','right_wing'));
+            CHECK(part_type IN ('eyes','closed_eyes','head','head_accessory','left_ear','right_ear','body','tail','left_wing','right_wing','left_accessory_front','right_accessory_front','left_accessory_back','right_accessory_back'));
         END IF;
       END $$;
     `],

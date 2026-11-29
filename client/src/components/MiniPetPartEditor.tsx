@@ -1,22 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Save, X } from "lucide-react";
-import type { MiniPetPartType } from "@shared/miniPet";
+import { miniPetLayerOrder, type MiniPetPartType } from "@shared/miniPet";
 
 const CANVAS_SIZE = 500;
 const OUTPUT_SIZE = 1000;
-
-const RENDER_ORDER: MiniPetPartType[] = [
-  "tail",
-  "left_wing",
-  "right_wing",
-  "body",
-  "head",
-  "left_ear",
-  "right_ear",
-  "eyes",
-  "closed_eyes",
-  "head_accessory",
-];
 
 type PreviewPart = {
   id: string;
@@ -82,16 +69,22 @@ export default function MiniPetPartEditor({ petName, partType, source, previewPa
     return () => { cancelled = true; };
   }, [source]);
 
+  // Include the active upload, even before saving, so its actual layer stack
+  // is what the admin sees when aligning the new artwork.
+  const renderOrder = useMemo(
+    () => miniPetLayerOrder([partType, ...previewParts.map(part => part.partType)]),
+    [partType, previewParts],
+  );
   const orderedPreview = useMemo(
     () => [...previewParts]
       // Closed Eyes is an alternate blink frame, not a layer that should sit
       // over the open Eyes while positioning other parts. When editing Closed
       // Eyes, hide the open Eyes so the alternate frame can be aligned cleanly.
       .filter(part => partType === "closed_eyes" ? part.partType !== "eyes" : part.partType !== "closed_eyes")
-      .sort((a, b) => RENDER_ORDER.indexOf(a.partType) - RENDER_ORDER.indexOf(b.partType)),
-    [partType, previewParts],
+      .sort((a, b) => renderOrder.indexOf(a.partType) - renderOrder.indexOf(b.partType)),
+    [partType, previewParts, renderOrder],
   );
-  const activeIndex = RENDER_ORDER.indexOf(partType);
+  const activeIndex = renderOrder.indexOf(partType);
 
   const resetPlacement = useCallback(() => {
     const image = imageRef.current;
@@ -177,12 +170,13 @@ export default function MiniPetPartEditor({ petName, partType, source, previewPa
       src={part.imageUrl}
       alt=""
       draggable={false}
+      data-mini-pet-part={part.partType}
       className="pointer-events-none absolute inset-0 h-full w-full object-contain"
     />
   );
 
-  const before = orderedPreview.filter(part => RENDER_ORDER.indexOf(part.partType) < activeIndex && part.partType !== partType);
-  const after = orderedPreview.filter(part => RENDER_ORDER.indexOf(part.partType) > activeIndex && part.partType !== partType);
+  const before = orderedPreview.filter(part => renderOrder.indexOf(part.partType) < activeIndex && part.partType !== partType);
+  const after = orderedPreview.filter(part => renderOrder.indexOf(part.partType) > activeIndex && part.partType !== partType);
 
   return (
     <div className="fixed inset-0 z-[1100] flex items-start justify-center overflow-y-auto bg-black/85 p-3 sm:p-6" data-testid="mini-pet-part-editor">
@@ -224,6 +218,7 @@ export default function MiniPetPartEditor({ petName, partType, source, previewPa
               }}
               onPointerDown={pointerDown}
               data-testid="mini-pet-active-part"
+              data-mini-pet-part={partType}
             >
               <img src={source} alt={titleCase(partType)} draggable={false} className="pointer-events-none h-full w-full" />
             </div>
