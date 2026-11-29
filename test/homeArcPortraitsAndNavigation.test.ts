@@ -89,16 +89,17 @@ test("Home keeps username above smaller Watcher without changing its tap target 
   assert.match(topBar, /onClick=\{\(\) => navigate\("\/coins"\)\}/);
 });
 
-test("only Home navigation fans out with outlined icon silhouettes", () => {
+test("Home navigation fans out with the same green and gold circular icons", () => {
   assert.match(nav, /const HOME_NAV_ORDER = \[/);
   assert.match(nav, /!isHome && LEFT_ITEMS\.map/);
   assert.match(nav, /!isHome && RIGHT_ITEMS\.map/);
   assert.match(nav, /data-testid="home-realm-nav-panel"/);
-  assert.match(nav, /homeNavPosition\(index, hudSize.width, hudSize.height\)/);
+  assert.match(nav, /homeNavPosition\(index, hudHeight\)/);
   assert.match(navCss, /home-realm-corner-open/);
   assert.match(navCss, /\.home-realm-nav__icon \{/);
-  assert.match(navCss, /border: 0;\s*border-radius: 0;\s*background: transparent/);
-  assert.match(navCss, /filter: drop-shadow\(1px 0 0/);
+  assert.match(navCss, /border: 1\.5px solid rgba\(212, 160, 23, \.55\);\s*border-radius: 50%;/);
+  assert.match(navCss, /background: radial-gradient\(circle at 38% 35%/);
+  assert.match(navCss, /\[data-testid="nav-item-map"\] \.home-realm-nav__icon img/);
   assert.match(navCss, /\.home-realm-nav__tile:focus-visible/);
   assert.match(nav, /const leftCount =/);
   assert.match(nav, /const downCount =/);
@@ -111,8 +112,8 @@ test("Home restores Map, Quest and PvP inside the book without duplicates", () =
   const order = [...menu.matchAll(/"([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(order, [
     "map", "quest", "pvp",
-    "home", "inventory", "bag", "keepers", "pethouse",
-    "market", "aquarium", "cards", "badges", "support",
+    "keepers", "badges", "pethouse", "market", "cards",
+    "aquarium", "inventory", "bag", "support",
   ]);
   assert.equal(order.at(-1), "support");
   for (const route of ["map", "quest", "pvp"]) {
