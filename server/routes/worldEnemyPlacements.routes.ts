@@ -1,26 +1,42 @@
 import type { Express, RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
-import { enemies, gameSettings, worldSceneDrafts } from "@shared/schema";
+import { eq, inArray, sql } from "drizzle-orm";
+import { enemies, enemyParts, gameSettings, worldSceneDrafts } from "@shared/schema";
+import { effectiveEnemyArtworkSql } from "../enemyArtwork";
+import { enemyPartArtworkUrl, orderedEnemyArtworkParts, type EnemyArtworkPart } from "@shared/enemyArtwork";
 import { isEditableWorldSceneId, defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { WORLD_ENEMY_LIMIT, worldEnemyKey, readWorldEnemyPlacements, parseWorldEnemyPlacements, validWorldEnemyPlacement,
   reprojectWorldEnemy, type WorldEnemyScene, type WorldEnemyPlacement, type WorldEnemyCatalogEntry } from "@shared/worlds/worldEnemyPlacements";
 import type { db as database } from "../db";
 
 type Store = typeof database;
-const fields = { id: enemies.id, name: enemies.name, imageUrl: enemies.imageUrl,
+const fields = { id: enemies.id, name: enemies.name, imageUrl: effectiveEnemyArtworkSql(enemies.id, enemies.imageUrl),
   atk: enemies.atk, health: enemies.health, isBoss: enemies.isBoss };
 async function referencedEnemies(db: Pick<Store, "select">, ids: string[]): Promise<WorldEnemyCatalogEntry[]> {
   if (!ids.length) return [];
-  const rows = await db.select(fields).from(enemies).where(and(inArray(enemies.id, ids),
-    isNotNull(enemies.imageUrl), ne(enemies.imageUrl, "")));
+  const rows = await db.select(fields).from(enemies).where(inArray(enemies.id, ids));
   return rows.filter((row): row is WorldEnemyCatalogEntry => !!row.imageUrl);
 }
 export async function loadWorldEnemyScene(db: Pick<Store, "select">, worldId: string): Promise<WorldEnemyScene> {
   const [row] = await db.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, worldEnemyKey(worldId))).limit(1);
   const enemyPlacements = readWorldEnemyPlacements(row?.value);
   const catalog = await referencedEnemies(db, [...new Set(enemyPlacements.map(p => p.enemyId))]);
-  return { enemyPlacements, enemies: catalog };
+  // Shared catalog rows, not copies per placement. Load only referenced part
+  // geometry and small cache keys; individual PNGs are fetched as artwork.
+  if (!catalog.length) return { enemyPlacements, enemies: catalog };
+  const rows = await db.select({ id: enemyParts.id, enemyId: enemyParts.enemyId, partType: enemyParts.partType,
+    posX: enemyParts.posX, posY: enemyParts.posY, width: enemyParts.width, height: enemyParts.height, zIndex: enemyParts.zIndex,
+    revision: sql<string>`md5(${enemyParts.imageUrl})` }).from(enemyParts).where(inArray(enemyParts.enemyId,catalog.map(e=>e.id)));
+  const layers = new Map<string,EnemyArtworkPart[]>();
+  for(const {enemyId,revision,...part} of rows){
+    const list=layers.get(enemyId)??[];
+    list.push({...part,imageUrl:enemyPartArtworkUrl(enemyId,part.id)+`?v=${revision}`});
+    layers.set(enemyId,list);
+  }
+  return { enemyPlacements, enemies: catalog.map(enemy=>{
+    const parts=orderedEnemyArtworkParts(layers.get(enemy.id)??[]);
+    return parts.length ? {...enemy,parts}:enemy;
+  }) };
 }
 
 /** The existing world-scoped settings storage is also used by fish and room

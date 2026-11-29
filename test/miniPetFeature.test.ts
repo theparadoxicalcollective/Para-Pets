@@ -84,6 +84,27 @@ test("Mini Pet Head Accessory uses a subtle independent bob without changing the
   assert.match(renderer, /mini-pet-float\{animation:miniPetFloat 5\.2s/);
 });
 
+test("equipped Mini Pet wings flap faster and front accessories mirror one another gently", () => {
+  const renderer = readFileSync(new URL("../client/src/components/MiniPetRenderer.tsx", import.meta.url), "utf8");
+  for (const [side, direction] of [["left", "Left"], ["right", "Right"]] as const) {
+    assert.ok(renderer.includes(`case "${side}_accessory_front": return "mini-pet-front-accessory mini-pet-front-accessory-${side}"`));
+    assert.ok(renderer.includes(`.mini-pet-front-accessory-${side}{animation:miniPetFrontAccessory${direction} 3.6s ease-in-out infinite -.55s}`));
+    assert.ok(renderer.includes(`.mini-pet-wing-${side}{animation:miniPetWing${direction} 2.8s ease-in-out infinite}`));
+  }
+  const rotations = (name: string) => {
+    const body = renderer.split(`@keyframes ${name} {`)[1].split("\n}")[0];
+    return [...body.matchAll(/rotate\((-?[\d.]+)deg\)/g)].map(match => Number(match[1]));
+  };
+  assert.deepEqual(rotations("miniPetWingLeft"), [-3, 6]);
+  assert.deepEqual(rotations("miniPetWingRight"), rotations("miniPetWingLeft").map(degrees => -degrees));
+  assert.deepEqual(rotations("miniPetFrontAccessoryLeft"), [-1.4, 1.4]);
+  assert.deepEqual(rotations("miniPetFrontAccessoryRight"), rotations("miniPetFrontAccessoryLeft").map(degrees => -degrees));
+  assert.match(renderer, /@media \(prefers-reduced-motion: reduce\)\{[^}]+\.mini-pet-front-accessory\{animation:none!important\}/);
+  // Preserve cheap scenery/shop rendering and stationary thumbnails.
+  assert.match(renderer, /animated && \(!scene \|\| part\.partType === "eyes" \|\| part\.partType === "closed_eyes"\)/);
+  assert.doesNotMatch(renderer, /case "(?:left|right)_accessory_back": return/);
+});
+
 test("Mini Pet validation permits combined stat boosts and only subtle animation profiles", () => {
   const payload = {
     name: "Willow Wisp",

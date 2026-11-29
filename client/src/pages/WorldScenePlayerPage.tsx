@@ -1,3 +1,4 @@
+import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
 import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
 import WorldSwimFish from "@/components/WorldSwimFish";
@@ -860,6 +861,7 @@ export default function WorldScenePlayerPage({
             xPct={p.xPct} yPct={p.yPct} size={p.size} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
             flipped={p.flipped} animated={visible}>
             {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam placementId={p.id} idleAnimation={p.idleAnimation} animated={visible} />
+              : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} animated={visible} className={sceneNpcIdleClass("breath", visible)} />
               : enemy && <WorldSceneArtwork imageUrl={enemy.imageUrl} cssSize={size} alt="" loading="lazy"
                 className={`absolute inset-0 h-full w-full object-contain ${sceneNpcIdleClass("breath", visible)}`} draggable={false} />}
           </WorldSceneRoamingArtwork>}

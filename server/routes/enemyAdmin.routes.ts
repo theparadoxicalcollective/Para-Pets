@@ -1,5 +1,7 @@
 import type { Express, RequestHandler } from "express";
 import sharp from "sharp";
+import { enemyPartCreateSchema, enemyPartUpdateSchema, ENEMY_PART_LIMIT } from "@shared/enemyArtwork";
+import { cachedEnemyArtwork, enemyImageBytes } from "../enemyArtwork";
 
 export interface EnemyAdminRouteDependencies {
   storage: typeof import("../storage").storage;
@@ -8,8 +10,8 @@ export interface EnemyAdminRouteDependencies {
 
 /**
  * Enemy Database and Enemy Parts admin routes extracted from the legacy route
- * registry without changing endpoint URLs, admin permissions, defaults, image
- * processing, response shapes, or storage behavior.
+ * registry. Enemy parts are authored once, with a reusable read-only artwork
+ * representation for every game surface that consumes an enemy image URL.
  */
 export function registerEnemyAdminRoutes(
   app: Express,
@@ -102,8 +104,12 @@ export function registerEnemyAdminRoutes(
 
   app.post("/api/admin/enemy-parts/:enemyId", isAdmin, async (req, res) => {
     try {
-      const { partType, imageData, posX, posY, width, height, zIndex } = req.body;
-      if (!partType || !imageData) return res.status(400).json({ message: "Missing fields" });
+      const parsed = enemyPartCreateSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid enemy part or placement" });
+      const { partType, imageData, posX, posY, width, height, zIndex } = parsed.data;
+      const id = String(req.params.enemyId);
+      if (!await storage.getEnemy(id)) return res.status(404).json({ message: "Enemy not found" });
+      if ((await storage.getEnemyParts(id)).length >= ENEMY_PART_LIMIT) return res.status(409).json({ message: "Enemy part limit reached" });
       const base64Data = imageData.replace(/^data:image\/\w+;base64,/, "");
       const imageBuffer = Buffer.from(base64Data, "base64");
       const resized = await sharp(imageBuffer)
@@ -129,7 +135,13 @@ export function registerEnemyAdminRoutes(
 
   app.patch("/api/admin/enemy-parts/:partId", isAdmin, async (req, res) => {
     try {
-      const part = await storage.updateEnemyPart((req.params.partId as string), req.body);
+      const parsed = enemyPartUpdateSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ message: "Invalid enemy part changes" });
+      const { imageData, ...updates } = parsed.data;
+      const imageUrl = imageData ? `data:image/png;base64,${(await sharp(enemyImageBytes(imageData)!.bytes)
+        .resize(600, 600, { fit: "inside", withoutEnlargement: true }).png().toBuffer()).toString("base64")}` : undefined;
+      const part = await storage.updateEnemyPart((req.params.partId as string), { ...updates, ...(imageUrl ? {imageUrl} : {}) });
+      if (!part) return res.status(404).json({ message: "Enemy part not found" });
       return res.json(part);
     } catch (err: any) {
       return res.status(500).json({ message: err.message });
@@ -144,6 +156,35 @@ export function registerEnemyAdminRoutes(
       return res.status(500).json({ message: err.message });
     }
   });
+  registerEnemyArtworkRoutes(app, { storage });
+}
 
-
+/** Public game artwork, like the existing pet-template image endpoint. It
+ * never returns catalog administration data or grants editing access. */
+export function registerEnemyArtworkRoutes(app: Express, { storage }: Pick<EnemyAdminRouteDependencies, "storage">): void {
+  app.get("/api/enemy-artwork/:enemyId", async (req,res) => {
+    const id=String(req.params.enemyId);
+    try {
+      const enemy=await storage.getEnemy(id);
+      if(!enemy)return res.status(404).end();
+      const parts=await storage.getEnemyParts(id);
+      const composite=await cachedEnemyArtwork(id,parts).catch(()=>undefined);
+      // A legacy reference remains valid after the last part is removed.
+      const fallback=enemyImageBytes(enemy.imageUrl);
+      res.setHeader("Cache-Control","public, no-cache");
+      if(composite)return res.type("image/png").send(composite);
+      if(fallback)return res.type(fallback.mime).send(fallback.bytes);
+      if(enemy.imageUrl && /^\/[a-zA-Z0-9_-][a-zA-Z0-9_./% -]*$/.test(enemy.imageUrl) && !enemy.imageUrl.startsWith("/api/enemy-artwork/"))return res.redirect(enemy.imageUrl);
+      return res.status(404).end();
+    }catch{return res.status(500).end();}
+  });
+  app.get("/api/enemy-artwork/:enemyId/parts/:partId", async (req,res) => {
+    try {
+      const part=await storage.getEnemyPart(String(req.params.enemyId),String(req.params.partId));
+      const image=enemyImageBytes(part?.imageUrl);
+      if(!image)return res.status(404).end();
+      res.setHeader("Cache-Control","public, no-cache");
+      return res.type(image.mime).send(image.bytes);
+    }catch{return res.status(500).end();}
+  });
 }

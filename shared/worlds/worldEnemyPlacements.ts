@@ -1,7 +1,8 @@
 import { isParkGroundLevel, parkGroundSize, parkExpandedCoordinate } from "../petParkGround";
 import type { WorldScenePlacement } from "./worldSceneContent";
+import type { EnemyArtworkPart } from "../enemyArtwork";
 
-export type WorldEnemyCatalogEntry = { id: string; name: string; imageUrl: string; atk: number; health: number; isBoss: boolean };
+export type WorldEnemyCatalogEntry = { id: string; name: string; imageUrl: string; atk: number; health: number; isBoss: boolean; parts?: EnemyArtworkPart[] };
 export type WorldEnemyPlacement = {
   id: string; enemyId: string; xPct: number; yPct: number;
   size: number; flipped: boolean; groundLevel: number;

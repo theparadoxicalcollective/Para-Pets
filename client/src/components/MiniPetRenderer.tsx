@@ -36,6 +36,8 @@ function motionClassForPart(partType: MiniPetPartType, hasBlinkPair: boolean, an
     case "eyes": return hasBlinkPair ? "mini-pet-eyes mini-pet-eyes-open" : "mini-pet-eyes mini-pet-eyes-fallback";
     case "closed_eyes": return "mini-pet-eyes mini-pet-eyes-closed";
     case "head_accessory": return "mini-pet-head-accessory";
+    case "left_accessory_front": return "mini-pet-front-accessory mini-pet-front-accessory-left";
+    case "right_accessory_front": return "mini-pet-front-accessory mini-pet-front-accessory-right";
     default: return "";
   }
 }
@@ -232,12 +234,12 @@ body:has([data-testid="button-close-equip-accessories"]) [data-testid="active-pe
   50%{transform:translateY(-9%)}
 }
 @keyframes miniPetWingLeft {
-  0%,100%{transform:rotate(-1.2deg)}
-  50%{transform:rotate(2.4deg)}
+  0%,100%{transform:rotate(-3deg)}
+  50%{transform:rotate(6deg)}
 }
 @keyframes miniPetWingRight {
-  0%,100%{transform:rotate(1.2deg)}
-  50%{transform:rotate(-2.4deg)}
+  0%,100%{transform:rotate(3deg)}
+  50%{transform:rotate(-6deg)}
 }
 @keyframes miniPetTail {
   0%,100%{transform:rotate(-.8deg)}
@@ -267,13 +269,23 @@ body:has([data-testid="button-close-equip-accessories"]) [data-testid="active-pe
   0%,100%{transform:translateY(.35%)}
   50%{transform:translateY(-1.65%)}
 }
+/* All authored parts share a full-size canvas. Opposite rotations about its
+   center and an identical tiny vertical offset preserve the mirrored pair. */
+@keyframes miniPetFrontAccessoryLeft {
+  0%,100%{transform:translateY(.35%) rotate(-1.4deg)}
+  50%{transform:translateY(-.55%) rotate(1.4deg)}
+}
+@keyframes miniPetFrontAccessoryRight {
+  0%,100%{transform:translateY(.35%) rotate(1.4deg)}
+  50%{transform:translateY(-.55%) rotate(-1.4deg)}
+}
 
 .mini-pet-breath{animation:miniPetBreath 4.8s ease-in-out infinite}
 /* A larger vertical travel, different duration, and negative phase offset keep
    floating Mini Pets visibly independent from the active pet's idle motion. */
 .mini-pet-float{animation:miniPetFloat 5.2s ease-in-out infinite -1.35s}
-.mini-pet-wing-left{animation:miniPetWingLeft 4.2s ease-in-out infinite}
-.mini-pet-wing-right{animation:miniPetWingRight 4.2s ease-in-out infinite}
+.mini-pet-wing-left{animation:miniPetWingLeft 2.8s ease-in-out infinite}
+.mini-pet-wing-right{animation:miniPetWingRight 2.8s ease-in-out infinite}
 .mini-pet-tail{animation:miniPetTail 5.1s ease-in-out infinite}
 .mini-pet-ear-left{animation:miniPetEarLeft 5.6s ease-in-out infinite}
 .mini-pet-ear-right{animation:miniPetEarRight 5.6s ease-in-out infinite}
@@ -283,13 +295,16 @@ body:has([data-testid="button-close-equip-accessories"]) [data-testid="active-pe
 /* Deliberately uses a different duration and phase from both the 4.8s breath
    and 5.2s float cycles, giving hats/accessories a gentle independent settle. */
 .mini-pet-head-accessory{animation:miniPetHeadAccessoryBob 4.35s ease-in-out infinite -.72s;will-change:transform}
+.mini-pet-front-accessory-left{animation:miniPetFrontAccessoryLeft 3.6s ease-in-out infinite -.55s}
+.mini-pet-front-accessory-right{animation:miniPetFrontAccessoryRight 3.6s ease-in-out infinite -.55s}
+.mini-pet-front-accessory{will-change:transform}
 .mini-pet-wing{transform-origin:50% 55%!important;will-change:transform}
 .mini-pet-ear{transform-origin:50% 45%!important;will-change:transform}
 .mini-pet-tail{transform-origin:50% 62%!important;will-change:transform}
 .mini-pet-eyes{will-change:opacity}
 
 @media (prefers-reduced-motion: reduce){
-  .mini-pet-breath,.mini-pet-float,.mini-pet-wing-left,.mini-pet-wing-right,.mini-pet-tail,.mini-pet-ear-left,.mini-pet-ear-right,.mini-pet-eyes,.mini-pet-head-accessory{animation:none!important}
+  .mini-pet-breath,.mini-pet-float,.mini-pet-wing-left,.mini-pet-wing-right,.mini-pet-tail,.mini-pet-ear-left,.mini-pet-ear-right,.mini-pet-eyes,.mini-pet-head-accessory,.mini-pet-front-accessory{animation:none!important}
 }
 `;
 
