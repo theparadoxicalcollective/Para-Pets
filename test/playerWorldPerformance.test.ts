@@ -135,7 +135,7 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(page, /renderMotion: false/);
   assert.match(page, /worldDoubleTap\(pendingEmptyTap.current, tap\)/);
   assert.match(page, /document.elementsFromPoint\(clientX, clientY\)/);
-  assert.match(page, /placementId === touchStartPlacement.current/);
+  assert.match(page, /hit.placement.id === origin.startPlacementId/);
   assert.match(page, /if \(points.current.size === 1\) \{/);
   assert.match(controller, /capturePointer = true/);
   assert.match(controller, /if \(capturePointer\) \{/);
@@ -237,4 +237,15 @@ test("camera anchors move only across a spatial threshold or on zoom changes", (
   assert.equal(playerWorldCameraNeedsCommit(anchor, { pan: {x: -200, y: -300 - PLAYER_WORLD_CAMERA_COMMIT_DISTANCE}, zoom: 1 }), true);
   assert.equal(playerWorldCameraNeedsCommit(anchor, {...anchor, zoom: 1.01}), true);
   assert.ok(PLAYER_WORLD_CAMERA_PADDING > PLAYER_WORLD_CAMERA_COMMIT_DISTANCE);
+});
+
+test("published-world gestures keep one pending camera and joystick owner, with accessible button activation", () => {
+  const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
+  const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
+  assert.doesNotMatch(page, /pendingCamera|walkingPointer|touchStartPlacement|onTerrainClick/);
+  assert.match(page, /commitCamera\(latestCamera.current\)/);
+  assert.match(page, /if \(event.detail === 0\) activateLatest.current\(p\)/);
+  assert.doesNotMatch(controller, /onSceneClick|targetRef|joyActiveRef/);
+  assert.match(controller, /if \(e.pointerId !== activePointerIdRef.current\) return/);
+  assert.match(controller, /if \(e.pointerId === activePointerIdRef.current\) stopMovement\(\)/);
 });

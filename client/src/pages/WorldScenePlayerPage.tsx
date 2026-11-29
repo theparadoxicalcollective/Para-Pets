@@ -2,7 +2,7 @@ import { worldRoomExitArtworkBox, worldRoomExitReachable, type WorldRoomExit } f
 import WorldSwimFish from "@/components/WorldSwimFish";
 import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PetParkTerrainComponent from "@/components/PetParkTerrain";
@@ -83,19 +83,28 @@ export default function WorldScenePlayerPage({
   const [zoom, setZoom] = useState(PLAYER_WORLD_INITIAL_ZOOM);
   const [pan, setPan] = useState<Point | null>(null);
   const points = useRef(new Map<number, Point>());
-  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk: boolean; startedAt: number; emptyStart: boolean } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk: boolean; startedAt: number; startPlacementId: string | null; emptyStart: boolean } | null>(null);
   const pinch = useRef<{ distance: number; zoom: number; center: Point; pan: Point; scale: number } | null>(null);
   const cameraFrame = useRef<number | null>(null);
-  const pendingCamera = useRef<{ pan: Point; zoom: number } | null>(null);
   const latestCamera = useRef<{ pan: Point; zoom: number }>({ pan: {x: 0, y: 0}, zoom: PLAYER_WORLD_INITIAL_ZOOM });
   const displayedCamera = useRef(latestCamera.current);
   const gestureRect = useRef<DOMRect | null>(null);
   const moved = useRef(false);
   const touchTapPending = useRef(false);
-  const touchStartPlacement = useRef<string | null>(null);
-  const walkingPointer = useRef<number | null>(null);
   const [joystickCenter, setJoystickCenter] = useState<Point | null>(null);
   const pendingEmptyTap = useRef<WorldEmptyTap | null>(null);
+  const clearGesture = useCallback(() => {
+    points.current.clear();
+    drag.current = null;
+    pinch.current = null;
+    gestureRect.current = null;
+    pendingEmptyTap.current = null;
+    moved.current = true;
+  }, []);
+  const cancelCameraFrame = useCallback(() => {
+    if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
+    cameraFrame.current = null;
+  }, []);
   const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
   const visibleJoystick = joystickCenter ? worldJoystickCenter(joystickCenter, viewport, joystickInset) : null;
   const [selectedNpc, setSelectedNpc] = useState<{ name: string; message: string } | null>(null);
@@ -118,14 +127,10 @@ export default function WorldScenePlayerPage({
     cameraNeedsReset.current = true;
     setZoom(PLAYER_WORLD_INITIAL_ZOOM); setPan(null); setInside(null);
     setSelectedGardenPlotId(null); setWateringGardenPlotId(null); setSelectedWaterSourceId(null);
-    if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
-    cameraFrame.current = null; pendingCamera.current = null; gestureRect.current = null;
-    points.current.clear(); drag.current = null; pinch.current = null; walkingPointer.current = null; touchStartPlacement.current = null; notified.current = false;
-    pendingEmptyTap.current = null; setJoystickCenter(null);
-  }, [worldId]);
-  useEffect(() => () => {
-    if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
-  }, []);
+    cancelCameraFrame(); clearGesture(); notified.current = false;
+    setJoystickCenter(null);
+  }, [worldId, cancelCameraFrame, clearGesture]);
+  useEffect(() => cancelCameraFrame, [cancelCameraFrame]);
   useEffect(() => {
     const target = viewportRef.current;
     if (!target) return;
@@ -320,18 +325,13 @@ export default function WorldScenePlayerPage({
   useEffect(() => {
     if (!walkEnabled) {
       setJoystickCenter(null);
-      pendingEmptyTap.current = null;
-      walkingPointer.current = null;
-      points.current.clear(); drag.current = null; pinch.current = null; gestureRect.current = null;
-      touchStartPlacement.current = null;
+      clearGesture();
     }
-  }, [walkEnabled]);
+  }, [walkEnabled, clearGesture]);
   useEffect(() => {
     const clear = () => {
       walk.stopMovement();
-      walkingPointer.current = null; points.current.clear();
-      drag.current = null; pinch.current = null; gestureRect.current = null;
-      moved.current = true; touchStartPlacement.current = null; pendingEmptyTap.current = null;
+      clearGesture();
     };
     // Resize/rotation invalidates the old viewport-relative pointer origin.
     clear();
@@ -339,7 +339,7 @@ export default function WorldScenePlayerPage({
     window.addEventListener("blur", clear);
     document.addEventListener("visibilitychange", visibility);
     return () => { window.removeEventListener("blur", clear); document.removeEventListener("visibilitychange", visibility); };
-  }, [viewport.width, viewport.height, walk.stopMovement]);
+  }, [viewport.width, viewport.height, walk.stopMovement, clearGesture]);
   // Keep the exact same Pet Park tools and private crop state, scoped by world.
   const gardenPrefix = `/api/worlds/${encodeURIComponent(worldId)}/garden`;
   const gardenKey = [gardenPrefix];
@@ -395,8 +395,7 @@ export default function WorldScenePlayerPage({
     if (changed || cameraNeedsReset.current) {
       cameraNeedsReset.current = false;
       latestCamera.current = { pan: actualPan, zoom: safeZoom };
-      if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
-      cameraFrame.current = null; pendingCamera.current = null;
+      cancelCameraFrame();
     }
     displayedCamera.current = { pan: actualPan, zoom: safeZoom };
     paintCamera(latestCamera.current);
@@ -420,14 +419,10 @@ export default function WorldScenePlayerPage({
     if (previous.zoom === nextZoom && previous.pan.x === nextPan.x && previous.pan.y === nextPan.y) return;
     const next = { pan: nextPan, zoom: nextZoom };
     latestCamera.current = next;
-    pendingCamera.current = next;
     if (cameraFrame.current !== null) return;
     cameraFrame.current = requestAnimationFrame(() => {
       cameraFrame.current = null;
-      const value = pendingCamera.current;
-      pendingCamera.current = null;
-      if (!value) return;
-      commitCamera(value);
+      commitCamera(latestCamera.current);
     });
   }
   function changeZoom(next: number, anchor: Point) {
@@ -455,28 +450,23 @@ export default function WorldScenePlayerPage({
   function beginJoystick(event: ReactPointerEvent<HTMLDivElement>, center: Point) {
     const rect = gestureRect.current ?? event.currentTarget.getBoundingClientRect();
     if (!walk.onJoystickPointerDown(event, { x: rect.left + center.x, y: rect.top + center.y }, false)) return;
-    walkingPointer.current = event.pointerId;
     // Commit the last queued exploration frame before walking owns camera
     // follow. A delayed drag/pinch RAF must never overwrite a walking frame.
-    if (pendingCamera.current) {
-      if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
-      const camera = pendingCamera.current;
-      cameraFrame.current = null; pendingCamera.current = null;
-      commitCamera(camera);
+    if (cameraFrame.current !== null) {
+      cancelCameraFrame();
+      commitCamera(latestCamera.current);
     }
   }
   function onDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     // A new primary touch recovers from a missed release/system gesture.
     if (event.isPrimary && points.current.size) {
-      walk.stopMovement(); walkingPointer.current = null;
-      points.current.clear(); drag.current = null; pinch.current = null; pendingEmptyTap.current = null;
+      walk.stopMovement(); clearGesture();
     }
     if (points.current.size >= 2) return;
     if (!points.current.size) {
       moved.current = false;
       gestureRect.current = event.currentTarget.getBoundingClientRect();
-      touchStartPlacement.current = null;
     }
     points.current.set(event.pointerId, local(event));
     const active = [...points.current.values()];
@@ -487,20 +477,19 @@ export default function WorldScenePlayerPage({
       // small, explicitly enabled control; every other drag pans the room.
       const joystick = walkEnabled && worldJoystickHit(point, visibleJoystick, FLOATING_WALK_JOYSTICK_SIZE / 2);
       const hit = joystick ? null : sceneHitAt(event.clientX, event.clientY, event.currentTarget);
-      touchStartPlacement.current = hit?.placement?.id ?? null;
       const emptyStart = joystick || hit?.empty === true;
       if (!emptyStart) pendingEmptyTap.current = null;
       drag.current = { id: event.pointerId, x: point.x, y: point.y, pan: current.pan, walk: joystick,
-        startedAt: event.timeStamp, emptyStart };
+        startedAt: event.timeStamp, startPlacementId: hit?.placement?.id ?? null, emptyStart };
       pinch.current = null;
       // Capture immediately for touch (and joystick mouse) so culling or
       // nested artwork cannot steal a gesture. Mouse clicks retain native
       // focus; all actual pointer taps are resolved at release.
       if (event.pointerType !== "mouse" || joystick) safeSetPointerCapture(event.currentTarget, event.pointerId);
       if (joystick && visibleJoystick) beginJoystick(event, visibleJoystick);
-      else { walk.stopMovement(); walkingPointer.current = null; }
+      else walk.stopMovement();
     } else if (active.length === 2) {
-      walk.stopMovement(); walkingPointer.current = null;
+      walk.stopMovement();
       pendingEmptyTap.current = null;
       drag.current = null;
       pinch.current = {
@@ -510,7 +499,6 @@ export default function WorldScenePlayerPage({
         center: { x: (active[0].x + active[1].x) / 2, y: (active[0].y + active[1].y) / 2 },
       };
       moved.current = true;
-      touchStartPlacement.current = null;
       captureGesture(event.currentTarget);
     }
   }
@@ -541,7 +529,7 @@ export default function WorldScenePlayerPage({
       if (drag.current.walk) {
         if (Math.hypot(dx, dy) < 4 && !moved.current) return;
         moved.current = true; pendingEmptyTap.current = null;
-        if (walkEnabled && walkingPointer.current === event.pointerId) walk.onJoystickPointerMove(event);
+        if (walkEnabled) walk.onJoystickPointerMove(event);
         event.preventDefault();
         return;
       }
@@ -570,9 +558,8 @@ export default function WorldScenePlayerPage({
     const tap = !moved.current && event.type === "pointerup" &&
       points.current.size === 0 && origin?.id === event.pointerId &&
       Math.hypot(release.x - origin.x, release.y - origin.y) < worldTapSlop(event.pointerType);
-    if (walkingPointer.current === event.pointerId) {
-      walk.onJoystickPointerUp(event); walkingPointer.current = null;
-    }
+    // The controller already checks that this is its owning pointer.
+    walk.onJoystickPointerUp(event);
     if (event.type !== "pointerup" || !tap) {
       moved.current = true; pendingEmptyTap.current = null;
     }
@@ -583,7 +570,7 @@ export default function WorldScenePlayerPage({
       // touch the joystick again before it may move the character.
       const [id, position] = [...points.current][0];
       drag.current = { id, x: position.x, y: position.y, pan: latestCamera.current.pan,
-        walk: false, startedAt: event.timeStamp, emptyStart: false };
+        walk: false, startedAt: event.timeStamp, startPlacementId: null, emptyStart: false };
     } else gestureRect.current = null;
     if (event.type === "pointerup") {
       // Resolve a genuine touch/mouse tap at the actual release point.
@@ -593,30 +580,19 @@ export default function WorldScenePlayerPage({
       if (tap && origin) {
         event.preventDefault();
         const hit = origin.walk ? null : sceneHitAt(event.clientX, event.clientY, event.currentTarget);
-        const placementId = hit?.placement?.id;
         const shortTap = worldShortTap(origin.startedAt, event.timeStamp);
         if (origin.walk) {
           // Two still taps on the already-visible base can also hide it;
           // the player's fingers cannot accidentally activate underlying art.
           if (shortTap && worldJoystickHit(release, visibleJoystick, FLOATING_WALK_JOYSTICK_SIZE / 2)) registerEmptyTap(event, release);
           else pendingEmptyTap.current = null;
-        } else if (placementId && placementId === touchStartPlacement.current) {
+        } else if (hit?.placement && hit.placement.id === origin.startPlacementId) {
           pendingEmptyTap.current = null;
-          const placement = hit?.placement;
-          if (placement) {
-            if (placement.kind === "terrain") activateTerrain(placement);
-            else activate(placement);
-          }
+          activate(hit.placement);
         } else if (hit?.empty && origin.emptyStart && shortTap) registerEmptyTap(event, release);
         else pendingEmptyTap.current = null;
       }
-      touchStartPlacement.current = null;
     }
-  }
-  function onTerrainClick(event: ReactMouseEvent<HTMLDivElement>) {
-    if (moved.current) { moved.current = false; return; }
-    const terrain = terrainAt(event.clientX, event.clientY, event.currentTarget);
-    if (terrain) activateTerrain(terrain);
   }
   function worldPointAt(clientX: number, clientY: number, target: HTMLDivElement) {
     const rect = gestureRect.current ?? target.getBoundingClientRect();
@@ -624,9 +600,6 @@ export default function WorldScenePlayerPage({
     const geometry = renderedCamera.current.geometry;
     return { x: (clientX - rect.left - live.pan.x) / geometry.sceneWidth,
       y: (clientY - rect.top - live.pan.y) / geometry.sceneHeight };
-  }
-  function terrainAt(clientX: number, clientY: number, target: HTMLDivElement) {
-    return terrainHit(worldPointAt(clientX, clientY, target));
   }
   function sceneHitAt(clientX: number, clientY: number, target: HTMLDivElement): {
     placement?: WorldScenePlacement; empty: boolean;
@@ -664,18 +637,14 @@ export default function WorldScenePlayerPage({
     const terrain = terrainHit(point);
     return terrain ? { placement: terrain, empty: false } : { empty: true };
   }
-  function activateTerrain(placement: WorldScenePlacement) {
-    if (placement.effectType === "garden_plot") activate(placement);
-    else { setSelectedGardenPlotId(null); setSelectedWaterSourceId(placement.id); }
-  }
   function activate(item: WorldScenePlacement) {
-    if (moved.current) { moved.current = false; return; }
     if (item.kind === "terrain" && item.effectType === "garden_plot") {
       setSelectedWaterSourceId(null);
       setSelectedGardenPlotId(item.id);
       return;
     }
-    if (item.kind === "decor" && item.isWaterSource) {
+    if ((item.kind === "decor" && item.isWaterSource) ||
+        (item.kind === "terrain" && item.effectType === "water_path")) {
       setSelectedGardenPlotId(null);
       setSelectedWaterSourceId(item.id);
       return;
@@ -760,7 +729,10 @@ export default function WorldScenePlayerPage({
           data-testid={`player-new-world-object-${p.id}`}
           data-player-world-placement={p.id}
           disabled={!isInteractive}
-          onClick={event => { event.stopPropagation(); activateLatest.current(p); }}
+          onClick={event => {
+            event.stopPropagation();
+            if (event.detail === 0) activateLatest.current(p);
+          }}
           aria-label={isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? "Open Haunted Woods fishing spot" : asset?.name ?? npc?.name ?? miniPet?.name ?? p.kind}
           className="absolute inset-0 h-full w-full border-0 bg-transparent p-0"
           style={{ pointerEvents: isInteractive ? "auto" : "none", touchAction: "none",
@@ -863,7 +835,7 @@ export default function WorldScenePlayerPage({
       className="absolute inset-0 z-0 isolate overflow-hidden touch-none"
       style={HOME_TOUCH_SURFACE_STYLE}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onEnd}
-      onPointerCancel={onEnd} onLostPointerCapture={onEnd} onClick={onTerrainClick}
+      onPointerCancel={onEnd} onLostPointerCapture={onEnd}
       onPointerLeave={event => {
         if (points.current.has(event.pointerId) && !event.currentTarget.hasPointerCapture(event.pointerId)) onEnd(event);
       }}

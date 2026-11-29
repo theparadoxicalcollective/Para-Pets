@@ -383,6 +383,18 @@ try {
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
     assert.equal(await joy.count(),0);
+    // Native keyboard and mouse must remain valid ways to activate objects,
+    // even after removing the old duplicate pointer-click activation path.
+    await building.press("Enter");
+    await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
+    await page.getByRole("button",{name:"Close building"}).press("Enter");
+    await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
+    await building.click();
+    await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
+    await page.getByRole("button",{name:"Close building"}).click();
+    await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
+    await actor.waitFor({state:"visible"});
+    assert.equal(await joy.count(),0);
     // The old joystick coordinate can now land on water owing to camera
     // follow/pinch/pan. Deliberately align it to the interactive canvas tile
     // and verify that a stationary tap activates the water, not walking.
