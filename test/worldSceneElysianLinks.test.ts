@@ -28,6 +28,26 @@ test("Bayou decor links are exact, outdoor and world-scoped", () => {
   assert.equal(resolveWorldSceneAction(world, "decor", { ...asset, name: "Tree" }, "water_ripple"), null);
 });
 
+test("Mixing Tree buildings open the existing page without an authored interior", () => {
+  const building = { ...asset, kind: "building", interiorImageUrl: null };
+  for (const name of ["The Mixing Tree", "Mixing Tree", "  THE_MIXING-TREE  "]) {
+    assert.equal(resolveWorldSceneAction(world, "building", { ...building, name }), "mixing-tree");
+    assert.equal(resolveWorldSceneAction(world, "decor", { ...asset, name }), "mixing-tree");
+  }
+  for (const name of ["Mixing Tree Sign", "Pet Shop", "Elysian Fishing Leaderboard"])
+    assert.equal(resolveWorldSceneAction(world, "building", { ...building, name }), null);
+  assert.equal(resolveWorldSceneAction("haunted_woods", "building", { ...building, worldId: "haunted_woods" }), null);
+  assert.equal(resolveWorldSceneAction(world, "building", { ...building, worldId: "haunted_woods" }), null);
+  assert.equal(resolveWorldSceneAction(world, "building", { ...building, name: "Renamed exterior" },
+    null, ELYSIAN_BAYOU_LOCATION_IDS.bayousHeart), "mixing-tree");
+  assert.equal(resolveWorldSceneAction(world, "building", { ...building, name: "Pet Shop" },
+    null, ELYSIAN_BAYOU_LOCATION_IDS.murkCave), null);
+  assert.equal(resolveWorldSceneAction("haunted_woods", "building", null,
+    null, ELYSIAN_BAYOU_LOCATION_IDS.bayousHeart), null);
+  assert.equal(resolveWorldSceneAction(world, "decor", { ...asset, name: "Sign" },
+    null, ELYSIAN_BAYOU_LOCATION_IDS.bayousHeart), null);
+});
+
 test("Mixing Tree enters its original location, while the Hub fishing shortcut stays in the published world", () => {
   const mixing = new URL(ELYSIAN_MIXING_TREE_HREF, "https://example.test");
   const fishing = new URL(ELYSIAN_FISHING_ENTRY_HREF, "https://example.test");

@@ -49,9 +49,9 @@ const scene={groundLevel:1,groundTheme:"haunted",assets:[asset("board-art","Fish
 const bayouScene = {
   ...scene, groundTheme:"swamp",
   assets:[...scene.assets.map(a=>({...a,worldId:"swamp",name:a.id==="board-art"?"Elysian Fishing Leaderboard":a.name})),
-    {...asset("mixing-art","The Mixing Tree"),worldId:"swamp"}],
+    {...asset("mixing-art","The Mixing Tree"),worldId:"swamp",kind:"building"}],
   placements:[...scene.placements.map(p=>({...p,worldId:"swamp"})),
-    {...base,worldId:"swamp",id:"mixing",assetId:"mixing-art",xPct:.55,yPct:.65,size:110}],
+    {...base,worldId:"swamp",kind:"building",id:"mixing",assetId:"mixing-art",xPct:.55,yPct:.65,size:110}],
 };
 const jansonScene = {
   ...bayouScene, groundLevel:2,
@@ -190,8 +190,11 @@ try {
     await modal.waitFor({state:"detached"});
     assert.deepEqual(await ripple.boundingBox(),bayouBefore);
     assert.equal(new URL(page.url()).pathname,"/world/swamp");
+    // An authored building without interior art opens the original gameplay
+    // directly, not the generic room or its missing-art notification.
     await object("mixing").tap();
     await page.waitForURL(url=>url.searchParams.get("legacyLocationId")===mixingTree&&url.searchParams.get("returnWorld")==="swamp");
+    assert.equal(await page.getByTestId("player-new-world-building").count(),0,"Mixing Tree bypasses the empty interior");
 
     // The Hub URL focuses an otherwise distant NPC after avatar spawn.
     bayouSceneResponse=jansonScene;

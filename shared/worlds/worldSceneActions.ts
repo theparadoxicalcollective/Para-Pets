@@ -1,6 +1,6 @@
 import { BEAU_PRIZE_WHEEL_WORLD_ID, HAUNTED_SPIN_DECOR_ART } from "../beauPrizeWheel";
 import { HAUNTED_WOODS_WORLD_ID } from "./hauntedWoods";
-import { ELYSIAN_BAYOU_WORLD_ID } from "./elysianBayou";
+import { ELYSIAN_BAYOU_LOCATION_IDS, ELYSIAN_BAYOU_WORLD_ID } from "./elysianBayou";
 
 /** Code-owned gameplay connections for authored world objects. No arbitrary
  * route names or gameplay configuration come from artwork or player input. */
@@ -18,20 +18,26 @@ const HAUNTED_FISH_LEADERBOARD_NAMES = new Set([
   "haunted woods fishing leaderboard",
 ]);
 
-/** Connections are world-scoped and apply only to outdoor placements. Match
- * exact decoration names (or the existing Spin artwork), and standalone water
- * ripple effects — never terrain, attached effects or similarly named buildings. */
+/** Connections are world-scoped and apply only to outdoor placements. The
+ * Mixing Tree can be authored as a building or decoration; other actions
+ * still require their own exact decoration names, artwork or ripple effects. */
 export function resolveWorldSceneAction(
   worldId: string, placementKind: string,
   asset: { worldId: string; kind: string; name: string; imageUrl?: string | null } | null | undefined,
   effectType?: string | null,
+  legacyLocationId?: string | null,
 ): WorldSceneAction | null {
   if (worldId === ELYSIAN_BAYOU_WORLD_ID) {
     if (placementKind === "effect" && effectType === "water_ripple") return "fishing-spot";
-    if (placementKind === "decor" && asset?.worldId === worldId && asset.kind === "decor") {
+    // An explicitly linked original Mixing Tree entrance remains valid even
+    // if the admin renames its exterior artwork.
+    if (placementKind === "building" && legacyLocationId === ELYSIAN_BAYOU_LOCATION_IDS.bayousHeart) return "mixing-tree";
+    if ((placementKind === "decor" || placementKind === "building") &&
+        asset?.worldId === worldId && asset.kind === placementKind) {
       const name = asset.name.trim().toLowerCase();
-      if (name === "the mixing tree") return "mixing-tree";
-      if (name === "elysian fishing leaderboard") return "fishing-leaderboard";
+      const treeName = name.replace(/[_\s-]+/g, " ");
+      if (treeName === "the mixing tree" || treeName === "mixing tree") return "mixing-tree";
+      if (placementKind === "decor" && name === "elysian fishing leaderboard") return "fishing-leaderboard";
     }
   }
   if (worldId === HAUNTED_WOODS_WORLD_ID) {
