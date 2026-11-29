@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "vite";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 
 // Real editor and renderer, isolated in the same translated scene used by the
 // world pages. No live world data, inventories or purchases are involved.
@@ -72,7 +72,9 @@ const server = await createServer({
   }],
 });
 await server.listen();
-const browser = await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:["--no-sandbox"]});
+const webkitEditor = process.env.SWIM_EDITOR_BROWSER==="webkit";
+const browser = webkitEditor ? await webkit.launch({headless:true}) :
+  await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:["--no-sandbox"]});
 try {
   for(const [label,width,height] of [["phone",390,844],["tablet",834,1194]]) {
     const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
@@ -91,24 +93,35 @@ try {
     try {
     await page.route("**/fish-catalog?*",route=>route.fulfill({json:{fish:route.request().url().includes("/decor-swim/")
       ? [fish,{...fish,id:"60000000-0000-4000-8000-000000000006",name:"Silver Fish"},{...fish,id:"60000000-0000-4000-8000-000000000007",name:"Rare Violet Fish",starRarity:4}]
-      : [fish],more:false}}));
+      : [fish,...Array.from({length:5},(_,i)=>({...fish,id:`60000000-0000-4000-8000-00000000000${i+3}`,name:`Fish ${i+2}`}))],more:false}}));
     await page.route("**/swim-areas",route=>{
       const {areas}=route.request().postDataJSON();writes.push(areas);
       return route.fulfill({json:{swimAreas:areas,swimFish:[fish]}});
     });
-    const cdp=await context.newCDPSession(page);
-    const drag=async(from,to)=>{
-      await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...from,id:1}]});
-      for(let i=1;i<=8;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:from.x+(to.x-from.x)*i/8,y:from.y+(to.y-from.y)*i/8,id:1}]});
-      await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    const cdp=webkitEditor?null:await context.newCDPSession(page);
+    // Playwright WebKit supports real touchscreen taps and mouse pointer
+    // capture; Chromium's CDP additionally exercises full touch drags.
+    const drag=async(from,to,during)=>{
+      if(cdp)await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...from,id:1}]});
+      else {await page.mouse.move(from.x,from.y);await page.mouse.down();}
+      for(let i=1;i<=8;i++){
+        const x=from.x+(to.x-from.x)*i/8,y=from.y+(to.y-from.y)*i/8;
+        if(cdp)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x,y,id:1}]});
+        else await page.mouse.move(x,y);
+        if (i===4 && during) await during();
+      }
+      if(cdp)await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      else await page.mouse.up();
     };
     await page.goto("http://127.0.0.1:4197/fixture");
     await page.getByTestId("world-fish-surface").waitFor();
+    const controls=page.getByTestId("world-fish-controls"), worldCatalog=page.getByTestId("world-fish-catalog");
+    assert.equal(await worldCatalog.count(),0,"starts with compact controls, not the catalog");
     const from={x:width*.2,y:height*.2},to={x:width*.8,y:height*.45};
     const drop={x:width*.5,y:height*.32};
     await page.getByRole("button",{name:"Create Swim Area",pressed:false}).tap();
     await page.getByRole("button",{name:"Create Swim Area",pressed:true}).waitFor();
-    await drag(from,to);
+    await drag(from,to,async()=>{assert.equal(await controls.getAttribute("aria-hidden"),"true","drawing hides controls");});
     await page.getByText("Swim area created. Choose a fish!").waitFor();
     assert.equal(writes.length,1);
     const {x,y}=writes[0][0];
@@ -118,13 +131,17 @@ try {
     const worldCorner=page.getByTestId("swim-corner-0");
     await worldCorner.waitFor();
     const wc=await worldCorner.boundingBox();
-    await drag({x:wc.x+wc.width/2,y:wc.y+wc.height/2},{x:wc.x+wc.width/2+width*.08,y:wc.y+wc.height/2+height*.025});
+    await drag({x:wc.x+wc.width/2,y:wc.y+wc.height/2},{x:wc.x+wc.width/2+width*.08,y:wc.y+wc.height/2+height*.025},
+      async()=>{assert.equal(await controls.getAttribute("aria-hidden"),"true","corner adjustment hides controls");});
     await page.getByText("Swim area adjusted.",{exact:true}).waitFor();
     assert.equal(writes.length,2);
     assert.ok(writes[1][0].corners[0].x>.08);
+    await page.getByRole("button",{name:"Add Fish",exact:true}).tap();
     const choice=page.getByRole("button",{name:"Select Golden Fish"});
     await choice.waitFor();const tile=await choice.boundingBox();
-    await drag({x:tile.x+tile.width/2,y:tile.y+tile.height/2},drop);
+    await drag({x:tile.x+tile.width/2,y:tile.y+tile.height/2},drop,async()=>{
+      assert.equal(await controls.getAttribute("aria-hidden"),"true","catalog disappears during a captured fish drag");
+    });
     await page.getByText("Golden Fish added!").waitFor();
     assert.equal(writes.length,3);assert.equal(writes[2][0].fish[0].fishId,fishId);
     assert.deepEqual(writes[2][0].corners,writes[1][0].corners);
@@ -152,17 +169,58 @@ try {
     await page.getByRole("button",{name:"Edit fish"}).tap();
     await page.getByRole("button",{name:"Create Swim Area",pressed:false}).tap();
     await page.getByRole("button",{name:"Create Swim Area",pressed:true}).waitFor();
-    await drag(from,to);
+    // Reproduce a tank in the lower part of a room, formerly obscured by
+    // the catalog. Draw through the old toolbar's bounds.
+    const lowerFrom={x:width*.20,y:height*.54},lowerTo={x:width*.80,y:height*.92};
+    const lowerDrop={x:width*.70,y:height*.84};
+    await drag(lowerFrom,lowerTo,async()=>{assert.equal(await controls.getAttribute("aria-hidden"),"true");});
     await page.getByText("Swim area created. Choose a fish!").waitFor();
     assert.equal(writes.at(-1)[1].buildingId,buildingId);
-    // Tap-to-place fallback for users who prefer not to drag.
-    await page.getByRole("button",{name:"Select Golden Fish"}).tap();
-    await page.touchscreen.tap(drop.x,drop.y);
+    assert.equal(await controls.getAttribute("data-dock"),"top","toolbar automatically moves away from lower tank");
+    // Admins can choose either dock. Force the full catalog to cover the
+    // low tank, then drop a fish on the exact point it used to reject.
+    await page.getByRole("button",{name:"Move controls to bottom"}).tap();
+    assert.equal(await controls.getAttribute("data-dock"),"bottom");
+    await page.getByRole("button",{name:"Add Fish",exact:true}).tap();
+    const lowTile=await choice.boundingBox();
+    const expanded=await controls.boundingBox();
+    assert.ok(lowerDrop.y>=expanded.y && lowerDrop.y<=expanded.y+expanded.height,
+      "the former catalog overlaps the target tank");
+    if(cdp){
+      const before=writes.length,from={x:lowTile.x+lowTile.width/2,y:lowTile.y+lowTile.height/2};
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...from,id:1}]});
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:from.x+25,y:from.y-25,id:1}]});
+      await page.waitForFunction(()=>document.querySelector('[data-testid="world-fish-controls"]').getAttribute("aria-hidden")==="true");
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchCancel",touchPoints:[]});
+      await page.waitForFunction(()=>document.querySelector('[data-testid="world-fish-controls"]').getAttribute("aria-hidden")==="false");
+      assert.equal(writes.length,before,"cancelled gesture does not save a fish");
+      assert.ok(await worldCatalog.isVisible(),"catalog returns after cancellation");
+    }
+    await drag({x:lowTile.x+lowTile.width/2,y:lowTile.y+lowTile.height/2},lowerDrop,async()=>{
+      assert.equal(await controls.getAttribute("aria-hidden"),"true","clear artwork during drag");
+      assert.equal(await page.evaluate((q)=>!!document.elementFromPoint(q.x,q.y)?.closest('[data-testid="world-fish-controls"]'),lowerDrop),false);
+    });
     await page.getByText("Golden Fish added!").waitFor();
+    assert.equal(writes.at(-1)[1].fish.length,1,"drop through the former menu rectangle persisted");
+    assert.equal(await worldCatalog.count(),0);
+    assert.equal(await controls.getAttribute("data-dock"),"top");
+    // Tap-to-place fallback: selecting a fish also collapses the catalog.
+    await page.getByRole("button",{name:"Add Fish",exact:true}).tap();
+    await choice.tap();
+    await worldCatalog.waitFor({state:"detached"});
+    await page.touchscreen.tap(lowerDrop.x,lowerDrop.y);
+    await page.getByText("Golden Fish added!").waitFor();
+    assert.equal(writes.at(-1)[1].fish.length,2);
+    assert.equal(writes.at(-1)[0].fish.length,1,"independent outdoor population unchanged");
     await page.getByRole("button",{name:"Done",exact:true}).tap();
-    assert.equal(await sprite.count(),1);
+    assert.equal(await sprite.count(),2);
     await page.getByRole("button",{name:"Switch room"}).tap();
     assert.equal(await sprite.count(),1);
+    if(webkitEditor){
+      assert.deepEqual(errors,[]);
+      console.log("PASS WebKit "+label+": compact toolbar, actual pointer drag through old menu, touch selection, input recovery, normalized save, and room isolation");
+      continue;
+    }
     await page.getByRole("button",{name:"Pan away"}).tap();
     assert.equal(await sprite.count(),0);
     await page.emulateMedia({reducedMotion:"no-preference"});
@@ -378,7 +436,7 @@ try {
     assert.equal(await decorTrack.count(),0);
     assert.equal(await outlines.count(),0);
     assert.deepEqual(errors,[]);
-    console.log("PASS "+label+": actual toggle draw, touch reshape, drag and tap fish, normalized save, room isolation, bounded swimming, reduced motion, offscreen culling, actual facing, rarity, bottom zones, intermittent schools and decor-local touch reshape, open/close outlines, placement, flip, resize and undo");
+    console.log("PASS "+label+": compact dock, hide-on-drag, cancellation, drop through former menu, touch reshape, drag and tap fish, normalized save, room isolation, bounded swimming, reduced motion, offscreen culling, actual facing, rarity, bottom zones, intermittent schools and decor-local touch reshape, open/close outlines, placement, flip, resize and undo");
     } catch(error) {
       console.error(label+" recent input events",JSON.stringify(await page.evaluate(()=>window.__swimEvents)));
       console.error("page errors",errors);
