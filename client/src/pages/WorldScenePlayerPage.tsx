@@ -5,7 +5,9 @@ import WorldSwimFish from "@/components/WorldSwimFish";
 import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import { fetchAuthenticatedUser } from "@/lib/queryClient";
+import { isJansonNpc, isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PetParkTerrainComponent from "@/components/PetParkTerrain";
 import { worldWaterStyle } from "@/lib/petParkWaterTexture";
@@ -21,7 +23,7 @@ import { parkDepthIndex } from "@/lib/petParkDepth";
 import { decorAllowsWalking, decorDrawDepth } from "@shared/decorSurface";
 import { worldInteriorLights } from "@/lib/worldInteriorLighting";
 import type { ParkEffectType } from "@shared/petParkEffects";
-import { chooseNpcMessage, getNpcQuestAssociations, npcNamesMatch, parseNpcMetadata } from "@/lib/npcMetadata";
+import { chooseNpcMessage, getNpcQuestAssociations, parseNpcMetadata } from "@/lib/npcMetadata";
 import { ParkEffectVisual } from "@/components/ParkEffectVisual";
 import WorldDecorEffects from "@/components/world-editor/WorldDecorEffects";
 import { HomeOutdoorAtmosphereLayer as OutdoorAtmosphere, useHomeOutdoorLighting } from "@/components/HomeOutdoorAtmosphere";
@@ -53,6 +55,7 @@ import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkCameraPa
 
 const WorldSceneSoulExchange = lazy(() => import("@/components/world/WorldSceneSoulExchange"));
 const WorldSceneFishingDialog = lazy(() => import("@/components/world/WorldSceneFishingDialog"));
+const SellFishPage = lazy(() => import("@/pages/SellFishPage"));
 
 type Point = { x: number; y: number };
 const WalkingCharacter = memo(PlayerCharacterRenderer);
@@ -67,6 +70,7 @@ export default function WorldScenePlayerPage({
   worldId, userId, focusJanson = false, onContentReady,
 }: { worldId: string; userId?: string; focusJanson?: boolean; onContentReady?: () => void }) {
   const [, navigate] = useLocation();
+  const search = useSearch();
   const queryClient = useQueryClient();
   const viewportRef = useRef<HTMLDivElement>(null);
   const artworkRef = useRef<HTMLDivElement>(null);
@@ -132,6 +136,11 @@ export default function WorldScenePlayerPage({
   const [wateringGardenPlotId, setWateringGardenPlotId] = useState<string | null>(null);
   const [selectedWaterSourceId, setSelectedWaterSourceId] = useState<string | null>(null);
   const [fishingAction, setFishingAction] = useState<WorldSceneFishingAction | null>(null);
+  const [fishMarketOpen, setFishMarketOpen] = useState(false);
+  const marketUser = useQuery({
+    queryKey: ["/api/auth/me"], enabled: fishMarketOpen, retry: false,
+    queryFn: ({ signal }) => fetchAuthenticatedUser(signal),
+  });
 
   const scene = useQuery<PlayerScene>({
     ...playerWorldSceneQuery(worldId),
@@ -144,6 +153,7 @@ export default function WorldScenePlayerPage({
   useEffect(() => {
     cameraNeedsReset.current = true;
     setZoom(PLAYER_WORLD_INITIAL_ZOOM); setPan(null); setInside(null);
+    setFishingAction(null); setFishMarketOpen(false);
     setSelectedGardenPlotId(null); setWateringGardenPlotId(null); setSelectedWaterSourceId(null);
     cancelCameraFrame(); cancelZoomSettle(); clearGesture(); notified.current = false;
     setJoystick(null);
@@ -164,21 +174,35 @@ export default function WorldScenePlayerPage({
     return () => observer.disconnect();
   }, []);
 
-  // Existing Janson quest actions use these events. Route into the original
-  // implementation with an explicit intent rather than losing a market click
-  // or duplicating fishing/economy code.
+  // Janson and the quest log reuse the same fishing and market screens as
+  // the published scene. Never swap in the original world map.
   useEffect(() => {
-    if (worldId !== "swamp") return;
-    const go = (intent: string) => navigate(`/world/${worldId}?legacyView=1&returnWorld=${worldId}&${intent}=1`);
-    const market = () => go("openFishMarket");
-    const fish = () => go("fishHint");
+    if (worldId !== ELYSIAN_BAYOU_WORLD_ID) return;
+    const market = () => { setFishingAction(null); setFishMarketOpen(true); };
+    const fish = () => { setFishMarketOpen(false); setFishingAction("fishing-spot"); };
     window.addEventListener("para:open-fish-market", market);
     window.addEventListener("para:show-fishing-spots", fish);
     return () => {
       window.removeEventListener("para:open-fish-market", market);
       window.removeEventListener("para:show-fishing-spots", fish);
     };
-  }, [worldId, navigate]);
+  }, [worldId]);
+
+  // Saved quest-log links and navigation from other pages open the same
+  // in-scene dialog once. Consume just the action so closing is durable.
+  useEffect(() => {
+    if (worldId !== ELYSIAN_BAYOU_WORLD_ID) return;
+    const params = new URLSearchParams(search);
+    const market = params.get("openFishMarket") === "1";
+    const fish = params.get("fishHint") === "1";
+    if (!market && !fish) return;
+    setFishingAction(market ? null : "fishing-spot");
+    setFishMarketOpen(market);
+    params.delete("openFishMarket");
+    params.delete("fishHint");
+    const remaining = params.toString();
+    navigate(`/world/${worldId}${remaining ? `?${remaining}` : ""}`, { replace: true });
+  }, [worldId, search, navigate]);
 
   const viewportReady = viewport.width > 1 && viewport.height > 1;
   const readyCallback = useRef(onContentReady);
@@ -271,10 +295,11 @@ export default function WorldScenePlayerPage({
   const equippedLayers = useMemo(() => avatar ? wardrobeLayers(avatar) : [], [avatar]);
   const lighting = useHomeOutdoorLighting("auto");
   const sceneContent = scene.data;
+  const retiredNpcIds = useMemo(() => new Set((sceneContent?.npcs ?? []).filter(n => isRetiredWorldNpc(n.name)).map(n => n.id)), [sceneContent?.npcs]);
   const placements = useMemo(() => [
-    ...(sceneContent?.placements ?? []),
+    ...(sceneContent?.placements ?? []).filter(p => p.kind !== "npc" || !retiredNpcIds.has(p.npcId ?? "")),
     ...(sceneContent?.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
-  ], [sceneContent?.placements, sceneContent?.enemyPlacements, worldId, groundLevel]);
+  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
   const renderPlacements = useMemo(() => placements.filter(p =>
     p.kind !== "terrain" || !isParkConnectedPath(p.effectType)), [placements]);
@@ -329,7 +354,7 @@ export default function WorldScenePlayerPage({
     return url ? artworkMasks.current.get(url) : undefined;
   }), [placements, worldSize, assetsById]);
   const walkEnabled = !!(avatar && sceneContent && viewportReady && !activeBuilding &&
-    !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction &&
+    !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction && !fishMarketOpen &&
     !beauWheel.state && !beauWheel.isOpening);
   const walk = usePetWalkController({
     bounds, spawn: WORLD_WALK_SPAWN, speed: 1, enabled: walkEnabled, keyboardEnabled: false,
@@ -383,7 +408,7 @@ export default function WorldScenePlayerPage({
     const janson = placements.find(p => {
       if (p.worldId !== worldId || p.kind !== "npc") return false;
       const npc = npcsById.get(p.npcId ?? "");
-      return npcNamesMatch(npc?.name, "Janson") || npcNamesMatch(npc?.name, "Jenson");
+      return isJansonNpc(npc?.name);
     });
     if (!janson) return;
     focusedJanson.current = true;
@@ -763,7 +788,11 @@ export default function WorldScenePlayerPage({
     if (item.kind === "building") setInside(item.id);
     if (item.kind === "npc") {
       const npc = item.npcId ? npcsById.get(item.npcId) : null;
-      if (!npc) return;
+      if (!npc || isRetiredWorldNpc(npc.name)) return;
+      if (worldId === ELYSIAN_BAYOU_WORLD_ID && isJansonNpc(npc.name)) {
+        window.dispatchEvent(new Event("para:talk-janson"));
+        return;
+      }
       // Linked NPCs expose their original location mount for the existing
       // quest/dialogue overlays. If a quest overlay isn't ready yet, keep the
       // original interaction reachable without guessing a quest state.
@@ -815,11 +844,12 @@ export default function WorldScenePlayerPage({
         (p.kind === "decor" && (!decorAllowsWalking(p) || p.decorSurface === "ground"));
       const legacyId = p.kind === "npc" ? npc?.legacyLocationId : p.legacyLocationId;
       // Portal mounts are the stable original location IDs used by Ginny,
-      // Lonelle, Janson and their guide arrows. Keep only one mount per ID.
+      // Janson and their guide arrows. Keep only one mount per ID.
       const localLegacyId = legacyId && legacyMounts.get(legacyId) === p.id ? legacyId : null;
       return <div key={p.id}
         data-testid={localLegacyId ? `location-${localLegacyId}` : undefined}
         data-new-world-npc={localLegacyId && p.kind === "npc" ? "true" : undefined}
+        data-new-world-janson={worldId === ELYSIAN_BAYOU_WORLD_ID && p.kind === "npc" && isJansonNpc(npc?.name) ? "true" : undefined}
         data-world-scene-action={action}
         data-world-enemy={enemy ? p.id : undefined}
         className="absolute pointer-events-none"
@@ -1083,6 +1113,17 @@ export default function WorldScenePlayerPage({
     {fishingAction && <Suspense fallback={<div role="status" className="absolute inset-0 z-50 grid place-items-center bg-black/75 text-amber-100">Opening fishing…</div>}>
       <WorldSceneFishingDialog worldId={worldId} action={fishingAction} onClose={() => setFishingAction(null)} />
     </Suspense>}
+    {fishMarketOpen && <ViewportModalPortal>
+      <Suspense fallback={<div role="status" className="absolute inset-0 grid place-items-center bg-black/75 text-amber-100">Opening fish market…</div>}>
+        {marketUser.data ? <SellFishPage user={marketUser.data} worldId={worldId}
+          onClose={() => setFishMarketOpen(false)}
+          onUserUpdate={user => queryClient.setQueryData(["/api/auth/me"], user)} />
+          : <div className="absolute inset-0 grid place-content-center gap-3 bg-black/90 text-amber-100">
+            <p>{(marketUser.isError || (!marketUser.isPending && !marketUser.data)) ? "Could not open fish market." : "Opening fish market…"}</p>
+            <button type="button" onClick={() => setFishMarketOpen(false)}>Close</button>
+          </div>}
+      </Suspense>
+    </ViewportModalPortal>}
     {(scene.isLoading || !viewportReady) && <div className="absolute inset-0 z-50 bg-[#0a1811] flex items-center justify-center text-[#f5dc9e]">
       Loading world…
     </div>}

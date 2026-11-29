@@ -4,7 +4,6 @@ import test from "node:test";
 
 for (const [name, file, dialogId] of [
   ["Janson", "JansonQuestOverlay", "janson-quest-dialog"],
-  ["Lonelle", "LonelleQuestOverlay", "lonelle-quest-dialog"],
   ["Ginny", "GinnyQuestOverlay", "ginny-quest-dialog"],
 ] as const) {
   test(`${name} quest overlay owns pointer input above the world`, () => {
@@ -22,7 +21,6 @@ for (const [name, file, dialogId] of [
 test("legacy NPC quest and talk buttons remain tappable inside the noninteractive artwork mount", () => {
   for (const [file, marker] of [
     ["JansonQuestOverlay", 'data-testid="button-talk-janson"'],
-    ["LonelleQuestOverlay", 'data-testid="button-talk-lonelle"'],
     ["GinnyQuestOverlay", 'data-testid="ginny-quest-marker"'],
     ["WorldNpcPlacementOverlay", 'data-testid={`button-talk-npc-'],
   ]) {

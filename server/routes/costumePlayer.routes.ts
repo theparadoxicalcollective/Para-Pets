@@ -3,7 +3,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { requireAuthenticated } from "../auth";
 import { db } from "../db";
 import { storage } from "../storage";
-import { LONELLE_KEY, parseLonelleProgress } from "../lonelleQuest";
 import { petTemplateParts, shopItems, userInventory, users } from "@shared/schema";
 import {
   petCostumeDefinitions,
@@ -12,6 +11,7 @@ import {
 } from "@shared/costumeSchema";
 import {
   COSTUME_SLOT_COUNT,
+  isRetiredQuestScarf,
   costumeLayersConflict,
   getAdornmentSlotDefinition,
   getCostumeSlotUnlockCost,
@@ -209,12 +209,7 @@ export function registerCostumePlayerRoutes(app: Express) {
         if (!costumeItem || costumeItem.type !== "costume") throw new Error("Item is not a costume");
         const slotDefinition = getAdornmentSlotDefinition(slot);
         if (!slotDefinition) throw new Error("Adornment space is invalid");
-        let lonelleScarfForThirdSlot = false;
-        if (slot === 3) {
-          const quest = await tx.execute(sql`SELECT value FROM game_settings WHERE key=${LONELLE_KEY(user.id)}`);
-          const progress = parseLonelleProgress(quest.rows[0]?.value);
-          lonelleScarfForThirdSlot = progress?.status === "taken" && progress.scarfInventoryId === costumeInventoryId;
-        }
+        const lonelleScarfForThirdSlot = slot === 3 && isRetiredQuestScarf(costumeItem.name);
         if (costumeItem.adornmentSlot && costumeItem.adornmentSlot !== slotDefinition.key && !lonelleScarfForThirdSlot) {
           throw new Error(`This adornment belongs in the ${slotDefinition.label} space`);
         }

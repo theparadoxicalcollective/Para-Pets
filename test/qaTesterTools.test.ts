@@ -28,15 +28,15 @@ test("QA tools are self-only and do not accept a target player", () => {
   assert.doesNotMatch(qaRoutes, /targetUserId|moderatorUserId|playerUserId/);
 });
 
-test("QA quest reset covers onboarding and guided quest state without deleting rewards", () => {
-  assert.match(qaRoutes, /tutorial_hatch_potions_claimed = false/);
+test("QA quest reset covers active guided quest state without deleting rewards", () => {
+  assert.doesNotMatch(qaRoutes, /tutorial_hatch_potions_claimed = false/);
   assert.match(qaRoutes, /DELETE FROM pet_home_tutorial_progress/);
   assert.match(qaRoutes, /DELETE FROM user_ginny_mini_pet_quests/);
   assert.match(qaRoutes, /DELETE FROM user_janson_quests/);
   assert.match(qaRoutes, /DELETE FROM user_janson_daily_quests/);
   assert.match(qaRoutes, /DELETE FROM user_daily_quest_progress/);
-  assert.match(qaRoutes, /LONELLE_KEY/);
-  assert.match(qaRoutes, /npc_discovery_tour_reset:/);
+  assert.doesNotMatch(qaRoutes, /LONELLE_KEY/);
+  assert.doesNotMatch(qaRoutes, /npc_discovery_tour_reset:/);
   assert.doesNotMatch(qaRoutes, /DELETE FROM user_rewards/);
 });
 

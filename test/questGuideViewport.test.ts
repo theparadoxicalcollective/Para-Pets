@@ -51,7 +51,7 @@ test("quest guide bounds use the actual HUD viewport on centered desktop, not a 
   }
 });
 
-test("Lonelle's pet and closet highlights remain compact on the iPhone 12 reference", () => {
+test("Pet and closet highlights remain compact on the iPhone 12 reference", () => {
   const pet = guideFocusPoint({ left: 8, right: 382, top: 270, bottom: 735 }, 390, 844, "pet");
   assert.deepEqual(pet, { x: 195, y: 479.25, size: 108 });
   const closet = guideFocusPoint({ left: 139, right: 248, top: 606, bottom: 678 }, 390, 844, "control");
@@ -80,10 +80,6 @@ test("quest guide interaction guard supports target-only, pan, and read-only tou
   assert.match(spotlightSource, /selector\.startsWith\('\[data-testid="button-location-'/);
   assert.match(spotlightSource, /panNodePrefix/);
 
-  const lonelleSource = readFileSync("client/src/components/LonelleQuestOverlay.tsx", "utf8");
-  assert.match(lonelleSource, /<QuestGuideSpotlight/);
-  assert.match(lonelleSource, /mode=\{guideMode\}/);
-  assert.match(lonelleSource, /blockingGuide=\{false\}/);
 
   const appSource = readFileSync("client/src/App.tsx", "utf8");
   assert.match(appSource, /data-testid="modal-haunted-world-welcome"/);
@@ -109,11 +105,9 @@ test("shared quest spotlight HUD geometry works for mobile and desktop even with
 test("Ginny mini pet guide follows the current Pet Menu and Closet actions", () => {
   const home = readFileSync("client/src/pages/HomePage.tsx", "utf8");
   const ginny = readFileSync("client/src/components/GinnyQuestOverlay.tsx", "utf8");
-  const lonelle = readFileSync("client/src/components/LonelleQuestOverlay.tsx", "utf8");
   for (const id of ["button-open-pet-menu", "button-action-equip-accessories"]) {
     assert.ok(home.includes(`data-testid="${id}"`));
     assert.ok(ginny.includes(`[data-testid="${id}"]`));
-    assert.ok(lonelle.includes(`[data-testid="${id}"]`));
   }
   assert.doesNotMatch(ginny, /\[data-testid="button-open-pet-actions"\]/);
   assert.match(ginny, /label: "Open Pet Menu"/);

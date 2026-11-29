@@ -137,7 +137,7 @@ export function guideSpotlightCircle(bounds: Bounds, width: number, height: numb
   };
 }
 
-/** Keep the Lonelle spotlight on the intended control, never on a full-size tap wrapper. */
+/** Keep the quest spotlight on the intended control, never on a full-size tap wrapper. */
 export function guideFocusPoint(bounds: Bounds, width: number, height: number, kind: "pet" | "control") {
   const centerX = Math.min(width - 28, Math.max(28, (bounds.left + bounds.right) / 2));
   const y = kind === "pet" ? bounds.top + (bounds.bottom - bounds.top) * 0.45 : (bounds.top + bounds.bottom) / 2;

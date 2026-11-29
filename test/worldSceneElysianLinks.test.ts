@@ -39,8 +39,8 @@ test("Mixing Tree enters its original location, while the Hub fishing shortcut s
   assert.equal(fishing.searchParams.get("focusNpc"), "janson");
   assert.equal(shouldUseLegacyWorld(world, fishing.searchParams, false), false);
   assert.equal(shouldUseLegacyWorld(world, fishing.searchParams, true), false);
-  // Keep existing quest guidance intents unchanged.
-  assert.equal(shouldUseLegacyWorld(world, new URLSearchParams("fishHint=1"), false), true);
+  // Existing quest guidance intents now stay in the new scene.
+  assert.equal(shouldUseLegacyWorld(world, new URLSearchParams("fishHint=1"), false), false);
 });
 
 test("Bayou ripple opens an existing fishing location in authored order, excluding shops and other worlds", async () => {

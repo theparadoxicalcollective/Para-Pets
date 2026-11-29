@@ -204,7 +204,7 @@ test("sell-items still excludes pets, fish, foreign inventory, and empty request
   assert.equal(fixture.calls.coinChanges.length, 0);
 });
 
-test("delete route preserves active-pet and Lonelle scarf protections", async () => {
+test("delete route preserves active-pet protection while retired scarf is a normal item", async () => {
   const active = setup({ activePetId: "pet-1" });
   const activeResult = await call(active.app, "DELETE", "/api/inventory/:inventoryId", {
     user: active.user,
@@ -223,9 +223,9 @@ test("delete route preserves active-pet and Lonelle scarf protections", async ()
   });
   assert.deepEqual(
     [scarfResult.statusCode, scarfResult.body],
-    [409, { message: "Return Lonelle's quest scarf before deleting it" }],
+    [200, { success: true }],
   );
-  assert.equal(scarf.calls.removed.length, 0);
+  assert.deepEqual(scarf.calls.removed, ["scarf-1"]);
 });
 
 test("delete route removes a normal owned item", async () => {
@@ -299,8 +299,8 @@ test("legacy registry delegates inventory management once between inventory read
   assert.match(source, /shopItem\?\.type === "pet"/);
   assert.match(source, /shopItem\?\.fishingType === "fish"/);
   assert.match(source, /item\.id === user\.activePetId/);
-  assert.match(source, /LONELLE_KEY\(user\.id\)/);
-  assert.match(source, /parseLonelleProgress/);
+  assert.doesNotMatch(source, /LONELLE_KEY/);
+  assert.doesNotMatch(source, /parseLonelleProgress/);
   assert.match(source, /slice\(0, 20\)/);
   assert.match(source, /containsBadWord\(trimmed\)/);
 });

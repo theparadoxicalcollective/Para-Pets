@@ -1,6 +1,4 @@
 import type { Express, RequestHandler } from "express";
-import { sql } from "drizzle-orm";
-import { LONELLE_KEY, parseLonelleProgress } from "../lonelleQuest";
 
 type InventoryManagementStorage = Pick<
   typeof import("../storage").storage,
@@ -23,14 +21,13 @@ export interface InventoryManagementRouteDependencies {
  * Player-owned inventory management routes.
  *
  * This is an organization-only boundary. It preserves the existing sell
- * exclusions, active-pet/Lonelle protections, nickname moderation, response
+ * exclusions, active-pet protections, nickname moderation, response
  * shapes, and error behavior.
  */
 export function registerInventoryManagementRoutes(
   app: Express,
   {
     storage,
-    db,
     isAuthenticated,
     containsBadWord,
   }: InventoryManagementRouteDependencies,
@@ -83,10 +80,6 @@ export function registerInventoryManagementRoutes(
       }
       if (item.id === user.activePetId) {
         return res.status(400).json({ message: "Cannot delete your active pet" });
-      }
-      const quest = await db.execute(sql`SELECT value FROM game_settings WHERE key=${LONELLE_KEY(user.id)}`);
-      if (parseLonelleProgress(quest.rows[0]?.value)?.scarfInventoryId === inventoryId) {
-        return res.status(409).json({ message: "Return Lonelle's quest scarf before deleting it" });
       }
       await storage.removeFromInventory(inventoryId);
       return res.json({ success: true });

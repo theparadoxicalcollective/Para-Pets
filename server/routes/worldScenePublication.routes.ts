@@ -1,3 +1,4 @@
+import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene } from "./worldEnemyPlacements.routes";
 import { resolvePlayerWorldShop, readPlayerWorldShopStock } from "../worldSceneShop";
 import { loadWorldSceneExits } from "../worldSceneExits";
@@ -218,7 +219,9 @@ export function registerWorldScenePublicationRoutes(app: Express, {
           type: worldLocations.type, isShop: worldLocations.isShop })
           .from(worldLocations).where(and(eq(worldLocations.worldId, worldId), eq(worldLocations.type, "npc"))),
       ]);
-      const connectedNpcs = npcs.map(npc => ({
+      const retiredIds = new Set(npcs.filter(npc => isRetiredWorldNpc(npc.name)).map(npc => npc.id));
+      const visiblePlacements = placements.filter(p => p.kind !== "npc" || !retiredIds.has(p.npcId ?? ""));
+      const connectedNpcs = npcs.filter(npc => !retiredIds.has(npc.id)).map(npc => ({
         ...npc, legacyLocationId: resolveLegacyNpcLocation(worldId, npc.name, localNpcLocations)?.id ?? null,
       }));
       const npcLocationIds = new Set(connectedNpcs.map(npc => npc.legacyLocationId));
@@ -232,7 +235,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const ground = draft[0] ?? defaultWorldSceneDraft(worldId);
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
-        assets, placements, interiorItems, linkedPages, npcs: connectedNpcs,
+        assets, placements: visiblePlacements, interiorItems, linkedPages, npcs: connectedNpcs,
         exitSigns: await loadWorldSceneExits(db, worldId, placements),
         ...await loadWorldSwimScene(db, worldId, placements),
         miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)),

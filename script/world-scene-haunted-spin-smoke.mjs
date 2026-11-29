@@ -12,17 +12,15 @@ import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {useLocation,useSearch} from "wouter";
 import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
-import BeauPrizeWheelBridge from "@/components/BeauPrizeWheelBridge";
 import "@/index.css";
 const client = new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
 function Fixture(){
  const [,navigate]=useLocation(), search=useSearch();
  return <>{new URLSearchParams(search).has("legacyView")?
    <div className="absolute inset-0" data-testid="old-world">
-     <div data-testid="location-old-beau" style={{position:"absolute",left:"25%",top:"35%",width:130,height:130,background:"#543751"}}>Beau</div>
      <button className="absolute bottom-4" onClick={()=>navigate("/world/haunted_woods")}>Return to new world</button>
    </div>:<WorldScenePlayerPage worldId="haunted_woods"/>}
-  <BeauPrizeWheelBridge/></>;
+  </>;
 }
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><Fixture/></QueryClientProvider>);
 `;
@@ -55,7 +53,7 @@ try {
   const page=await context.newPage();page.setDefaultTimeout(15000);
   await page.clock.setFixedTime(new Date("2026-11-26T17:00:00Z"));
   const errors=[],writes=[];page.on("pageerror",e=>errors.push(e.message));
-  let state=initialState(), legacyExists=false, failNext=false;
+  let state=initialState(), failNext=false;
   // Vite fixture uses the same original PNGs as the production /world-assets mount.
   await page.route("**/world-assets/uploads/HauntedSpin*.png",route=>route.fulfill({
     path:resolve("attached_assets/uploads",new URL(route.request().url()).pathname.split("/").pop()),
@@ -66,7 +64,7 @@ try {
     if(req.method()!=="GET") writes.push({path,body:req.postDataJSON()});
     if(path==="/api/worlds/haunted_woods/player-scene")return route.fulfill({json:scene});
     if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",isAdmin:state.isAdmin}});
-    if(path==="/api/world/haunted_woods/locations")return route.fulfill({json:legacyExists?[{id:"old-beau",worldId:"haunted_woods",name:"Beau",type:"npc"}]:[]});
+    if(path==="/api/world/haunted_woods/locations")return route.fulfill({json:[]});
     if(path==="/api/beau-prize-wheel"){
       if(failNext){failNext=false;return route.fulfill({status:503,json:{message:"Please try again"}});}
       return route.fulfill({json:state});
@@ -149,13 +147,6 @@ try {
   const samePan=await spin.boundingBox();
   assert.ok(Math.abs(samePan.x-after.x)<1 && Math.abs(samePan.y-after.y)<1,"closing returns to the same scene/camera");
   await spin.tap();await overlay.waitFor();
-  assert.match(await spinButton.textContent(),/2,500/);
-  await page.getByRole("button",{name:"Close Beau's Prize Wheel",exact:true}).tap();
-  // Restore the original-world NPC. It uses exactly the same backend state.
-  legacyExists=true;
-  await page.goto("http://127.0.0.1:4199/world/haunted_woods?legacyView=1",{waitUntil:"commit"});
-  await page.getByRole("button",{name:"Open Beau's Prize Wheel"}).tap();
-  await overlay.waitFor();
   assert.match(await spinButton.textContent(),/2,500/);
   await page.getByRole("button",{name:"Close Beau's Prize Wheel",exact:true}).tap();
   assert.equal(writes.length,1,"no second daily spin or other write");

@@ -225,3 +225,9 @@ export function getWingReplacementPartTypes(anchorPart: string): string[] {
 
   return anchorPart.includes("wing") ? [anchorPart] : [];
 }
+
+/** Previously loaned quest artwork remains usable as a normal third-slot
+ * adornment. Retirement does not delete existing inventory or fittings. */
+export function isRetiredQuestScarf(name: string): boolean {
+  return name.trim().toLowerCase().replace(/’/g, "'") === "lonelle's scarf";
+}

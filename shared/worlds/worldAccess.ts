@@ -38,5 +38,7 @@ export function shouldUseLegacyWorld(worldId: string, params: URLSearchParams, a
   if (!hasRetainedLegacyWorld(worldId)) return false;
   if (admin && params.get("legacyView") === "1") return true;
   return !!params.get("legacyLocationId") || !!params.get("questNpc") ||
-    ["fishHint", "shopHint", "moltenHint", "openFishMarket", "jansonHint"].some(name => params.has(name));
+    (worldId === WORLD_IDS.elysianBayou
+      ? ["shopHint", "moltenHint"]
+      : ["fishHint", "shopHint", "moltenHint", "openFishMarket", "jansonHint"]).some(name => params.has(name));
 }
