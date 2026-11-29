@@ -5,7 +5,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { isMiniPetAnimation, sceneIdleAnimation, type SceneMiniPet } from "../shared/miniPet";
 import { auditWorldActivation } from "../shared/worlds/worldScenePublication";
-import { miniPetDefinitions, miniPetParts, petParkSceneItems, worldScenePlacements, shopItems } from "../shared/schema";
+import { miniPetDefinitions, miniPetParts, petParkSceneItems, worldScenePlacements, worldSceneInteriorItems, shopItems } from "../shared/schema";
 import { registerWorldSceneContentRoutes } from "../server/routes/worldSceneContent.routes";
 import { registerPetParkAdminRoutes } from "../server/routes/petParkAdmin.routes";
 import { loadSceneMiniPets } from "../server/sceneMiniPets";
@@ -159,4 +159,26 @@ test("scenery Mini Pets neither consume resting spots nor displace visiting pets
   const placed = { kind: "mini_pet" as const, xPct: .5, yPct: .5, size: 1000 };
   assert.deepEqual(arrangeParkVisitors(visitors, [placed]), arrangeParkVisitors(visitors, []));
   assert.equal(isParkSleepPosition({ x: .5, y: .5 }, [placed], {width:1000,height:1000}), false);
+});
+
+test("admin indoor sleeping spot and Mini Pet placement retain room transforms with no new schema", async () => {
+  const route = "/api/admin/world-editor/:worldId/interior-items";
+  const t = setup("building");
+  const body = { ...transform, buildingId:id, kind:"mini_pet", assetId:petId, effectType:null };
+  const created = await t.invoke("post", route, body);
+  assert.equal(created.code,201);
+  assert.equal(created.body.kind,"mini_pet");
+  assert.equal(created.body.assetId,petId);
+  assert.equal(created.body.xPct,transform.xPct);
+  assert.equal(t.writes[0].table,worldSceneInteriorItems);
+  assert.equal(t.writes[0].value.kind,"effect");
+  assert.equal(t.writes[0].value.assetId,null,"existing artwork FK stays intact");
+  assert.equal(t.writes[0].value.effectType,"scene_mini_pet:"+petId);
+  const sleep = await t.invoke("post", route, {...body,kind:"effect",assetId:null,effectType:"sleep"});
+  assert.equal(sleep.code,201);
+  assert.equal(sleep.body.effectType,"sleep");
+  assert.equal((await t.invoke("post", route, {...body,assetId:"bad"})).code,400);
+  assert.equal((await t.invoke("post", route, {...body,kind:"effect",assetId:null,effectType:"scene_mini_pet:"+petId})).code,400);
+  assert.equal((await setup("building",false).invoke("post",route,body)).code,400);
+  assert.equal((await setup("decor").invoke("post",route,body)).code,400);
 });

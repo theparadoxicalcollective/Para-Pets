@@ -2,17 +2,31 @@ import { swimShapePoint, type SwimCorners, type WorldSwimFish, type WorldFishCat
 import { clampFish, FISH_BOTTOM_MIN, fishArtFacingScale, fishRandom, fishRarityScale, fishSchoolKey, isBottomFish } from "./fishSwimMotion";
 
 type Point = { x: number; y: number };
+export type WorldFishMotionProfile = "scene" | "decor";
+
+/** Work in artwork-local units, not screen pixels, so an authored layout
+ * retains the same proportions across preview, player camera and linked copies.
+ * Roomy areas can have a showcase fish; each new species and extra specimen
+ * reserves more room for swimming. Tiny water patches never get that boost. */
+function decorFishBase(width: number, height: number, scale: number, species: number, population: number, maxHalf: number) {
+  const roomy = clampFish((Math.min(width, height) / scale - 36) / 104, 0, 1);
+  const spacious = Math.min(width * (.20 + .14 * roomy), height * (.30 + .16 * roomy), 112 * scale, maxHalf * 1.05 / fishRarityScale(5));
+  const speciesFactor = species <= 1 ? 1 : species === 2 ? .82 : .62;
+  const populationFactor = population <= 1 ? 1 : population === 2 ? .88 : .76 * Math.sqrt(3 / population);
+  return spacious * Math.min(speciesFactor, populationFactor);
+}
 type FishTrack = {
   id: string; entry: WorldFishCatalogEntry; size: number; duration: number;
   points: Point[]; facing: (1 | -1)[];
 };
 
-/** Eight intervals, with two intervals of schooling between independent trips.
+/** Eight intervals with a loose schooling phase between independent trips.
  * The compositor interpolates one transform per fish, without simulation timers.
- * All waypoints are inside the authored rectangle (including the sprite size).
+ * Decor uses a shorter, artwork-relative cycle and an earlier schooling phase.
+ * All waypoints are inside the authored area (including the sprite size).
  */
 export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: ReadonlyMap<string, WorldFishCatalogEntry>,
-  width: number, height: number, scale: number, corners?: SwimCorners): FishTrack[] {
+  width: number, height: number, scale: number, corners?: SwimCorners, profile: WorldFishMotionProfile = "scene"): FishTrack[] {
   if (width <= 0 || height <= 0 || scale <= 0) return [];
   const candidates = fish.flatMap(placement => {
     const entry = catalog.get(placement.fishId);
@@ -30,11 +44,31 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
     group.push(placement);
     groups.set(key, group);
   }
-  const base = Math.min(width * .28, height * .45, 100 * scale);
+  const decor = profile === "decor";
+  const species = new Set(candidates.map(({entry}) => entry.id)).size;
+  // One decor cycle is deliberately shorter than a full building's, but
+  // wider ponds swim at a more relaxed pace than tiny bowl-sized spaces.
+  const pace = clampFish(Math.sqrt(Math.max(width,height) / scale / 180), .70, 1.30);
+  const polygon = corners?.map(p=>({x:p.x*width,y:p.y*height})) as SwimCorners | undefined;
+  const center = polygon ? swimShapePoint(polygon,{x:.5,y:.5}) : undefined;
+  const maxHalf = polygon && center ? Math.min(...polygon.map((a,i)=>{
+    const b=polygon[(i+1)%4], dx=b.x-a.x,dy=b.y-a.y;
+    return (dx*(center.y-a.y)-dy*(center.x-a.x))/(Math.abs(dx)+Math.abs(dy));
+  })) : Infinity;
+  const base = decor ? decorFishBase(width, height, scale, species, candidates.length, maxHalf)
+    : Math.min(width * .28, height * .45, 100 * scale);
   return candidates.map(({ placement, entry, key }) => {
     const random = fishRandom(placement.id);
-    const group = key ? groups.get(key)! : [];
+    const allMembers = key ? groups.get(key)! : [];
+    // Like the live aquarium, use small loose schools, not one stack of
+    // every common fish. Balance partitions to avoid a lone last member.
+    const groupSize = Math.ceil(allMembers.length / Math.max(1, Math.ceil(allMembers.length / 5)));
+    const groupIndex = allMembers.findIndex(f => f.id === placement.id);
+    const groupStart = groupSize ? Math.floor(groupIndex / groupSize) * groupSize : 0;
+    const group = decor ? allMembers.slice(groupStart, groupStart + groupSize) : allMembers;
     const schools = group.length > 1;
+    // The base already reserves space for higher rarities in slanted ponds,
+    // so even constrained areas retain the same size and population ladder.
     const size = base * fishRarityScale(entry.starRarity);
     const travel = width - size, verticalTravel = height - size;
     const bottom = isBottomFish(entry);
@@ -55,15 +89,18 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
     // distances. IDs yield different durations and routes, not one uniform loop.
     const rightFirst = random() < .5;
     const excursion = (right: boolean) => bottom ? {
-      x: clampFish(start.x + (right ? 1 : -1) * width * (.025 + random() * .045), 0, travel),
+      x: clampFish(start.x + (right ? 1 : -1) * width * (decor ? .035 + random() * .055 : .025 + random() * .045), 0, travel),
       y: clampFish(start.y + height * (random() - .5) * .025, Math.max(0, height * FISH_BOTTOM_MIN - size), verticalTravel),
     } : point(right ? .58 + random() * .42 : random() * .42, random());
     const points = [start, excursion(rightFirst), excursion(!rightFirst), excursion(rightFirst),
       excursion(!rightFirst), excursion(rightFirst), excursion(!rightFirst), excursion(rightFirst), start];
-    let duration = bottom ? 65 + random() * 20 : 68 + random() * 20;
+    let duration = decor
+      ? (bottom ? 45 + random() * 12 : 28 + random() * 9) * pace
+      : bottom ? 65 + random() * 20 : 68 + random() * 20;
     if (schools) {
       const schoolRandom = fishRandom(key! + ":" + group[0].id);
-      duration = 70 + schoolRandom() * 18;
+      duration = decor ? (bottom ? 47 + schoolRandom() * 10 : 30 + schoolRandom() * 8) * pace
+        : 70 + schoolRandom() * 18;
       const right = schoolRandom() < .5;
       const centerY = .35 + schoolRandom() * .30;
       const index = group.findIndex(f => f.id === placement.id);
@@ -74,15 +111,33 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
       const xOffset = ((index % columns) - (columns - 1) / 2) * spacing;
       const yOffset = (Math.floor(index / columns) - (Math.ceil(group.length / columns) - 1) / 2) * .14
         + (index % 2 ? .045 : -.045);
-      const groupX = right ? [.25, .50, .75] : [.75, .50, .25];
+      const joinAt = decor ? 1 : 3;
+      const groupX = decor ? (right ? [.12,.37,.63,.88] : [.88,.63,.37,.12])
+        : right ? [.25, .50, .75] : [.75, .50, .25];
       if (bottom) {
         const center = clampFish(group.reduce((sum, f) => sum + clampFish(f.x * width - size / 2, 0, travel), 0) / group.length, 0, travel);
         const offset = ((index % columns) - (columns - 1) / 2) * Math.min(width * .025, size * .4);
         groupX.forEach((x, i) => {
-          points[3 + i] = {
+          points[joinAt + i] = {
             x: clampFish(center + (x - .5) * width * .12 + offset, Math.max(0, start.x - width * .11), Math.min(travel, start.x + width * .11)),
             y: clampFish(start.y + height * ((index % 2 ? .005 : -.005) + (i === 1 ? -.004 : .004)), Math.max(0, height * FISH_BOTTOM_MIN - size), verticalTravel),
           };
+        });
+      } else if (decor) {
+        // Keep formation spacing in actual sprite units and reserve the
+        // offset at both ends. A school can cross the pond together without
+        // clamping everyone onto an identical point or turning before peers.
+        const cols = Math.min(3,group.length), rows = Math.ceil(group.length/cols);
+        const row = Math.floor(index/cols), rowCount = Math.min(cols,group.length-row*cols);
+        const gapX = Math.min(.26,Math.max(.10,size/Math.max(1,travel)*.95));
+        const gapY = Math.min(.26,Math.max(.10,size/Math.max(1,verticalTravel)*.85));
+        const dx = ((index%cols)-(rowCount-1)/2)*gapX;
+        const dy = (row-(rows-1)/2)*gapY + (index%2 ? .045 : -.045);
+        const margin = (cols-1)*gapX/2 + .03;
+        const yMargin = (rows-1)*gapY/2 + .09;
+        const laneY = clampFish(centerY,yMargin,1-yMargin);
+        groupX.forEach((x,i) => {
+          points[joinAt+i] = point(margin+x*(1-2*margin)+dx,laneY+dy+(i%2 ? -.025 : .025));
         });
       } else {
         groupX.forEach((x, i) => { points[3 + i] = point(x + xOffset, centerY + yOffset + (i === 1 ? -.045 : .045)); });
@@ -92,17 +147,15 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
     // inset every waypoint enough to keep the complete upright sprite inside.
     // Convexity guarantees the straight compositor segments stay inside too.
     let spriteSize = size;
-    if (corners) {
-      const polygon = corners.map(p=>({x:p.x*width,y:p.y*height})) as SwimCorners;
-      const center = swimShapePoint(polygon,{x:.5,y:.5});
-      const maxHalf = Math.min(...polygon.map((a,i)=>{
-        const b=polygon[(i+1)%4], dx=b.x-a.x,dy=b.y-a.y;
-        return (dx*(center.y-a.y)-dy*(center.x-a.x))/(Math.abs(dx)+Math.abs(dy));
-      }));
-      spriteSize = Math.min(size,maxHalf*1.6);
+    if (polygon && center) {
+      spriteSize = decor ? size : Math.min(size,maxHalf*1.6);
       const inset = 1-spriteSize/(2*maxHalf);
       points.forEach((p,i)=>{
-        const mapped=swimShapePoint(polygon,{x:(p.x+size/2)/width,y:(p.y+size/2)/height});
+        // Decor paths use the full available parametric travel, then apply
+        // the safe polygon inset once; the old double inset left fish
+        // swimming in a tiny circle near the center of a slanted area.
+        const mapped=swimShapePoint(polygon,decor ? {x:p.x/travel,y:p.y/verticalTravel}
+          : {x:(p.x+size/2)/width,y:(p.y+size/2)/height});
         points[i]={x:center.x+(mapped.x-center.x)*inset-spriteSize/2,
           y:center.y+(mapped.y-center.y)*inset-spriteSize/2};
       });

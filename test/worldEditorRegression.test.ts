@@ -152,8 +152,8 @@ test("camera zoom stays bounded on phone and tablet without a 390 by 844 referen
   }
 });
 
-test("world effects exclude pet sleep spots; decoration and shop validations stay strict", () => {
-  assert.equal(validEffect("sleep"), false);
+test("world effects allow standalone sleeping spots; decoration and shop validations stay strict", () => {
+  assert.equal(validEffect("sleep"), true);
   assert.equal(validEffect("waterfall_mist"), true);
   assert.equal(validDecorEffects([{ id: "pet-only", type: "sleep", x: .5, y: .5, size: 40 }]), false);
   assert.equal(validShopIds(["not-a-uuid"]), false);

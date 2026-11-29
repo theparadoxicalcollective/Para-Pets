@@ -5,7 +5,7 @@ import { gameSettings, shopItems } from "../shared/schema";
 import { decorSwimKey, readDecorSwimAreas, validDecorSwimAreas, DECOR_SWIM_AREA_LIMIT, DECOR_SWIM_FISH_LIMIT } from "../shared/decorSwimAreas";
 import { DecorSwimInputError, prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "../server/decorSwimAreas";
 import { planWorldFishMotion } from "../client/src/lib/worldFishMotion";
-import { containsSwimAreaPoint, reshapeSwimArea, type WorldSwimArea, type WorldFishCatalogEntry } from "../shared/worlds/worldSwimAreas";
+import { containsSwimAreaPoint, reshapeSwimArea, type WorldSwimArea, type WorldFishCatalogEntry, type WorldSwimFish } from "../shared/worlds/worldSwimAreas";
 
 const asset = randomUUID(), fishId = randomUUID();
 const fish = { id: randomUUID(), fishId, x: .4, y: .6 };
@@ -94,6 +94,88 @@ test("fish sprites and interpolated paths remain wholly inside distorted decor a
         }
       });
       assert.ok(new Set(track.points.map(p=>p.x)).size>1);
+    }
+  }
+});
+
+test("decor uses the same proportional sizing on every device, with a large single fish, medium pairs and small crowded schools", () => {
+  const common = catalog[0];
+  const entries = [common, ...[2,3,4,5].map((starRarity,i)=>({...common,id:`species-${i}`,starRarity}))];
+  const map = new Map(entries.map(e=>[e.id,e]));
+  const one = [fish];
+  const two = [...one,{...fish,id:"two",fishId:entries[1].id}];
+  const three = [...two,{...fish,id:"three",fishId:entries[2].id}];
+  const sameSpecies = Array.from({length:12},(_,i)=>({...fish,id:`school-${i}`}));
+  for (const corners of [undefined, [{x:.25,y:0},{x:1,y:.15},{x:.75,y:1},{x:0,y:.8}] as const]) {
+    // The density ladder should continue to work even in an isometric pond.
+    const shape = corners ? corners.map(p=>({...p})) as NonNullable<WorldSwimArea["corners"]> : undefined;
+    const plan = (list: readonly WorldSwimFish[],w=320,h=240,scale=1) => planWorldFishMotion(list,map,w,h,scale,shape,"decor");
+    const solo = plan(one)[0], pair = plan(two)[0], crowded = plan(three)[0];
+    assert.ok(solo.size > pair.size && pair.size > crowded.size, "1, 2, 3+ species progressively shrink");
+    assert.ok(plan(sameSpecies)[0].size < crowded.size, "large same-species schools stay comfortably sized");
+    assert.ok(plan(one,28,16)[0].size < solo.size * .15, "one fish in a tiny pond remains tiny");
+    const rarities = plan(entries.map((entry,i)=>({...fish,id:`rarity-${i}`,fishId:entry.id}))).map(t=>t.size);
+    assert.equal(rarities[0],rarities[1]);
+    for(let i=2;i<rarities.length;i++)assert.ok(rarities[i]>rarities[i-1], "rarity still controls relative size");
+    for(const zoom of [.2,2.5]){
+      const scaled=plan(one,320*zoom,240*zoom,zoom)[0];
+      assert.ok(Math.abs(scaled.size/zoom-solo.size)<1e-7);
+      assert.equal(scaled.duration,solo.duration,"camera scale does not change swim pace");
+      scaled.points.forEach((p,i)=>{
+        assert.ok(Math.hypot(p.x/zoom-solo.points[i].x,p.y/zoom-solo.points[i].y)<1e-7);
+      });
+    }
+  }
+});
+
+test("decor fish start schooling earlier and cruise across more of a slanted pond without leaving it", () => {
+  const entry = catalog[0];
+  const other = {...entry,id:"rare",starRarity:4};
+  const map = new Map([[entry.id,entry],[other.id,other]]);
+  const members = Array.from({length:8},(_,i)=>({...fish,id:`minnow-${i}`,x:i%2?.8:.2,y:i<4?.3:.7}));
+  const rare = [{...fish,id:"rare-a",fishId:other.id},{...fish,id:"rare-b",fishId:other.id}];
+  const shape: NonNullable<WorldSwimArea["corners"]> = [{x:.25,y:0},{x:1,y:.2},{x:.75,y:1},{x:0,y:.8}];
+  const w=320,h=180,b={x:0,y:0,width:w,height:h};
+  const tracks=planWorldFishMotion([...members,...rare],map,w,h,1,shape,"decor");
+  const solo={...fish,id:"decor-solo"};
+  const old=planWorldFishMotion([solo],map,w,h,1,shape)[0];
+  const single=planWorldFishMotion([solo],map,w,h,1,shape,"decor")[0];
+  assert.ok(single.duration < old.duration*.72);
+  assert.ok(Math.max(...single.points.map(p=>p.x))-Math.min(...single.points.map(p=>p.x)) > w*.25);
+  for(const t of tracks){
+    assert.ok(t.duration<52, "shorter, visibly active decor cycle");
+    assert.deepEqual(t.points[0],t.points[8]);
+    for(const [i,p] of t.points.slice(0,-1).entries()){
+      const next=t.points[i+1];
+      for(const u of [0,.2,.5,.8,1]) for(const x of [0,t.size]) for(const y of [0,t.size]){
+        assert.ok(containsSwimAreaPoint({corners:shape},b,{x:p.x+(next.x-p.x)*u+x,y:p.y+(next.y-p.y)*u+y}),"every interpolated sprite fits the authored shape");
+      }
+      if(next.x!==p.x)assert.equal(t.facing[i],entry.facingDirection==="left"?(next.x>p.x?-1:1):(next.x>p.x?1:-1));
+    }
+  }
+  for(const group of [tracks.slice(0,4),tracks.slice(4,8)]){
+    assert.ok(group.every(t=>t.duration===group[0].duration));
+    for(let i=1;i<4;i++){
+      assert.ok(group.every(t=>Math.sign(t.points[i+1].x-t.points[i].x)===Math.sign(group[0].points[i+1].x-group[0].points[i].x)));
+      assert.equal(new Set(group.map(t=>JSON.stringify(t.points[i]))).size,4,"school members do not stack");
+      assert.ok(Math.max(...group.map(t=>t.points[i].x))-Math.min(...group.map(t=>t.points[i].x))<w*.4);
+    }
+  }
+  assert.notEqual(tracks[0].duration,tracks[4].duration,"different schools have independent rhythms");
+  assert.notEqual(tracks[8].duration,tracks[9].duration,"rare fish do not join a school");
+});
+
+test("decor bottom dwellers still stay in the bottom band and roam locally", () => {
+  const bottom = {...catalog[0],fishSwimZone:"bottom"};
+  const map=new Map([[bottom.id,bottom]]);
+  const tracks=planWorldFishMotion([{...fish,x:.27,y:.96},{...fish,id:"neighbor",x:.30,y:.95},{...fish,id:"far",x:.9,y:.94}],map,250,120,1,undefined,"decor");
+  assert.equal(tracks[0].duration,tracks[1].duration);
+  assert.notEqual(tracks[0].duration,tracks[2].duration);
+  for(const t of tracks){
+    assert.ok(t.points.some(p=>Math.abs(p.x-t.points[0].x)>3));
+    for(const p of t.points){
+      assert.ok(p.y+t.size>=120*.9-1e-8 && p.y+t.size<=120+1e-8);
+      assert.ok(Math.abs(p.x-t.points[0].x)<=250*.11+1e-8);
     }
   }
 });

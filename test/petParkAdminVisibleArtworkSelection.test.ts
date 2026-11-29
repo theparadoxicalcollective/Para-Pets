@@ -110,6 +110,18 @@ test("transparent effect regions and isometric garden corners do not steal scene
     "transparent glow and outside the garden diamond equals empty grass");
 });
 
+test("world sleeping spots can be selected along their outline without intercepting the entire square", () => {
+  const spot = { dataset: { parkObjectId: "spot", parkObjectKind: "item", worldEditorPlacement: "spot" },
+    style: { zIndex: "12000000" }, getBoundingClientRect: () => box(50, 50, 200, 200), querySelector: () => null };
+  const scene = { querySelectorAll: () => [spot] } as any;
+  const lookup = () => ({ kind: "effect", effectType: "sleep", flipped: false });
+  assert.equal(pickParkAdminArtwork(scene, 54, 120, lookup)?.id,"spot");
+  assert.equal(pickParkAdminArtwork(scene, 120, 120, lookup),null);
+  assert.equal(pickParkAdminArtwork(scene, 150, 150, lookup)?.id,"spot");
+  delete (spot.dataset as Partial<typeof spot.dataset>).worldEditorPlacement;
+  assert.equal(pickParkAdminArtwork(scene, 54, 120, lookup),null,"Pet Park hit semantics unchanged");
+});
+
 test("scene uses one admin capture selector and preserves existing double-tap/drag workflow", () => {
   const page = readFileSync("client/src/pages/PetParkPage.tsx", "utf8");
   assert.match(page, /onPointerDownCapture=\{e => \{/);

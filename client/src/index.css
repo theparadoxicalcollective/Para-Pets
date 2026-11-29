@@ -4418,6 +4418,11 @@ img[data-interactive], button img, a img {
   transform: translate3d(var(--swim-x0),var(--swim-y0),0);
   animation: world-swim-traverse var(--swim-duration) ease-in-out infinite;
 }
+/* Keep decor cruising through waypoints instead of stopping at each one.
+   The path and stepped facing still share the same eight intervals. */
+[data-swim-profile="decor"] .world-swim-track {
+  animation-timing-function: cubic-bezier(.32, .28, .68, .72);
+}
 .world-swim-sprite {
   display: block;
   width: 100%;

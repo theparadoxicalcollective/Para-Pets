@@ -11,7 +11,7 @@ import type { DecorSurface } from "../decorSurface";
 
 export type WorldAssetKind = "decor" | "building";
 export type WorldScenePlacementKind = WorldAssetKind | "effect" | "terrain" | "npc" | "mini_pet" | "enemy";
-export type WorldSceneInteriorKind = "decor" | "effect";
+export type WorldSceneInteriorKind = "decor" | "effect" | "mini_pet";
 
 export type WorldSceneAsset = {
   decorSwim?: DecorSwimScene;
@@ -37,6 +37,7 @@ export type WorldScenePlacement = {
 
 export type WorldSceneInteriorItem = {
   id: string; worldId: string; buildingId: string;
+  /** API reference: world artwork for decor, shared Mini Pet catalog for mini_pet. */
   kind: WorldSceneInteriorKind; assetId: string | null; effectType: string | null;
   /** Optional for older saved scenes; null preserves the original lamp artwork. */
   effectColor?: string | null;
@@ -121,11 +122,48 @@ export function validPlacementTransform(v: unknown): v is {
 }
 export function validDecorEffects(value: unknown): value is ParkDecorEffect[] {
   return isValidParkDecorEffects(value) &&
-    value.every(effect => validEffect(effect.type));
+    value.every(effect => effect.type !== "sleep" && validEffect(effect.type));
 }
 export function validEffect(value: unknown): value is ParkEffectType {
-  // Sleep spots are Pet Park-only interactive areas, not world scenery.
-  return value !== "sleep" && isParkEffect(value);
+  return isParkEffect(value);
+}
+/** Sleeping spots use the same centered square as their editor preview. The
+ * caller supplies the scene's dimensions and the effect-size conversion, so
+ * narrow rooms and zoomed outdoor maps agree with their drawn boundaries. */
+type SleepSceneItem = { kind: string; effectType: string | null; xPct: number; yPct: number; size: number };
+export function worldSleepSpots<T extends SleepSceneItem>(items: readonly T[]): T[] {
+  return items.filter(item => item.kind === "effect" && item.effectType === "sleep");
+}
+export function worldMiniPetSleeping(
+  pet: Pick<SleepSceneItem, "kind" | "xPct" | "yPct">,
+  spots: readonly SleepSceneItem[], width: number, height: number, scale = 1,
+): boolean {
+  if (pet.kind !== "mini_pet" || width <= 0 || height <= 0 || scale <= 0) return false;
+  return spots.some(spot => spot.kind === "effect" && spot.effectType === "sleep" &&
+    Math.abs((pet.xPct - spot.xPct) * width) <= spot.size * scale / 2 &&
+    Math.abs((pet.yPct - spot.yPct) * height) <= spot.size * scale / 2);
+}
+/** Encode an interior Mini Pet as a typed internal effect reference so the
+ * existing room-row FK, position, cascade and size constraints remain intact.
+ * Never accept this reserved value as a user-authored visual effect. Decode
+ * before sending any room rows to a client or auditing world activation. */
+const ROOM_MINI_PET_PREFIX = "scene_mini_pet:";
+export function roomMiniPetEffectReference(id: string): string {
+  if (!validSceneId(id)) throw new Error("Invalid Mini Pet reference");
+  return ROOM_MINI_PET_PREFIX + id;
+}
+export function decodeWorldInteriorItem<T extends { kind: string; assetId: string | null; effectType: string | null }>(row: T): Omit<T, "kind" | "assetId" | "effectType"> & { kind: string; assetId: string | null; effectType: string | null } {
+  if (row.kind === "effect" && row.assetId === null && row.effectType?.startsWith(ROOM_MINI_PET_PREFIX)) {
+    const id = row.effectType.slice(ROOM_MINI_PET_PREFIX.length);
+    if (validSceneId(id)) return { ...row, kind: "mini_pet", assetId: id, effectType: null };
+  }
+  return row;
+}
+export function worldSceneMiniPetIds(
+  placements: readonly { miniPetId?: string | null }[],
+  interiors: readonly { kind: string; assetId: string | null }[],
+): (string | null | undefined)[] {
+  return [...placements.map(p => p.miniPetId), ...interiors.filter(i => i.kind === "mini_pet").map(i => i.assetId)];
 }
 /** Only standalone interior lamp effects can store a custom orb color. */
 export function validInteriorEffectColor(kind: unknown, effectType: unknown, color: unknown): color is string {

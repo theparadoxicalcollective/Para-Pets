@@ -1,20 +1,21 @@
 import { memo, useMemo, type CSSProperties } from "react";
 import { swimAreaBounds, swimAreaCorners, type WorldSwimArea, type WorldFishCatalogEntry } from "@shared/worlds/worldSwimAreas";
-import { planWorldFishMotion } from "@/lib/worldFishMotion";
+import { planWorldFishMotion, type WorldFishMotionProfile } from "@/lib/worldFishMotion";
 
 type Props = {
   areas?: WorldSwimArea[]; fish?: WorldFishCatalogEntry[];
   buildingId: string | null; groundLevel: number;
   width: number; height: number; scale: number;
   panX: number; panY: number; viewportWidth: number; viewportHeight: number;
+  profile?: WorldFishMotionProfile;
 };
 /** Cached, decorative tracks. The existing player/editor art layer owns the camera. */
-const SwimArea = memo(function SwimArea({ area, catalog, left, top, width, height, scale }: {
+const SwimArea = memo(function SwimArea({ area, catalog, left, top, width, height, scale, profile }: {
   area: WorldSwimArea; catalog: ReadonlyMap<string, WorldFishCatalogEntry>;
-  left: number; top: number; width: number; height: number; scale: number;
+  left: number; top: number; width: number; height: number; scale: number; profile: WorldFishMotionProfile;
 }) {
-  const tracks = useMemo(() => planWorldFishMotion(area.fish, catalog, width, height, scale, area.corners), [area.fish, catalog, width, height, scale, area.corners]);
-  return <div data-world-swim-area={area.id} aria-hidden="true"
+  const tracks = useMemo(() => planWorldFishMotion(area.fish, catalog, width, height, scale, area.corners, profile), [area.fish, catalog, width, height, scale, area.corners, profile]);
+  return <div data-world-swim-area={area.id} data-swim-profile={profile} aria-hidden="true"
     className="pointer-events-none absolute overflow-hidden" style={{left, top, width, height, zIndex: 1, clipPath: area.corners ? `polygon(${swimAreaCorners(area).map(p=>`${p.x*100}% ${p.y*100}%`).join(",")})` : undefined}}>
     {tracks.map(track => {
       const style: Record<string, string | number> = {
@@ -36,7 +37,7 @@ const SwimArea = memo(function SwimArea({ area, catalog, left, top, width, heigh
   </div>;
 });
 
-export default memo(function WorldSwimFish({areas, fish, buildingId, groundLevel, width, height, scale, panX, panY, viewportWidth, viewportHeight}: Props) {
+export default memo(function WorldSwimFish({areas, fish, buildingId, groundLevel, width, height, scale, panX, panY, viewportWidth, viewportHeight, profile = "scene"}: Props) {
   const catalog = useMemo(() => new Map((fish ?? []).map(f => [f.id, f])), [fish]);
   return <>{areas?.filter(a => a.buildingId === buildingId && a.fish.length).map(a => {
     const b = swimAreaBounds(a, groundLevel);
@@ -44,6 +45,6 @@ export default memo(function WorldSwimFish({areas, fish, buildingId, groundLevel
     // Keep the same exact viewport culling, independent of the swim clock.
     if (w <= 0 || h <= 0 || left + panX + w < -80 || top + panY + h < -80 ||
         left + panX > viewportWidth + 80 || top + panY > viewportHeight + 80) return null;
-    return <SwimArea key={a.id} area={a} catalog={catalog} left={left} top={top} width={w} height={h} scale={scale} />;
+    return <SwimArea key={a.id} area={a} catalog={catalog} left={left} top={top} width={w} height={h} scale={scale} profile={profile} />;
   })}</>;
 });

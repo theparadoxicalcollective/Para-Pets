@@ -26,8 +26,8 @@ type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet"
 const EFFECT_CHOICES: Array<{
   type: ParkEffectType; label: string; description: string; size: number; group: "outdoor" | "water";
 }> = [
-  ...HOME_OUTDOOR_EFFECT_OPTIONS.filter(o => o.type !== "sleep").map(o => ({
-    type: o.type, label: o.label, description: o.description,
+  ...HOME_OUTDOOR_EFFECT_OPTIONS.map(o => ({
+    type: o.type, label: o.type === "sleep" ? "Sleeping Spot" : o.label, description: o.type === "sleep" ? "Place a Mini Pet on this spot to make it sleep." : o.description,
     size: Math.max(60, o.defaultSize * 6), group: "outdoor" as const,
   })),
   { ...PARK_FIREFLIES_OPTION, size: PARK_FIREFLIES_OPTION.defaultSize, group: "outdoor" as const },
@@ -154,6 +154,9 @@ export default function WorldSceneControls(props: Props) {
     if (result) { props.onSelect(result.id); setPanel("selected"); setExpanded(false); }
   };
   const addMiniPet = async (pet: SceneMiniPet) => {
+    if (props.activeBuilding) {
+      return addInside("mini_pet", pet.shopItemId, null, 88);
+    }
     const result = await mutate("POST", "/placements", {
       kind: "mini_pet", miniPetId: pet.shopItemId, idleAnimation: sceneIdleAnimation(pet.animationStyle),
       xPct: props.placementPoint.xPct, yPct: props.placementPoint.yPct,
@@ -169,7 +172,7 @@ export default function WorldSceneControls(props: Props) {
     if (result) { props.onSelect(result.id); setPanel("selected"); setExpanded(false); }
   };
   const selectedRoute = props.selected?.kind === "enemy" ? "enemy-placements" : "placements";
-  const addInside = async (kind: "decor" | "effect", assetId: string | null, effectType: string | null, size: number) => {
+  const addInside = async (kind: WorldSceneInteriorItem["kind"], assetId: string | null, effectType: string | null, size: number) => {
     if (!props.activeBuilding) return;
     const result = await mutate("POST", "/interior-items", {
       buildingId: props.activeBuilding.id, kind, assetId, effectType,
@@ -308,7 +311,7 @@ export default function WorldSceneControls(props: Props) {
     value={sceneIdleAnimation(props.selected?.idleAnimation, selectedMiniPet?.animationStyle)}
     disabled={busy} onChange={value => void changeIdleAnimation(value)} />;
   const selectedName = props.activeBuilding
-    ? props.scene.assets.find(asset => asset.id === props.selectedInterior?.assetId)?.name ??
+    ? (props.selectedInterior?.kind === "mini_pet" ? props.scene.miniPets?.find(p => p.shopItemId === props.selectedInterior?.assetId)?.name ?? "Missing Mini Pet" : props.scene.assets.find(asset => asset.id === props.selectedInterior?.assetId)?.name) ??
       props.selectedInterior?.effectType?.replaceAll("_", " ") ?? "Interior object"
     : props.scene.assets.find(asset => asset.id === props.selected?.assetId)?.name ??
       selectedNpc?.name ?? selectedMiniPet?.name ?? selectedEnemy?.name ?? (props.selected?.kind === "enemy" ? "Missing enemy" : null) ?? props.selected?.effectType?.replaceAll("_", " ") ?? "World object";
@@ -351,6 +354,7 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={quickButton} onClick={() => openCreator("library", "decor")}>+ Decor</button>
         <button type="button" className={quickButton} onClick={() => openCreator("effects")}>+ Effects</button>
         <button type="button" className={quickButton} onClick={props.onFish}>+ Fish</button>
+        <button type="button" className={quickButton} onClick={() => openCreator("miniPet")}>+ Mini Pet</button>
       </> : <>
         <button type="button" className={quickButton} onClick={() => openCreator("library", "building")}>+ Building</button>
         <button type="button" className={quickButton} onClick={() => openCreator("npc")}>+ NPC</button>
@@ -461,7 +465,7 @@ export default function WorldSceneControls(props: Props) {
             setExpanded(false);
           }}/>}
         
-        {panel === "miniPet" && !props.activeBuilding && <SceneMiniPetPicker busy={busy} onPlace={pet => void addMiniPet(pet)} />}
+        {panel === "miniPet" && <SceneMiniPetPicker busy={busy} onPlace={pet => void addMiniPet(pet)} />}
         {panel === "enemy" && !props.activeBuilding && <section data-testid="world-editor-enemy-picker" className="space-y-3">
           <p className="text-xs text-amber-100/75">Choose an enemy from the Enemy Database. Each placement roams near its saved position.</p>
           <input aria-label="Search enemies" placeholder="Search enemies" type="search" className={nameField}

@@ -4,6 +4,7 @@ import { loadWorldEnemyScene, registerWorldEnemyPlacementRoutes } from "./worldE
 import { readSceneShopCatalog, sceneShopImage } from "../sceneShopCatalog";
 import { worldRoomExitKey } from "@shared/worlds/worldRoomExit";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
+import { worldSceneMiniPetIds, decodeWorldInteriorItem, roomMiniPetEffectReference } from "@shared/worlds/worldSceneContent";
 import { loadSceneMiniPets, withSceneShopMiniPets } from "../sceneMiniPets";
 import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
 import type { Express, Request, RequestHandler } from "express";
@@ -117,7 +118,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (assets.length > MAX_ASSETS || placements.length > MAX_OBJECTS || interiorItems.length > MAX_OBJECTS) {
         return res.status(409).json({ message: "World draft exceeds supported scene limits" });
       }
-      return res.json({ assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements, interiorItems, ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)), ...await loadWorldEnemyScene(db, worldId) });
+      return res.json({ assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements, interiorItems: interiorItems.map(decodeWorldInteriorItem), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))), ...await loadWorldEnemyScene(db, worldId) });
     } catch (error) {
       console.error("[world-editor] scene read failed", error);
       return res.status(500).json({ message: "Could not read private world scene" });
@@ -636,7 +637,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
     const worldId = worldFrom(req);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const body = req.body ?? {};
-    if (!validSceneId(body.buildingId) || !["decor", "effect"].includes(body.kind) ||
+    if (!validSceneId(body.buildingId) || !["decor", "effect", "mini_pet"].includes(body.kind) ||
         !validPosition(body.xPct) || !validPosition(body.yPct) ||
         !validSize(body.size) || typeof body.flipped !== "boolean" ||
         (body.rotation !== undefined && !validWorldSceneRotation(body.rotation)) ||
@@ -653,6 +654,9 @@ export function registerWorldSceneContentRoutes(app: Express, {
           return res.status(400).json({ message: "Select an interior decoration from this world" });
         if (!(await worldAssetCapacityAvailable(db, worldId, asset.id)))
           return res.status(409).json({ message: "World has reached its 300 distinct placed artwork limit." });
+      } else if (body.kind === "mini_pet") {
+        if (!validSceneId(body.assetId) || body.effectType != null || !(await loadSceneMiniPets(db, [body.assetId]))[0])
+          return res.status(400).json({ message: "Select a Mini Pet from the shared catalog" });
       } else if (!validEffect(body.effectType) || body.assetId != null) {
         return res.status(400).json({ message: "Invalid interior effect" });
       }
@@ -662,13 +666,13 @@ export function registerWorldSceneContentRoutes(app: Express, {
         and(eq(worldSceneInteriorItems.worldId, worldId), eq(worldSceneInteriorItems.buildingId, building.id)));
       if (row.total >= MAX_INTERIOR) return res.status(409).json({ message: "Interior item limit reached" });
       const [created] = await db.insert(worldSceneInteriorItems).values({
-        worldId, buildingId: building.id, kind: body.kind,
+        worldId, buildingId: building.id, kind: body.kind === "mini_pet" ? "effect" : body.kind,
         assetId: body.kind === "decor" ? body.assetId : null,
-        effectType: body.kind === "effect" ? body.effectType : null,
+        effectType: body.kind === "mini_pet" ? roomMiniPetEffectReference(body.assetId) : body.kind === "effect" ? body.effectType : null,
         effectColor: body.effectColor ?? null,
         xPct: body.xPct, yPct: body.yPct, size: body.size, flipped: body.flipped, rotation: body.rotation ?? 0,
       }).returning();
-      return res.status(201).json(created);
+      return res.status(201).json(decodeWorldInteriorItem(created));
     } catch (error) {
       console.error("[world-editor] interior create failed", error);
       return res.status(500).json({ message: "Could not add interior object" });
@@ -711,7 +715,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (!Object.keys(changes).length) return res.status(400).json({ message: "No changes supplied" });
       const [updated] = await db.update(worldSceneInteriorItems).set(changes).where(
         and(eq(worldSceneInteriorItems.worldId, worldId), eq(worldSceneInteriorItems.id, id))).returning();
-      return res.json(updated);
+      return res.json(decodeWorldInteriorItem(updated));
     } catch (error) {
       console.error("[world-editor] interior update failed", error);
       return res.status(500).json({ message: "Could not update interior item" });

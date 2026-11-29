@@ -22,7 +22,7 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
   const [page, setPage] = useState(0);
   const [choice, setChoice] = useState<WorldFishCatalogEntry | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [previewSwimming, setPreviewSwimming] = useState(false);
+  const [previewSwimming, setPreviewSwimming] = useState(true);
   const [surfaceSize, setSurfaceSize] = useState(0);
   const [drawing, setDrawing] = useState<SwimBounds | null>(null);
   const [message, setMessage] = useState("");
@@ -39,6 +39,9 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
   }, [mode, imageUrl]);
   const cornerDrag = useRef<{id: number; area: WorldSwimArea; index: number; draft: WorldSwimArea; offset: SwimPoint} | null>(null);
   const [reshaped,setReshaped] = useState<WorldSwimArea|null>(null);
+  // Show the real sizing and movement immediately, but don't rebuild live
+  // tracks for every intermediate corner-drag or draw pointer sample.
+  const livePreview = previewSwimming && !drawing && !reshaped;
   const drag = useRef<{id: number; start: SwimPoint} | null>(null);
   const catalog = useQuery<{fish: WorldFishCatalogEntry[]; more: boolean}>({
     queryKey: ["/api/admin/decor-swim/fish-catalog", page],
@@ -131,13 +134,13 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
         onPointerDown={start} onPointerMove={move} onPointerUp={finish}
         onPointerCancel={cancel} onLostPointerCapture={e=>{if(e.target===e.currentTarget)cancel();}}>
         <img src={imageUrl} alt="Decoration swim area preview" className="pointer-events-none absolute inset-0 h-full w-full object-contain" draggable={false}/>
-        {previewSwimming && <DecorSwimFish scene={reshaped ? {...value,swimAreas:areas.map(a=>a.id===reshaped.id?reshaped:a)} : value} size={surfaceSize} />}
+        {livePreview && <DecorSwimFish scene={value} size={surfaceSize} />}
         {/* Static markers are visible when not previewing live tracks. */}
         {areas.map(original => {
           const a=reshaped?.id===original.id?reshaped:original;
           return <SwimAreaOutline key={a.id} area={a} style={box(a)} testId="decor-swim-area-outline"
             selected={selected===a.id} editable={mode==="fish" && !choice && !disabled} onCornerDown={cornerStart}>
-            {!previewSwimming && a.fish.map(f => {const entry=value.swimFish.find(item=>item.id===f.fishId),q=swimShapePoint(swimAreaCorners(a),f);return entry?.imageUrl && <img key={f.id} src={entry.imageUrl} alt="" className="absolute h-7 w-7 object-contain" style={{left:`${q.x*100}%`,top:`${q.y*100}%`,transform:"translate(-50%,-50%)"}}/>;})}
+            {!livePreview && a.fish.map(f => {const entry=value.swimFish.find(item=>item.id===f.fishId),q=swimShapePoint(swimAreaCorners(a),f);return entry?.imageUrl && <img key={f.id} src={entry.imageUrl} alt="" className="absolute h-7 w-7 object-contain" style={{left:`${q.x*100}%`,top:`${q.y*100}%`,transform:"translate(-50%,-50%)"}}/>;})}
             <span className="absolute top-0 left-0 bg-[#10291d]/90 px-1 text-[10px]">{a.fish.length} fish</span>
           </SwimAreaOutline>;
         })}
