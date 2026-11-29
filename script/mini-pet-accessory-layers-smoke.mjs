@@ -35,6 +35,7 @@ function Fixture(){
     <div data-testid="park-preview" style={{width:66,height:66}}><MiniPetArtwork pet={pet} scene/></div>
     <div data-testid="world-preview" style={{width:66,height:66}}><MiniPetArtwork pet={pet} scene worldRoam/></div>
     <div data-testid="shop-preview" style={{width:66,height:66}}><MiniPetArtwork pet={pet} shopDisplay/></div>
+    <div data-testid="static-preview" style={{width:66,height:66}}><MiniPetArtwork pet={pet} animated={false}/></div>
   </div>}
  </>;
 }
@@ -104,14 +105,54 @@ try {
   }
   assert.deepEqual(writes,accessories,"each slot uses its own stored part type");
   await page.getByText("14/14 parts",{exact:false}).waitFor({state:"visible"});
-  for(const mode of ["equipped","park","world","shop"]){
+  for(const mode of ["equipped","park","world","shop","static"]){
     const scope=page.getByTestId(mode+"-preview");
     assert.deepEqual(await actualOrder(scope),canonical,mode+" shows the same full stack");
     for(const partType of accessories)assert.equal(
       await scope.locator('[data-mini-pet-part="'+partType+'"]').evaluate(el=>getComputedStyle(el).animationName),
-      "none",mode+" accessories inherit the whole-pet animation, not independent motion");
-    assert.ok((await scope.locator('[data-mini-pet-part="eyes"]').getAttribute("class")).includes(mode==="shop"?"shop-mini-eyes-open":"mini-pet-eyes-open"));
+      mode==="equipped" && partType.endsWith("_front")
+        ? partType.startsWith("left") ? "miniPetFrontAccessoryLeft" : "miniPetFrontAccessoryRight"
+        : "none",mode+" motion respects its accessory rendering policy");
+    for(const side of ["left","right"])assert.equal(await scope.locator(`[data-mini-pet-part="${side}_wing"]`).evaluate(el=>getComputedStyle(el).animationName),
+      mode==="equipped" ? `miniPetWing${side==="left"?"Left":"Right"}` : "none");
+    if(mode!=="static")assert.ok((await scope.locator('[data-mini-pet-part="eyes"]').getAttribute("class")).includes(mode==="shop"?"shop-mini-eyes-open":"mini-pet-eyes-open"));
+    else assert.equal(await scope.locator('[data-mini-pet-part="eyes"]').evaluate(el=>getComputedStyle(el).animationName),"none");
   }
+  // Seek real CSS animations to identical phases and inspect the resulting
+  // transform matrices, including the mirrored rotation and synchronized bob.
+  const equipped=page.getByTestId("equipped-preview");
+  for(const [parts,duration,minSwing] of [
+    [["left_wing","right_wing"],2800,8],
+    [["left_accessory_front","right_accessory_front"],3600,2.5],
+  ]){
+    const samples=await equipped.evaluate((root,parts)=>{
+      const images=parts.map(part=>root.querySelector(`[data-mini-pet-part="${part}"]`));
+      const animations=images.map(img=>img.getAnimations()[0]);
+      const timings=animations.map(anim=>anim.effect.getTiming());
+      animations.forEach(anim=>anim.pause());
+      const frames=[.5,.98].map(fraction=>{
+        animations.forEach((anim,i)=>{anim.currentTime=timings[i].delay+fraction*timings[i].duration;});
+        return images.map(img=>{
+          const matrix=new DOMMatrix(getComputedStyle(img).transform);
+          return {angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI,x:matrix.e,y:matrix.f,origin:getComputedStyle(img).transformOrigin};
+        });
+      });
+      return {durations:timings.map(t=>t.duration),delays:timings.map(t=>t.delay),frames};
+    },parts);
+    assert.deepEqual(samples.durations,[duration,duration]);
+    assert.equal(samples.delays[0],samples.delays[1],"paired motion has the same phase");
+    for(const [left,right] of samples.frames){
+      assert.ok(Math.abs(left.angle+right.angle)<.01,"opposite directions are exact mirrors");
+      assert.ok(Math.abs(left.x+right.x)<.01 && Math.abs(left.y-right.y)<.01,"shared vertical travel with no lateral drift");
+      assert.equal(left.origin,right.origin);
+    }
+    assert.ok(Math.abs(samples.frames[0][0].angle-samples.frames[1][0].angle)>minSwing,"artwork visibly moves between poses");
+  }
+  await page.emulateMedia({reducedMotion:"reduce"});
+  for(const partType of ["left_wing","right_wing","left_accessory_front","right_accessory_front"]){
+    assert.equal(await equipped.locator(`[data-mini-pet-part="${partType}"]`).evaluate(el=>getComputedStyle(el).animationName),"none");
+  }
+  await page.emulateMedia({reducedMotion:"no-preference"});
   // Re-open a saved front part and confirm it remains above the head accessory,
   // below the open eye frame, with closed eyes hidden during authoring.
   await page.getByTestId("button-edit-mini-pet-part-"+petId+"-left_accessory_front").tap();
@@ -119,6 +160,6 @@ try {
   assert.deepEqual(await actualOrder(canvas),canonical.filter(type=>type!=="closed_eyes"));
   await page.getByRole("button",{name:"Close part editor"}).tap();
   assert.deepEqual(errors,[]);
-  console.log("PASS Mini Pet admin uploads and positioning, all four layer slots, reload, equipped/shop/park/world rendering, blinking and animation isolation");
+  console.log("PASS Mini Pet admin uploads and positioning, all four layer slots, reload, equipped/shop/park/world/static rendering, mirrored motion, blinking and reduced-motion isolation");
   await context.close();
 }finally{await browser.close();await server.close();}
