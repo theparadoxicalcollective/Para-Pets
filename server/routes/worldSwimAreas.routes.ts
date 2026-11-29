@@ -6,11 +6,12 @@ import { readSwimAreas, swimAreaKey, validSwimAreas, type WorldSwimArea, type Wo
 import type { db as database } from "../db";
 
 type Store = typeof database;
+type FishStore = Pick<Store, "select">;
 const catalogFields = { id: shopItems.id, name: shopItems.name, imageUrl: shopItems.imageUrl, facingDirection: shopItems.facingDirection,
   starRarity: shopItems.starRarity, fishSwimZone: shopItems.fishSwimZone };
 const fishFilter = () => and(eq(shopItems.type, "fishing"), eq(shopItems.fishingType, "fish"), isNotNull(shopItems.imageUrl), ne(shopItems.imageUrl, ""));
-const fishIds = (areas: WorldSwimArea[]) => [...new Set(areas.flatMap(a => a.fish.map(f => f.fishId)))];
-async function referencedFish(db: Store, areas: WorldSwimArea[]) {
+export const fishIds = (areas: WorldSwimArea[]) => [...new Set(areas.flatMap(a => a.fish.map(f => f.fishId)))];
+export async function referencedFish(db: FishStore, areas: WorldSwimArea[]) {
   const ids = fishIds(areas);
   return ids.length ? db.select(catalogFields).from(shopItems).where(and(fishFilter(), inArray(shopItems.id, ids))) : [];
 }
@@ -23,8 +24,7 @@ export async function loadWorldSwimScene(db: Store, worldId: string, placements:
   return { swimAreas: areas.map(a => ({ ...a, fish: a.fish.filter(f => available.has(f.fishId)) })), swimFish };
 }
 export function registerWorldSwimAreasRoutes(app: Express, {db, isAdmin}: { db: Store; isAdmin: RequestHandler }) {
-  app.get("/api/admin/world-editor/:worldId/fish-catalog", isAdmin, async (req, res) => {
-    if (typeof req.params.worldId !== "string" || !isEditableWorldSceneId(req.params.worldId)) return res.status(404).json({message: "Unknown world"});
+  const catalog: RequestHandler = async (req, res) => {
     const page = Number(req.query.page ?? 0);
     if (!Number.isInteger(page) || page < 0 || page > 10000) return res.status(400).json({message: "Invalid page"});
     const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 80) : "";
@@ -37,14 +37,19 @@ export function registerWorldSwimAreasRoutes(app: Express, {db, isAdmin}: { db: 
       console.error("[world-fish] catalog", error);
       return res.status(500).json({message: "Could not load fish"});
     }
+  };
+  app.get("/api/admin/decor-swim/fish-catalog", isAdmin, catalog);
+  app.get("/api/admin/world-editor/:worldId/fish-catalog", isAdmin, (req, res, next) => {
+    if (typeof req.params.worldId !== "string" || !isEditableWorldSceneId(req.params.worldId)) return res.status(404).json({message: "Unknown world"});
+    return catalog(req, res, next);
   });
   app.put("/api/admin/world-editor/:worldId/swim-areas", isAdmin, async (req, res) => {
     const worldId = req.params.worldId;
     if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId)) return res.status(404).json({message: "Unknown world"});
     if (!validSwimAreas(req.body?.areas)) return res.status(400).json({message: "Invalid swim areas or fish limit exceeded"});
     // Only persist explicitly supported layout fields, not catalog artwork or arbitrary client data.
-    const areas: WorldSwimArea[] = req.body.areas.map(({id, buildingId, groundLevel, x, y, width, height, fish}: WorldSwimArea) =>
-      ({id, buildingId, groundLevel, x, y, width, height, fish: fish.map(({id, fishId, x, y}) => ({id, fishId, x, y}))}));
+    const areas: WorldSwimArea[] = req.body.areas.map(({id, buildingId, groundLevel, x, y, width, height, corners, fish}: WorldSwimArea) =>
+      ({id, buildingId, groundLevel, x, y, width, height, ...(corners && {corners: corners.map(({x,y})=>({x,y})) as WorldSwimArea["corners"]}), fish: fish.map(({id, fishId, x, y}) => ({id, fishId, x, y}))}));
     try {
       const buildings = [...new Set(areas.flatMap(a => a.buildingId ? [a.buildingId] : []))];
       if (buildings.length) {

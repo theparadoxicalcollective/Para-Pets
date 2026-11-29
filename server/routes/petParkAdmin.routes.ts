@@ -1,3 +1,4 @@
+import { DecorSwimInputError, prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "../decorSwimAreas";
 import { readSceneShopCatalog } from "../sceneShopCatalog";
 import { loadSceneMiniPets } from "../sceneMiniPets";
 import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
@@ -67,7 +68,7 @@ export function registerPetParkAdminRoutes(
       const [settings] = await db.select().from(petParkSettings).where(eq(petParkSettings.id, "main"));
       const items = await db.select().from(petParkSceneItems).orderBy(asc(petParkSceneItems.layer));
       const buildings = await db.select().from(petParkBuildings).orderBy(asc(petParkBuildings.layer));
-      return res.json({ settings: settings ?? { enabledForPlayers: false, enabledForModerators: false, backgroundUrl: null }, items, buildings });
+      return res.json({ settings: settings ?? { enabledForPlayers: false, enabledForModerators: false, backgroundUrl: null }, items: await withDecorSwimScenes(db, "park", items, item => item.kind === "decor" ? item.appearanceGroupId ?? item.id : null), buildings });
     } catch (error) {
       console.error("[pet-park] admin read failed", error);
       return res.status(500).json({ message: "Unable to load Pet Park" });
@@ -571,14 +572,17 @@ export function registerPetParkAdminRoutes(
       return res.status(400).json({ message: "Choose a valid colored light orb color" });
     if (kind === "terrain" && !isPaintableParkTerrainDetail(effectType)) return res.status(400).json({ message: "Choose a valid terrain detail" });
     if (kind === "terrain" && imageData != null) return res.status(400).json({ message: "Terrain details do not use uploaded images" });
+    if (kind !== "decor" && req.body.swimAreas !== undefined) return res.status(400).json({message: "Only decorations support attached swim areas"});
     try {
+      const swimAreas = await prepareDecorSwimAreas(db, req.body.swimAreas);
       const miniPet = kind === "mini_pet" ? (await loadSceneMiniPets(db, [miniPetId]))[0] : undefined;
       if (kind === "mini_pet" && !miniPet)
         return res.status(400).json({ message: "Choose an existing Mini Pet from the catalog" });
       const imageUrl = imageData ? await processWorldImage(imageData, 1200) : null;
       const tapImageUrl = tapImageData ? await processWorldImage(tapImageData, 1200) : null;
-      const [item] = await db.insert(petParkSceneItems)
-        .values({ kind, effectType: kind === "effect" || kind === "terrain" ? effectType : null,
+      const insertItem = async (tx: Pick<typeof db, "insert" | "select" | "delete">) => {
+        const [created] = await tx.insert(petParkSceneItems)
+          .values({ kind, effectType: kind === "effect" || kind === "terrain" ? effectType : null,
           effectColor: kind === "effect" && (effectType === "colored_light" || effectType === "lamp_light") ? effectColor : null,
           imageUrl, tapImageUrl,
           miniPetId: kind === "mini_pet" ? miniPetId : null,
@@ -587,8 +591,13 @@ export function registerPetParkAdminRoutes(
           decorEffects: kind === "decor" ? decorEffects : [],
           xPct: Number(xPct), yPct: Number(yPct), size: Number(size), flipped, layer: Number(layer),
           isWaterSource, decorSurface }).returning();
+        if (created.kind === "decor" && swimAreas?.length) await saveDecorSwimAreas(tx, "park", created.appearanceGroupId ?? created.id, swimAreas);
+        return created;
+      };
+      const item = swimAreas?.length ? await db.transaction(insertItem) : await insertItem(db);
       return res.status(201).json(item);
     } catch (error) {
+      if (error instanceof DecorSwimInputError) return res.status(400).json({message: error.message});
       console.error("[pet-park] item create failed", error);
       return res.status(500).json({ message: "Unable to add Pet Park item" });
     }
@@ -639,7 +648,7 @@ export function registerPetParkAdminRoutes(
     const hasImage = Object.prototype.hasOwnProperty.call(body, "imageData");
     const hasTap = Object.prototype.hasOwnProperty.call(body, "tapImageData");
     const hasEffects = Object.prototype.hasOwnProperty.call(body, "decorEffects");
-    if (!hasImage && !hasTap && !hasEffects)
+    if (!hasImage && !hasTap && !hasEffects && body.swimAreas === undefined)
       return res.status(400).json({ message: "Choose artwork or decorative effects to update" });
     if (hasImage && !validImageUpload(body.imageData))
       return res.status(400).json({ message: "Choose valid decoration artwork" });
@@ -651,15 +660,22 @@ export function registerPetParkAdminRoutes(
       const [source] = await db.select().from(petParkSceneItems)
         .where(and(eq(petParkSceneItems.id, String(req.params.id)), eq(petParkSceneItems.kind, "decor")));
       if (!source || source.kind !== "decor") return res.status(404).json({ message: "Decoration not found" });
+      const swimAreas = await prepareDecorSwimAreas(db, body.swimAreas);
       const patch: { imageUrl?: string; tapImageUrl?: string | null; decorEffects?: ParkDecorEffect[] } = {};
       if (hasImage) patch.imageUrl = await processWorldImage(body.imageData, 1200);
       if (hasTap) patch.tapImageUrl = body.tapImageData
         ? await processWorldImage(body.tapImageData, 1200) : null;
       if (hasEffects) patch.decorEffects = body.decorEffects;
-      const updated = await db.update(petParkSceneItems).set(patch)
-        .where(decorAppearanceWhere(source)).returning();
+      const updateAppearance = async (tx: Pick<typeof db, "update" | "select" | "insert" | "delete">) => {
+        const rows = Object.keys(patch).length ? await tx.update(petParkSceneItems).set(patch)
+          .where(decorAppearanceWhere(source)).returning() : await tx.select().from(petParkSceneItems).where(decorAppearanceWhere(source));
+        await saveDecorSwimAreas(tx, "park", source.appearanceGroupId ?? source.id, swimAreas);
+        return rows;
+      };
+      const updated = swimAreas === undefined ? await updateAppearance(db) : await db.transaction(updateAppearance);
       return res.json({ item: updated.find(item => item.id === source.id), updatedCount: updated.length });
     } catch (error) {
+      if (error instanceof DecorSwimInputError) return res.status(400).json({message: error.message});
       console.error("[pet-park] linked decor appearance update failed", error);
       return res.status(500).json({ message: "Could not update decoration appearance" });
     }
@@ -781,8 +797,17 @@ export function registerPetParkAdminRoutes(
 
   app.delete("/api/admin/pet-park/items/:id", isAdmin, async (req, res) => {
     try {
-      const [item] = await db.delete(petParkSceneItems)
-        .where(eq(petParkSceneItems.id, String(req.params.id))).returning({ id: petParkSceneItems.id });
+      const item = await db.transaction(async tx => {
+        const [deleted] = await tx.delete(petParkSceneItems)
+          .where(eq(petParkSceneItems.id, String(req.params.id))).returning();
+        if (deleted?.kind === "decor") {
+          const groupId = deleted.appearanceGroupId ?? deleted.id;
+          const [remaining] = await tx.select({id: petParkSceneItems.id}).from(petParkSceneItems)
+            .where(eq(petParkSceneItems.appearanceGroupId, groupId)).limit(1);
+          if (!remaining) await saveDecorSwimAreas(tx, "park", groupId, []);
+        }
+        return deleted;
+      });
       return item ? res.json({ deleted: true }) : res.status(404).json({ message: "Item not found" });
     } catch (error) {
       console.error("[pet-park] item delete failed", error);

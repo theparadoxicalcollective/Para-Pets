@@ -26,6 +26,8 @@ import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import WorldFishEditor from "@/components/world-editor/WorldFishEditor";
 import WorldSwimFish from "@/components/WorldSwimFish";
+import DecorSwimEditor from "@/components/DecorSwimEditor";
+import DecorSwimFish from "@/components/DecorSwimFish";
 import "@/index.css";
 const client = new QueryClient({defaultOptions:{queries:{retry:false}}});
 function World(){
@@ -44,7 +46,19 @@ function World(){
     </div>}
  </div>
 }
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><World/></QueryClientProvider>);
+function Decor(){
+ const [scene,setScene]=useState({swimAreas:[],swimFish:[]}),[size,setSize]=useState(100),[flipped,setFlipped]=useState(false);
+ // The actual decor forms live in scrollable panels inside the fixed,
+ // overflow-hidden app root. Mirror that rather than scrolling the root.
+ return <div data-testid="decor-fixture-scroll" style={{maxWidth:360,height:"100%",overflowY:"auto",overscrollBehavior:"contain",margin:"auto",padding:8,background:"#153523"}}>
+  <div data-testid="decor-preview" style={{position:"relative",width:size,height:size,background:"#276172"}}>
+   <DecorSwimFish scene={scene} size={size} flipped={flipped}/>
+  </div>
+  <button onClick={()=>setSize(200)}>Resize preview</button><button onClick={()=>setFlipped(f=>!f)}>Flip preview</button>
+  <DecorSwimEditor imageUrl="${imageUrl}" value={scene} onChange={setScene}/>
+ </div>;
+}
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{location.search==="?decor"?<Decor/>:<World/>}</QueryClientProvider>);
 `;
 const server = await createServer({
   server:{host:"127.0.0.1",port:4197,strictPort:true},
@@ -66,6 +80,15 @@ try {
     page.setDefaultTimeout(12000);
     const errors=[],writes=[];
     page.on("pageerror",e=>errors.push(e.message));
+    await page.addInitScript(()=>{
+      window.__swimEvents=[];
+      for(const type of ["pointerdown","pointerup","pointercancel","click"]) document.addEventListener(type,e=>{
+        const target=e.target.closest?.("button,[data-testid]")??e.target;
+        window.__swimEvents.push({type,id:e.pointerId,pointer:e.pointerType,button:target.getAttribute?.("aria-label")??target.getAttribute?.("data-testid")??target.textContent?.slice(0,60),x:e.clientX,y:e.clientY});
+        if(window.__swimEvents.length>24)window.__swimEvents.shift();
+      },true);
+    });
+    try {
     await page.route("**/fish-catalog?*",route=>route.fulfill({json:{fish:[fish],more:false}}));
     await page.route("**/swim-areas",route=>{
       const {areas}=route.request().postDataJSON();writes.push(areas);
@@ -81,17 +104,28 @@ try {
     await page.getByTestId("world-fish-surface").waitFor();
     const from={x:width*.2,y:height*.2},to={x:width*.8,y:height*.45};
     const drop={x:width*.5,y:height*.32};
+    await page.getByRole("button",{name:"Create Swim Area",pressed:false}).tap();
+    await page.getByRole("button",{name:"Create Swim Area",pressed:true}).waitFor();
     await drag(from,to);
     await page.getByText("Swim area created. Choose a fish!").waitFor();
     assert.equal(writes.length,1);
     const {x,y}=writes[0][0];
     assert.ok(Math.abs(x-(from.x+120)/(width+240))<.005);
     assert.ok(Math.abs(y-(from.y+60)/(height+120))<.005);
+    await page.getByRole("button",{name:"Create Swim Area",pressed:false}).waitFor();
+    const worldCorner=page.getByTestId("swim-corner-0");
+    await worldCorner.waitFor();
+    const wc=await worldCorner.boundingBox();
+    await drag({x:wc.x+wc.width/2,y:wc.y+wc.height/2},{x:wc.x+wc.width/2+width*.08,y:wc.y+wc.height/2+height*.025});
+    await page.getByText("Swim area adjusted.",{exact:true}).waitFor();
+    assert.equal(writes.length,2);
+    assert.ok(writes[1][0].corners[0].x>.08);
     const choice=page.getByRole("button",{name:"Select Golden Fish"});
     await choice.waitFor();const tile=await choice.boundingBox();
     await drag({x:tile.x+tile.width/2,y:tile.y+tile.height/2},drop);
     await page.getByText("Golden Fish added!").waitFor();
-    assert.equal(writes.length,2);assert.equal(writes[1][0].fish[0].fishId,fishId);
+    assert.equal(writes.length,3);assert.equal(writes[2][0].fish[0].fishId,fishId);
+    assert.deepEqual(writes[2][0].corners,writes[1][0].corners);
     await page.getByRole("button",{name:"Done",exact:true}).tap();
     await page.getByTestId("world-fish-area-outline").first().waitFor({state:"detached"});
     const sprite=page.locator("[data-world-fish]");
@@ -114,6 +148,8 @@ try {
     await page.getByRole("button",{name:"Switch room"}).tap();
     assert.equal(await sprite.count(),0);
     await page.getByRole("button",{name:"Edit fish"}).tap();
+    await page.getByRole("button",{name:"Create Swim Area",pressed:false}).tap();
+    await page.getByRole("button",{name:"Create Swim Area",pressed:true}).waitFor();
     await drag(from,to);
     await page.getByText("Swim area created. Choose a fish!").waitFor();
     assert.equal(writes.at(-1)[1].buildingId,buildingId);
@@ -182,8 +218,82 @@ try {
     assert.notEqual(animationReport["rare-one"].duration,animationReport["rare-two"].duration);
     const sizes=["school-one","rare-one","large","huge"].map(id=>animationReport[id].samples[0].a.width);
     assert.ok(sizes[0]<sizes[1]&&sizes[1]<sizes[2]&&sizes[2]<sizes[3],JSON.stringify(sizes));
+    await page.goto("http://127.0.0.1:4197/fixture?decor");
+    assert.equal(await page.getByTestId("decor-swim-area-outline").count(),0);
+    await page.getByRole("button",{name:"Add Fish",exact:true}).tap();
+    const create=page.getByRole("button",{name:"Create Swim Area",exact:true});
+    await create.tap();
+    await page.getByRole("button",{name:"Create Swim Area",pressed:true}).waitFor();
+    const decorSurface=page.getByTestId("decor-swim-surface");
+    await decorSurface.scrollIntoViewIfNeeded();
+    const surface=await decorSurface.boundingBox();
+    await drag({x:surface.x+surface.width*.2,y:surface.y+surface.height*.3},
+      {x:surface.x+surface.width*.8,y:surface.y+surface.height*.7});
+    await page.getByText("Swim area created. Choose a fish!").waitFor();
+    await page.getByRole("button",{name:"Create Swim Area",pressed:false}).waitFor();
+    const decorCorner=page.getByTestId("swim-corner-0");
+    await decorCorner.scrollIntoViewIfNeeded();
+    const dc=await decorCorner.boundingBox();
+    await drag({x:dc.x+dc.width/2,y:dc.y+dc.height/2},{x:dc.x+dc.width/2+35,y:dc.y+dc.height/2+12});
+    await page.getByText("Swim area adjusted.",{exact:true}).waitFor();
+    const polygon=page.getByTestId("decor-swim-area-outline").locator("polygon");
+    const shape=await polygon.getAttribute("points");
+    assert.notEqual(shape,"0,0 100,0 100,100 0,100");
+    // Toggle on and back off without discarding the authored outline.
+    await create.tap();
+    await page.getByRole("button",{name:"Create Swim Area",pressed:true}).waitFor();
+    assert.equal(await page.getByTestId("swim-corner-0").count(),0);
+    await create.tap();
+    await page.getByRole("button",{name:"Create Swim Area",pressed:false}).waitFor();
+    assert.equal(await polygon.getAttribute("points"),shape);
+    // Wait for the touch click to commit the selected fish, then let the
+    // locator resolve the current scroll position and hit-test the surface.
+    // Raw viewport coordinates can go stale when the mobile panel scrolls
+    // or the selection feedback changes its height.
+    await page.getByRole("button",{name:"Select Golden Fish"}).tap();
+    await page.getByRole("button",{name:"Select Golden Fish",pressed:true}).waitFor();
+    await page.getByText("Tap a swim area to place the fish.",{exact:true}).waitFor();
+    await decorSurface.tap({position:{x:surface.width*.22,y:surface.height*.31}});
+    await page.getByText("Tap inside an outlined swim area.",{exact:true}).waitFor();
+    assert.equal(await page.getByTestId("decor-preview").locator("[data-world-fish]").count(),0);
+    await decorSurface.tap();
+    await page.getByText("Golden Fish added.",{exact:true}).waitFor();
+    await page.getByText("1 fish in area",{exact:true}).waitFor();
+    const decorPreview=page.getByTestId("decor-preview");
+    const decorTrack=decorPreview.locator("[data-world-fish]");
+    await decorTrack.waitFor();
+    await page.getByRole("button",{name:"Done Editing Fish"}).tap();
+    assert.equal(await page.getByTestId("decor-swim-area-outline").count(),0);
+    assert.ok(await decorTrack.isVisible());
+    await page.getByRole("button",{name:"Add Fish",exact:true}).tap();
+    await polygon.waitFor();
+    assert.equal(await polygon.getAttribute("points"),shape);
+    // Select an existing area in edit mode, without adding any more fish.
+    await decorSurface.tap();
+    await page.getByTestId("swim-corner-0").waitFor();
+    const before=await decorTrack.boundingBox();
+    await page.getByRole("button",{name:"Resize preview"}).tap();
+    const after=await decorTrack.boundingBox();
+    assert.ok(Math.abs(after.width/before.width-2)<.05);
+    await page.getByRole("button",{name:"Flip preview"}).tap();
+    assert.equal(await decorTrack.evaluate(el=>getComputedStyle(el.closest("[data-decor-swim-fish]")).transform),"matrix(-1, 0, 0, 1, 0, 0)");
+    assert.ok(await decorTrack.evaluate(el=>{
+      const area=el.parentElement.getBoundingClientRect(), animation=el.getAnimations()[0];
+      animation.pause();const duration=Number(animation.effect.getTiming().duration);
+      return [0,.25,.5,.75,.999].every(phase=>{
+        animation.currentTime=duration*phase;
+        const r=el.getBoundingClientRect();
+        return r.left>=area.left-.5&&r.right<=area.right+.5&&r.top>=area.top-.5&&r.bottom<=area.bottom+.5;
+      });
+    }),"flipped, resized decor fish remains inside its own area");
+    await page.getByRole("button",{name:"Undo Fish"}).tap();
+    assert.equal(await decorTrack.count(),0);
     assert.deepEqual(errors,[]);
-    console.log("PASS "+label+": actual touch draw, drag and tap fish, normalized save, room isolation, bounded swimming, reduced motion, offscreen culling, actual facing, rarity, bottom zones and intermittent schools");
-    await context.close();
+    console.log("PASS "+label+": actual toggle draw, touch reshape, drag and tap fish, normalized save, room isolation, bounded swimming, reduced motion, offscreen culling, actual facing, rarity, bottom zones, intermittent schools and decor-local touch reshape, open/close outlines, placement, flip, resize and undo");
+    } catch(error) {
+      console.error(label+" recent input events",JSON.stringify(await page.evaluate(()=>window.__swimEvents)));
+      console.error("page errors",errors);
+      throw error;
+    } finally {await context.close();}
   }
 } finally {await browser.close();await server.close();}

@@ -1,5 +1,5 @@
 import { memo, useMemo, type CSSProperties } from "react";
-import { swimAreaBounds, type WorldSwimArea, type WorldFishCatalogEntry } from "@shared/worlds/worldSwimAreas";
+import { swimAreaBounds, swimAreaCorners, type WorldSwimArea, type WorldFishCatalogEntry } from "@shared/worlds/worldSwimAreas";
 import { planWorldFishMotion } from "@/lib/worldFishMotion";
 
 type Props = {
@@ -13,9 +13,9 @@ const SwimArea = memo(function SwimArea({ area, catalog, left, top, width, heigh
   area: WorldSwimArea; catalog: ReadonlyMap<string, WorldFishCatalogEntry>;
   left: number; top: number; width: number; height: number; scale: number;
 }) {
-  const tracks = useMemo(() => planWorldFishMotion(area.fish, catalog, width, height, scale), [area.fish, catalog, width, height, scale]);
+  const tracks = useMemo(() => planWorldFishMotion(area.fish, catalog, width, height, scale, area.corners), [area.fish, catalog, width, height, scale, area.corners]);
   return <div data-world-swim-area={area.id} aria-hidden="true"
-    className="pointer-events-none absolute overflow-hidden" style={{left, top, width, height, zIndex: 1}}>
+    className="pointer-events-none absolute overflow-hidden" style={{left, top, width, height, zIndex: 1, clipPath: area.corners ? `polygon(${swimAreaCorners(area).map(p=>`${p.x*100}% ${p.y*100}%`).join(",")})` : undefined}}>
     {tracks.map(track => {
       const style: Record<string, string | number> = {
         width: track.size, height: track.size, "--swim-duration": track.duration + "s",

@@ -1,3 +1,7 @@
+import { SavedDecorSwimEditor } from "@/components/DecorSwimEditor";
+import DecorSwimFish from "@/components/DecorSwimFish";
+import type { DecorSwimScene } from "@shared/decorSwimAreas";
+import type { WorldSwimArea } from "@shared/worlds/worldSwimAreas";
 import { playerWorldArtworkVisibility } from "@/lib/playerWorldScene";
 import { MiniPetArtwork, SceneCharacterMotionStyles } from "@/components/MiniPetRenderer";
 import { SceneIdleAnimationSelector } from "@/components/SceneCharacterControls";
@@ -64,7 +68,7 @@ import PetParkCropArtwork from "@/components/PetParkCropArtwork";
 import { readPetParkImageData } from "@/lib/petParkImageData";
 import PetParkGardenMenu from "@/components/PetParkGardenMenu";
 
-type ParkItem = { id: string; kind: "decor" | "sleep_spot" | "effect" | "terrain" | "mini_pet"; miniPetId?: string | null; idleAnimation?: MiniPetAnimation | null; isWaterSource?: boolean; decorSurface?: DecorSurface; tapImageUrl?: string | null; appearanceGroupId?: string | null; decorEffects?: ParkDecorEffect[]; effectType?: ParkEffectType | ParkTerrainDetailType | null; effectColor?: string | null; imageUrl: string | null; xPct: number; yPct: number; size: number; flipped: boolean; layer: number };
+type ParkItem = { decorSwim?: DecorSwimScene; id: string; kind: "decor" | "sleep_spot" | "effect" | "terrain" | "mini_pet"; miniPetId?: string | null; idleAnimation?: MiniPetAnimation | null; isWaterSource?: boolean; decorSurface?: DecorSurface; tapImageUrl?: string | null; appearanceGroupId?: string | null; decorEffects?: ParkDecorEffect[]; effectType?: ParkEffectType | ParkTerrainDetailType | null; effectColor?: string | null; imageUrl: string | null; xPct: number; yPct: number; size: number; flipped: boolean; layer: number };
 type ParkBuilding = { id: string; name: string; imageUrl: string; interiorImageUrl: string | null; nightInteriorImageUrl?: string | null; xPct: number; yPct: number; size: number; flipped: boolean; layer: number; maxPets: number; isShop?: boolean; shopItemIds?: string[]; shopItemPlacements?: ParkShopPlacement[]; interiorDarkness?: number; interiorNightDarkness?: number | null; interiorEffects: ParkInteriorEffect[]; exteriorEffects?: ParkDecorEffect[] };
 type ParkDeposit = { id: string; slotNumber: number; petInventoryId: string; petName: string; petTemplateId: string | null; hatchedImageUrl: string | null; petNickname: string | null; petLevel: number; checkpointAt: string; pausedAt: string | null; pausedDurationMs: number; earnedDurationMs: number; claimedRewards?: PetParkRewardAmounts; petLevelPoints?: number | null; buildingId: string | null; roomEffectId: string | null; showInPark: boolean; parkXPct: number | null; parkYPct: number | null; interiorXPct: number; interiorYPct: number; pose: "idle" | "sit" | "sleep" };
 type SharedParkPet = { petInventoryId: string; petTemplateId: string | null; hatchedImageUrl: string | null; petName: string; petNickname: string | null; petLevel: number; rarity: number | null; ownerName: string; ownerId: string; depositedAt: string; buildingId: string | null; roomEffectId: string | null; parkXPct: number | null; parkYPct: number | null; interiorXPct: number; interiorYPct: number; pose: "idle" | "sit" | "sleep" };
@@ -387,7 +391,7 @@ export default function PetParkPage() {
   };
   const decorAppearanceSave = useMutation({
     mutationFn: async ({ id, ...patch }: { id: string; imageData?: string;
-      tapImageData?: string | null; decorEffects?: ParkDecorEffect[] }) =>
+      tapImageData?: string | null; decorEffects?: ParkDecorEffect[]; swimAreas?: WorldSwimArea[] }) =>
       apiRequest("PATCH", `/api/admin/pet-park/items/${id}/appearance`, patch),
     onSuccess: () => {
       invalidate();
@@ -1061,6 +1065,10 @@ export default function PetParkPage() {
               <ParkEffectVisual type={item.effectType} color={item.effectColor ?? undefined} reducedMotion={reduceMotion} adminPreview={Boolean(scene.canEditPark)} fireflyStrength={parkLighting.fireflyStrength} sceneFireflies />
             </div> : miniPet ? <MiniPetArtwork pet={miniPet} scene placementId={item.id}
               idleAnimation={item.idleAnimation} animated={!reduceMotion && !!miniPetVisibility?.visible && selectedPlacement?.id !== item.id} /> : visibleDecorImage ? <><img onLoad={event => observeContact(event.currentTarget, visibleDecorImage)} alt="" src={visibleDecorImage} draggable={false} className={`relative z-[1] w-full h-full object-contain ${selectedPlacement?.kind === "item" && selectedPlacement.id === item.id ? "drop-shadow-[0_0_7px_rgba(245,194,68,0.95)]" : ""}`} />
+              {item.kind === "decor" && item.decorSwim && playerWorldArtworkVisibility(
+                position.xPct * sceneWidth + camera.x, position.yPct * sceneHeight + camera.y,
+                position.size * scale, position.size * scale, viewportSize,
+              ).nearby && <DecorSwimFish scene={item.decorSwim} size={position.size * scale} />}
               {item.kind === "decor" && <PetParkDecorEffects effects={item.decorEffects ?? []}
                 sunlightStrength={parkLighting.daylightStrength} nightStrength={parkLighting.nightStrength}
             fireflyStrength={parkLighting.fireflyStrength} lampStrength={parkLighting.lampStrength}
@@ -1477,6 +1485,10 @@ export default function PetParkPage() {
             onChange={event => { void replaceDecorArtwork(selectedPlacement.id, event.target.files?.[0]); event.target.value = ""; }} />
         </label>
       </div>}
+      {selectedPlacement.kind === "item" && (selectedObject as ParkItem).kind === "decor" && <SavedDecorSwimEditor
+        key={selectedPlacement.id + ":swim"} imageUrl={(selectedObject as ParkItem).imageUrl}
+        initial={(selectedObject as ParkItem).decorSwim} disabled={decorAppearanceSave.isPending}
+        onSave={async swimAreas => {await decorAppearanceSave.mutateAsync({id:selectedPlacement.id,swimAreas});return true;}} />}
       {selectedPlacement.kind === "item" && (selectedObject as ParkItem).kind === "decor" && <PetParkDecorEffectEditor
         key={selectedPlacement.id} imageUrl={(selectedObject as ParkItem).imageUrl}
         effects={(selectedObject as ParkItem).decorEffects ?? []}

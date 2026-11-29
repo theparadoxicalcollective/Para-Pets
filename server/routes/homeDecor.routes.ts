@@ -1,3 +1,4 @@
+import { DecorSwimInputError } from "../decorSwimAreas";
 import type { Express, RequestHandler } from "express";
 import { clampHomeScenePlayerSize, getHouseBuildingDecorLimit, getHouseOutdoorDecorLimit, homeSceneItemCountsTowardDecorLimit, sanitizeHomeCatalogEffect } from "@shared/housing";
 
@@ -64,7 +65,7 @@ export function registerHomeDecorRoutes(
 
   app.post("/api/admin/home-decor", isAdmin, async (req, res) => {
     try {
-      const { name, price, imageData } = req.body;
+      const { name, price, imageData, swimAreas } = req.body;
       if (!name) return res.status(400).json({ message: "name is required" });
       let imageUrl: string | undefined;
       if (imageData) imageUrl = await processWorldImage(imageData, 2000);
@@ -72,9 +73,10 @@ export function registerHomeDecorRoutes(
         name,
         price: price ?? 0,
         imageUrl,
-      });
+      }, swimAreas);
       return res.status(201).json(item);
     } catch (err: any) {
+      if (err instanceof DecorSwimInputError) return res.status(400).json({message: err.message});
       return res.status(500).json({ message: err.message });
     }
   });
@@ -110,10 +112,12 @@ export function registerHomeDecorRoutes(
         if (!Number.isFinite(value)) return res.status(400).json({ message: "homeEffectSize must be a number" });
         patch.homeEffectSize = Math.max(10, Math.min(220, value));
       }
-      if (Object.keys(patch).length === 0) return res.status(400).json({ message: "No Home Decor changes supplied" });
-      const item = await storage.updateHomeDecorItem(req.params.id as string, patch as any);
+      if (Object.keys(patch).length === 0 && req.body?.swimAreas === undefined) return res.status(400).json({ message: "No Home Decor changes supplied" });
+      const item = await storage.updateHomeDecorItem(req.params.id as string, patch as any, req.body?.swimAreas);
+      if (!item) return res.status(404).json({message: "Decor not found"});
       return res.json(item);
     } catch (err: any) {
+      if (err instanceof DecorSwimInputError) return res.status(400).json({message: err.message});
       return res.status(500).json({ message: err.message });
     }
   });

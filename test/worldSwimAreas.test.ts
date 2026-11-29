@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { containsSwimPoint, readSwimAreas, swimAreaBounds, validSwimAreas, swimAreaKey, type WorldSwimArea } from "../shared/worlds/worldSwimAreas";
+import { containsSwimPoint, containsSwimAreaPoint, reshapeSwimArea, swimAreaCorners, swimAreaFishPoint, swimShapePoint, readSwimAreas, swimAreaBounds, validSwimAreas, swimAreaKey, type WorldSwimArea } from "../shared/worlds/worldSwimAreas";
 import { loadWorldSwimScene, registerWorldSwimAreasRoutes } from "../server/routes/worldSwimAreas.routes";
 import { gameSettings, shopItems, worldScenePlacements } from "../shared/schema";
 
@@ -28,6 +28,28 @@ test("expanded ground preserves swim areas in world units; room shapes never cha
   assert.ok(containsSwimPoint(b, {x: b.x + b.width / 2, y: b.y + b.height / 2}));
   assert.equal(containsSwimPoint(b, {x: 0, y: 0}),false);
   const room = {...area, buildingId}; assert.deepEqual(swimAreaBounds(room,4), room);
+});
+test("quadrilateral corners reshape independently, preserve fish, and reject crossed or collapsed geometry", () => {
+  const shaped = reshapeSwimArea(area,area,0,{x:.28,y:.33})!;
+  assert.ok(shaped.corners);
+  assert.ok(validSwimAreas([shaped]));
+  assert.deepEqual(shaped.fish,area.fish);
+  const corners=swimAreaCorners(shaped,shaped);
+  assert.ok(Math.abs(corners[0].x-.28)<1e-9);
+  assert.ok(Math.abs(corners[0].y-.33)<1e-9);
+  for(let i=1;i<4;i++) assert.ok(Math.hypot(corners[i].x-swimAreaCorners(area,area)[i].x,corners[i].y-swimAreaCorners(area,area)[i].y)<1e-9);
+  assert.equal(containsSwimAreaPoint(shaped,shaped,{x:.21,y:.31}),false);
+  for(const u of [0,.1,.5,.9,1]) for(const v of [0,.2,.5,.8,1]) {
+    const q=swimShapePoint(corners,{x:u,y:v});
+    const inverse=swimAreaFishPoint(shaped,shaped,q);
+    assert.ok(Math.hypot(inverse.x-u,inverse.y-v)<1e-6);
+  }
+  assert.equal(reshapeSwimArea(shaped,shaped,0,{x:.6,y:.4}),null);
+  assert.equal(validSwimAreas([{...shaped,corners:[corners[0],corners[2],corners[1],corners[3]]}]),false);
+  assert.deepEqual(readSwimAreas(JSON.stringify([shaped])),[shaped]);
+  const expanded=swimAreaBounds(shaped,2), moved=reshapeSwimArea(shaped,expanded,1,{x:expanded.x+expanded.width*.85,y:expanded.y},2)!;
+  assert.equal(moved.groundLevel,2);assert.deepEqual(moved.fish,area.fish);
+  assert.ok(validSwimAreas([moved]));
 });
 test("scene reads retain only known building IDs and referenced fish artwork", async () => {
   const room = {...area,id: randomUUID(),buildingId,fish:[{...fish,id:randomUUID()}]};
@@ -68,7 +90,7 @@ test("only admin endpoints store world-local references, never inventory or arbi
     const res = {status(n: number){status=n;return this;},json(b: unknown){body=b;return this;}};
     await handler({params:{worldId},body:{areas}},res); return {status,body};
   }
-  const room = {...area,buildingId};
+  const room = {...reshapeSwimArea(area,area,0,{x:.28,y:.32})!,buildingId};
   assert.equal((await put([{...room, imageUrl:"not stored",fish:[{...fish,imageUrl:"not stored"}]}])).status,200);
   assert.equal(writes.length,1);
   const written = writes[0] as {key: string; value: string};

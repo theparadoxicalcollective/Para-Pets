@@ -1,8 +1,11 @@
+import DecorSwimFish from "./DecorSwimFish";
+import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import { useEffect, useMemo, useState, type PointerEventHandler, type ReactNode } from "react";
 import { getVisibleImageAnalysis, type AnalyzedVisibleImage } from "@/lib/visibleImageBounds";
 
 type HomeSceneAssetImageProps = {
   src: string;
+  decorSwim?: DecorSwimScene;
   alt: string;
   size: number;
   selected?: boolean;
@@ -46,6 +49,7 @@ function visibleRectInSquare(analysis: AnalyzedVisibleImage, size: number, flipp
  */
 export function HomeSceneAssetImage({
   src,
+  decorSwim,
   alt,
   size,
   selected = false,
@@ -100,6 +104,7 @@ export function HomeSceneAssetImage({
           pointerEvents: "none",
         }}
       />
+      {decorSwim && <DecorSwimFish scene={decorSwim} size={size} flipped={flipped} brightness={brightness} />}
       {selected && controls && (
         <div
           data-testid="home-scene-visible-controls"

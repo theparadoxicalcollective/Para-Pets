@@ -1,3 +1,4 @@
+import DecorSwimFish from "@/components/DecorSwimFish";
 import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
 import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
@@ -847,6 +848,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   style={selectedId === p.id && (p.kind === "building" || p.kind === "decor" || p.kind === "npc")
                     ? { filter: "drop-shadow(1px 0 0 #efca79) drop-shadow(-1px 0 0 #efca79) drop-shadow(0 0 4px #e7ba70)" }
                     : undefined} />}
+                {p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={p.size * camera.scale} />}
                 {(p.kind === "decor" || p.kind === "building") && asset &&
                   <WorldDecorEffects effects={p.decorEffects}
                     sunlightStrength={worldLighting.daylightStrength}
@@ -935,6 +937,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   style={selectedInteriorId === item.id ? {
                     filter: "drop-shadow(1px 0 0 #efca79) drop-shadow(-1px 0 0 #efca79) drop-shadow(0 0 4px #e7ba70)",
                   } : undefined} draggable={false} />}
+                {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={px} />}
                 {item.kind === "effect" && item.effectType &&
                   <span className="absolute inset-0" style={{
                     opacity: item.effectType === "warm_glow" ? previewSunlightStrength : 1,

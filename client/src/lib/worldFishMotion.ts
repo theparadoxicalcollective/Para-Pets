@@ -1,4 +1,4 @@
-import type { WorldSwimFish, WorldFishCatalogEntry } from "@shared/worlds/worldSwimAreas";
+import { swimShapePoint, type SwimCorners, type WorldSwimFish, type WorldFishCatalogEntry } from "@shared/worlds/worldSwimAreas";
 import { clampFish, FISH_BOTTOM_MIN, fishArtFacingScale, fishRandom, fishRarityScale, fishSchoolKey, isBottomFish } from "./fishSwimMotion";
 
 type Point = { x: number; y: number };
@@ -12,7 +12,7 @@ type FishTrack = {
  * All waypoints are inside the authored rectangle (including the sprite size).
  */
 export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: ReadonlyMap<string, WorldFishCatalogEntry>,
-  width: number, height: number, scale: number): FishTrack[] {
+  width: number, height: number, scale: number, corners?: SwimCorners): FishTrack[] {
   if (width <= 0 || height <= 0 || scale <= 0) return [];
   const candidates = fish.flatMap(placement => {
     const entry = catalog.get(placement.fishId);
@@ -88,11 +88,30 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
         groupX.forEach((x, i) => { points[3 + i] = point(x + xOffset, centerY + yOffset + (i === 1 ? -.045 : .045)); });
       }
     }
+    // Map the rectangular swim cycle into the authored quadrilateral, then
+    // inset every waypoint enough to keep the complete upright sprite inside.
+    // Convexity guarantees the straight compositor segments stay inside too.
+    let spriteSize = size;
+    if (corners) {
+      const polygon = corners.map(p=>({x:p.x*width,y:p.y*height})) as SwimCorners;
+      const center = swimShapePoint(polygon,{x:.5,y:.5});
+      const maxHalf = Math.min(...polygon.map((a,i)=>{
+        const b=polygon[(i+1)%4], dx=b.x-a.x,dy=b.y-a.y;
+        return (dx*(center.y-a.y)-dy*(center.x-a.x))/(Math.abs(dx)+Math.abs(dy));
+      }));
+      spriteSize = Math.min(size,maxHalf*1.6);
+      const inset = 1-spriteSize/(2*maxHalf);
+      points.forEach((p,i)=>{
+        const mapped=swimShapePoint(polygon,{x:(p.x+size/2)/width,y:(p.y+size/2)/height});
+        points[i]={x:center.x+(mapped.x-center.x)*inset-spriteSize/2,
+          y:center.y+(mapped.y-center.y)*inset-spriteSize/2};
+      });
+    }
     const facing = points.slice(0, -1).map((p, i) => {
       const dx = points[i + 1].x - p.x;
       // For a vertical/stationary segment preserve the previous heading.
       return fishArtFacingScale(entry.facingDirection, dx === 0 ? (i > 0 ? p.x >= points[i - 1].x : entry.facingDirection !== "left") : dx > 0);
     });
-    return { id: placement.id, entry, size, duration, points, facing };
+    return { id: placement.id, entry, size: spriteSize, duration, points, facing };
   });
 }

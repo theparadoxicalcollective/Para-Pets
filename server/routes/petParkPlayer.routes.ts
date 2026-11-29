@@ -1,3 +1,4 @@
+import { withDecorSwimScenes } from "../decorSwimAreas";
 import { sceneShopImage } from "../sceneShopCatalog";
 import { loadSceneMiniPets, withSceneShopMiniPets } from "../sceneMiniPets";
 import type { Express, RequestHandler } from "express";
@@ -54,7 +55,7 @@ export function registerPetParkPlayerRoutes(app: Express, isAuthenticated: Reque
           setWhere: lt(petParkPresence.lastSeenAt, refreshBefore),
         });
       const [slots] = await db.select().from(petParkPlayerSlots).where(eq(petParkPlayerSlots.userId, userId));
-      const items = await db.select().from(petParkSceneItems);
+      const items = await withDecorSwimScenes(db, "park", await db.select().from(petParkSceneItems), item => item.kind === "decor" ? item.appearanceGroupId ?? item.id : null);
       const buildings = await db.select().from(petParkBuildings);
       const deposits = await db.select({
         id: petParkDeposits.id, slotNumber: petParkDeposits.slotNumber,

@@ -1,3 +1,4 @@
+import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
 import { SceneMiniPetPicker } from "@/components/SceneCharacterControls";
 import { sceneIdleAnimation } from "@shared/miniPet";
 import { useState } from "react";
@@ -44,6 +45,7 @@ export default function PetParkAdminPanel({ initialMode = "scene", mode, creatio
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [pendingTapImage, setPendingTapImage] = useState<string | null>(null);
   const [newDecorRole, setNewDecorRole] = useState<DecorRole>("barrier");
+  const [newDecorSwim, setNewDecorSwim] = useState(EMPTY_DECOR_SWIM);
   const [newDecorEffects, setNewDecorEffects] = useState<ParkDecorEffect[]>([]);
   const [lampLightColor, setColoredLightColor] = useState(DEFAULT_PARK_LIGHT_COLOR);
   const [itemSize, setItemSize] = useState(100);
@@ -85,7 +87,7 @@ export default function PetParkAdminPanel({ initialMode = "scene", mode, creatio
       if (!isBuilding && !isItem) return;
       const created = result?.building ?? result?.item ?? result;
       if (isBuilding) { setBuildingImage(null); setInteriorImage(null); setNightInteriorImage(null); setBuildingIsShop(false); }
-      if (isItem) { setPendingImage(null); setPendingTapImage(null); setNewDecorRole("barrier"); setNewDecorEffects([]); }
+      if (isItem) { setPendingImage(null); setPendingTapImage(null); setNewDecorRole("barrier"); setNewDecorEffects([]); setNewDecorSwim(EMPTY_DECOR_SWIM); }
       qc.invalidateQueries({ queryKey: ["/api/pet-park/scene"] });
       if (typeof created?.id === "string") {
         onCreated?.({
@@ -276,7 +278,7 @@ export default function PetParkAdminPanel({ initialMode = "scene", mode, creatio
           <img src={pendingImage} alt="New park object preview" draggable={false} className="max-h-full object-contain drop-shadow-lg"
             style={{ width: Math.min(180, Math.max(42, itemSize * 0.7)), height: Math.min(180, Math.max(42, itemSize * 0.7)) }} />
           <span className="absolute bottom-2 left-3 text-[10px] text-amber-100/80">Starting size preview · {itemSize} world units</span>
-          <button type="button" aria-label="Clear park object image" onClick={() => setPendingImage(null)} className="absolute right-2 top-2 rounded-full bg-black/80 p-2"><X size={16} /></button>
+          <button type="button" aria-label="Clear park object image" onClick={() => {setPendingImage(null);setNewDecorSwim(EMPTY_DECOR_SWIM);}} className="absolute right-2 top-2 rounded-full bg-black/80 p-2"><X size={16} /></button>
         </div> : <label className="block cursor-pointer rounded-xl border border-dashed px-4 py-5 text-center text-sm" style={{ background: "rgba(26,64,41,0.82)", borderColor: GOLD_BORDER }}>
           <Image className="mr-2 inline h-4 w-4" /> Upload Image (PNG/JPEG)
           <input aria-label="Scene item artwork" type="file" accept="image/png,image/jpeg" className="sr-only" onChange={e => { void selectFile(e.target.files?.[0], setPendingImage); e.target.value = ""; }} />
@@ -294,6 +296,7 @@ export default function PetParkAdminPanel({ initialMode = "scene", mode, creatio
               onChange={event => { void selectFile(event.target.files?.[0], setPendingTapImage); event.target.value = ""; }} />
           </label>
         </div>
+        <DecorSwimEditor imageUrl={pendingImage} value={newDecorSwim} onChange={setNewDecorSwim} disabled={mutation.isPending} />
         <PetParkDecorEffectEditor imageUrl={pendingImage} effects={newDecorEffects}
           onChange={setNewDecorEffects} />
         <div className="space-y-2 rounded-xl border p-3" style={{ borderColor: GOLD_BORDER, background: "rgba(255,215,0,.04)" }}>
@@ -315,7 +318,7 @@ export default function PetParkAdminPanel({ initialMode = "scene", mode, creatio
           style={{ background: "rgba(26,64,41,0.85)", borderColor: GOLD_BORDER }}
           onClick={() => mutation.mutate({ method: "POST", url: "/api/admin/pet-park/items", body: {
             kind: "decor", imageData: pendingImage, tapImageData: pendingTapImage,
-            decorEffects: newDecorEffects, effectType: null, ...decorRoleUpdate(newDecorRole),
+            decorEffects: newDecorEffects, ...(newDecorSwim.swimAreas.length ? {swimAreas: newDecorSwim.swimAreas} : {}), effectType: null, ...decorRoleUpdate(newDecorRole),
             xPct: creationPosition?.xPct ?? 0.5, yPct: creationPosition?.yPct ?? 0.5,
             size: itemSize, flipped: false, layer: 0,
           } })}>{mutation.isPending ? "Adding…" : "Add Decoration"}</button>

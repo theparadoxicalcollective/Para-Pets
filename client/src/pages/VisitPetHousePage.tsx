@@ -1,3 +1,5 @@
+import DecorSwimFish from "@/components/DecorSwimFish";
+import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useParams } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,7 +44,7 @@ interface ActiveBundle {
 }
 interface PlacedDecorItem {
   id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean;
-  item: { id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number };
+  item: { decorSwim?: DecorSwimScene; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number };
 }
 interface EquippedAccessory {
   id: string; name: string; imageUrl: string | null;
@@ -435,6 +437,7 @@ function InteriorViewerVisit({ url, placedItems, placedPets, effects = [], darkn
               draggable={false}
               style={{ width: displaySize, height: displaySize, objectFit: "contain", transform: item.flipped ? "scaleX(-1)" : undefined, filter: `brightness(${itemBrightness}) drop-shadow(0 2px 6px rgba(0,0,0,0.45))`, transition: "filter 260ms ease-out", userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}
             />
+            {item.item.decorSwim && <DecorSwimFish scene={item.item.decorSwim} size={displaySize} flipped={item.flipped} brightness={itemBrightness} />}
           </div>
         );
       })}
@@ -1014,6 +1017,7 @@ export default function VisitPetHousePage() {
               draggable={false}
               style={{ width: displaySize, height: displaySize, objectFit: "contain", transform: item.flipped ? "scaleX(-1)" : undefined, filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.45))", userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}
             />
+            {item.item.decorSwim && <DecorSwimFish scene={item.item.decorSwim} size={displaySize} flipped={item.flipped} />}
           </div>
         );
       })}
