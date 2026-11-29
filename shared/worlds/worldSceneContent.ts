@@ -1,3 +1,4 @@
+import type { WorldRoomExit } from "./worldRoomExit";
 import type { WorldSwimScene } from "./worldSwimAreas";
 import type { SceneMiniPet, MiniPetAnimation } from "../miniPet";
 import type { ParkDecorEffect } from "../petParkDecorEffects";
@@ -44,6 +45,8 @@ export type WorldSceneContent = Partial<WorldSwimScene> & {
   assets: WorldSceneAsset[];
   placements: WorldScenePlacement[];
   interiorItems: WorldSceneInteriorItem[];
+  /** Older scenes without a custom exit use a compact, always-reachable fallback. */
+  exitSigns?: WorldRoomExit[];
 };
 
 export const WORLD_TERRAIN_BRUSH_SIZES = [150, 300] as const;

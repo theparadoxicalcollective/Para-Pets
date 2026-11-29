@@ -1,3 +1,4 @@
+import { worldRoomExitArtworkBox, worldRoomExitReachable, type WorldRoomExit } from "@shared/worlds/worldRoomExit";
 import WorldSwimFish from "@/components/WorldSwimFish";
 import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
@@ -793,34 +794,19 @@ export default function WorldScenePlayerPage({
       <ViewportModalPortal><div className="pointer-events-auto absolute inset-0 flex flex-col bg-[#0b1714] text-[#f1d899]"
       data-testid="player-new-world-building" data-gameplay-touch-gesture="true" role="dialog" aria-modal="true"
       aria-label={activeAsset?.name ?? linkedPage?.name ?? "Building"}>
-      <div className="absolute inset-x-0 top-0 z-40 flex justify-between items-center gap-3 bg-[#122a20]/95 px-4 pb-2"
-        style={{ paddingTop: "max(12px, calc(env(safe-area-inset-top) + 8px))",
-          paddingLeft: "max(16px, env(safe-area-inset-left))", paddingRight: "max(16px, env(safe-area-inset-right))" }}>
-        <span>{activeAsset?.name ?? linkedPage?.name ?? "Building"}</span>
-        <button type="button" aria-label="Close building" data-ios-edge-control="true"
-          data-testid="player-new-world-close-building"
-          onPointerUp={event => {
-            // A real touch release closes even on browsers that drop the
-            // compatibility click after an interior gesture. Never click through
-            // to the outdoor building underneath the exit.
-            if (event.pointerType === "mouse" || !event.isPrimary ||
-                !event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
-            touchTapPending.current = true;
-            event.preventDefault();
-            setInside(null);
-          }}
-          onClick={() => setInside(null)}
-          className="touch-manipulation flex h-11 w-11 shrink-0 items-center justify-center border border-[#b99952] rounded-full text-2xl">×</button>
-      </div>
       <div className="absolute inset-0">
         {interiorUrl ? <PlayerRoom key={activeBuilding.id + ":" + interiorUrl}
           imageUrl={interiorUrl}
           nightImageUrl={activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
           worldId={worldId} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
+          onClose={() => { touchTapPending.current = true; setInside(null); }}
           onTouchAction={() => { touchTapPending.current = true; }}
+          exitSign={sceneContent?.exitSigns?.find(sign => sign.buildingId === activeBuilding.id)}
+          hasLinkedPage={!!linkedPage}
           items={(sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
-          : <div className="flex items-center justify-center h-full">This room has no interior artwork yet.</div>}
+          : <><div className="flex items-center justify-center h-full">This room has no interior artwork yet.</div>
+            <RoomExitFallback onClose={() => { touchTapPending.current = true; setInside(null); }} /></>}
       </div>
       {linkedPage && <button data-testid="player-new-world-enter-linked-page"
         type="button" className="touch-manipulation absolute inset-x-4 z-40 py-3 rounded-full bg-[#204d34] border border-[#b99952]" style={{ bottom: "max(16px, calc(env(safe-area-inset-bottom) + 8px))" }}
@@ -871,11 +857,36 @@ export default function WorldScenePlayerPage({
 }
 
 
+/** A single compact fallback, not a title bar, guarantees an exit in old
+ * rooms, during artwork loading, and when an uploaded sign is off-screen. */
+function RoomExitFallback({ onClose }: { onClose: () => void }) {
+  const press = useRef<{ id: number; x: number; y: number } | null>(null);
+  return <button type="button" aria-label="Close building" data-ios-edge-control="true"
+    data-testid="player-new-world-close-building" data-room-exit-fallback="true"
+    className="pointer-events-auto touch-manipulation absolute z-40 flex min-h-11 min-w-11 items-center justify-center rounded-full border border-[#b99952] bg-[#122a20]/95 px-4 text-sm text-[#f1d899]"
+    style={{ top: "max(12px, calc(env(safe-area-inset-top) + 8px))", right: "max(16px, env(safe-area-inset-right))" }}
+    onPointerDown={event => { if (event.isPrimary) press.current = { id: event.pointerId, x: event.clientX, y: event.clientY }; }}
+    onPointerCancel={() => { press.current = null; }}
+    onPointerUp={event => {
+      const start = press.current;
+      press.current = null;
+      if (event.pointerType === "mouse" || !event.isPrimary || start?.id !== event.pointerId ||
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 6 ||
+          !event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+      event.preventDefault();
+      onClose();
+    }}
+    onClick={onClose}>Exit</button>;
+}
+
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
+function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onClose, onTouchAction, exitSign, hasLinkedPage, items, assets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
   worldId: string; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
+  onClose: () => void;
   onTouchAction: () => void;
+  exitSign?: WorldRoomExit;
+  hasLinkedPage: boolean;
   items: WorldSceneInteriorItem[]; assets: Map<string, WorldSceneAsset>;
   lighting: ReturnType<typeof useHomeOutdoorLighting>;
 }) {
@@ -884,6 +895,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
   const [ratio, setRatio] = useState<number | null>(null);
   const [center, setCenter] = useState({ x: .5, y: .5 });
   const [artError, setArtError] = useState(false);
+  const [exitArtwork, setExitArtwork] = useState<{ url: string; aspect: number } | null>(null);
   const roomDrag = useRef<{ id: number; x: number; y: number; pan: Point; tapTarget: HTMLButtonElement | null } | null>(null);
   const roomMoved = useRef(false);
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
@@ -904,6 +916,10 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
   }, []);
   const { width, height, pan } = playerWorldRoomCamera(viewport, ratio ?? 4 / 3, center);
   const ready = ratio !== null && viewport.width > 0 && viewport.height > 0;
+  const exitAspect = exitArtwork?.url === exitSign?.imageUrl ? exitArtwork?.aspect : undefined;
+  const exitBox = exitSign ? worldRoomExitArtworkBox(exitSign.size, width, exitAspect ?? 1) : null;
+  const exitReachable = !!(ready && exitSign && exitAspect &&
+    worldRoomExitReachable(exitSign, { width, height, pan }, viewport, exitAspect, hasLinkedPage ? 80 : 0));
   useEffect(() => { roomDrag.current = null; }, [viewport.width, viewport.height, ratio]);
   const endRoomDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.type === "lostpointercapture" && event.target !== event.currentTarget) return;
@@ -925,7 +941,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
     }
   };
   const lights = worldInteriorLights(items, width, height);
-  return <div ref={ref} data-testid="player-new-world-room-viewport"
+  return <><div ref={ref} data-testid="player-new-world-room-viewport"
     data-gameplay-touch-gesture="true"
     className="pointer-events-auto absolute inset-0 overflow-hidden" style={HOME_TOUCH_SURFACE_STYLE}
     onPointerDown={event => {
@@ -1017,6 +1033,22 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
         itemIds={building.shopItemIds} placements={building.shopItemPlacements}
         canEditPark={false} imageWidth={width} imageHeight={height}
         showPicker={false} onShowPickerChange={() => {}} />}
+      {exitSign && exitBox && <button type="button" data-testid="player-new-world-exit-sign"
+        aria-label="Close building" disabled={!exitReachable} aria-hidden={!exitReachable}
+        className="absolute pointer-events-auto touch-manipulation z-20 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300"
+        style={{ left: exitSign.xPct * width, top: exitSign.yPct * height,
+          width: exitBox.hitWidth, height: exitBox.hitHeight, transform: "translate(-50%,-50%)",
+          visibility: exitAspect && ready ? "visible" : "hidden", pointerEvents: exitReachable ? "auto" : "none" }}
+        onClick={onClose}>
+        <img src={exitSign.imageUrl} alt="" draggable={false}
+          className="pointer-events-none absolute left-1/2 top-1/2 max-w-none object-contain select-none"
+          style={{ width: exitBox.width, height: exitBox.height, transform: "translate(-50%,-50%)" }}
+          onLoad={event => {
+            const image = event.currentTarget;
+            if (image.naturalWidth && image.naturalHeight) setExitArtwork({ url: exitSign.imageUrl, aspect: image.naturalWidth / image.naturalHeight });
+          }}
+          onError={() => setExitArtwork(null)} />
+      </button>}
     </div>
     {!ready && <div role={artError ? "alert" : "status"} className="absolute inset-0 grid place-items-center p-6 text-center text-[#f1d899]">
       {artError ? "Room artwork could not be loaded. Close and reopen the room." : "Loading room artwork…"}
@@ -1026,5 +1058,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
         geometryKey={`${width}:${height}:${pan.x}:${pan.y}:${soulStone.xPct}:${soulStone.yPct}:${soulStone.size}:${soulStone.rotation ?? 0}`}
         onClose={() => setSoulStoneId(null)} />
     </Suspense>}
-  </div>;
+  </div>
+    {!exitReachable && <RoomExitFallback onClose={onClose} />}
+  </>;
 }
