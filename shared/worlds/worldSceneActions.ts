@@ -52,6 +52,13 @@ export function resolveWorldSceneAction(
 
 /** The new Soul Exchange stays inside the authored Haunted Woods room. */
 export const HAUNTED_SOUL_EXCHANGE_STONE_NAME = "The Soul Exchange Stone";
+// Uploaded decorations can be named manually or inherit the upload filename.
+// Recognize the deliberate stone/slab/altar labels, not other room props.
+const HAUNTED_SOUL_EXCHANGE_STONE_NAMES = new Set([
+  "the soul exchange stone", "soul exchange stone",
+  "the soul exchange slab", "soul exchange slab",
+  "the soul exchange altar", "soul exchange altar",
+]);
 
 export function resolveWorldSceneInteriorAction(
   worldId: string, itemKind: string,
@@ -59,6 +66,6 @@ export function resolveWorldSceneInteriorAction(
 ): "soul-exchange" | null {
   return worldId === HAUNTED_WOODS_WORLD_ID && itemKind === "decor" &&
     asset?.worldId === worldId && asset.kind === "decor" &&
-    asset.name.trim().toLowerCase() === HAUNTED_SOUL_EXCHANGE_STONE_NAME.toLowerCase()
+    HAUNTED_SOUL_EXCHANGE_STONE_NAMES.has(asset.name.trim().toLowerCase().replace(/[_\s-]+/g, " "))
     ? "soul-exchange" : null;
 }

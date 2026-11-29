@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { currencyAssets } from "@/lib/currencyAssets";
 import { invalidatePlayerOwnershipState } from "@/lib/queryClient";
+import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
+import { worldTapSlop } from "@/lib/worldSceneInput";
 
 type Pet = {
   inventoryId: string;
@@ -24,7 +26,7 @@ type ExchangeReceipt = {
 type Point = { x: number; y: number };
 type StoneGeometry = Point & { size: number; top: number; bottom: number; height: number };
 type Pending = { pet: Pet; actionId: string };
-type Drag = { pointerId: number; pet: Pet; start: Point };
+type Drag = { pointerId: number; pet: Pet; start: Point; moved: boolean };
 
 const nameOf = (pet: Pet) => pet.nickname || pet.name;
 const numberText = (value: number) => value.toLocaleString();
@@ -32,17 +34,20 @@ const exchangeButton = "rounded-lg border border-[#b48acb]/70 bg-[#42205a] px-4 
 
 /** A room-local tray and drag gesture, using the actual authored stone's
  * rendered bounds. Only the existing server transaction can exchange a pet. */
-export default function WorldSceneSoulExchange({ stoneRef, geometryKey, onClose }: {
+export default function WorldSceneSoulExchange({ stoneRef, geometryKey, onClose, onTouchAction }: {
   stoneRef: RefObject<HTMLButtonElement | null>;
   geometryKey: string;
   onClose: () => void;
+  onTouchAction: () => void;
 }) {
   const qc = useQueryClient();
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const submitting = useRef(false);
+  const controlPress = useRef<{ pointerId: number; target: HTMLButtonElement; x: number; y: number } | null>(null);
   const [state, setState] = useState<ExchangeState | null>(null);
   const [error, setError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [stone, setStone] = useState<StoneGeometry | null>(null);
   const [ghost, setGhost] = useState<{ pet: Pet; point: Point; over: boolean } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -55,13 +60,14 @@ export default function WorldSceneSoulExchange({ stoneRef, geometryKey, onClose 
       .then(async response => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.message || "Could not load your pets.");
+        if (!Array.isArray(body?.pets) || !Number.isFinite(body.essence)) throw new Error("Could not load your pets.");
         if (!controller.signal.aborted) setState(body);
       })
       .catch(reason => {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Could not load your pets.");
       });
     return () => controller.abort();
-  }, []);
+  }, [loadAttempt]);
 
   useLayoutEffect(() => {
     const layer = root.current, target = stoneRef.current;
@@ -109,14 +115,15 @@ export default function WorldSceneSoulExchange({ stoneRef, geometryKey, onClose 
   function startDrag(event: PointerEvent<HTMLButtonElement>, pet: Pet) {
     if (!event.isPrimary || event.button !== 0 || pending || submitting.current || reward) return;
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { pointerId: event.pointerId, pet, start: { x: event.clientX, y: event.clientY } };
+    safeSetPointerCapture(event.currentTarget, event.pointerId);
+    drag.current = { pointerId: event.pointerId, pet, start: { x: event.clientX, y: event.clientY }, moved: false };
   }
   function moveDrag(event: PointerEvent<HTMLButtonElement>) {
     const active = drag.current;
     if (active?.pointerId !== event.pointerId) return;
     event.stopPropagation();
-    if (!ghost && Math.hypot(event.clientX - active.start.x, event.clientY - active.start.y) < 6) return;
+    if (!active.moved && Math.hypot(event.clientX - active.start.x, event.clientY - active.start.y) < worldTapSlop(event.pointerType)) return;
+    active.moved = true;
     setGhost({ pet: active.pet, point: localPoint(event), over: isOverStone(event) });
   }
   function endDrag(event: PointerEvent<HTMLButtonElement>, cancelled = false) {
@@ -125,11 +132,52 @@ export default function WorldSceneSoulExchange({ stoneRef, geometryKey, onClose 
     event.stopPropagation();
     drag.current = null;
     setGhost(null);
-    if (!cancelled && Math.hypot(event.clientX - active.start.x, event.clientY - active.start.y) >= 6 && isOverStone(event)) {
+    if (cancelled) return;
+    const moved = active.moved || Math.hypot(event.clientX - active.start.x, event.clientY - active.start.y) >= worldTapSlop(event.pointerType);
+    // Like the original exchange, a deliberate tap can select a pet for
+    // confirmation. Dragging still requires release over the authored stone;
+    // a cancelled or off-target drag can never initiate confirmation.
+    const tappedPet = !moved && event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY));
+    if (tappedPet || (moved && isOverStone(event))) {
+      if (event.pointerType !== "mouse") { event.preventDefault(); onTouchAction(); }
       requestExchange(active.pet);
     }
   }
 
+  // A touch drag can suppress the next compatibility click (notably on
+  // mobile browsers). Resolve genuine button taps on pointer release, just
+  // as the parent room does, while retaining native mouse/keyboard clicks.
+  function touchControl(action: () => void) {
+    return {
+      onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
+        if (!event.isPrimary || event.pointerType === "mouse" || event.currentTarget.disabled) return;
+        controlPress.current = { pointerId: event.pointerId, target: event.currentTarget, x: event.clientX, y: event.clientY };
+      },
+      onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
+        const press = controlPress.current;
+        if (press?.pointerId === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= worldTapSlop(event.pointerType))
+          controlPress.current = null;
+      },
+      onPointerCancel: () => { controlPress.current = null; },
+      onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
+        const press = controlPress.current;
+        controlPress.current = null;
+        if (event.pointerType === "mouse" || !event.isPrimary || press?.pointerId !== event.pointerId ||
+            press.target !== event.currentTarget || event.currentTarget.disabled ||
+            Math.hypot(event.clientX - press.x, event.clientY - press.y) >= worldTapSlop(event.pointerType) ||
+            !event.currentTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onTouchAction(); // suppress the following compatibility click / click-through
+        action();
+      },
+    };
+  }
+
+  function retryLoad() {
+    setError("");
+    setLoadAttempt(attempt => attempt + 1);
+  }
   function cancel() {
     if (submitting.current) return;
     setPending(null);
@@ -213,10 +261,14 @@ export default function WorldSceneSoulExchange({ stoneRef, geometryKey, onClose 
           <span aria-label="Essence balance">{numberText(state.essence)}</span>
         </span>}
         <button type="button" aria-label="Close Soul Exchange" disabled={busy || !!pending}
-          className="rounded-full border border-[#b48acb]/60 px-2 py-0.5 disabled:opacity-50" onClick={onClose}>×</button>
+          className="rounded-full border border-[#b48acb]/60 px-2 py-0.5 disabled:opacity-50" {...touchControl(onClose)} onClick={onClose}>×</button>
       </div>
-      <p className="shrink-0 px-1 py-1 text-[10px] text-[#e8c9f9]">Drag a pet's picture onto the stone. Swipe names to browse.</p>
-      {!state && <p role="status" className="p-2 text-xs">{error || "Gathering your available pets…"}</p>}
+      <p className="shrink-0 px-1 py-1 text-[10px] text-[#e8c9f9]">Tap a pet or drag its picture onto the stone. Swipe names to browse.</p>
+      {!state && (error ? <div className="flex items-center justify-between gap-2 p-2 text-xs">
+        <p role="alert">{error}</p>
+        <button type="button" className="shrink-0 rounded-lg border border-[#b48acb]/70 px-3 py-2"
+          {...touchControl(retryLoad)} onClick={retryLoad}>Retry</button>
+      </div> : <p role="status" className="p-2 text-xs">Gathering your available pets…</p>)}
       {state && !pets.length && <p role="status" className="p-2 text-xs">No pets are available to exchange.</p>}
       {pets.length > 0 && <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto overflow-y-auto pb-1" aria-label="Exchangeable pets">
         {pets.map(pet => <div key={pet.inventoryId} data-testid={`soul-exchange-pet-${pet.inventoryId}`}
@@ -270,8 +322,8 @@ export default function WorldSceneSoulExchange({ stoneRef, geometryKey, onClose 
           </AlertDialog.Description>
           {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
           <div className="grid w-full grid-cols-2 gap-2">
-            <AlertDialog.Cancel disabled={busy} className="rounded-lg border border-[#b48acb]/70 px-4 py-2.5 text-sm disabled:opacity-50">Cancel</AlertDialog.Cancel>
-            <button type="button" disabled={busy} className={exchangeButton} onClick={() => void confirmExchange()}>{busy ? "Exchanging…" : "Confirm"}</button>
+            <AlertDialog.Cancel disabled={busy} {...touchControl(cancel)} className="rounded-lg border border-[#b48acb]/70 px-4 py-2.5 text-sm disabled:opacity-50">Cancel</AlertDialog.Cancel>
+            <button type="button" disabled={busy} className={exchangeButton} {...touchControl(() => void confirmExchange())} onClick={() => void confirmExchange()}>{busy ? "Exchanging…" : "Confirm"}</button>
           </div>
         </AlertDialog.Content>
       </AlertDialog.Portal>}

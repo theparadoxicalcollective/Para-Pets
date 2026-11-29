@@ -45,13 +45,21 @@ try{
     const page=await context.newPage();page.setDefaultTimeout(20000);
     const writes=[],errors=[];
     let pets=[pet("a","Shade",17,3,300),pet("b","Wisp",8,2,125),pet("blocked","Protected",5,4,750,false)];
-    let essence=1000,fail=true,reads=0;
+    let essence=1000,fail=true,reads=0,failLoad=true;
+    // Player assets may be uploaded with a filename-derived label. Real
+    // touch devices must work too, not only a desktop-style .click().
+    const stoneName=name==="phone"?"Soul Exchange Stone":name==="tablet"?"  The Soul  Exchange Slab  ":"The Soul Exchange Stone";
+    const fixtureScene={...scene,assets:scene.assets.map(asset=>asset.id==="stone-art"?{...asset,name:stoneName}:asset)};
     page.on("pageerror",error=>errors.push(error.message));
     await page.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
-      if(path==="/api/worlds/haunted_woods/player-scene")return route.fulfill({json:scene});
+      if(path==="/api/worlds/haunted_woods/player-scene")return route.fulfill({json:fixtureScene});
       if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",essence,isAdmin:false}});
-      if(path==="/api/soul-exchange/pets"){reads++;return route.fulfill({json:{pets,essence}});}
+      if(path==="/api/soul-exchange/pets"){
+        reads++;
+        if(failLoad){failLoad=false;return route.fulfill({status:503,json:{message:"Could not load your pets."}});}
+        return route.fulfill({json:{pets,essence}});
+      }
       if(path==="/api/soul-exchange/exchange"){
         const body=req.postDataJSON();writes.push(body);
         assert.deepEqual(body.petInventoryIds,["a"]);
@@ -71,7 +79,28 @@ try{
     assert.equal(reads,0,"do not fetch pets when a room is entered");
     assert.equal(await tray.count(),0);
     assert.equal(await page.getByTestId("player-new-world-enter-linked-page").count(),0,"no old page is required");
-    await stone.click();
+    const session=mobile?await context.newCDPSession(page):null;
+    // A swipe from the stone remains a room pan, never an exchange activation.
+    const stoneGesture=async(dx)=>{
+      const r=await stone.boundingBox();assert.ok(r);
+      const from={x:r.x+r.width/2,y:r.y+r.height/2};
+      if(session){
+        await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...from,id:1}]});
+        await session.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:from.x+dx,y:from.y,id:1}]});
+        await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      }else{
+        await page.mouse.move(from.x,from.y);await page.mouse.down();
+        await page.mouse.move(from.x+dx,from.y,{steps:4});await page.mouse.up();
+      }
+    };
+    await stoneGesture(40);
+    assert.equal(await tray.count(),0,"dragging the room does not open the exchange");
+    assert.equal(reads,0);
+    if(mobile) await stoneGesture(8); // normal finger jitter, previously treated as a drag
+    else await stone.click();
+    await tray.getByRole("alert").waitFor();
+    await tray.getByRole("button",{name:"Retry",exact:true})[mobile?"tap":"click"]();
+
     const petCard=tray.getByTestId("soul-exchange-pet-a"),handle=tray.getByTestId("soul-exchange-drag-a");
     await petCard.waitFor({state:"visible"});
     const stoneBounds=await stone.boundingBox(),trayBounds=await tray.getByRole("region",{name:"Available pets for Soul Exchange"}).boundingBox();
@@ -86,7 +115,13 @@ try{
     const balance=tray.getByTestId("soul-exchange-essence-balance");
     assert.match(await balance.innerText(),/1,000/);
     const dialog=page.getByTestId("soul-exchange-confirmation");
-    const session=mobile?await context.newCDPSession(page):null;
+    // Original-style direct selection remains confirmation-only, just
+    // like drag-and-drop. Use actual touch on phones and tablets.
+    await handle[mobile?"tap":"click"]();
+    await dialog.waitFor({state:"visible"});
+    assert.equal(writes.length,0,"selecting a pet must never exchange it");
+    await dialog.getByRole("button",{name:"Cancel",exact:true})[mobile?"tap":"click"]();
+    await dialog.waitFor({state:"detached"});
     const drag=async (valid=true)=>{
       const start=await handle.boundingBox(),target=await stone.boundingBox();
       assert.ok(start&&target);
@@ -108,17 +143,17 @@ try{
     await dialog.waitFor({state:"visible"});
     assert.match(await dialog.innerText(),/Shade[\s\S]*300 Essence/);
     assert.equal(writes.length,0,"dropping alone must never exchange a pet");
-    await dialog.getByRole("button",{name:"Cancel",exact:true}).click();
+    await dialog.getByRole("button",{name:"Cancel",exact:true})[mobile?"tap":"click"]();
     await dialog.waitFor({state:"detached"});
     assert.equal(writes.length,0);
     await drag();
     await dialog.waitFor({state:"visible"});
-    await dialog.getByRole("button",{name:"Confirm",exact:true}).click();
+    await dialog.getByRole("button",{name:"Confirm",exact:true})[mobile?"tap":"click"]();
     await dialog.getByRole("alert").waitFor({state:"visible"});
     assert.equal(writes.length,1);
     assert.ok(await petCard.isVisible());
     assert.match(await balance.innerText(),/1,000/);
-    await dialog.getByRole("button",{name:"Confirm",exact:true}).click();
+    await dialog.getByRole("button",{name:"Confirm",exact:true})[mobile?"tap":"click"]();
     const reward=tray.getByTestId("soul-exchange-reward");
     await reward.waitFor({state:"visible"});
     assert.match(await reward.innerText(),/\+300 Essence/);
@@ -127,11 +162,11 @@ try{
     assert.equal(await petCard.count(),0);
     assert.match(await balance.innerText(),/1,300/);
     assert.equal(await tray.getByTestId("soul-exchange-pet-b").count(),1);
-    assert.equal(reads,1);
-    await tray.getByRole("button",{name:"Close Soul Exchange"}).click();
+    assert.equal(reads,2,"only the initial load and explicit retry fetch pets");
+    await tray.getByRole("button",{name:"Close Soul Exchange"})[mobile?"tap":"click"]();
     await tray.waitFor({state:"detached"});
     assert.ok(await stone.isVisible());
-    await page.getByRole("button",{name:"Close building"}).click();
+    await page.getByRole("button",{name:"Close building"})[mobile?"tap":"click"]();
     await page.getByTestId("player-new-world-object-building").waitFor({state:"visible"});
     assert.deepEqual(errors,[],name+": no runtime errors");
     await context.close();
