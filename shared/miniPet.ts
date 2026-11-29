@@ -1,7 +1,27 @@
 import { z } from "zod";
 
-export const MINI_PET_PART_TYPES = ["body", "tail", "left_wing", "right_wing", "head", "left_ear", "right_ear", "eyes", "closed_eyes", "head_accessory"] as const;
+export const MINI_PET_PART_TYPES = [
+  "body", "tail", "left_wing", "right_wing", "head", "left_ear", "right_ear", "eyes", "closed_eyes", "head_accessory",
+  "left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back",
+] as const;
 export type MiniPetPartType = typeof MINI_PET_PART_TYPES[number];
+
+/** Back-to-front paint order shared by the authoring canvas and every Mini Pet
+ * display. Only move the legacy tail/head-accessory relationships when a new
+ * layer requires it; existing pets keep their established appearance. */
+export function miniPetLayerOrder(partTypes: readonly MiniPetPartType[]): readonly MiniPetPartType[] {
+  const hasBack = partTypes.includes("left_accessory_back") || partTypes.includes("right_accessory_back");
+  const hasFront = partTypes.includes("left_accessory_front") || partTypes.includes("right_accessory_front");
+  return [
+    ...(hasBack
+      ? ["left_wing", "right_wing", "left_accessory_back", "right_accessory_back", "tail"] as const
+      : ["tail", "left_wing", "right_wing", "left_accessory_back", "right_accessory_back"] as const),
+    "body", "left_ear", "right_ear", "head",
+    ...(hasFront
+      ? ["head_accessory", "left_accessory_front", "right_accessory_front", "eyes", "closed_eyes"] as const
+      : ["left_accessory_front", "right_accessory_front", "eyes", "closed_eyes", "head_accessory"] as const),
+  ];
+}
 
 export const MINI_PET_ANIMATIONS = ["breath", "float"] as const;
 export type MiniPetAnimation = typeof MINI_PET_ANIMATIONS[number];

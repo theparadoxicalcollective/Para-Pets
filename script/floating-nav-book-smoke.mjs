@@ -40,7 +40,7 @@ await server.listen();
 const browser = await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?
   {executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
 try {
-  for (const [label,width,height] of [["compact phone",320,568],["phone",390,844],["tablet",834,1194]]) {
+  for (const [label,width,height] of [["compact phone",320,568],["small phone",320,700],["phone",390,844],["tablet",834,1194]]) {
     const context = await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
     try {
       const page = await context.newPage();
@@ -92,10 +92,23 @@ try {
             const r=el.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
             return {id:el.dataset.testid,x:r.x,y:r.y,w:r.width,h:r.height,hit:target===el||el.contains(target)};
           }));
-          assert.deepEqual(tiles.map(t=>t.id),["map","quest","pvp","home","inventory","bag","keepers",
-            "pethouse","market","aquarium","cards","badges","support"].map(id=>"nav-item-"+id));
-          assert.ok(tiles.filter(t=>Math.abs(t.y+t.h/2-before.y-before.height/2)<1).length>=3);
-          assert.ok(tiles.some(t=>Math.abs(t.x+t.w/2-before.x-before.width/2)<1&&t.y>=before.y+before.height));
+          assert.deepEqual(tiles.map(t=>t.id),["map","quest","pvp","keepers","badges","pethouse",
+            "market","cards","aquarium","inventory","bag","support"].map(id=>"nav-item-"+id));
+          assert.equal(await page.getByTestId("nav-item-home").count(),0,"Main is hidden on Home only");
+          const left=tiles.filter(t=>Math.abs(t.y+t.h/2-before.y-before.height/2)<1);
+          assert.deepEqual(left.map(t=>t.id),["nav-item-map","nav-item-quest","nav-item-pvp"]);
+          assert.ok(left.every((t,i)=>t.x+t.w<=(i?left[i-1].x:before.x)),"top row reads from the book toward the left");
+          const down=tiles.filter(t=>Math.abs(t.x+t.w/2-before.x-before.width/2)<1&&t.y>=before.y+before.height);
+          assert.deepEqual(down.map(t=>t.id),tiles.slice(3,3+down.length).map(t=>t.id));
+          assert.ok(down.every((t,i)=>!i||t.y>=down[i-1].y+down[i-1].h),"right column runs downward");
+          if(height>=700)assert.equal(down.length,9,"all nine destinations fit down a regular phone or tablet");
+          else assert.ok(down.length<9,"short phones wrap only the overflow");
+          const chrome=await panel.locator(".home-realm-nav__icon").evaluateAll(els=>els.map(el=>{
+            const css=getComputedStyle(el),r=el.getBoundingClientRect(),art=el.querySelector("img").getBoundingClientRect();
+            return {radius:css.borderRadius,border:css.borderStyle,bg:css.backgroundImage,w:r.width,h:r.height,art:art.width,centered:Math.abs(art.x+art.width/2-r.x-r.width/2)<1};
+          }));
+          assert.ok(chrome.every(c=>c.radius==="50%"&&c.border==="solid"&&c.bg.includes("radial-gradient")&&c.w===c.h&&c.centered),"each icon has centered matching circular chrome");
+          assert.ok(chrome[0].art>chrome[1].art&&chrome[0].art>chrome[2].art,"Map art is larger without changing its frame");
           for(const t of tiles){
             assert.ok(t.w>=44&&t.h>=44&&t.x>=0&&t.y>=0&&t.x+t.w<=width&&t.y+t.h<=height&&t.hit,
               label+": all tiles fit and receive touch: "+JSON.stringify(t));

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
-import { sceneIdleAnimation, type SceneMiniPet, type MiniPetAnimation, type MiniPetPartType } from "@shared/miniPet";
+import { miniPetLayerOrder, sceneIdleAnimation, type SceneMiniPet, type MiniPetAnimation, type MiniPetPartType } from "@shared/miniPet";
 
 export interface EquippedMiniPet {
   inventoryId: string;
@@ -24,10 +24,6 @@ interface Props {
   className?: string;
   style?: React.CSSProperties;
 }
-
-// Lower entries draw first. Wings/tail sit behind the body, ears sit behind the
-// head, and the open/closed eye frames are the final face layers.
-const ORDER: MiniPetPartType[] = ["tail", "left_wing", "right_wing", "body", "left_ear", "right_ear", "head", "eyes", "closed_eyes", "head_accessory"];
 
 function motionClassForPart(partType: MiniPetPartType, hasBlinkPair: boolean, animated: boolean): string {
   if (!animated) return "";
@@ -145,7 +141,9 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
 }) {
   // Stable phase variation without timers or per-frame React state.
   const phase = `-${[...placementId].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 100, 0) / 10}s`;
-  const parts = [...(pet.parts ?? [])].sort((a, b) => ORDER.indexOf(a.partType) - ORDER.indexOf(b.partType));
+  const authoredParts = pet.parts ?? [];
+  const order = miniPetLayerOrder(authoredParts.map(part => part.partType));
+  const parts = [...authoredParts].sort((a, b) => order.indexOf(a.partType) - order.indexOf(b.partType));
   const hasBlinkPair = parts.some(part => part.partType === "eyes")
     && parts.some(part => part.partType === "closed_eyes");
   // Closed Eyes is optional. It only renders when an open Eyes layer exists too;

@@ -92,7 +92,8 @@ const playerPet = {inventoryId:"pet-owned",id:"pet-owned",shopItemId:"pet-templa
   petLevel:11,petLevelPoints:270,petHp:12,petAtk:5,petDef:3,quantity:1,
   itemsUsedThisLevel:0,petHealth:12,petAtk:5,petDef:3};
 await server.listen();
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH
+  ? {executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]} : {})});
 try {
   const scenarios=[
     {name:"first-time compact phone",width:320,height:568,created:false,zeroXp:true},
@@ -793,15 +794,17 @@ try {
         .every(animation => !animation.pending &&
           (animation.playState === "finished" || animation.playState === "idle"));
     });
-    const iconChrome = await page.getByTestId("nav-item-home").locator(".home-realm-nav__icon").evaluate(el=>({
+    assert.equal(await page.getByTestId("nav-item-home").count(),0,
+      sc.name+": Main is redundant only on the Main page");
+    const iconChrome = await page.getByTestId("nav-item-map").locator(".home-realm-nav__icon").evaluate(el=>({
       border:getComputedStyle(el).borderStyle,
       radius:getComputedStyle(el).borderRadius,
-      filter:getComputedStyle(el.querySelector("img")).filter,
+      background:getComputedStyle(el).backgroundImage,
     }));
-    assert.equal(iconChrome.border,"none",
-      sc.name+": nav icons have no individual circular frames");
-    assert.ok(iconChrome.radius==="0px" && iconChrome.filter.includes("drop-shadow("),
-      sc.name+": nav gold outline follows the image's opaque artwork");
+    assert.equal(iconChrome.border,"solid",
+      sc.name+": nav icons use the familiar gold circular frames");
+    assert.ok(iconChrome.radius==="50%" && iconChrome.background.includes("radial-gradient"),
+      sc.name+": circle uses the existing forest green treatment");
     assert.equal(await page.getByTestId("home-realm-nav-panel").locator("section").count(),0,
       sc.name+": obsolete boxed category sections are removed");
     assert.equal(await page.getByTestId("nav-item-coins").count(),0,
@@ -815,14 +818,13 @@ try {
           top:r.top,bottom:r.bottom,hit:el===atCenter||el.contains(atCenter)};
       });
     });
-    assert.equal(navigation.length,13,sc.name+": all thirteen destinations remain");
-    assert.equal(new Set(navigation.map(item=>item.id)).size,13,
+    assert.equal(navigation.length,12,sc.name+": all twelve requested destinations remain");
+    assert.equal(new Set(navigation.map(item=>item.id)).size,12,
       sc.name+": no duplicated destinations");
     assert.deepEqual(navigation.map(item=>item.id),[
       "nav-item-map","nav-item-quest","nav-item-pvp",
-      "nav-item-home","nav-item-inventory","nav-item-bag","nav-item-keepers",
-      "nav-item-pethouse","nav-item-market","nav-item-aquarium",
-      "nav-item-cards","nav-item-badges","nav-item-support",
+      "nav-item-keepers","nav-item-badges","nav-item-pethouse","nav-item-market",
+      "nav-item-cards","nav-item-aquarium","nav-item-inventory","nav-item-bag","nav-item-support",
     ],sc.name+": frequently used actions lead and Support remains last");
     assert.equal(navigation[navigation.length-1].id,"nav-item-support",
       sc.name+": Support is always the last navigation action");
@@ -831,7 +833,9 @@ try {
     const centerY = book.y + book.height / 2;
     const left = navigation.filter(item=>Math.abs((item.top+item.bottom)/2-centerY)<1);
     const down = navigation.filter(item=>Math.abs((item.left+item.right)/2-centerX)<1);
-    assert.ok(left.length >= 3 && down.length >= 1,sc.name+": icons expand along both requested directions");
+    assert.equal(left.length,3,sc.name+": exactly Map, Quest and PvP across the top");
+    assert.ok(down.length >= 1,sc.name+": remaining icons expand down the right edge");
+    if(sc.height>=700)assert.equal(down.length,9,sc.name+": all nine destinations fit in the right column");
     assert.ok(left.every((item,i)=>item.right<=book.x && (i===0 || item.right<=left[i-1].left)),
       sc.name+": leftward row starts at book and runs toward the left");
     assert.ok(down.every((item,i)=>item.top>=book.y+book.height && (i===0 || item.top>=down[i-1].bottom)),

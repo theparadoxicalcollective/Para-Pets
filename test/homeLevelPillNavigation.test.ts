@@ -35,7 +35,7 @@ test("Home navigation moves into the former Map slot without changing non-Home a
   assert.match(nav, /data-testid="home-realm-nav-panel"/);
   assert.match(nav, /const HOME_BUTTON_SIZE = 64/);
   assert.match(nav, /const HOME_NAV_TOP = "clamp\(164px/);
-  assert.match(nav, /homeNavPosition\(index, hudSize.width, hudSize.height\)/);
+  assert.match(nav, /homeNavPosition\(index, hudHeight\)/);
   assert.match(nav, /aria-controls=\{isHome \? "home-realm-nav-panel" : undefined\}/);
   assert.match(nav, /aria-expanded=\{isOpen\}/);
   assert.match(nav, /if \(navHidden\) return null/);
@@ -45,8 +45,9 @@ test("Home navigation moves into the former Map slot without changing non-Home a
 test("Map, Quest and PvP lead the corner menu and Support stays last", () => {
   const css = read("client/src/components/FloatingNavHome.css");
   assert.match(nav, /const HOME_NAV_ORDER = \[/);
-  assert.match(nav, /"home", "inventory", "bag", "keepers", "pethouse"/);
-  assert.match(nav, /"market", "aquarium", "cards", "badges", "support"/);
+  assert.match(nav, /"keepers", "badges", "pethouse", "market", "cards"/);
+  assert.match(nav, /"aquarium", "inventory", "bag", "support"/);
+  assert.match(nav, /const HOME_NAV_LEFT_COUNT = 3/);
   assert.match(nav, /"map", "quest", "pvp"/);
   assert.doesNotMatch(nav, /HOME_SHORTCUT_ITEMS|home-shortcut-/);
   assert.match(nav, /HOME_NAV_ORDER\.map\(\(id, index\) =>/);

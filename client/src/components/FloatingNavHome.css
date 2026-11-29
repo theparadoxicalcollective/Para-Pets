@@ -15,7 +15,7 @@
   gap: 0;
   box-sizing: border-box;
   width: 50px;
-  height: 54px;
+  height: 62px;
   min-width: 44px;
   min-height: 44px;
   padding: 0;
@@ -29,16 +29,20 @@
   -webkit-tap-highlight-color: transparent;
   animation: home-realm-corner-open 230ms ease-out both;
 }
+/* Match the existing non-Home NavButton's forest-green/gold circles.
+   The outer tile retains a full touch target even in compact layouts. */
 .home-realm-nav__icon {
   display: grid;
-  flex: 0 0 40px;
+  box-sizing: border-box;
+  flex: 0 0 var(--nav-circle-size, 50px);
   place-items: center;
-  width: 42px;
-  height: 40px;
-  /* Transparent icon art, not a circular button/background. */
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: var(--nav-circle-size, 50px);
+  height: var(--nav-circle-size, 50px);
+  border: 1.5px solid rgba(212, 160, 23, .55);
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, rgba(60,130,80,0.3) 0%, rgba(12,22,12,0.92) 75%);
+  box-shadow: 0 2px 12px rgba(0,0,0,0.7), 0 0 10px rgba(212,160,23,0.15);
 }
 .home-realm-nav__tile:active .home-realm-nav__icon {
   transform: scale(.93);
@@ -48,16 +52,18 @@
   outline-offset: 2px;
 }
 .home-realm-nav__icon img {
-  width: 39px;
-  height: 39px;
+  display: block;
+  width: calc(var(--nav-circle-size, 50px) - 10px);
+  height: calc(var(--nav-circle-size, 50px) - 10px);
   object-fit: contain;
   pointer-events: none;
-  /* Each drop-shadow follows the non-transparent image pixels. */
-  filter: drop-shadow(1px 0 0 rgba(232,197,123,.9))
-    drop-shadow(-1px 0 0 rgba(232,197,123,.75))
-    drop-shadow(0 1px 0 rgba(232,197,123,.75))
-    drop-shadow(0 -1px 0 rgba(232,197,123,.65))
-    drop-shadow(0 2px 3px rgba(0,0,0,.75));
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.7));
+}
+/* The Map asset has unusually generous transparent top/bottom padding.
+   Enlarge only its artwork, not the frame or touch target. */
+.home-realm-nav__tile[data-testid="nav-item-map"] .home-realm-nav__icon img {
+  width: calc(var(--nav-circle-size, 50px) + 2px);
+  height: calc(var(--nav-circle-size, 50px) + 2px);
 }
 .home-realm-nav__tile-label {
   display: block;

@@ -87,37 +87,46 @@ const RIGHT_ITEMS = [
   { id: "home",     label: "Main",     icon: activePetIcon },
 ];
 
-// The former quick destinations are closest to the book. Keep the other
-// familiar destinations and Support (last) in the same relative order.
+// Home uses exactly three destinations to the left of the book, then
+// the requested right-hand column. Main is redundant on this route only.
 const HOME_NAV_ORDER = [
   "map", "quest", "pvp",
-  "home", "inventory", "bag", "keepers", "pethouse",
-  "market", "aquarium", "cards", "badges", "support",
+  "keepers", "badges", "pethouse", "market", "cards",
+  "aquarium", "inventory", "bag", "support",
 ] as const;
 
 const HOME_BUTTON_SIZE = 64;
 const HOME_NAV_TILE_WIDTH = 50;
-const HOME_NAV_TILE_HEIGHT = 54;
+const HOME_NAV_TILE_HEIGHT = 62;
+const HOME_NAV_MIN_TILE_HEIGHT = 44;
+const HOME_NAV_LEFT_COUNT = 3;
 const HOME_NAV_STEP = 54;
+const HOME_NAV_GAP = 4;
 // Old Map tile center: previous 52px book + 6px gap + 30px tile half.
 const HOME_NAV_TOP = "clamp(164px, calc(env(safe-area-inset-top, 0px) + 150px), 184px)";
 
-/** Start at the book, expand left first, then directly down the right
- * edge. On shorter portrait screens, continue in another downward column
- * instead of clipping destinations or reducing their touch targets. */
-function homeNavPosition(index: number, hudWidth: number, hudHeight: number): CSSProperties {
-  const leftCount = Math.min(6, Math.max(1, Math.floor((hudWidth - 88 - HOME_BUTTON_SIZE - 6) / HOME_NAV_STEP)));
-  // The upper bound on the safe-area anchor guarantees the last row fits.
-  const downCount = Math.max(1, Math.floor((hudHeight - 184 - HOME_BUTTON_SIZE - 12) / HOME_NAV_STEP));
+/** Keep Map, Quest and PvP next to the book on every supported viewport.
+ * Fit all nine remaining destinations down the right edge wherever possible;
+ * only wrap on short screens where 44px touch targets would otherwise clip. */
+function homeNavPosition(index: number, hudHeight: number): CSSProperties {
+  const leftCount = HOME_NAV_LEFT_COUNT;
+  // Reserve the largest possible safe-area anchor, the book, gap and bottom margin.
+  const availableHeight = Math.max(HOME_NAV_MIN_TILE_HEIGHT,
+    hudHeight - 184 - HOME_BUTTON_SIZE - HOME_NAV_GAP - 12);
+  const tileHeight = Math.min(HOME_NAV_TILE_HEIGHT, Math.max(HOME_NAV_MIN_TILE_HEIGHT,
+    Math.floor(availableHeight / (HOME_NAV_ORDER.length - leftCount))));
+  const downCount = Math.max(1, Math.floor(availableHeight / tileHeight));
   const downIndex = index - leftCount;
   const x = index < leftCount
-    ? -(HOME_BUTTON_SIZE / 2 + HOME_NAV_TILE_WIDTH / 2 + 4 + index * HOME_NAV_STEP)
+    ? -(HOME_BUTTON_SIZE / 2 + HOME_NAV_TILE_WIDTH / 2 + HOME_NAV_GAP + index * HOME_NAV_STEP)
     : -Math.floor(downIndex / downCount) * HOME_NAV_STEP;
   const y = index < leftCount ? 0
-    : HOME_BUTTON_SIZE / 2 + HOME_NAV_TILE_HEIGHT / 2 + 4 + (downIndex % downCount) * HOME_NAV_STEP;
+    : HOME_BUTTON_SIZE / 2 + tileHeight / 2 + HOME_NAV_GAP + (downIndex % downCount) * tileHeight;
   return {
     left: (HOME_BUTTON_SIZE - HOME_NAV_TILE_WIDTH) / 2 + x,
-    top: (HOME_BUTTON_SIZE - HOME_NAV_TILE_HEIGHT) / 2 + y,
+    top: (HOME_BUTTON_SIZE - tileHeight) / 2 + y,
+    height: tileHeight,
+    "--nav-circle-size": `${tileHeight - 12}px`,
     "--nav-from-x": `${-x}px`,
     "--nav-from-y": `${-y}px`,
     animationDelay: `${Math.min(index * 18, 126)}ms`,
@@ -167,8 +176,8 @@ function QuestRewardBadge({ style, testId }: { style?: CSSProperties; testId?: s
   );
 }
 
-/** Home-only dense navigation. Icons are alpha-outlined (no circle);
- * labels, >=44px touch targets and route/badge logic stay in FloatingNav. */
+/** Home-only corner navigation with the shared forest/gold circular treatment.
+ * Labels, >=44px touch targets and route/badge logic stay in FloatingNav. */
 function HomeNavTile({
   icon, label, onClick, testId, showQuestReward, position,
 }: {
@@ -232,7 +241,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   const [panelZ, setPanelZ]             = useState(300);
   const [claimingKey, setClaimingKey]   = useState<string | null>(null);
   const [spacing, setSpacing]   = useState(() => calcSpacing(typeof window !== "undefined" ? window.innerWidth : 390));
-  const [hudSize, setHudSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const [hudHeight, setHudHeight] = useState(() => window.innerHeight);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -242,7 +251,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
       const width = hud?.getBoundingClientRect().width || window.innerWidth;
       const height = hud?.getBoundingClientRect().height || window.innerHeight;
       setSpacing(calcSpacing(width));
-      setHudSize(current => current.width === width && current.height === height ? current : { width, height });
+      setHudHeight(height);
     };
     measure();
     const observer = hud && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
@@ -431,7 +440,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
                   icon={isSupport ? supportIcon : item!.icon}
                   label={isSupport ? "Support" : item!.label}
                   testId={`nav-item-${id}`}
-                  position={homeNavPosition(index, hudSize.width, hudSize.height)}
+                  position={homeNavPosition(index, hudHeight)}
                   showQuestReward={id === "quest" && questRewardReady}
                   onClick={() => isSupport ? handleRight("support")
                     : leftItem ? handleLeft(id) : handleRight(id)}

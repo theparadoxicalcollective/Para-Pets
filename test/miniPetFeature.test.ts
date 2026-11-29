@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { MINI_PET_PART_TYPES, miniPetCreateSchema, miniPetPartSchema } from "../shared/miniPet";
+import { MINI_PET_PART_TYPES, miniPetLayerOrder, type MiniPetPartType, miniPetCreateSchema, miniPetPartSchema } from "../shared/miniPet";
 
 test("Mini Pets expose the supported animation part types including optional face and head layers", () => {
   assert.deepEqual(MINI_PET_PART_TYPES, [
     "body", "tail", "left_wing", "right_wing", "head", "left_ear", "right_ear", "eyes", "closed_eyes", "head_accessory",
+    "left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back",
   ]);
   assert.equal(miniPetPartSchema.safeParse({
     partType: "closed_eyes",
@@ -15,6 +16,35 @@ test("Mini Pets expose the supported animation part types including optional fac
     partType: "head_accessory",
     imageData: "data:image/png;base64,AA==",
   }).success, true);
+  for (const partType of ["left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back"]) {
+    assert.equal(miniPetPartSchema.safeParse({ partType, imageData: "data:image/png;base64,AA==" }).success, true);
+  }
+  assert.equal(miniPetPartSchema.safeParse({ partType: "middle_accessory", imageData: "data:image/png;base64,AA==" }).success, false);
+});
+
+test("accessory layer order is identical in authoring, shop, world and equipped renders", () => {
+  const legacy: MiniPetPartType[] = ["tail", "left_wing", "right_wing", "body", "left_ear", "right_ear",
+    "head", "eyes", "closed_eyes", "head_accessory"];
+  assert.deepEqual(miniPetLayerOrder(legacy).filter(type => legacy.includes(type)), legacy,
+    "old pets retain their established layer relationships");
+  const all = miniPetLayerOrder(MINI_PET_PART_TYPES);
+  assert.deepEqual(all, ["left_wing", "right_wing", "left_accessory_back", "right_accessory_back", "tail", "body",
+    "left_ear", "right_ear", "head", "head_accessory", "left_accessory_front", "right_accessory_front", "eyes", "closed_eyes"]);
+  assert.equal(new Set(all).size, MINI_PET_PART_TYPES.length);
+  for (const front of ["left_accessory_front", "right_accessory_front"] as const) {
+    const order = miniPetLayerOrder([...legacy, front]).filter(type => legacy.includes(type) || type === front);
+    assert.deepEqual(order.slice(0, 7), legacy.slice(0, 7), "unrelated tail/wing layering is preserved");
+    assert.ok(order.indexOf("head_accessory") < order.indexOf(front) && order.indexOf(front) < order.indexOf("eyes"));
+  }
+  for (const back of ["left_accessory_back", "right_accessory_back"] as const) {
+    const order = miniPetLayerOrder([...legacy, back]).filter(type => legacy.includes(type) || type === back);
+    assert.deepEqual(order.slice(0, 4), ["left_wing", "right_wing", back, "tail"]);
+    assert.equal(order.at(-1), "head_accessory", "unrelated eye/head accessory layering is preserved");
+  }
+  const renderer = readFileSync(new URL("../client/src/components/MiniPetRenderer.tsx", import.meta.url), "utf8");
+  const editor = readFileSync(new URL("../client/src/components/MiniPetPartEditor.tsx", import.meta.url), "utf8");
+  assert.match(renderer, /miniPetLayerOrder\(authoredParts.map/);
+  assert.match(editor, /miniPetLayerOrder\(\[partType, \.\.\.previewParts.map/);
 });
 
 test("Mini Pet boot permits every supported part on new and existing databases", () => {
@@ -27,6 +57,9 @@ test("Mini Pet boot permits every supported part on new and existing databases",
   }
   assert.match(boot, /pg_get_constraintdef\(oid\) NOT LIKE '%closed_eyes%'/);
   assert.match(boot, /pg_get_constraintdef\(oid\) NOT LIKE '%head_accessory%'/);
+  for (const partType of ["left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back"]) {
+    assert.ok(boot.includes("pg_get_constraintdef(oid) NOT LIKE '%" + partType + "%'"), "existing check expands for " + partType);
+  }
   assert.match(boot, /ALTER TABLE mini_pet_parts DROP CONSTRAINT mini_pet_parts_part_type_check/);
 });
 
@@ -39,7 +72,7 @@ test("Mini Pet blinking pairs open and closed eye frames with an eyes-only fallb
   assert.match(renderer, /mini-pet-eyes-closed/);
   assert.match(renderer, /mini-pet-eyes-fallback/);
   assert.match(renderer, /miniPetBlinkClosed/);
-  assert.match(editor, /"eyes",\s*"closed_eyes",\s*"head_accessory"/);
+  assert.match(editor, /partType === "closed_eyes" \? part.partType !== "eyes" : part.partType !== "closed_eyes"/);
 });
 
 test("Mini Pet Head Accessory uses a subtle independent bob without changing the pet idle cycle", () => {

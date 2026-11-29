@@ -16,7 +16,7 @@ test("Watcher stays in the Home header when legacy Pet Menu opens; Support lives
   assert.match(section, /data-testid="button-open-world-chat"/);
   assert.match(home, /homeWatcher=\{homeWatcherControl\}/);
   assert.doesNotMatch(section, /data-testid="button-open-support"/);
-  assert.match(nav, /"badges", "support"/);
+  assert.match(nav, /"bag", "support",\s*\] as const;/);
   assert.match(nav, /testId=\{`nav-item-\$\{id\}`\}/);
   assert.match(nav, /isSupport \? handleRight\("support"\)/);
   assert.match(nav, /para-pets:open-support/);
