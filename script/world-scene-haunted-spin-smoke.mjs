@@ -93,7 +93,7 @@ try {
   await marker.waitFor({state:"visible",timeout:30000});
   assert.equal(await page.getByTestId("player-new-world-object-ordinary").isDisabled(),true);
   assert.equal(await page.getByTestId("location-old-beau").count(),0);
-  // Start a real touch drag on the decoration. It must pan, not launch a spin.
+  // Start a real touch drag on the decoration. It must not pan or launch a spin.
   const before=await spin.boundingBox(), session=await context.newCDPSession(page);
   const p={x:before.x+before.width/2,y:before.y+before.height/2};
   await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...p,id:1}]});
@@ -101,13 +101,13 @@ try {
   await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   assert.equal(await overlay.count(),0);
   const after=await spin.boundingBox();
-  assert.ok(Math.abs(after.x-before.x)>5||Math.abs(after.y-before.y)>5,name+": drag pans the scene");
+  assert.deepEqual(after,before,name+": outdoor drag no longer pans");
   // Chromium suppresses compatibility clicks immediately after a scroll gesture.
   await page.waitForTimeout(500);
   // Existing building still behaves independently.
   await page.getByRole("button",{name:"Haunted Casino",exact:true}).tap();
   await page.getByTestId("player-new-world-building").waitFor();
-  await page.getByRole("button",{name:"Close building",exact:true}).tap();
+  await page.getByRole("button",{name:"Leave building",exact:true}).tap();
   // Fresh server errors and incomplete setup must not launch the game.
   failNext=true;await spin.tap();await page.getByText("Please try again",{exact:true}).waitFor();
   assert.equal(await overlay.count(),0);
@@ -178,6 +178,6 @@ try {
   assert.equal(writes.filter(w=>w.path==="/api/beau-prize-wheel/spin").length,1,"artwork edits never spin");
   assert.deepEqual(errors,[]);
   await context.close();
-  console.log("PASS "+name+": Haunted Spin, pan-safe taps, ordinary decor and building, fresh state/errors, original daily spin, fixed main and arrow, admin independent art saves and rollback, return camera and legacy entry");
+  console.log("PASS "+name+": Haunted Spin, swipe-safe taps, ordinary decor and building, fresh state/errors, original daily spin, fixed main and arrow, admin independent art saves and rollback, return camera and legacy entry");
  }
 } finally {await browser.close();await server.close();}

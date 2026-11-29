@@ -1,7 +1,6 @@
 import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene } from "./worldEnemyPlacements.routes";
 import { resolvePlayerWorldShop, readPlayerWorldShopStock } from "../worldSceneShop";
-import { loadWorldSceneExits } from "../worldSceneExits";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
 import { loadSceneMiniPets } from "../sceneMiniPets";
 import type { Express, RequestHandler } from "express";
@@ -236,7 +235,6 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
         assets, placements: visiblePlacements, interiorItems, linkedPages, npcs: connectedNpcs,
-        exitSigns: await loadWorldSceneExits(db, worldId, placements),
         ...await loadWorldSwimScene(db, worldId, placements),
         miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)),
         ...await loadWorldEnemyScene(db, worldId),

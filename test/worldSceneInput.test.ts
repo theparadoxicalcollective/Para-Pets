@@ -1,42 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
-import { worldDoubleTap, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, worldJoystickHit, WORLD_DOUBLE_TAP_INTERVAL, WORLD_DOUBLE_TAP_RADIUS } from "../client/src/lib/worldSceneInput";
+import { worldWalkDeflected, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, WORLD_JOYSTICK_HOLD_MS } from "../client/src/lib/worldSceneInput";
 
-test("double tap requires two nearby completed taps of the same pointer type", () => {
-  const first = { x: 70, y: 100, at: 100, pointerType: "touch" };
-  assert.equal(worldDoubleTap(null, first), false);
-  assert.equal(worldDoubleTap(first, { ...first, at: 100 + WORLD_DOUBLE_TAP_INTERVAL, x: 70 + WORLD_DOUBLE_TAP_RADIUS }), true);
-  assert.equal(worldDoubleTap(first, { ...first, at: 101 + WORLD_DOUBLE_TAP_INTERVAL }), false);
-  assert.equal(worldDoubleTap(first, { ...first, at: 200, x: 70 + WORLD_DOUBLE_TAP_RADIUS + 1 }), false);
-  assert.equal(worldDoubleTap(first, { ...first, at: 200, pointerType: "mouse" }), false);
-  assert.equal(worldDoubleTap(first, { ...first, at: 99 }), false);
-  assert.equal(worldDoubleTap(first, { ...first, startedAt: 96, at: 115 }), true,
-    "sequential native touches may have slightly overlapping timestamps");
-  assert.equal(worldDoubleTap(first, { ...first, startedAt: 40, at: 115 }), false);
-  assert.equal(worldDoubleTap(first, { ...first, startedAt: 100 + WORLD_DOUBLE_TAP_INTERVAL - 30,
-    at: 100 + WORLD_DOUBLE_TAP_INTERVAL + 180 }), true, "second press begins in time even when its release is delayed");
-});
-
-test("delivered sequential taps survive reversed browser release timestamps", () => {
-  const first = { x: 64, y: 504, at: 8074, startedAt: 8064, receivedAt: 8080, pointerType: "touch" };
-  // Observed in a real native Chromium touch sequence: the second complete
-  // tap was delivered next, but its browser start AND release were earlier.
-  const second = { ...first, startedAt: 8033, at: 8048, receivedAt: 8096 };
-  assert.equal(worldDoubleTap(first, second), true);
-  assert.equal(worldDoubleTap(first, { ...second, receivedAt: 8080 + WORLD_DOUBLE_TAP_INTERVAL + 1 }), false);
-  assert.equal(worldDoubleTap(first, { ...second, receivedAt: 8079 }), false);
-  assert.equal(worldDoubleTap(first, { ...second, x: 500 }), false);
-  assert.equal(worldDoubleTap(first, { ...second, startedAt: 9000, at: 9020 }), false,
-    "normal late taps cannot borrow delivery time");
-});
-
-test("the joystick is hit-testable only inside its enabled circle", () => {
-  const point = { x: 70, y: 100 };
-  assert.equal(worldJoystickHit(point, null, 36), false);
-  assert.equal(worldJoystickHit({ x: 105, y: 100 }, point, 36), true);
-  assert.equal(worldJoystickHit({ x: 105, y: 135 }, point, 36), false);
-  assert.equal(worldJoystickHit({ x: 107, y: 100 }, point, 36), false);
+test("held joystick responds to a gentle deflection while quick taps tolerate jitter", () => {
+  assert.ok(WORLD_JOYSTICK_HOLD_MS > 100 && WORLD_JOYSTICK_HOLD_MS < 300);
+  assert.equal(worldWalkDeflected(14, "touch", false, false), false);
+  assert.equal(worldWalkDeflected(16, "touch", false, false), true);
+  assert.equal(worldWalkDeflected(5, "touch", true, false), false);
+  assert.equal(worldWalkDeflected(6, "touch", true, false), true);
+  assert.equal(worldWalkDeflected(0, "touch", true, true), true, "return to center stops movement");
+  assert.equal(worldWalkDeflected(6, "mouse", false, false), true);
 });
 
 test("joystick placement stays inside the current device viewport", () => {

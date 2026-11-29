@@ -39,7 +39,7 @@ test("player room is a viewport-owned gameplay gesture surface with a standard e
   const page = read("client/src/pages/WorldScenePlayerPage.tsx");
   assert.match(page, /activeBuilding && <div[\s\S]*?<ViewportModalPortal><div className="pointer-events-auto absolute inset-0/);
   assert.match(page, /data-testid="player-new-world-building" data-gameplay-touch-gesture="true"/);
-  assert.match(page, /aria-label="Close building" data-ios-edge-control="true"[\s\S]*?onClick=\{onClose\}>Exit/);
+  assert.match(page, /aria-label="Leave building" data-ios-edge-control="true"[\s\S]*?onClick=\{onClose\}>Leave/);
   assert.match(page, /onClose=\{\(\) => \{ touchTapPending.current = true; setInside\(null\); \}\}/);
   assert.match(page, /observeHomeViewport\(node, measure, "artwork-scene"\)/);
   assert.match(page, /roomMoved\.current && event\.target instanceof Node/);

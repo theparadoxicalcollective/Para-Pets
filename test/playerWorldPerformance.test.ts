@@ -106,7 +106,7 @@ test("player prefetch shares the live query cache and loading uses the actual ne
   assert.match(player, /nearby && art && <WorldSceneArtwork/);
   assert.match(player, /!nearby && !effectsNearby && p.kind !== "npc" && !p.legacyLocationId/);
   assert.doesNotMatch(player, /player-world-zoom-(in|out)/);
-  assert.match(player, /pinch.current.zoom \* distance \/ pinch.current.distance/);
+  assert.match(player, /start.zoom \* distance \/ start.distance/);
   assert.match(player, /onPointerMove=\{onMove\}/);
   assert.doesNotMatch(overlay, /WorldLoadingScreen|<img|MIN_MS|bgUrl/);
 });
@@ -115,8 +115,8 @@ test("player camera retains touch capture through a child capture transfer and c
   const source = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   assert.match(source, /event.type === "lostpointercapture" && event.target !== event.currentTarget/);
   assert.match(source, /cameraFrame.current = requestAnimationFrame/);
-  assert.match(source, /drag.current.pan.x \+ dx/);
-  assert.match(source, /pinch.current.center.x - pinch.current.pan.x/);
+  assert.doesNotMatch(source, /drag.current.pan.x \+ dx/);
+  assert.match(source, /worldEditorZoomAnchorPan\(start.pan, start.scale, nextCamera.scale, start.center,/);
   assert.match(source, /translate3d/);
 });
 
@@ -124,10 +124,10 @@ test("published worlds capture touches immediately, separate taps from walking, 
   const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
   const css = readFileSync("client/src/components/PlayerCharacterRenderer.css", "utf8");
-  const pointerDown = page.slice(page.indexOf("  function onDown"), page.indexOf("  function captureGesture"));
+  const pointerDown = page.slice(page.indexOf("  function onDown"), page.indexOf("  function onMove"));
   assert.match(pointerDown, /safeSetPointerCapture\(event.currentTarget, event.pointerId\)/);
-  assert.match(pointerDown, /walkEnabled && worldJoystickHit\(point, center,/);
-  assert.match(pointerDown, /if \(joystick && center\) beginJoystick\(event, center\)/);
+  assert.match(pointerDown, /walkEnabled && walk.onJoystickPointerDown\(event, \{ x: event.clientX, y: event.clientY \}, false\)/);
+  assert.match(pointerDown, /showJoystick\(origin\);\s*\}, WORLD_JOYSTICK_HOLD_MS\)/);
   assert.match(pointerDown, /event.isPrimary && points.current.size/);
   assert.match(page, /walkEnabled && visibleJoystick &&\s*<div/);
   assert.match(page, /enabled: walkEnabled, keyboardEnabled: false/);
@@ -135,7 +135,7 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(page, /joystickCenterRef.current = center/);
   assert.match(page, /data-gameplay-touch-gesture="true"/);
   assert.match(page, /renderMotion: false/);
-  assert.match(page, /worldDoubleTap\(pendingEmptyTap.current, tap\)/);
+  assert.doesNotMatch(page, /worldDoubleTap|pendingEmptyTap|registerEmptyTap/);
   assert.match(page, /document.elementsFromPoint\(clientX, clientY\)/);
   assert.match(page, /hit.placement.id === startHit.placement\?\.id/);
   assert.match(page, /if \(points.current.size === 1\) \{/);
@@ -143,8 +143,9 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(controller, /if \(capturePointer\) \{/);
   assert.match(page, /className="world-scene-player-avatar absolute/);
   assert.match(css, /\.world-scene-player-avatar \.player-character-renderer \{[\s\S]*?transform-origin: 50% 94%;[\s\S]*?transform: scaleY\(\.84\)/);
-  assert.match(css, /\.world-scene-player-avatar \[data-character-motion="walk"\] :is\([\s\S]*?--walk-lift: 0\.5cqh;\s*--walk-forward: 0\.25cqh;/);
-  assert.match(css, /@keyframes pc-world-walk-squash \{[\s\S]*?0%, 50%, 100%[\s\S]*?25%, 75%/);
+  assert.match(page, /advanceWorldWalkGait\(gait.current, \(position.x - previous.x\) \* worldSize.width/);
+  assert.match(css, /translate: var\(--world-step-x, 0px\) calc\(var\(--world-step-y, 0px\) - var\(--world-left-lift, 0px\)\)/);
+  assert.doesNotMatch(css, /pc-world-walk-squash/);
 });
 
 test("world collision masks remain stable when placed artwork is culled or zoomed", () => {

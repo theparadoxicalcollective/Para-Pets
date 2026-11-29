@@ -1,8 +1,7 @@
 import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene, registerWorldEnemyPlacementRoutes } from "./worldEnemyPlacements.routes";
 import { readSceneShopCatalog, sceneShopImage } from "../sceneShopCatalog";
-import { loadWorldSceneExits } from "../worldSceneExits";
-import { readWorldRoomExit, worldRoomExitKey, validWorldExitSize, WORLD_EXIT_DEFAULT_SIZE, type WorldRoomExit } from "@shared/worlds/worldRoomExit";
+import { worldRoomExitKey } from "@shared/worlds/worldRoomExit";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
 import { loadSceneMiniPets, withSceneShopMiniPets } from "../sceneMiniPets";
 import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
@@ -117,7 +116,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (assets.length > MAX_ASSETS || placements.length > MAX_OBJECTS || interiorItems.length > MAX_OBJECTS) {
         return res.status(409).json({ message: "World draft exceeds supported scene limits" });
       }
-      return res.json({ assets, placements, interiorItems, exitSigns: await loadWorldSceneExits(db, worldId, placements), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)), ...await loadWorldEnemyScene(db, worldId) });
+      return res.json({ assets, placements, interiorItems, ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, placements.map(p => p.miniPetId)), ...await loadWorldEnemyScene(db, worldId) });
     } catch (error) {
       console.error("[world-editor] scene read failed", error);
       return res.status(500).json({ message: "Could not read private world scene" });
@@ -611,61 +610,6 @@ export function registerWorldSceneContentRoutes(app: Express, {
     } catch (error) {
       console.error("[world-editor] terrain erase failed", error);
       return res.status(500).json({ message: "Could not erase terrain" });
-    }
-  });
-
-  // Exit artwork is private to this placed building. First upload creates
-  // its layout; replacement uploads preserve it. Transform-only requests
-  // cannot invent an exit or provide an arbitrary image URL.
-  app.patch("/api/admin/world-editor/:worldId/buildings/:buildingId/exit", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
-    if (!worldId) return res.status(404).json({ message: "Unknown world" });
-    const buildingId = req.params.buildingId;
-    if (!validSceneId(buildingId)) return res.status(404).json({ message: "Building not found" });
-    const body = req.body;
-    if (!body || typeof body !== "object" || Array.isArray(body) ||
-        !Object.keys(body).length || Object.keys(body).some(key => !["imageData", "xPct", "yPct", "size"].includes(key)) ||
-        ("xPct" in body && !validPosition(body.xPct)) ||
-        ("yPct" in body && !validPosition(body.yPct)) ||
-        ("size" in body && !validWorldExitSize(body.size))) {
-      return res.status(400).json({ message: "Invalid Exit sign layout" });
-    }
-    const upload = "imageData" in body;
-    if (upload) {
-      const error = artworkValidationMessage(body.imageData, "Exit sign");
-      if (error) return res.status(error.status).json({ message: error.message });
-    }
-    try {
-      const building = await findPlacement(db, worldId, buildingId);
-      if (!building || building.kind !== "building") return res.status(404).json({ message: "Building not found in this world" });
-      const imageUrl = upload ? await processWorldImage(body.imageData, 1000) : undefined;
-      const key = worldRoomExitKey(worldId, buildingId);
-      const saved = await db.transaction(async tx => {
-        // Serialize with deletion/other saves of this building, not with
-        // unrelated rooms or other worlds. Recheck after the image upload.
-        const [room] = await tx.select({ id: worldScenePlacements.id }).from(worldScenePlacements)
-          .where(and(eq(worldScenePlacements.id, buildingId), eq(worldScenePlacements.worldId, worldId),
-            eq(worldScenePlacements.kind, "building"))).for("update");
-        if (!room) return null;
-        const [row] = await tx.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, key));
-        const existing = readWorldRoomExit(row?.value, buildingId);
-        if (!existing && !imageUrl) return null;
-        const next: WorldRoomExit = {
-          buildingId,
-          imageUrl: imageUrl ?? existing!.imageUrl,
-          xPct: upload && existing ? existing.xPct : body.xPct ?? existing?.xPct ?? .5,
-          yPct: upload && existing ? existing.yPct : body.yPct ?? existing?.yPct ?? .5,
-          size: upload && existing ? existing.size : body.size ?? existing?.size ?? WORLD_EXIT_DEFAULT_SIZE,
-        };
-        const value = JSON.stringify(next);
-        await tx.insert(gameSettings).values({ key, value })
-          .onConflictDoUpdate({ target: gameSettings.key, set: { value } });
-        return next;
-      });
-      return saved ? res.json(saved) : res.status(404).json({ message: "Building or Exit sign not found. Upload an Exit sign first." });
-    } catch (error) {
-      console.error("[world-editor] exit save failed", error);
-      return res.status(500).json({ message: "Could not save Exit sign" });
     }
   });
 
