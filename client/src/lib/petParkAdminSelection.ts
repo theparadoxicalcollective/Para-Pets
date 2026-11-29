@@ -68,7 +68,7 @@ export function pickParkAdminArtwork(
       const radius = Math.min(28, Math.min(rect.width, rect.height) * 0.38);
       // The World Editor sleeping spot is also adjustable by its visible
       // outline when a sleeping pet covers the center handle.
-      const sleepOutline = node.hasAttribute("data-world-editor-placement") && object.effectType === "sleep" &&
+      const sleepOutline = object.effectType === "sleep" && node.dataset.worldEditorPlacement !== undefined &&
         Math.min(clientX - rect.left, rect.right - clientX, clientY - rect.top, rect.bottom - clientY) <= 8;
       if (!sleepOutline && Math.hypot(clientX - (rect.left + rect.width / 2),
         clientY - (rect.top + rect.height / 2)) > radius) continue;
