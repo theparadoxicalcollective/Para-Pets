@@ -33,7 +33,7 @@ test("body recoloring applies once after eight original alpha-composited parts",
   assert.match(renderer, /className=\{\x60player-character-renderer__body\$\{skinTone/);
   assert.match(renderer, /style=\{\{ filter: tintFilter\(skinTone\) \}\}/);
   assert.match(renderer, /playerCharacterCssTint\(color\)/);
-  assert.match(renderer, /\{sorted\.map\(part => \(/);
+  assert.match(renderer, /\{sorted\.map\(part => gaitLayer\(part.partType, part.partType, part.zIndex,/);
   assert.match(css, /\.player-character-renderer__body \{[\s\S]*?position: absolute;/);
   assert.match(css, /\.player-character-renderer__body \{[\s\S]*?z-index: 0;/);
   assert.match(css, /\.player-character-renderer \{[\s\S]*?isolation: isolate;/);

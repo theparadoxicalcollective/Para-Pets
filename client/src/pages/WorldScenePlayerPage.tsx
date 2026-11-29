@@ -50,7 +50,7 @@ import { fetchPlayerAvatar, playerAvatarQueryKey, wardrobeLayers, type PlayerAva
 import { usePetWalkController } from "@/hooks/usePetWalkController";
 import { WORLD_JOYSTICK_HOLD_MS, worldWalkDeflected, worldJoystickCenter, worldTapSlop, worldShortTap, worldPlacementLocal, worldTerrainHitIndex } from "@/lib/worldSceneInput";
 import { useWorldArtworkMasks } from "@/hooks/useWorldArtworkMasks";
-import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkCameraPan, worldWalkCollision, worldWalkSpawn, worldWalkStep } from "@/lib/worldSceneWalk";
+import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkSpawn, worldWalkStep } from "@/lib/worldSceneWalk";
 
 import { advanceWorldWalkGait, REST_WORLD_GAIT } from "@/lib/worldWalkGait";
 
@@ -133,7 +133,7 @@ export default function WorldScenePlayerPage({
   const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
   const visibleJoystick = joystickCenter ? worldJoystickCenter(joystickCenter, viewport, joystickInset) : null;
   const [selectedNpc, setSelectedNpc] = useState<{ name: string; message: string } | null>(null);
-  const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks, forTap: artworkMaskForTap } = useWorldArtworkMasks();
+  const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks, forTap: artworkMaskForTap, revision: maskRevision } = useWorldArtworkMasks();
   const [inside, setInside] = useState<string | null>(null);
   const [selectedGardenPlotId, setSelectedGardenPlotId] = useState<string | null>(null);
   const [wateringGardenPlotId, setWateringGardenPlotId] = useState<string | null>(null);
@@ -277,10 +277,9 @@ export default function WorldScenePlayerPage({
     const geometry = renderedCamera.current.geometry;
     node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, -94%)`;
     const pose = gait.current;
-    node.style.setProperty("--world-step-x", pose.stepX + "cqh");
-    node.style.setProperty("--world-step-y", pose.stepY + "cqh");
-    node.style.setProperty("--world-left-lift", pose.leftLift + "cqh");
-    node.style.setProperty("--world-right-lift", pose.rightLift + "cqh");
+    node.style.setProperty("--world-left-scale", String(pose.leftScale));
+    node.style.setProperty("--world-right-scale", String(pose.rightScale));
+    node.style.setProperty("--world-arm-swing", pose.armSwing * WORLD_AVATAR_SIZE * geometry.scale / 100 + "px");
     node.style.setProperty("--world-squash", String(pose.squash));
     const depth = String(playerWorldStableActorDepth(parkDepthIndex({
       yPct: position.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
@@ -351,11 +350,14 @@ export default function WorldScenePlayerPage({
   const worldSize = useMemo(() => ({ width: camera.worldWidth, height: camera.worldHeight }),
     [camera.worldWidth, camera.worldHeight]);
   const bounds = useMemo(() => worldWalkBounds(worldSize), [worldSize]);
+  const placementDepths = useMemo(() => new Map(renderPlacements.map(p => {
+    const url = assetsById.get(p.assetId ?? "")?.imageUrl ?? npcsById.get(p.npcId ?? "")?.imageUrl;
+    return [p.id, worldWalkPlacementDepth(p, worldSize.height, url ? artworkMasks.current.get(url) : undefined)];
+  })), [renderPlacements, worldSize.height, assetsById, npcsById, artworkMasks, maskRevision]);
   const sceneDepths = useMemo(() => [...new Set(renderPlacements.flatMap(p => {
-    if (p.kind === "effect" || p.kind === "terrain" || p.decorSurface === "ground") return [];
-    return [parkDepthIndex({ kind: p.kind === "building" ? "building" : "item",
-      yPct: p.yPct, worldHeight: worldSize.height, size: p.size, contact: .9 })];
-  }))].sort((a, b) => a - b), [renderPlacements, worldSize.height]);
+    if (p.kind === "effect" || p.kind === "terrain" || decorDrawDepth(p, 1, 0) === 0) return [];
+    return [placementDepths.get(p.id)!];
+  }))].sort((a, b) => a - b), [renderPlacements, placementDepths]);
   const placementsById = useMemo(() => new Map(placements.map(p => [p.id, p])), [placements]);
   const terrainHit = useMemo(() => worldTerrainHitIndex(placements, worldSize), [placements, worldSize]);
   const blocked = useMemo(() => worldWalkCollision(placements, worldSize, p => {
@@ -606,8 +608,18 @@ export default function WorldScenePlayerPage({
         startedAt: event.timeStamp, receivedAt: performance.now() };
       press.current = origin;
       if (canWalk) {
+        const pointerType = event.pointerType;
         holdTimer.current = window.setTimeout(() => {
-          if (press.current === origin && points.current.size === 1) showJoystick(origin);
+          if (press.current !== origin || points.current.size !== 1) return;
+          showJoystick(origin);
+          // The pointer may already have moved a little during the hold.
+          // Consume its last sample immediately even if it now stays still.
+          const held = points.current.get(origin.id);
+          const rect = gestureRect.current;
+          if (held && rect && worldWalkDeflected(Math.hypot(held.x - origin.x, held.y - origin.y), pointerType, true, false)) {
+            moved.current = true;
+            walk.updateJoystickPointer(origin.id, held.x + rect.left, held.y + rect.top);
+          }
         }, WORLD_JOYSTICK_HOLD_MS);
       }
     } else {
@@ -826,10 +838,7 @@ export default function WorldScenePlayerPage({
         style={{
           left: p.xPct * camera.sceneWidth, top: p.yPct * camera.sceneHeight, width: size, height,
           transform: `translate(-50%,-50%)${worldSceneRotationCss(p.rotation)}`,
-          zIndex: p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
-            kind: p.kind === "building" ? "building" : "item", yPct: p.yPct,
-            worldHeight: camera.worldHeight, size: p.size, contact: .9,
-          }), 2),
+          zIndex: p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, placementDepths.get(p.id)!, 2),
           pointerEvents: "none",
         }}>
         <button type="button"
@@ -882,7 +891,7 @@ export default function WorldScenePlayerPage({
         aria-label="Beau has a free spin available"><span aria-hidden="true">!</span></span>}
       </div>;
     });
-  }, [renderPlacements, assetsById, npcsById, miniPetsById, enemiesById, sceneActions, legacyMounts, savedPlots,
+  }, [renderPlacements, placementDepths, assetsById, npcsById, miniPetsById, enemiesById, sceneActions, legacyMounts, savedPlots,
     cullX, cullY, viewport.width, viewport.height, camera.sceneWidth, camera.sceneHeight,
     camera.worldHeight, camera.worldWidth, camera.scale, !!avatar, lighting.daylightStrength, lighting.nightStrength,
     lighting.fireflyStrength, lighting.lampStrength, beauWheel.freeSpinAvailable]);
@@ -988,11 +997,9 @@ export default function WorldScenePlayerPage({
             transform: `translate3d(${actorPosition.current.x * camera.sceneWidth}px,${actorPosition.current.y * camera.sceneHeight}px,0) translate(-50%, -94%)`, zIndex: playerWorldStableActorDepth(parkDepthIndex({
               yPct: actorPosition.current.y, worldHeight: camera.worldHeight, kind: "pet", size: 0,
             }), sceneDepths) }}>
-          <div className="relative w-full h-full" style={{ transform: `scaleX(${walk.facingLeft ? -1 : 1})` }}>
-            <WalkingCharacter parts={avatar.base.parts} clothingLayers={equippedLayers}
-              skinTone={avatar.skinTone} topTucked={avatar.topTucked}
-              motion={walk.isMoving ? "walk" : "idle"} ariaLabel="Your player character" />
-          </div>
+          <WalkingCharacter parts={avatar.base.parts} clothingLayers={equippedLayers}
+            skinTone={avatar.skinTone} topTucked={avatar.topTucked} worldGait
+            motion={walk.isMoving ? "walk" : "idle"} ariaLabel="Your player character" />
         </div>}
         {cropArtwork}
         </div>

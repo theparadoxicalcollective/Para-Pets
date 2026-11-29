@@ -11,6 +11,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import type { WalkableBounds } from "@/lib/exploreLocations";
+import { worldJoystickDirection } from "@/lib/worldSceneInput";
 
 export interface PetWalkPos {
   /** Fraction of the scene container width, 0–1. */
@@ -47,6 +48,8 @@ export interface PetWalkController {
   joystickOffset: { x: number; y: number };
   onJoystickPointerDown: (e: React.PointerEvent, origin: { x: number; y: number }, capturePointer?: boolean) => boolean;
   onJoystickPointerMove: (e: React.PointerEvent) => void;
+  /** Replay the latest held pointer sample when a floating joystick opens. */
+  updateJoystickPointer: (pointerId: number, clientX: number, clientY: number) => void;
   onJoystickPointerUp: (e: React.PointerEvent) => void;
   /** Return the pet to the configured safe spawn and clear current movement input. */
   resetPosition: (position?: PetWalkPos) => void;
@@ -189,8 +192,13 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
 
       if (usingInput) {
         updateAim(dx, dy);
-        if (dx < 0 && !facingLeftRef.current)  { facingLeftRef.current = true;  setFacingLeft(true); }
-        if (dx > 0 &&  facingLeftRef.current)  { facingLeftRef.current = false; setFacingLeft(false); }
+        // Published world avatars remain front-facing (including asymmetric
+        // clothing). Tiny horizontal joystick jitter must not flip the rig
+        // or trigger a React commit. Legacy exploration retains its facing.
+        if (motionRef.current.renderMotion) {
+          if (dx < 0 && !facingLeftRef.current) { facingLeftRef.current = true; setFacingLeft(true); }
+          if (dx > 0 && facingLeftRef.current) { facingLeftRef.current = false; setFacingLeft(false); }
+        }
         const previous = posRef.current;
         const attempted = { x: previous.x + dx * speed * dt, y: previous.y + dy * speed * dt };
         const clamped = clamp(stepRef.current.resolveStep?.(previous, attempted) ?? attempted, bounds);
@@ -241,20 +249,24 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     return true;
   }, [stopMovement]);
 
-  const onJoystickPointerMove = useCallback((e: React.PointerEvent) => {
-    if (e.pointerId !== activePointerIdRef.current) return;
-    const rawDx = e.clientX - joyOriginRef.current.x;
-    const rawDy = e.clientY - joyOriginRef.current.y;
+  const updateJoystickPointer = useCallback((pointerId: number, clientX: number, clientY: number) => {
+    if (pointerId !== activePointerIdRef.current) return;
+    const rawDx = clientX - joyOriginRef.current.x;
+    const rawDy = clientY - joyOriginRef.current.y;
     const dist = Math.sqrt(rawDx * rawDx + rawDy * rawDy);
     const capped = Math.min(dist, MAX_JOY_RADIUS);
     const nx = dist > 0 ? (rawDx / dist) * capped : 0;
     const ny = dist > 0 ? (rawDy / dist) * capped : 0;
     emitOffset({ x: nx, y: ny });
-    dirRef.current = {
+    dirRef.current = motionRef.current.renderMotion ? {
       dx: dist > 2 ? rawDx / Math.max(dist, MAX_JOY_RADIUS) : 0,
       dy: dist > 2 ? rawDy / Math.max(dist, MAX_JOY_RADIUS) : 0,
-    };
+    } : worldJoystickDirection(rawDx, rawDy, MAX_JOY_RADIUS);
   }, [emitOffset]);
+
+  const onJoystickPointerMove = useCallback((e: React.PointerEvent) => {
+    updateJoystickPointer(e.pointerId, e.clientX, e.clientY);
+  }, [updateJoystickPointer]);
 
   const onJoystickPointerUp = useCallback((e: React.PointerEvent) => {
     if (e.pointerId === activePointerIdRef.current) stopMovement();
@@ -276,6 +288,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     joystickOffset,
     onJoystickPointerDown,
     onJoystickPointerMove,
+    updateJoystickPointer,
     onJoystickPointerUp,
     resetPosition,
     stopMovement,

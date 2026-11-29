@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { worldWalkArtworkMask, worldWalkBounds, worldWalkCollision, worldWalkSpawn, worldWalkStep, worldWalkCameraPan, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
+import { worldWalkArtworkMask, worldWalkBounds, worldWalkCollision, worldWalkPlacementDepth, worldWalkSpawn, worldWalkStep, worldWalkCameraPan, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
 import { worldEditorCameraGeometry } from "../client/src/lib/worldEditorCamera";
 import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
 
@@ -37,7 +37,11 @@ test("solid barrier bases block but raised artwork and transparent padding do no
   for (const decorSurface of ["grass", "ground"] as const) {
     assert.equal(worldWalkCollision([{ ...p, decorSurface }], world, () => mask)(pointAt(p, .25, .77)), false);
   }
-  assert.equal(worldWalkCollision([{ ...p, isWaterSource: true }], world, () => mask)(pointAt(p, .25, .5)), true);
+  const source = worldWalkCollision([{ ...p, isWaterSource: true }], world, () => mask);
+  assert.equal(source(pointAt(p, .25, .5)), false, "large refill decor does not block its elevated art");
+  assert.equal(source(pointAt(p, .25, .77)), true, "large refill decor still has a solid base");
+  assert.equal(worldWalkCollision([{ ...p, size: 180, isWaterSource: true }], world, () => mask)
+    (pointAt({ ...p, size: 180 }, .25, .5)), true, "small water sources remain solid");
   assert.equal(worldWalkCollision([{ ...p, kind: "building" }], world, () => mask)(pointAt(p, .25, .5)), false);
   assert.equal(worldWalkCollision([{ ...p, kind: "building" }], world, () => mask)(pointAt(p, .25, .77)), true);
   const loading = worldWalkCollision([p], world, () => undefined);
@@ -108,6 +112,33 @@ test("small thin rails cannot be crossed during a long frame and a player trappe
   const recovered = worldWalkStep(trapped, { x: trapped.x + .01, y: trapped.y }, world, blocked);
   assert.equal(blocked(recovered), false);
   assert.ok(Math.hypot((recovered.x - trapped.x) * world.width, (recovered.y - trapped.y) * world.height) < 30);
+});
+
+
+test("large padded refill artwork uses its physical base for both collision and stacking", () => {
+  const p = placement({ size: 420, isWaterSource: true });
+  const mask = worldWalkArtworkMask((u, v) =>
+    (u > .15 && u < .85 && v > .18 && v < .45) || (u > .35 && u < .65 && v > .4 && v < .72));
+  const blocked = worldWalkCollision([p], world, () => mask);
+  const contact = mask.groundContact(0, false)!;
+  assert.ok(Math.abs(contact - .72) < .006, "transparent padding is excluded");
+  assert.ok(worldWalkPlacementDepth(p, world.height, mask) <
+    worldWalkPlacementDepth(p, world.height), "actual base, not the padded square, determines occlusion");
+  for (const props of [{}, { flipped: true }, { rotation: 35, flipped: true }]) {
+    const q = {...p, ...props};
+    const collision = worldWalkCollision([q], world, () => mask);
+    const behind = pointAt(q, .5, .57);
+    assert.equal(collision(behind), false);
+    assert.equal(collision(pointAt(q, .5, .705)), true);
+    assert.equal(collision(pointAt(q, .5, .74)), false);
+    const next = worldWalkStep(behind, { x: behind.x - .2, y: behind.y }, world, collision);
+    assert.ok(next.x < behind.x, "can leave the area behind the source");
+    assert.equal(collision(next), false);
+  }
+  const asymmetric = worldWalkArtworkMask((u,v) => u > .2 && u < .4 && v > .2 && v < .8);
+  assert.ok(asymmetric.groundContact(90, false)! < .41);
+  assert.ok(asymmetric.groundContact(90, true)! > .79);
+  assert.equal(worldWalkArtworkMask(() => false).groundContact(0, false), undefined);
 });
 
 test("water tiles block walking but walkable opaque ground art can bridge them", () => {

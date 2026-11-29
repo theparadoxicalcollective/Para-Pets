@@ -171,42 +171,45 @@
   0%, 50%, 100% { translate: 0 0; }
   25%, 75% { translate: 0 -0.35%; }
 }
-/* Outdoor gait follows distance actually traveled, never a free-running
-   clock. Whole-rig squash keeps the feet anchored; shoes and clothing
-   receive the same shallow alternating reach as their matching body parts. */
+/* Outdoor locomotion keeps the front-facing silhouette intact. The side
+   wrappers share the exact hip pivot across cropped and full-canvas art.
+   No horizontal spread, independent foot translation, or free-running clock. */
 .world-scene-player-avatar .player-character-renderer {
   transform-origin: 50% 94%;
   transform: scaleY(.84);
+}
+.player-character-renderer__gait-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
   animation: none;
   transform: scaleY(var(--world-squash, .84));
 }
-.world-scene-player-avatar [data-character-motion="walk"] :is(
-  [data-character-part="left_leg"], [data-clothing-part="left_leg"],
-  [data-character-part="left_foot"], [data-clothing-part="left_foot"]) {
+.world-scene-player-avatar [data-character-motion="walk"] :is([data-character-part], [data-clothing-part]) {
   animation: none;
-  translate: var(--world-step-x, 0px) calc(var(--world-step-y, 0px) - var(--world-left-lift, 0px));
 }
-.world-scene-player-avatar [data-character-motion="walk"] :is(
-  [data-character-part="right_leg"], [data-clothing-part="right_leg"],
-  [data-character-part="right_foot"], [data-clothing-part="right_foot"]) {
-  animation: none;
-  translate: calc(-1 * var(--world-step-x, 0px)) calc(-1 * var(--world-step-y, 0px) - var(--world-right-lift, 0px));
+.world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side="left"] {
+  transform: scaleY(var(--world-left-scale, 1));
+}
+.world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side="right"] {
+  transform: scaleY(var(--world-right-scale, 1));
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is(
   [data-character-part="left_arm"], [data-clothing-part="left_arm"]) {
-  animation: none;
-  translate: calc(-.25 * var(--world-step-x, 0px)) calc(-.25 * var(--world-step-y, 0px));
+  translate: 0 calc(-1 * var(--world-arm-swing, 0px));
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is(
   [data-character-part="right_arm"], [data-clothing-part="right_arm"]) {
-  animation: none;
-  translate: calc(.25 * var(--world-step-x, 0px)) calc(.25 * var(--world-step-y, 0px));
+  translate: 0 var(--world-arm-swing, 0px);
 }
 @media (prefers-reduced-motion: reduce) {
   .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
     transform: scaleY(.84);
+  }
+  .world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side] {
+    transform: none !important;
   }
   .world-scene-player-avatar [data-character-motion="walk"] :is([data-character-part], [data-clothing-part]) {
     translate: none !important;
