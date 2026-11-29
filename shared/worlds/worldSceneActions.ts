@@ -1,10 +1,11 @@
 import { BEAU_PRIZE_WHEEL_WORLD_ID, HAUNTED_SPIN_DECOR_ART } from "../beauPrizeWheel";
 import { HAUNTED_WOODS_WORLD_ID } from "./hauntedWoods";
+import { ELYSIAN_BAYOU_WORLD_ID } from "./elysianBayou";
 
 /** Code-owned gameplay connections for authored world objects. No arbitrary
  * route names or gameplay configuration come from artwork or player input. */
 export type WorldSceneFishingAction = "fishing-leaderboard" | "fishing-spot";
-export type WorldSceneAction = "beau-prize-wheel" | WorldSceneFishingAction;
+export type WorldSceneAction = "beau-prize-wheel" | "mixing-tree" | WorldSceneFishingAction;
 export const HAUNTED_SPIN_DECOR_NAME = "Haunted Spin";
 export const HAUNTED_FISH_LEADERBOARD_DECOR_NAME = "Fish Leaderboard";
 // The asset can be renamed by an admin; recognize the original name and
@@ -25,6 +26,14 @@ export function resolveWorldSceneAction(
   asset: { worldId: string; kind: string; name: string; imageUrl?: string | null } | null | undefined,
   effectType?: string | null,
 ): WorldSceneAction | null {
+  if (worldId === ELYSIAN_BAYOU_WORLD_ID) {
+    if (placementKind === "effect" && effectType === "water_ripple") return "fishing-spot";
+    if (placementKind === "decor" && asset?.worldId === worldId && asset.kind === "decor") {
+      const name = asset.name.trim().toLowerCase();
+      if (name === "the mixing tree") return "mixing-tree";
+      if (name === "elysian fishing leaderboard") return "fishing-leaderboard";
+    }
+  }
   if (worldId === HAUNTED_WOODS_WORLD_ID) {
     if (placementKind === "effect" && effectType === "water_ripple") return "fishing-spot";
     if (placementKind === "decor" && asset?.worldId === worldId && asset.kind === "decor" &&

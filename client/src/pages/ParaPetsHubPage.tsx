@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { ChevronDown, X, Eye, EyeOff, Loader2, Maximize2 } from "lucide-react";
+import { ELYSIAN_FISHING_ENTRY_HREF } from "@shared/worlds/elysianBayou";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import PlayerDetailPanel from "@/components/PlayerDetailPanel";
@@ -135,7 +136,7 @@ function GoldDivider() {
 // Notice carousel
 // ─────────────────────────────────────────────────────────────────────────────
 const NOTICES = [
-  { img: noticeGoFishing, label: "Go Fishing",     href: "/world/swamp?fishHint=1" },
+  { img: noticeGoFishing, label: "Go Fishing",     href: ELYSIAN_FISHING_ENTRY_HREF },
   { img: noticeLimited,   label: "Limited Event",  href: "/coins" },
   { img: noticeExplore,   label: "Explore Worlds", href: "/map" },
 ];

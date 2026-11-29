@@ -3,14 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchAuthenticatedUser } from "@/lib/queryClient";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import FishingLeaderboardPanel from "@/components/world/FishingLeaderboardPanel";
-import { readHauntedFishingSpot } from "@/lib/hauntedFishingSpot";
-import { HAUNTED_WOODS_WORLD_ID } from "@shared/worlds/hauntedWoods";
+import { readWorldFishingSpot } from "@/lib/worldFishingSpot";
+import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import type { WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 
 const FishingPage = lazy(() => import("@/pages/FishingPage"));
 /** Reuse the normal fishing UI and leaderboard without mounting the old world
  * or fetching fishing equipment just to view the leaderboard. */
-export default function WorldSceneFishingDialog({ action, onClose }: {
+export default function WorldSceneFishingDialog({ worldId, action, onClose }: {
+  worldId: string;
   action: WorldSceneFishingAction;
   onClose: () => void;
 }) {
@@ -20,8 +21,8 @@ export default function WorldSceneFishingDialog({ action, onClose }: {
     retry: false,
   });
   const spot = useQuery({
-    queryKey: ["world-scene-haunted-fishing-spot"],
-    queryFn: ({ signal }) => readHauntedFishingSpot(signal),
+    queryKey: ["world-scene-fishing-spot", worldId],
+    queryFn: ({ signal }) => readWorldFishingSpot(worldId, signal),
     enabled: action === "fishing-spot",
     // Keep this particular pond fixed for the entire open fishing session.
     staleTime: Infinity,
@@ -30,6 +31,7 @@ export default function WorldSceneFishingDialog({ action, onClose }: {
     refetchOnReconnect: false,
     retry: false,
   });
+  const worldName = worldId === ELYSIAN_BAYOU_WORLD_ID ? "Elysian Bayou" : "Haunted Woods";
   const ready = !!user.data?.id && (action === "fishing-leaderboard" || !!spot.data);
   const failed = (!user.isPending && !user.data?.id) ||
     (action === "fishing-spot" && spot.isError);
@@ -50,13 +52,13 @@ export default function WorldSceneFishingDialog({ action, onClose }: {
   );
 
   return <ViewportModalPortal>
-    <div role="dialog" aria-modal="true" aria-label={action === "fishing-spot" ? "Haunted Woods fishing" : "Haunted Woods fishing leaderboard"}
+    <div role="dialog" aria-modal="true" aria-label={action === "fishing-spot" ? `${worldName} fishing` : `${worldName} fishing leaderboard`}
       data-testid="world-scene-fishing-dialog" className="absolute inset-0 z-40 overflow-hidden bg-black/60">
       {!failed && ready ? action === "fishing-leaderboard" ?
-        <FishingLeaderboardPanel worldId={HAUNTED_WOODS_WORLD_ID} currentUserId={user.data.id} onClose={onClose} /> :
+        <FishingLeaderboardPanel worldId={worldId} currentUserId={user.data.id} onClose={onClose} /> :
         <Suspense fallback={statusPanel(true)}>
           <FishingPage locationId={spot.data!.id} locationName={spot.data!.name} bgUrl={spot.data!.bgUrl}
-            worldId={HAUNTED_WOODS_WORLD_ID} user={user.data} inlineBackdrop onClose={onClose} />
+            worldId={worldId} user={user.data} inlineBackdrop onClose={onClose} />
         </Suspense> : statusPanel(!failed || user.isFetching || (action === "fishing-spot" && spot.isFetching))}
     </div>
   </ViewportModalPortal>;

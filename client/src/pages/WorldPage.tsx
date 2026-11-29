@@ -3187,7 +3187,14 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
                   />
                   <button
                     data-testid="button-close-location-view"
-                    onClick={() => { setShowLocationView(false); setActiveLocationId(null); }}
+                    onClick={() => {
+                      if (linkedLocationId === ELYSIAN_BAYOU_LOCATION_IDS.bayousHeart &&
+                          legacyParams.get("returnWorld") === ELYSIAN_BAYOU_WORLD_ID) {
+                        navigate(`/world/${ELYSIAN_BAYOU_WORLD_ID}`);
+                        return;
+                      }
+                      setShowLocationView(false); setActiveLocationId(null);
+                    }}
                     className="absolute right-4 w-9 h-9 rounded-full flex items-center justify-center transition-transform active:scale-90"
                     style={{
                       background: "linear-gradient(135deg, rgba(212,160,23,0.22) 0%, rgba(212,160,23,0.10) 100%)",

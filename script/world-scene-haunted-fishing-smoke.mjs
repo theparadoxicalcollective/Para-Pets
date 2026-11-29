@@ -14,8 +14,10 @@ import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
 import "@/index.css";
 import "@/tabletStageShell.css";
 const client=new QueryClient({defaultOptions:{queries:{retry:false,queryFn:getQueryFn({on401:"throw"}),refetchOnWindowFocus:false}}});
+window.refreshScene=()=>client.invalidateQueries({queryKey:["/api/worlds","swamp","player-scene"]});
 const world=location.pathname.split("/").pop();
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><WorldScenePlayerPage worldId={world}/></QueryClientProvider>);
+const focusJanson=new URLSearchParams(location.search).get("focusNpc")==="janson";
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><WorldScenePlayerPage worldId={world} focusJanson={focusJanson} userId={focusJanson?"qa":undefined}/></QueryClientProvider>);
 `;
 const server = await createServer({
   server: { host:"127.0.0.1", port:4203, strictPort:true },
@@ -30,6 +32,8 @@ const art = "data:image/svg+xml;base64," + Buffer.from('<svg xmlns="http://www.w
 const world = "haunted_woods";
 const wraithwater = "e2f3a4b5-0011-4000-8000-000000000011";
 const moonveil = "e2f3a4b5-0012-4000-8000-000000000012";
+const bayouPond = "d0538c24-8700-4f36-b0c8-5f551cd9a78f";
+const mixingTree = "8e211716-0448-496e-8582-6ce1025ac4e4";
 const base = {worldId:world,npcId:null,assetId:null,kind:"decor",effectType:null,effectColor:null,terrainKey:null,
   interiorDarkness:60,interiorNightDarkness:null,xPct:.5,yPct:.5,size:100,flipped:false,layer:0,decorEffects:[],
   isWaterSource:false,decorSurface:"barrier",isShop:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[]};
@@ -42,6 +46,21 @@ const scene={groundLevel:1,groundTheme:"haunted",assets:[asset("board-art","Fish
     {...base,id:"ripple2",kind:"effect",effectType:"water_ripple",xPct:.57,yPct:.55,size:130},
     {...base,id:"shimmer",kind:"effect",effectType:"water_shimmer",xPct:.5,yPct:.68}
   ],interiorItems:[],linkedPages:[],npcs:[]};
+const bayouScene = {
+  ...scene, groundTheme:"swamp",
+  assets:[...scene.assets.map(a=>({...a,worldId:"swamp",name:a.id==="board-art"?"Elysian Fishing Leaderboard":a.name})),
+    {...asset("mixing-art","The Mixing Tree"),worldId:"swamp"}],
+  placements:[...scene.placements.map(p=>({...p,worldId:"swamp"})),
+    {...base,worldId:"swamp",id:"mixing",assetId:"mixing-art",xPct:.55,yPct:.65,size:110}],
+};
+const jansonScene = {
+  ...bayouScene, groundLevel:2,
+  npcs:[{id:"janson-npc",name:"Janson",imageUrl:art,worldId:"__npc_catalog__",legacyLocationId:null,specialSkill:null}],
+  placements:[...bayouScene.placements,{...base,worldId:"swamp",kind:"npc",id:"janson",npcId:"janson-npc",xPct:.82,yPct:.22,size:150}],
+};
+const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_foot","right_foot"].map((partType,i)=>({
+  partType,imageUrl:art,xPct:50,yPct:20+i*8,widthPct:22,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:10+i,
+}));
 const leaderboard={top:[{userId:"angler",username:"Ghost Angler",profileImage:null,points:1250}],me:{rank:22,points:380}};
 await server.listen();
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
@@ -52,19 +71,26 @@ try {
     await page.addInitScript(()=>localStorage.setItem("fishingTutorialSeen","true"));
     const reads=[],writes=[],errors=[];
     page.on("pageerror",e=>errors.push(e.message));
-    let primaryStatus=200, fallbackStatus=200;
+    let primaryStatus=200, fallbackStatus=200, bayouSceneResponse=bayouScene;
     const boardName=name==="phone"?"Fishing Leaderboard":"Haunted Forest Fishing Leaderboard";
     const fixtureScene={...scene,assets:scene.assets.map(a=>a.id==="board-art"?{...a,name:boardName}:a)};
     await page.route("**/api/**",route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
       (req.method()==="GET"?reads:writes).push(path);
       if(path==="/api/worlds/haunted_woods/player-scene")return route.fulfill({json:fixtureScene});
-      if(path==="/api/worlds/swamp/player-scene"||path==="/api/worlds/volcanic/player-scene"){
+      if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:bayouSceneResponse});
+      if(path==="/api/worlds/volcanic/player-scene"){
         const worldId=path.split("/")[3];
         return route.fulfill({json:{...fixtureScene,assets:fixtureScene.assets.map(a=>({...a,worldId})),placements:fixtureScene.placements.map(p=>({...p,worldId}))}});
       }
       if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",coins:100,isAdmin:false}});
       if(path==="/api/fishing/leaderboard/haunted_woods")return route.fulfill({json:leaderboard});
+      if(path==="/api/fishing/leaderboard/swamp")return route.fulfill({json:{...leaderboard,top:[{...leaderboard.top[0],username:"Bayou Angler"}]}});
+      if(path==="/api/world/swamp/locations")return route.fulfill({json:[
+        {id:"shop",worldId:"swamp",name:"Fishing Shop",type:"fishing",isShop:true},
+        {id:bayouPond,worldId:"swamp",name:"Bayou Fishing Spot",type:"fishing",isShop:false,bgUrl:art},
+      ]});
+      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts},equipped:[],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/location/${wraithwater}`||path===`/api/location/${moonveil}`){
         const primary=path.endsWith(wraithwater);
         return route.fulfill({status:primary?primaryStatus:fallbackStatus,json:{
@@ -142,14 +168,63 @@ try {
 
     await page.goto("http://127.0.0.1:4203/world/swamp",{waitUntil:"commit"});
     await object("board").waitFor();
-    for(const id of ["board","ripple","ripple2","shimmer","ordinary"])assert.equal(await object(id).isDisabled(),true);
+    for(const id of ["board","ripple","ripple2","mixing"])assert.equal(await object(id).isEnabled(),true);
+    for(const id of ["shimmer","ordinary"])assert.equal(await object(id).isDisabled(),true);
     assert.equal(await rippleRim(),"rgba(232, 252, 255, 0.7)");
+    const bayouReads = reads.length;
+    await object("board").tap();
+    await panel.getByText("Bayou Angler",{exact:true}).waitFor();
+    assert.ok(reads.slice(bayouReads).includes("/api/fishing/leaderboard/swamp"));
+    assert.ok(!reads.slice(bayouReads).includes("/api/world/swamp/locations"));
+    await page.getByTestId("button-fishing-leaderboard-close").tap();
+    await modal.waitFor({state:"detached"});
+    const bayouBefore=await ripple.boundingBox();
+    const bayouPondResponse=page.waitForResponse(res=>res.url().endsWith(`/api/location/${bayouPond}/pond-fish`));
+    await ripple.tap();
+    await fishing.getByText("Bayou Fishing Spot",{exact:true}).waitFor();
+    assert.ok((await bayouPondResponse).ok());
+    await page.getByTestId("button-fishing-leaderboard").tap();
+    await panel.getByText("Bayou Angler",{exact:true}).waitFor();
+    await page.getByTestId("button-fishing-leaderboard-close").tap();
+    await page.getByTestId("button-close-fishing").tap();
+    await modal.waitFor({state:"detached"});
+    assert.deepEqual(await ripple.boundingBox(),bayouBefore);
+    assert.equal(new URL(page.url()).pathname,"/world/swamp");
+    await object("mixing").tap();
+    await page.waitForURL(url=>url.searchParams.get("legacyLocationId")===mixingTree&&url.searchParams.get("returnWorld")==="swamp");
+
+    // The Hub URL focuses an otherwise distant NPC after avatar spawn.
+    bayouSceneResponse=jansonScene;
+    await page.goto("http://127.0.0.1:4203/world/swamp?focusNpc=janson",{waitUntil:"commit"});
+    await page.getByTestId("player-world-avatar").waitFor();
+    const npc=object("janson");
+    await page.waitForFunction(()=>{
+      const el=document.querySelector('[data-testid="player-new-world-object-janson"]');
+      if(!el)return false;
+      const r=el.getBoundingClientRect();
+      return r.x+r.width/2>0&&r.x+r.width/2<innerWidth&&r.y+r.height/2>0&&r.y+r.height/2<innerHeight;
+    });
+    const focused=await npc.boundingBox();
+    assert.ok(Math.abs(focused.x+focused.width/2-width/2)<100,"NPC is horizontally in view");
+    assert.ok(Math.abs(focused.y+focused.height/2-height/2)<100,"NPC is vertically in view");
+    assert.equal(await npc.isEnabled(),true);
+    assert.equal(new URL(page.url()).searchParams.has("fishHint"),false);
+    // Once focused, drag-to-explore remains in control, including after polling.
+    await page.mouse.move(width/2,height*.8);await page.mouse.down();
+    await page.mouse.move(width/2+120,height*.8,{steps:8});await page.mouse.up();
+    await page.waitForTimeout(400);
+    const panned=await npc.boundingBox();
+    assert.ok(Math.abs(panned.x-focused.x)>20,"focus does not prevent panning");
+    bayouSceneResponse={...jansonScene};
+    await page.evaluate(()=>window.refreshScene());
+    await page.waitForTimeout(400);
+    assert.deepEqual(await npc.boundingBox(),panned,"live scene refresh does not force camera back to NPC");
     await page.goto("http://127.0.0.1:4203/world/volcanic",{waitUntil:"commit"});
     await ripple.waitFor();
     assert.equal(await rippleRim(),"rgba(255, 196, 95, 0.8)");
     assert.deepEqual(writes,[],"opening linked fishing UI never mutates progression");
     assert.deepEqual(errors,[],"no browser errors");
     await context.close();
-    console.log(`PASS ${name}: exact board and ripple links, same gameplay UI, camera, fallback, retry, world isolation`);
+    console.log(`PASS ${name}: Haunted and Bayou fishing, Mixing Tree link, NPC focus, camera, fallback, retry, world isolation`);
   }
 } finally {await browser.close();await server.close();}
