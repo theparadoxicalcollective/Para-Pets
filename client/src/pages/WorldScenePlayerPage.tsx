@@ -633,8 +633,9 @@ export default function WorldScenePlayerPage({
             data-world-collision-art={p.kind === "building" || p.kind === "decor" ? p.assetId ?? undefined : undefined}
             onLoad={event => {
               if (!avatar || (p.kind !== "building" && p.kind !== "decor") || artworkMasks.current.has(art)) return;
-              // Keep masks only; never retain decoded images or read canvas in a frame.
-              if (artworkMasks.current.size >= 300) artworkMasks.current.delete(artworkMasks.current.keys().next().value!);
+              // Keep masks for placed artwork across camera culling. Evicting
+              // an in-use mask would suddenly restore a solid loading square.
+              // Never retain decoded images or read canvas in a frame.
               artworkMasks.current.set(art, worldWalkArtworkMask(parkSquareArtworkSampler(event.currentTarget)));
             }}
             className={`absolute inset-0 w-full h-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, visible) : ""}`} draggable={false} />}
@@ -661,16 +662,24 @@ export default function WorldScenePlayerPage({
     lighting.fireflyStrength, lighting.lampStrength, beauWheel.freeSpinAvailable]);
 
   useEffect(() => {
+    // Drop masks only when the artwork is no longer used by any placement in
+    // this world. Camera culling/zoom must never change known collision.
+    const activeArt = new Set(placements.flatMap(p => {
+      const url = assetsById.get(p.assetId ?? "")?.imageUrl;
+      return url ? [url] : [];
+    }));
+    for (const url of artworkMasks.current.keys()) {
+      if (!activeArt.has(url)) artworkMasks.current.delete(url);
+    }
     if (!avatar || !viewportRef.current) return;
     // Images may have loaded before the account's wardrobe query returned.
     for (const image of viewportRef.current.querySelectorAll<HTMLImageElement>("img[data-world-collision-art]")) {
       const url = assetsById.get(image.dataset.worldCollisionArt ?? "")?.imageUrl;
       if (url && image.complete && image.naturalWidth && !artworkMasks.current.has(url)) {
-        if (artworkMasks.current.size >= 300) artworkMasks.current.delete(artworkMasks.current.keys().next().value!);
         artworkMasks.current.set(url, worldWalkArtworkMask(parkSquareArtworkSampler(image)));
       }
     }
-  }, [avatar, assetsById]);
+  }, [avatar, assetsById, placements]);
 
   const cropArtwork = useMemo(() => (garden.data?.plots ?? []).map(plot => {
     const phase = gardenCropArtPhase(plot);

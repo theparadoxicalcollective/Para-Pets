@@ -78,6 +78,8 @@ try {
     await actor.waitFor({state:"visible"});
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="player-world-avatar"] [data-character-part]').length===8);
     assert.equal(await rig.locator("[data-clothing-part]").count(),4);
+    const idleScale=await rig.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).d);
+    assert.ok(Math.abs(idleScale-.84)<.001,"world avatar is shorter even at rest");
     const position=()=>page.evaluate(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -104,7 +106,7 @@ try {
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
     // Sample the real CSS cycle on the live walking actor. Both the original
     // part-local and full-canvas clothes/boots must follow their matching
-    // body anchors; no step should spread the legs horizontally.
+    // body anchors; opposite feet reach forward/back without spreading sideways.
     const gait=await rig.evaluate(el=>{
       const squash=el.getAnimations().find(a=>a.animationName==="pc-world-walk-squash");
       if(!squash) throw Error("missing whole-character squash cycle");
@@ -137,19 +139,21 @@ try {
     const delta=(phase,key,axis)=>gait.states[phase][key][axis]-neutral[key][axis];
     const close=(a,b,label)=>assert.ok(Math.abs(a-b)<.001,label+": "+a+" vs "+b);
     for(let phase=0;phase<gait.states.length;phase++){
-      close(gait.scales[phase][0],phase%2===0?1.015:1,"whole rig gentle width squash");
-      close(gait.scales[phase][1],phase%2===0?.88:.93,"whole rig bounces twice per walking cycle");
+      close(gait.scales[phase][0],phase%2===0?1.008:1,"whole rig gentle width squash");
+      close(gait.scales[phase][1],phase%2===0?.83:.855,"whole rig bounces twice per walking cycle");
       for(const key of Object.keys(neutral)) close(delta(phase,key,"x"),0,"walking never spreads "+key);
       for(const side of ["left","right"]){
-        const expected=(side==="left"&&phase===1||side==="right"&&phase===3)?-.015:0;
+        const back=side==="left"?1:3;
+        const forward=side==="left"?3:1;
+        const expected=phase===back?-.005:phase===forward?.0025:0;
         for(const key of ["body","clothing"].flatMap(type=>["leg","foot"].map(part=>type+"-"+side+"_"+part))){
           close(delta(phase,key,"y"),expected,"matching leg/foot/garment displacement "+key);
         }
       }
       close(delta(phase,"body-top","y"),0,"torso moves only with whole rig");
       close(delta(phase,"body-head","y"),0,"head moves only with whole rig");
-      close(delta(phase,"body-left_arm","y"),phase===3?-.0035:0,"left arm counter-step");
-      close(delta(phase,"body-right_arm","y"),phase===1?-.0035:0,"right arm counter-step");
+      close(delta(phase,"body-left_arm","y"),phase===3?-.0025:0,"left arm counter-step");
+      close(delta(phase,"body-right_arm","y"),phase===1?-.0025:0,"right arm counter-step");
     }
     // Rightward walking stops at the opaque fence, not at the viewport edge.
     await page.waitForFunction(()=>{

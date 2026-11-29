@@ -128,6 +128,61 @@ test("the same joystick displacement moves equal world distances on all map size
   assert.ok(worldWalkCollision([], world, () => undefined)({ x: bounds.xMin / 2, y: .5 }));
 });
 
+test("cardinal input slides along sloped barrier artwork without crossing it or increasing speed", () => {
+  const p = placement({ size: 250 });
+  const mask = worldWalkArtworkMask((u, v) => u > .1 && u < .9 && v > .25 + .5 * u && v < .42 + .5 * u);
+  const blocked = worldWalkCollision([p], world, () => mask);
+  const start = pointAt(p, .68, .25 + .5 * .68 - .03);
+  assert.equal(blocked(start), false);
+  let current = start;
+  for (let i = 0; i < 12; i++) {
+    const next = worldWalkStep(current, { x: current.x - .04, y: current.y }, world, blocked);
+    assert.equal(blocked(next), false, "each resolved step remains on open ground");
+    assert.ok(Math.hypot((next.x - current.x) * world.width, (next.y - current.y) * world.height) <= .04 * WORLD_WALK_SPEED + 1e-8);
+    current = next;
+  }
+  assert.ok((start.x - current.x) * world.width > 40, "horizontal input advances along angled fence");
+  assert.ok((start.y - current.y) * world.height > 15, "avatar glides along the upper edge rather than getting stuck");
+  const reversed = worldWalkStep(current, { x: current.x + .04, y: current.y }, world, blocked);
+  assert.ok(reversed.x > current.x, "reversing immediately moves away from the obstacle");
+});
+
+test("straight walls stop the actor without crawling indefinitely; a shallow overlap recovers locally", () => {
+  const blocked = (p: { x: number; y: number }) => p.x >= .5;
+  const start = { x: .5 - 1 / world.width, y: .5 };
+  let current = start;
+  for (let i = 0; i < 30; i++) {
+    current = worldWalkStep(current, { x: current.x + .03, y: current.y }, world, blocked);
+    assert.equal(blocked(current), false);
+  }
+  assert.ok(Math.abs(current.y - start.y) * world.height < 3, "normal input into a flat wall does not cause sideways wandering");
+  const away = worldWalkStep(current, { x: current.x - .03, y: current.y }, world, blocked);
+  assert.ok(away.x < current.x);
+  const overlap = { x: .5 + .2 / world.width, y: .5 };
+  assert.deepEqual(worldWalkStep(overlap, overlap, world, blocked), overlap, "no movement on a zero-time frame");
+  const recovered = worldWalkStep(overlap, { x: overlap.x - .002, y: overlap.y }, world, blocked);
+  assert.equal(blocked(recovered), false);
+  assert.ok(Math.abs(recovered.x - overlap.x) * world.width < 2, "escape does not jump 12 world units");
+});
+
+test("pushing straight into a short fence near its end does not steer around it or trap upward movement", () => {
+  const size = { width: 2700, height: 4050 };
+  const p = placement({ xPct: .56, yPct: .487, size: 120 });
+  const mask = worldWalkArtworkMask((u, v) => u >= 0 && u < .5 && v >= 0 && v <= 1);
+  const blocked = worldWalkCollision([p], size, () => mask);
+  let current = { x: .5, y: .5 };
+  for (let i = 0; i < 90; i++) {
+    current = worldWalkStep(current, { x: current.x + .016, y: current.y }, size, blocked);
+  }
+  assert.ok(current.x > .53 && current.x < .539, "the fence still stops a held joystick");
+  assert.ok(Math.abs(current.y - .5) * size.height < 1, "no unintended drift toward either end");
+  for (let i = 0; i < 45; i++) {
+    current = worldWalkStep(current, { x: current.x, y: current.y - .016 }, size, blocked);
+    assert.equal(blocked(current), false);
+  }
+  assert.ok(current.y < .47, "changing direction glides freely along the side");
+});
+
 test("spawn is on clear ground and camera follows without exposing outside the world", () => {
   const blocked = worldWalkCollision([placement({})], world, () => undefined);
   assert.equal(blocked(worldWalkSpawn(world, blocked)), false);
