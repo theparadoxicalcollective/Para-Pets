@@ -115,3 +115,37 @@ export function playerWorldStableActorDepth(depth: number, sortedDepths: readonl
   if (lo === 0) return sortedDepths.length ? sortedDepths[0] - 1 : 5_000_000;
   return Math.min(sortedDepths[lo - 1] + 1, (sortedDepths[lo] ?? Infinity) - 1);
 }
+
+/** Index the immutable outdoor placements once in authored coordinates.
+ * Queries are conservative: rotated art and effects retain their full
+ * extents, and NPC/legacy portal anchors remain mounted for quests even
+ * when their raster is offscreen. Stable original order preserves ties. */
+export function playerWorldPlacementIndex(placements: readonly import("@shared/worlds/worldSceneContent").WorldScenePlacement[],
+  world: {width:number;height:number}) {
+  const CELL=384;
+  type Entry={index:number;left:number;right:number;top:number;bottom:number};
+  const cells=new Map<string,Entry[]>();
+  const anchors=new Set<number>();
+  for(const [index,p] of placements.entries()){
+    if(p.kind==="npc"||p.legacyLocationId) anchors.add(index);
+    const angle=(p.rotation??0)*Math.PI/180;
+    const radius=Math.max(p.size*(Math.abs(Math.cos(angle))+Math.abs(Math.sin(angle)))/2,
+      p.kind==="effect"||p.decorEffects.length ? p.size : 0);
+    const x=p.xPct*world.width,y=p.yPct*world.height;
+    const entry={index,left:x-radius,right:x+radius,top:y-radius,bottom:y+radius};
+    for(let cx=Math.floor(entry.left/CELL);cx<=Math.floor(entry.right/CELL);cx++)
+      for(let cy=Math.floor(entry.top/CELL);cy<=Math.floor(entry.bottom/CELL);cy++){
+        const key=cx+":"+cy,bucket=cells.get(key);
+        if(bucket)bucket.push(entry);else cells.set(key,[entry]);
+      }
+  }
+  return (window:{left:number;right:number;top:number;bottom:number})=>{
+    const picked=new Set(anchors);
+    for(let cx=Math.floor(window.left/CELL);cx<=Math.floor(window.right/CELL);cx++)
+      for(let cy=Math.floor(window.top/CELL);cy<=Math.floor(window.bottom/CELL);cy++)
+        for(const p of cells.get(cx+":"+cy)??[])
+          if(p.left<=window.right&&p.right>=window.left&&p.top<=window.bottom&&p.bottom>=window.top)
+            picked.add(p.index);
+    return [...picked].sort((a,b)=>a-b).map(i=>placements[i]);
+  };
+}

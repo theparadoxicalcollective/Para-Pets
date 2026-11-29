@@ -57,25 +57,41 @@ try {
     const base={worldId,kind:"decor",assetId:null,npcId:null,effectType:null,effectColor:null,terrainKey:null,
       interiorDarkness:30,interiorNightDarkness:null,xPct:.5,yPct:.5,size:120,flipped:false,rotation:0,layer:0,
       decorEffects:[],isWaterSource:false,decorSurface:"barrier",isShop:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[]};
+    // Real network-backed artwork exercises the bounded queue, unlike the
+    // inline SVGs used by the collision fixture.
+    const loadingArtwork=Array.from({length:10},(_,i)=>({
+      id:"load-art-"+i,name:"Static decoration "+i,kind:"decor",worldId,
+      imageUrl:"/api/media/90000000-0000-4000-8000-"+String(i).padStart(12,"0"),
+    }));
+    let outstanding=0,peakLoads=0;
+    const loadedRequests=[];
     const scene={groundLevel:2,groundTheme:worldId==="swamp"?"swamp":worldId==="volcanic"?"volcanic":"haunted",
       assets:[{id:"fence-art",name:"Fence",kind:"decor",worldId,imageUrl:fence},
         {id:"tree-art",name:"Tall Tree",kind:"decor",worldId,imageUrl:tree},
         {id:"grass-art",name:"Walkable mat",kind:"decor",worldId,imageUrl:solid},
-        {id:"room-art",name:"Shop",kind:"building",worldId,imageUrl:buildingArt,interiorImageUrl:room}],
+        {id:"room-art",name:"Shop",kind:"building",worldId,imageUrl:buildingArt,interiorImageUrl:room},...loadingArtwork],
       placements:[{...base,id:"fence",assetId:"fence-art",xPct:.56,yPct:.487,size:120},
         {...base,id:"tree",assetId:"tree-art",xPct:.64,yPct:.51,size:300,isWaterSource:true},
         {...base,id:"mat",assetId:"grass-art",xPct:.46,yPct:.5,decorSurface:"ground",size:150},
         {...base,id:"building",kind:"building",assetId:"room-art",xPct:.5,yPct:.45,size:180},
         {...base,id:"water",kind:"terrain",effectType:"water_path",xPct:.5,yPct:.58,size:300},
         {...base,id:"light",kind:"effect",effectType:"lamp_light",xPct:.5,yPct:.54,size:70},
+        ...Array.from({length:12},(_,i)=>({...base,id:"load-decor-"+i,assetId:loadingArtwork[i%10].id,decorSurface:"grass",
+          xPct:.49+(i%4)*.007,yPct:.49+Math.floor(i/4)*.007,size:24})),
         ...Array.from({length:240},(_,i)=>({...base,id:"dense-decor-"+i,assetId:"grass-art",decorSurface:"grass",
           xPct:.27+(i%20)*.023,yPct:.12+Math.floor(i/20)*.024,size:30})),
         ...Array.from({length:150},(_,i)=>({...base,id:"dense-path-"+i,kind:"terrain",effectType:"dirt_path",
           xPct:.15+(i%15)*.045,yPct:.68+Math.floor(i/15)*.025,size:90}))],
       interiorItems:[],linkedPages:[],npcs:[]};
-    await page.route("**/api/**",route=>{
+    await page.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
       if(req.method()!=="GET")writes.push(path);
+      if(path.startsWith("/api/media/90000000-")){
+        outstanding++;peakLoads=Math.max(peakLoads,outstanding);loadedRequests.push(path);
+        await new Promise(resolve=>setTimeout(resolve,100));
+        outstanding--;
+        return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
+      }
       if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?parts.map(part=>({...part,xPct:50,yPct:50,widthPct:100})):parts},equipped:[outfit,shoes],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
@@ -133,7 +149,15 @@ try {
       assert.equal(await joy.getAttribute("data-world-theme"),worldId);
     };
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-new-world-object-fence"] img')?.naturalWidth>0);
-    // A long native pinch on a 390-placement scene must preview on the
+    await page.waitForFunction(()=>{
+      const images=[...document.querySelectorAll('[data-testid^="player-new-world-object-load-decor-"] img')];
+      return images.length===12&&images.every(img=>img.naturalWidth>0);
+    });
+    assert.ok(peakLoads>0&&peakLoads<=4,"nearby scenery limits simultaneous distinct image requests: "+peakLoads);
+    assert.equal(new Set(loadedRequests).size,10,"every unique nearby asset eventually loads");
+    assert.equal(await page.locator('button[data-world-static-art]').count(),0,"ordinary scenery is not a disabled tap target");
+    console.log("scenery load peak",width,height,peakLoads);
+    // A long native pinch on a dense scene must preview on the
     // compositor, not resize every artwork / rebuild the React tree per move.
     // Release restores the sharp, exact camera; zoom-out checkpoints refill
     // the overscanned raster before exposing an edge.
@@ -233,8 +257,8 @@ try {
     });
     await start(45,0);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
-    // Legs, feet and clothes use the same hip-anchored scaleY. Front-facing
-    // limbs must never spread sideways or animate independently.
+    // Legs, feet and clothes share a hip-anchored scale and inward shear.
+    // Front-facing limbs must never spread sideways or animate independently.
     const gait=await rig.evaluate(async el=>{
       const frames=[];
       for(let i=0;i<20;i++){
@@ -244,7 +268,7 @@ try {
           (()=>{const layer=part.closest("[data-world-gait-side]");
             const transform=layer?getComputedStyle(layer).transform:"none";
             const matrix=new DOMMatrix(transform==="none"?undefined:transform);
-            return [matrix.a,matrix.d,matrix.e,matrix.f,layer?getComputedStyle(layer).transformOrigin:"none"].join("|");
+            return [matrix.a,matrix.d,matrix.e,matrix.f,matrix.c,layer?getComputedStyle(layer).transformOrigin:"none"].join("|");
           })()
         ]));
         frames.push({pose,scale:new DOMMatrix(getComputedStyle(el).transform).d});
@@ -254,21 +278,25 @@ try {
     assert.ok(new Set(gait.map(f=>f.pose["body-left_leg"])).size>3,"a visible step changes with movement");
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
-      assert.ok(frame.scale>=.832&&frame.scale<=.841,"subtle whole-body compression");
+      assert.ok(frame.scale>=.839&&frame.scale<=.851,"subtle whole-body compression");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
         assert.equal(frame.pose["body-"+side+"_leg"],frame.pose["body-"+side+"_foot"],"leg and foot share a hip pivot");
         for(const part of ["leg","foot"]){
           const pose=frame.pose["body-"+side+"_"+part];
           assert.equal(pose,frame.pose["clothing-"+side+"_"+part],"clothing follows the corresponding body motion");
-          const [x,y,tx,ty]=pose.split("|").map(Number);
+          const [x,y,tx,ty,shear]=pose.split("|").map(Number);
           assert.equal(x,1,"no horizontal distortion");
           assert.equal(tx,0,"no legs spreading");
           assert.equal(ty,0,"no detached foot translation");
-          assert.ok(y>=.759&&y<=1,"shortening only");
+          assert.ok(y>=.869&&y<=1,"gentle shortening only");
+          assert.ok(side==="left"?shear>=-.000001 && shear<=.057:shear<=.000001&&shear>=-.057,"lifted foot moves toward center with mirrored shear");
+          if(y===1)assert.ok(Math.abs(shear)<.000001,"planted foot does not shear");
         }
       }
     }
+    assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[4])>.01),"lifted left foot visibly angles inward");
+    assert.ok(gait.some(f=>f.scale>.843),"small body bounce appears during a step");
     // Rightward walking stops at the opaque fence, not at the viewport edge.
     await page.waitForFunction(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect(), w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -291,6 +319,14 @@ try {
     const stopped=await position();
     await page.waitForTimeout(150);
     assert.deepEqual(await position(),stopped,"release immediately stops walking and camera");
+    // Release and immediately start the next stationary hold without any
+    // intervening artificial settle delay, even in the dense scene.
+    for(let i=0;i<3;i++){
+      await showJoystick();
+      await touch("touchEnd",[]);
+      await hiddenJoystick();
+    }
+    sameFeet(await position(),stopped,"repeated joystick reopen leaves feet still");
     // A small barrier blocks all its opaque pixels. Walk around
     // its upper edge, then try to enter the artwork from behind.
     const waitFeet = (axis, direction, threshold)=>page.waitForFunction(({axis,direction,threshold})=>{

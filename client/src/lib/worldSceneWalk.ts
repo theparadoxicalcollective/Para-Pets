@@ -79,6 +79,9 @@ export function worldWalkBounds(world: Size) {
 /** Index only traversal-affecting placements, once per scene revision.
  * Unknown artwork is not an invisible obstacle. Its real mask becomes
  * authoritative as soon as the nearby image has decoded. */
+export function worldWalkArtworkAffectsTraversal(p: WorldScenePlacement) {
+  return p.kind === "building" || (p.kind === "decor" && (!decorAllowsWalking(p) || p.decorSurface === "ground"));
+}
 export function worldWalkCollision(placements: readonly WorldScenePlacement[], world: Size,
   samplerFor: (placement: WorldScenePlacement) => WorldWalkArtworkMask | undefined) {
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
@@ -86,9 +89,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   const cells = new Map<string, Entry[]>();
   const key = (x: number, y: number) => Math.floor(x / CELL) + ":" + Math.floor(y / CELL);
   for (const p of placements) {
-    if (p.kind !== "building" && p.kind !== "decor" &&
-        !(p.kind === "terrain" && p.effectType === "water_path")) continue;
-    if (p.kind === "decor" && decorAllowsWalking(p) && p.decorSurface !== "ground") continue;
+    if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && p.effectType === "water_path")) continue;
     const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2;
     const r = (p.rotation ?? 0) * Math.PI / 180;
     const entry: Entry = { p, x: p.xPct * world.width, y: p.yPct * world.height,

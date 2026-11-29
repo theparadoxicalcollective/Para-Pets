@@ -91,7 +91,7 @@ try {
   const spinButton=page.getByTestId("button-spin-beau-prize-wheel");
   await spin.waitFor({state:"visible",timeout:30000});
   await marker.waitFor({state:"visible",timeout:30000});
-  assert.equal(await page.getByTestId("player-new-world-object-ordinary").isDisabled(),true);
+  assert.equal(await page.getByTestId("player-new-world-object-ordinary").evaluate(el=>el.tagName),"DIV");
   assert.equal(await page.getByTestId("location-old-beau").count(),0);
   // Start a real touch drag on the decoration. It must not pan or launch a spin.
   const before=await spin.boundingBox(), session=await context.newCDPSession(page);

@@ -13,10 +13,10 @@ export function worldGaitHip(part: PlayerCharacterPart | undefined, bounds?: Alp
 }
 
 // Distance, not wall-clock time, drives the front-facing rig. A full cycle
-// contains two steps; at full world speed this is about 3 footfalls/second.
-export const WORLD_GAIT_CYCLE = 168;
+// contains two steps; at full world speed this is about 2.45 relaxed footfalls/second.
+export const WORLD_GAIT_CYCLE = 196;
 export const REST_WORLD_GAIT = {
-  phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84,
+  phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84, leftInward: 0, rightInward: 0,
 };
 export type WorldWalkGait = typeof REST_WORLD_GAIT;
 
@@ -26,15 +26,20 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
   if (distance < .0001) return previous;
   const phase = (previous.phase + distance / WORLD_GAIT_CYCLE) % 1;
   const angle = phase * 2 * Math.PI;
-  const swing = Math.sin(angle);
-  // Keep both hips and the horizontal position of every limb fixed. The
-  // receding leg shortens from the hip while the opposite foot stays planted.
-  // Both the leg and its foot/shoe share the same character-space transform.
+  const rawSwing = Math.sin(angle);
+  const swing = Math.abs(rawSwing) < 1e-6 ? 0 : rawSwing;
+  // Smooth lift and landing: squared half-waves have zero velocity at
+  // contact. The planted foot remains full length. A tiny hip-anchored shear
+  // draws the lifted foot toward center without translating either hip.
+  const left = Math.max(0,swing) ** 2, right = Math.max(0,-swing) ** 2;
   return {
     phase,
-    leftScale: 1 - .24 * Math.max(0, swing),
-    rightScale: 1 - .24 * Math.max(0, -swing),
-    armSwing: .55 * swing,
-    squash: .84 - .007 * swing * swing,
+    leftScale: 1 - .13 * left,
+    rightScale: 1 - .13 * right,
+    leftInward: 3.2 * left,
+    rightInward: right ? -3.2 * right : 0,
+    armSwing: .35 * swing,
+    // Alternating gentle rise (the planted foot stays anchored).
+    squash: .84 + .010 * left + .006 * right,
   };
 }

@@ -5,8 +5,10 @@ import sharp from "sharp";
 import { WORLD_ARTWORK_SIZES, worldArtworkSize, worldArtworkUrl } from "../shared/worlds/worldArtworkSize";
 import { worldEditorCameraGeometry, worldEditorMinZoom } from "../client/src/lib/worldEditorCamera";
 import { clampPlayerWorldZoom } from "../shared/worlds/worldScenePublication";
-import { parkTerrainRasterTileWindow, PARK_TERRAIN_TILE_PIXELS } from "../client/src/lib/petParkTerrain";
-import { PLAYER_WORLD_INITIAL_ZOOM, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, PLAYER_WORLD_CAMERA_COMMIT_DISTANCE, playerWorldCameraNeedsCommit, playerWorldCameraPreview, playerWorldCameraPreviewCoversViewport, playerWorldStableActorDepth, playerWorldCullOrigin, playerWorldRoomCamera, playerWorldArtworkVisibility, playerWorldSceneQuery } from "../client/src/lib/playerWorldScene";
+import { parkTerrainRasterTileWindow, parkTerrainWarmTileWindow, PARK_TERRAIN_TILE_PIXELS } from "../client/src/lib/petParkTerrain";
+import { PLAYER_WORLD_INITIAL_ZOOM, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, PLAYER_WORLD_CAMERA_COMMIT_DISTANCE, playerWorldCameraNeedsCommit, playerWorldCameraPreview, playerWorldCameraPreviewCoversViewport, playerWorldStableActorDepth, playerWorldCullOrigin, playerWorldRoomCamera, playerWorldArtworkVisibility, playerWorldSceneQuery, playerWorldPlacementIndex } from "../client/src/lib/playerWorldScene";
+import { WorldArtworkQueue } from "../client/src/lib/worldArtworkQueue";
+import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
 import { createWorldArtworkService, encodeWorldArtwork, WorldArtworkBusyError } from "../server/routes/worldArtworkMedia.routes";
 
 const id = "12345678-1234-1234-1234-123456789abc";
@@ -129,7 +131,7 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(pointerDown, /walkEnabled && walk.onJoystickPointerDown\(event, \{ x: event.clientX, y: event.clientY \}, false\)/);
   assert.match(pointerDown, /showJoystick\(origin\);[\s\S]*walk.updateJoystickPointer\(origin.id, held.x \+ rect.left, held.y \+ rect.top\)/);
   assert.match(pointerDown, /event.isPrimary && points.current.size/);
-  assert.match(page, /walkEnabled && visibleJoystick &&\s*<div/);
+  assert.match(page, /walkEnabled && <WorldJoystick ref=\{joystickVisual\}/);
   assert.match(page, /enabled: walkEnabled, keyboardEnabled: false/);
   assert.doesNotMatch(pointerDown, /sceneHitAt\(/);
   assert.match(page, /joystickCenterRef.current = center/);
@@ -144,11 +146,12 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(page, /className="world-scene-player-avatar absolute/);
   assert.match(css, /\.world-scene-player-avatar \.player-character-renderer \{[\s\S]*?transform-origin: 50% 94%;[\s\S]*?transform: scaleY\(\.84\)/);
   assert.match(page, /advanceWorldWalkGait\(gait.current, \(position.x - previous.x\) \* worldSize.width/);
-  assert.match(css, /transform: scaleY\(var\(--world-left-scale, 1\)\)/);
-  assert.match(css, /transform: scaleY\(var\(--world-right-scale, 1\)\)/);
+  assert.match(css, /transform: scaleY\(var\(--world-left-scale, 1\)\) skewX\(var\(--world-left-inward, 0deg\)\)/);
+  assert.match(css, /transform: scaleY\(var\(--world-right-scale, 1\)\) skewX\(var\(--world-right-inward, 0deg\)\)/);
   assert.doesNotMatch(css, /--world-step-x|--world-step-y/);
   assert.doesNotMatch(page, /walk.facingLeft/);
-  assert.match(page, /topTucked=\{avatar.topTucked\} worldGait/);
+  assert.match(page, /topTucked=\{avatar.topTucked\}/);
+  assert.match(readFileSync("client/src/components/world/WorldWalkVisuals.tsx","utf8"),/motion=\{moving\?"walk":"idle"\} worldGait/);
   assert.doesNotMatch(css, /pc-world-walk-squash/);
 });
 
@@ -158,6 +161,8 @@ test("world collision masks remain stable when placed artwork is culled or zoome
   assert.match(page, /const activeArt = new Set\(placements\.flatMap/);
   const masks = readFileSync("client/src/hooks/useWorldArtworkMasks.ts", "utf8");
   assert.match(masks, /if \(!active\.has\(url\)\) masks\.current\.delete\(url\)/);
+  assert.match(masks, /next\[1\]\.collision \|\| \(!activeInput\.current\(\)/);
+  assert.doesNotMatch(page, /!needsMask \|\| \(!avatar/);
 });
 
 test("player plots reuse Pet Park actions with world-scoped state and protected player routes", () => {
@@ -302,4 +307,37 @@ test("published-world terrain keeps an exact same-scale raster during camera mot
   const terrain = readFileSync("client/src/components/PetParkTerrain.tsx", "utf8");
   assert.match(terrain, /if \(!view.cacheRasterTiles \|\| Math.abs\(ratio - 1\) >= .0001\) \{[\s\S]*?setTimeout/);
   assert.match(terrain, /!parkTerrainPreviewCoversViewport[\s\S]*?paint\(\)/);
+});
+
+test("world artwork queue batches equal URLs, prioritizes collision/interaction, cancels distant pending work and caps loads",async()=>{
+  const queue=new WorldArtworkQueue(2),started:string[]=[];
+  const settle=()=>new Promise<void>(r=>queueMicrotask(r));
+  const add=(key:string,priority:number)=>queue.subscribe(key,()=>priority,source=>started.push(key+"="+source));
+  const cancel=add("distant",9);
+  add("static",5); add("building",0);add("building",1);add("barrier",2);add("next",4);
+  cancel(); await settle();
+  assert.deepEqual(started,["building=building","building=building","barrier=barrier"]);
+  queue.finish("building","building-original");await settle();
+  assert.equal(started.at(-1),"next=next");
+  add("building",0); assert.equal(started.at(-1),"building=building-original","revisited media uses the cached source");
+  queue.finish("barrier","barrier");await settle();
+  assert.equal(started.at(-1),"static=static");
+  assert.ok(!started.some(v=>v.startsWith("distant")));
+});
+
+test("world placement index keeps rotated edges/effects/quest mounts while skipping distant ordinary artwork",()=>{
+  const make=(id:string,xPct:number,yPct:number,extra:Partial<WorldScenePlacement>={})=>({id,xPct,yPct,size:100,rotation:0,kind:"decor",decorEffects:[],...extra} as WorldScenePlacement);
+  const placements=[make("near",.5,.5),make("far",.95,.95),make("rotated",.61,.5,{rotation:45,size:250}),
+    make("glow",.71,.5,{size:240,kind:"effect"}),make("quest",.99,.99,{legacyLocationId:"legacy"}),make("npc",.01,.01,{kind:"npc"})];
+  const index=playerWorldPlacementIndex(placements,{width:1000,height:1000});
+  assert.deepEqual(index({left:475,top:475,right:550,bottom:550}).map(p=>p.id),["near","rotated","glow","quest","npc"]);
+});
+
+test("warm terrain tiles are outside the displayed raster and lead camera travel",()=>{
+  const visible=parkTerrainRasterTileWindow(100,100,900,900);
+  const forward=parkTerrainWarmTileWindow(100,100,900,900,1,0);
+  const back=parkTerrainWarmTileWindow(100,100,900,900,-1,0);
+  assert.ok(forward.every(p=>!visible.some(t=>t.x===p.x&&t.y===p.y)));
+  assert.equal(forward[0].x,1024);
+  assert.equal(back[0].x,-512);
 });

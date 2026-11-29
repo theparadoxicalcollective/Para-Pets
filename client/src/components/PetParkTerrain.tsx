@@ -4,7 +4,7 @@ import { PARK_GROUND_PALETTES, type ParkGroundPalette } from "@/lib/petParkGroun
 import {
   parkTerrainCellWindow, parkTerrainNoise, parkVisibleTerrainBounds,
   parkTerrainPreviewCoversViewport, parkTerrainPreviewTransform, type ParkTerrainViewport,
-  parkTerrainRasterTileWindow, PARK_TERRAIN_TILE_PIXELS, PARK_TERRAIN_TILE_GUTTER, PARK_TERRAIN_TILE_LIMIT,
+  parkTerrainRasterTileWindow, parkTerrainWarmTileWindow, PARK_TERRAIN_TILE_PIXELS, PARK_TERRAIN_TILE_GUTTER, PARK_TERRAIN_TILE_LIMIT,
 } from "@/lib/petParkTerrain";
 
 import { PARK_WATER_APPEARANCE, parkWaterImage, type ParkWaterStyle } from "@/lib/petParkWaterTexture";
@@ -232,12 +232,13 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     image.addEventListener("load", ready);
     return () => image.removeEventListener("load", ready);
   }, [hasWater, waterStyle]);
-  const rasterCache = useRef({ scale: 0, ratio: 0, tiles: new Map<string, HTMLCanvasElement>() });
+  const rasterCache = useRef({ scale: 0, ratio: 0, tiles: new Map<string, HTMLCanvasElement>(), speculative: new Set<string>() });
   const clearRasterCache = () => {
     // Explicitly release backing stores instead of leaving WebKit to retain
     // abandoned large canvases until an unpredictable garbage collection.
     for (const tile of rasterCache.current.tiles.values()) tile.width = tile.height = 1;
     rasterCache.current.tiles.clear();
+    rasterCache.current.speculative.clear();
   };
   useEffect(() => () => clearRasterCache(), []);
   // Camera movement used to re-run all watercolor and connected-path loops
@@ -276,6 +277,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     };
     let frame: number | undefined;
     let timer: number | undefined;
+    let warmWork: number|undefined;
     const drawRaster = (ctx: CanvasRenderingContext2D, rasterView: typeof view, ratio: number) => {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       paintTerrain(ctx, rasterView);
@@ -283,6 +285,54 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       if (view.dirtPatches?.length) paintConnectedPaths(ctx, rasterView, view.dirtPatches, "dirt_path", theme, view.groundPalette, dirtEdges);
       if (view.stonePatches?.length) paintConnectedPaths(ctx, rasterView, view.stonePatches, "stone_path", theme, view.groundPalette, stoneEdges);
       if (view.waterPatches?.length) paintConnectedPaths(ctx, rasterView, view.waterPatches, "water_path", theme, view.groundPalette, waterGeometry.edges, waterTexture, waterStyle, waterGeometry);
+    };
+    const makeTile = (position:{x:number;y:number},ratio:number) => {
+      const tileSize=PARK_TERRAIN_TILE_PIXELS,gutter=PARK_TERRAIN_TILE_GUTTER;
+      const tile=document.createElement("canvas");
+      tile.width=tile.height=tileSize+2*gutter;
+      const ctx=tile.getContext("2d",{alpha:false});
+      if(!ctx){tile.width=tile.height=1;return;}
+      drawRaster(ctx,{...view,viewportWidth:tile.width/ratio,viewportHeight:tile.height/ratio,
+        panX:-(position.x-gutter)/ratio,panY:-(position.y-gutter)/ratio},ratio);
+      return tile;
+    };
+    const warmAdjacent = () => {
+      if(!view.cacheRasterTiles||warmWork!==undefined||typeof window.requestIdleCallback!=="function"||!previous||staticChanged)return;
+      // Without an idle budget (older mobile WebKit), avoid optional
+      // synchronous painting entirely instead of interrupting a gesture.
+      const dx=previous.view.panX-view.panX,dy=previous.view.panY-view.panY;
+      if(Math.hypot(dx,dy)<1)return;
+      const cache=rasterCache.current,ratio=cache.ratio;
+      if(!ratio||cache.scale!==view.scale||!cache.tiles.size)return;
+      const width=Math.ceil(expanded.viewportWidth*ratio),height=Math.ceil(expanded.viewportHeight*ratio);
+      const originX=Math.round(-expanded.panX*ratio),originY=Math.round(-expanded.panY*ratio);
+      const visible=parkTerrainRasterTileWindow(originX,originY,width,height);
+      // Don't consume memory on a screen which already requires the full
+      // bounded cache. Reserve every actual painted tile first.
+      if(visible.length>=PARK_TERRAIN_TILE_LIMIT)return;
+      const candidates=parkTerrainWarmTileWindow(originX,originY,width,height,
+        dx,dy);
+      const wanted=candidates.slice(0,Math.min(4,PARK_TERRAIN_TILE_LIMIT-visible.length));
+      const needed=wanted.filter(p=>!cache.tiles.has(p.x+":"+p.y));
+      const schedule = () => {
+        if(!needed.length||cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT)return;
+        const run=(deadline?:IdleDeadline)=>{
+          warmWork=undefined;
+          if(deadline&&deadline.timeRemaining()<10){schedule();return;}
+          const p=needed.shift()!,key=p.x+":"+p.y;
+          if(!cache.tiles.has(key)){
+            // Speculative tiles must never evict real previously visited
+            // terrain. Only fill spare slots; real paints reclaim these first.
+            if(cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT)return;
+            const tile=makeTile(p,ratio);
+            if(tile){cache.tiles.set(key,tile);cache.speculative.add(key);}
+          }
+          schedule();
+        };
+        // Optional warm work never gets a forced animation-frame deadline.
+        warmWork=window.requestIdleCallback(run);
+      };
+      schedule();
     };
     const paint = () => {
       const ctx = canvas.getContext("2d", { alpha: false });
@@ -336,37 +386,30 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
           cache.tiles.delete(key);
         } else {
           misses++;
-          tile = document.createElement("canvas");
-          tile.width = tile.height = tileSize + 2 * gutter;
-          const tileContext = tile.getContext("2d", { alpha: false });
-          if (!tileContext) {
+          tile = makeTile(position,ratio);
+          if (!tile) {
             // A constrained browser may refuse another canvas. Fall back to
             // the original renderer rather than exposing an incomplete map.
             clearRasterCache();
-            tile.width = tile.height = 1;
             delete canvas.dataset.parkTerrainTileHits;
             delete canvas.dataset.parkTerrainTileMisses;
             drawRaster(ctx, expanded, ratio);
             painted.current = { view, marginX, marginY, waterTexture };
             return;
           }
-          // Paint a gutter around the tile before cropping it. Adjacent
-          // path shadows and grass washes are sampled in the same world
-          // coordinates as a full viewport repaint, including at seams.
-          drawRaster(tileContext, {
-            ...view, viewportWidth: tile.width / ratio, viewportHeight: tile.height / ratio,
-            panX: -(position.x - gutter) / ratio, panY: -(position.y - gutter) / ratio,
-          }, ratio);
         }
         cache.tiles.set(key, tile);
+        cache.speculative.delete(key);
         ctx.drawImage(tile, gutter, gutter, tileSize, tileSize,
           position.x - originX, position.y - originY, tileSize, tileSize);
         if (cache.tiles.size > PARK_TERRAIN_TILE_LIMIT) {
-          const oldest = [...cache.tiles.keys()].find(key => !visibleKeys.has(key));
+          const oldest = [...cache.speculative].find(key => !visibleKeys.has(key)) ??
+            [...cache.tiles.keys()].find(key => !visibleKeys.has(key));
           if (oldest !== undefined) {
             const discarded = cache.tiles.get(oldest)!;
             discarded.width = discarded.height = 1;
             cache.tiles.delete(oldest);
+            cache.speculative.delete(oldest);
           }
         }
       }
@@ -378,6 +421,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       canvas.dataset.parkTerrainTileHits = String(hits);
       canvas.dataset.parkTerrainTileMisses = String(misses);
       painted.current = { view: rasterView, marginX, marginY, waterTexture };
+      warmAdjacent();
     };
     const previous = painted.current;
     const staticChanged = !previous ||
@@ -418,6 +462,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
         // every small camera commit (110ms later, mid-walk). Retain that
         // bitmap until overscan runs out; rebuild at settled zoom only.
         // Editor/Park rendering retains its existing debounce.
+        if(view.cacheRasterTiles && Math.abs(ratio-1)<.0001) warmAdjacent();
         if (!view.cacheRasterTiles || Math.abs(ratio - 1) >= .0001) {
           timer = window.setTimeout(() => {
             frame = window.requestAnimationFrame(paint);
@@ -428,6 +473,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
       if (frame !== undefined) window.cancelAnimationFrame(frame);
+      if(warmWork!==undefined)window.cancelIdleCallback(warmWork);
     };
   }, [view.viewportWidth, view.viewportHeight, view.worldWidth, view.worldHeight,
       view.scale, view.panX, view.panY, view.dirtPatches, view.stonePatches,
