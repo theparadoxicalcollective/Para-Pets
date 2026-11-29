@@ -1,3 +1,4 @@
+import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
 import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
 import WorldSwimFish from "@/components/WorldSwimFish";
@@ -834,6 +835,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   flipped={p.flipped} animated={selectedId !== p.id}>
                   {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam placementId={p.id} idleAnimation={p.idleAnimation}
                     animated={selectedId !== p.id} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
+                    : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} animated={selectedId !== p.id}
+                        className={sceneNpcIdleClass("breath", selectedId !== p.id)} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
                     : enemy ? <img src={enemy.imageUrl} alt="" draggable={false} loading="lazy"
                         className={`absolute inset-0 h-full w-full object-contain ${sceneNpcIdleClass("breath", selectedId !== p.id)}`}
                         style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />

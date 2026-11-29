@@ -96,7 +96,7 @@ try{
         {id:"room-colored-lamp",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"colored_light",effectColor:"#ee7755",xPct:.7,yPct:.21,size:55,flipped:false},
         {id:"room-fire",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"fire",xPct:.64,yPct:.42,size:60,flipped:false}],
       linkedPages:[oldShop,oldJanson,{id:"old-distant",worldId:"swamp",name:"Distant Building",type:"building",bgUrl:null}],npcs:[npc],miniPets:[miniPet],
-      enemies:[{id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:art,atk:12,health:80,isBoss:false}],
+      enemies:[{id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:art,atk:12,health:80,isBoss:false,parts:[{id:"body",partType:"body",imageUrl:art,posX:0,posY:0,width:400,height:400,zIndex:1},{id:"wing",partType:"left_wing",imageUrl:art,posX:0,posY:70,width:160,height:200,zIndex:0}]}],
       enemyPlacements:[{id:"96000000-0000-4000-8000-000000000002",enemyId:"96000000-0000-4000-8000-000000000001",
         xPct:.51,yPct:.42,size:95,flipped:false,groundLevel:1}]};
     let state={quests:[quest,{...quest,questKey:"sell_fish",title:"Sell Fish",status:"locked"}],dailyQuest:{...quest,questKey:"daily_catch_fish",status:"locked"},marketUnlocked:false};
@@ -194,6 +194,7 @@ try{
     const enemy=page.getByTestId("player-new-world-object-96000000-0000-4000-8000-000000000002");
     await enemy.locator(".world-scene-roaming").waitFor({state:"visible"});
     assert.equal(await enemy.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"worldSceneRoam");
+    assert.equal(await enemy.locator("[data-enemy-part=left_wing]").evaluate(el=>getComputedStyle(el).animationName),"enemy-wing-left");
     assert.equal(await page.getByTestId("player-new-world-object-distant-mini").count(),0,"offscreen layered Mini Pets stay unmounted");
     assert.equal(await mini.locator(".mini-pet-eyes-closed").evaluate(el=>getComputedStyle(el).animationName),"miniPetBlinkClosed");
     const anchorBefore=await mini.boundingBox();
@@ -217,6 +218,7 @@ try{
     assert.deepEqual(anchorBefore,anchorAfter,"visual movement never changes placement hit/quest bounds");
     await page.emulateMedia({reducedMotion:"reduce"});
     assert.equal(await mini.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"none");
+    assert.equal(await enemy.locator("[data-enemy-part=left_wing]").evaluate(el=>getComputedStyle(el).animationName),"none");
     await page.emulateMedia({reducedMotion:"no-preference"});
     assert.equal(await page.getByTestId("player-world-zoom-in").count(),0,"zoom buttons are hidden");
     assert.equal(await page.getByTestId("player-world-zoom-out").count(),0);

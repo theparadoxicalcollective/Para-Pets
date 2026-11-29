@@ -46,7 +46,7 @@ const legacyPages = [
   { id:"a0000000-0000-4000-8000-000000000002", worldId:"elysian_bayou",
     worldName:"Elysian Bayou", name:"Janson's Market", type:"shop", isShop:true, bgUrl:oldPageArt },
 ];
-const savedEnemy = { id: "96000000-0000-4000-8000-000000000001", name: "Shadow Moth", imageUrl: art, atk: 12, health: 80, isBoss: false };
+const savedEnemy = { id: "96000000-0000-4000-8000-000000000001", name: "Shadow Moth", imageUrl: art, atk: 12, health: 80, isBoss: false, parts: [{id:"body",partType:"body",imageUrl:art,posX:0,posY:0,width:400,height:400,zIndex:1},{id:"wing",partType:"left_wing",imageUrl:art,posX:0,posY:70,width:160,height:200,zIndex:0}] };
 const savedNpcs = [{
   id: "90000000-0000-4000-8000-000000000001",
   type: "npc", worldId: "__npc_catalog__", name: "Wisp Keeper",
@@ -1340,12 +1340,14 @@ try {
     const enemySprite=page.getByTestId("world-scene-placement-"+enemy.id);
     await enemySprite.waitFor({state:"visible"});
     assert.equal(await enemySprite.getByTestId("world-roaming-"+enemy.id).evaluate(el=>getComputedStyle(el).animationName),"none");
+    assert.equal(await enemySprite.locator("[data-enemy-part=left_wing]").evaluate(el=>getComputedStyle(el).animationName),"none");
     await page.getByRole("button",{name:"Increase selected object size"}).click();
     await page.waitForFunction(()=>document.querySelector('[data-testid="world-scene-selected-controls"]')?.textContent.includes("Size 150"));
     assert.equal(enemy.size,150);
     await page.getByRole("button",{name:"Deselect world object"}).click();
     await enemySprite.locator(".world-scene-roaming").waitFor({state:"visible"});
     assert.equal(await enemySprite.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"worldSceneRoam");
+    assert.equal(await enemySprite.locator("[data-enemy-part=left_wing]").evaluate(el=>getComputedStyle(el).animationName),"enemy-wing-left");
     assert.equal(worlds.swamp.scene.enemyPlacements,undefined);
     // No duplicate enemy image or inventory data in the placement payload.
     const enemyWrite=apiWrites.find(w=>w.tail==="enemy-placements" && w.method==="POST");

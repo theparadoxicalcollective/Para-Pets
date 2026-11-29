@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { enemies, gameSettings, worldSceneDrafts } from "../shared/schema";
+import { enemies, enemyParts, gameSettings, worldSceneDrafts } from "../shared/schema";
 import { loadWorldEnemyScene, registerWorldEnemyPlacementRoutes } from "../server/routes/worldEnemyPlacements.routes";
 import { readWorldEnemyPlacements, worldEnemyKey, worldEnemyPlacementView, validWorldEnemyPlacement } from "../shared/worlds/worldEnemyPlacements";
 import { parkGroundSize } from "../shared/petParkGround";
@@ -33,13 +33,16 @@ test("admin routes create, update and remove catalog-linked enemies only in the 
   const dialect = new PgDialect();
   const routes = new Map<string, Function>();
   let locks=0;
+  let partRows:any[]=[];
+  let catalogImage=enemy.imageUrl;
   const db = {
     select() { return { from(table: unknown) { return { where(condition: Parameters<PgDialect["sqlToQuery"]>[0]) {
       const params = dialect.sqlToQuery(condition).params;
       const matched = table === gameSettings
         ? (settings.has(String(params[0])) ? [{value:settings.get(String(params[0]))}] : [])
         : table === worldSceneDrafts ? [{groundLevel:1}]
-        : table === enemies && params.includes(enemyId) ? [enemy] : [];
+        : table === enemies && params.includes(enemyId) ? [{...enemy,imageUrl:catalogImage}]
+        : table===enemyParts && params.includes(enemyId) ? partRows : [];
       return Object.assign(Promise.resolve(matched),{limit:async()=>matched});
     } }; } }; },
     execute:async()=>{locks++;},
@@ -65,6 +68,18 @@ test("admin routes create, update and remove catalog-linked enemies only in the 
   const id=created.output.id;
   assert.equal(settings.size,1);
   assert.deepEqual((await loadWorldEnemyScene(db as any,"swamp")).enemies,[enemy]);
+  // A parts-only template receives an effective artwork URL and metadata from
+  // the same canonical catalog, without changing saved placement transforms.
+  catalogImage="/api/enemy-artwork/"+enemyId;
+  partRows=[{id:"body-part",enemyId,partType:"body",posX:0,posY:0,width:400,height:400,zIndex:1,revision:"abc"}];
+  const layered=await loadWorldEnemyScene(db as any,"swamp");
+  assert.equal(layered.enemies[0].imageUrl,catalogImage);
+  assert.deepEqual(layered.enemies[0].parts,[{id:"body-part",partType:"body",posX:0,posY:0,width:400,height:400,zIndex:1,imageUrl:catalogImage+"/parts/body-part?v=abc"}]);
+  assert.deepEqual(layered.enemyPlacements,[created.output]);
+  const second=await invoke("post","swamp",{enemyId,xPct:.24,yPct:.25,size:90,flipped:true});
+  assert.equal(second.status,201);
+  assert.equal((await loadWorldEnemyScene(db as any,"swamp")).enemies.length,1);
+  await invoke("delete","swamp",null,second.output.id);
   assert.deepEqual((await loadWorldEnemyScene(db as any,"haunted_woods")).enemyPlacements,[]);
   assert.equal((await invoke("patch","haunted_woods",{size:150},id)).status,404);
   assert.equal((await invoke("patch","swamp",{size:0},id)).status,400);
@@ -89,4 +104,6 @@ test("player scene exposes only saved world enemy entries and keeps clearing rou
   assert.match(player,/worldEnemyPlacementView\(p, worldId, groundLevel\)/);
   assert.match(player,/data-world-enemy=\{enemy \? p.id : undefined\}/);
   assert.match(player,/<MiniPetArtwork pet=\{miniPet\} scene worldRoam/);
+  assert.match(player,/<EnemyPartArtwork parts=\{enemy.parts\} animated=\{visible\}/);
+  assert.match(player,/<WorldSceneArtwork imageUrl=\{enemy.imageUrl\}/);
 });

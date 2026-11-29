@@ -68,7 +68,8 @@ import type { HomeCatalogEffect, HomeOutdoorLightingMode, HomeSceneItemType } fr
 import { completeCaveTier } from "./caveProgress";
 import { tryConsumeOneFromInventory as consumeOneFromInventory } from "./inventoryConsumption";
 import { grantHouseBundleIncludedItemsInTransaction } from "./housing/bundleContents";
-import { eq, and, ne, gte, asc, desc, ilike, or, sql, inArray, isNull, gt } from "drizzle-orm";
+import { eq, and, ne, gte, asc, desc, ilike, or, sql, inArray, isNull, gt, getTableColumns } from "drizzle-orm";
+import { effectiveEnemyArtworkSql } from "./enemyArtwork";
 
 // One projection powers reads, saves, and PvP matchmaking. It intentionally
 // excludes pet appearance/content fields and does not trigger inventory decay.
@@ -376,7 +377,9 @@ export interface IStorage {
   upsertBattleGroup(userId: string, petInventoryIds: string[]): Promise<any>;
   getAllBattleGroupsWithUsers(): Promise<any[]>;
   // Enemy Database
-  getAllEnemies(): Promise<Enemy[]>;
+  getAllEnemies(): Promise<(Enemy & { originalImageUrl?: string | null })[]>;
+  getEnemy(id: string): Promise<Enemy | undefined>;
+  getEnemyPart(enemyId: string, partId: string): Promise<EnemyPart | undefined>;
   createEnemy(data: InsertEnemy): Promise<Enemy>;
   updateEnemy(id: string, data: Partial<InsertEnemy>): Promise<Enemy>;
   deleteEnemy(id: string): Promise<void>;
@@ -1782,7 +1785,7 @@ export class DatabaseStorage implements IStorage {
         spawnY: keepersCentralEnemies.spawnY,
         createdAt: keepersCentralEnemies.createdAt,
         enemyName: enemies.name,
-        enemyImageUrl: enemies.imageUrl,
+        enemyImageUrl: effectiveEnemyArtworkSql(enemies.id, enemies.imageUrl),
       })
       .from(keepersCentralEnemies)
       .innerJoin(enemies, eq(keepersCentralEnemies.enemyId, enemies.id))
@@ -3153,8 +3156,20 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false)));
   }
 
-  async getAllEnemies(): Promise<Enemy[]> {
-    return db.select().from(enemies).orderBy(asc(enemies.createdAt));
+  async getAllEnemies(): Promise<(Enemy & { originalImageUrl?: string | null })[]> {
+    const rows = await db.select({ ...getTableColumns(enemies), originalImageUrl: enemies.imageUrl,
+      imageUrl: effectiveEnemyArtworkSql(enemies.id, enemies.imageUrl) }).from(enemies).orderBy(asc(enemies.createdAt));
+    return rows.map(({originalImageUrl,...enemy})=>enemy.imageUrl===originalImageUrl?enemy:{...enemy,originalImageUrl});
+  }
+
+  async getEnemy(id: string): Promise<Enemy | undefined> {
+    const [enemy] = await db.select().from(enemies).where(eq(enemies.id,id));
+    return enemy;
+  }
+
+  async getEnemyPart(enemyId: string, partId: string): Promise<EnemyPart | undefined> {
+    const [part] = await db.select().from(enemyParts).where(and(eq(enemyParts.enemyId,enemyId),eq(enemyParts.id,partId)));
+    return part;
   }
 
   async createEnemy(data: InsertEnemy): Promise<Enemy> {

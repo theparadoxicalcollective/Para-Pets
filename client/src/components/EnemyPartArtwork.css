@@ -1,0 +1,28 @@
+/* Only visible placed enemies receive individual motion. Parent breathing,
+   roaming and flip remain separate transforms. */
+.enemy-part-artwork [data-enemy-part-motion="wing-left"] { transform-origin: 90% 60%; animation: enemy-wing-left 2.8s ease-in-out infinite; }
+.enemy-part-artwork [data-enemy-part-motion="wing-right"] { transform-origin: 10% 60%; animation: enemy-wing-right 2.8s ease-in-out infinite; }
+@keyframes enemy-wing-left { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(6deg); } }
+@keyframes enemy-wing-right { 0%,100% { transform: rotate(3deg); } 50% { transform: rotate(-6deg); } }
+.enemy-part-artwork [data-enemy-part-motion="ear-left"],
+.enemy-part-artwork [data-enemy-part-motion="arm-left"],
+.enemy-part-artwork [data-enemy-part-motion="accessory_front-left"] { transform-origin: 75% 25%; animation: enemy-part-left 3.6s ease-in-out infinite; }
+.enemy-part-artwork [data-enemy-part-motion="ear-right"],
+.enemy-part-artwork [data-enemy-part-motion="arm-right"],
+.enemy-part-artwork [data-enemy-part-motion="accessory_front-right"] { transform-origin: 25% 25%; animation: enemy-part-right 3.6s ease-in-out infinite; }
+@keyframes enemy-part-left { 0%,100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
+@keyframes enemy-part-right { 0%,100% { transform: rotate(1.5deg); } 50% { transform: rotate(-1.5deg); } }
+.enemy-part-artwork [data-enemy-part-motion="leg-left"],
+.enemy-part-artwork [data-enemy-part-motion="leg-right"] { transform-origin: center top; animation: enemy-part-settle 3.6s ease-in-out infinite; }
+.enemy-part-artwork [data-enemy-part-motion="leg-right"] { animation-delay: -1.8s; }
+@keyframes enemy-part-settle { 0%,100% { transform: scaleY(1); } 50% { transform: scaleY(.97); } }
+.enemy-part-artwork [data-enemy-part-motion="tail"] { transform-origin: center top; animation: enemy-part-left 4.5s ease-in-out infinite; }
+.enemy-part-artwork [data-enemy-part-motion="head-accessory"] { animation: enemy-accessory-bob 4s ease-in-out infinite; }
+@keyframes enemy-accessory-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1.5%); } }
+.enemy-part-artwork [data-enemy-part-motion="eyes-open"] { animation: enemy-blink-open 5.4s steps(1,end) infinite; }
+.enemy-part-artwork [data-enemy-part-motion="eyes-closed"] { animation: enemy-blink-closed 5.4s steps(1,end) infinite; }
+@keyframes enemy-blink-open { 0%,44%,48%,100% { opacity:1; } 45%,47% { opacity:0; } }
+@keyframes enemy-blink-closed { 0%,44%,48%,100% { opacity:0; } 45%,47% { opacity:1; } }
+@media (prefers-reduced-motion: reduce) {
+  .enemy-part-artwork [data-enemy-part-motion] { animation: none !important; }
+}
