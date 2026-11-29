@@ -1,9 +1,5 @@
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
 import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
-import WorldRoomExitEditor from "@/components/world-editor/WorldRoomExitEditor";
-import { readWorldArtwork } from "@/lib/worldArtworkUpload";
-import { type WorldRoomExit } from "@shared/worlds/worldRoomExit";
-import { WORLD_ARTWORK_ACCEPT } from "@shared/worlds/worldSceneContent";
 import WorldSwimFish from "@/components/WorldSwimFish";
 import WorldFishEditor from "@/components/world-editor/WorldFishEditor";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
@@ -143,9 +139,6 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const [interiorArtwork, setInteriorArtwork] = useState<{ url: string; aspect: number } | null>(null);
   const [interiorCenterX, setInteriorCenterX] = useState(.5);
   const [roomToolsHidden, setRoomToolsHidden] = useState(false);
-  const exitFile = useRef<HTMLInputElement>(null);
-  const exitSavingRef = useRef(false);
-  const [exitSaving, setExitSaving] = useState(false);
   const [interiorArtworkError, setInteriorArtworkError] = useState<string | null>(null);
   const interiorDrag = useRef<{ id: number; x: number; panX: number } | null>(null);
   const [busyPlacement, setBusyPlacement] = useState(false);
@@ -250,7 +243,6 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const miniPetsById = useMemo(() => new Map((content.miniPets ?? []).map(pet => [pet.shopItemId, pet])), [content.miniPets]);
   const npcById = useMemo(() => new Map((npcCatalog.data ?? []).map(npc => [npc.id, npc])), [npcCatalog.data]);
   const activeBuilding = content.placements.find(p => p.id === activeBuildingId && p.kind === "building") ?? null;
-  const roomExit = content.exitSigns?.find(sign => sign.buildingId === activeBuilding?.id);
   const interiorDarkness = activeBuilding && interiorDarknessDraft &&
     interiorDarknessDraft.buildingId === activeBuilding.id
     ? interiorDarknessDraft.value : activeBuilding?.interiorDarkness ?? 35;
@@ -435,28 +427,6 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const createPoint = activeBuilding ? roomPoint : {
     xPct: Math.max(0, Math.min(1, (size.width / 2 - actualPan.x) / camera.sceneWidth)),
     yPct: Math.max(0, Math.min(1, (size.height / 2 - actualPan.y) / camera.sceneHeight)),
-  };
-
-  const saveRoomExit = async (changes: Partial<Pick<WorldRoomExit, "xPct" | "yPct" | "size">>, file?: File) => {
-    if (!activeBuilding || exitSavingRef.current) return;
-    const buildingId = activeBuilding.id;
-    exitSavingRef.current = true;
-    setExitSaving(true);
-    try {
-      const payload = file ? { ...changes, imageData: await readWorldArtwork(file) } : changes;
-      const response = await apiRequest("PATCH", `/api/admin/world-editor/${worldId}/buildings/${buildingId}/exit`, payload);
-      const saved: WorldRoomExit = await response.json();
-      // Merge only this building's sign; never overwrite other room changes.
-      cache.setQueryData<WorldSceneContent>(sceneQueryKey, current => current ? {
-        ...current, exitSigns: [...(current.exitSigns ?? []).filter(sign => sign.buildingId !== buildingId), saved],
-      } : current);
-      void cache.invalidateQueries({ queryKey: sceneQueryKey });
-    } catch (error) {
-      toast({ title: "Exit sign not saved", description: String(error), variant: "destructive" });
-    } finally {
-      exitSavingRef.current = false;
-      setExitSaving(false);
-    }
   };
 
   const updatePosition = async (kind: "outdoor" | "interior", id: string, position: { xPct: number; yPct: number }) => {
@@ -985,9 +955,6 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             void cache.invalidateQueries({ queryKey: sceneQueryKey });
           }}
           decorSelected={selectedInteriorId !== null} onSelectionChange={onShopSelectionChange} />}
-        {roomExit && !fishMode && <WorldRoomExitEditor key={activeBuilding.id + ":" + roomExit.imageUrl}
-          sign={roomExit} roomWidth={interiorW} roomHeight={interiorH} busy={exitSaving}
-          onReplace={() => exitFile.current?.click()} onSave={changes => saveRoomExit(changes)} />}
         </>}
       </div> : <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-[#decba0]">
         This building has no interior artwork yet. Choose Add Old World Page or upload a room image.
@@ -1048,18 +1015,6 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       {/* Tools float over the scene; hide them temporarily to reach the floor
           without ever moving the room up/down or changing its scale. */}
       {activeBuilding && roomArtworkReady && !fishMode && <div className="mt-2 flex justify-end gap-2">
-        <input key={activeBuilding.id} ref={exitFile} type="file" accept={WORLD_ARTWORK_ACCEPT} hidden
-          data-testid="world-editor-exit-upload-input" aria-label="Upload Exit sign artwork"
-          onChange={event => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) void saveRoomExit(roomExit ? {} : roomPoint, file);
-          }} />
-        <button type="button" data-testid="button-world-room-upload-exit" disabled={exitSaving}
-          className="pointer-events-auto rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-xs text-[#f5cf64] disabled:opacity-50"
-          onClick={() => exitFile.current?.click()}>
-          {exitSaving ? "Saving Exit…" : roomExit ? "Replace Exit" : "Upload Exit"}
-        </button>
         {!editingShopItem && <button type="button" data-testid="button-world-room-toggle-tools" aria-expanded={!roomToolsHidden}
           aria-label={roomToolsHidden ? "Show room tools" : "Hide room tools"}
           className="pointer-events-auto rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-xs text-[#f5cf64]"

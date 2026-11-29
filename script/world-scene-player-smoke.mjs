@@ -220,8 +220,7 @@ try{
     await page.emulateMedia({reducedMotion:"no-preference"});
     assert.equal(await page.getByTestId("player-world-zoom-in").count(),0,"zoom buttons are hidden");
     assert.equal(await page.getByTestId("player-world-zoom-out").count(),0);
-    // A real multi-step finger swipe beginning on an interactive building
-    // must continue after touch capture transfers to the camera.
+    // Without a created avatar, swiping the outdoors neither pans nor opens an action.
     const swipe=await context.newCDPSession(page);
     const start=await shop.boundingBox();
     const x=Math.round(start.x+start.width/2), y=Math.round(start.y+start.height/2);
@@ -230,14 +229,8 @@ try{
       await swipe.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+dx,y,id:1}]});
     }
     await swipe.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-    await page.waitForFunction(before=>document.querySelector('[data-testid="player-new-world-object-shop"]').getBoundingClientRect().x<before-95,start.x);
+    assert.deepEqual(await shop.boundingBox(),start,"outdoor drag no longer pans");
     assert.equal(await page.getByTestId("player-new-world-building").count(),0,"swipe is not a building tap");
-    await swipe.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:x-108,y,id:1}]});
-    for(const dx of [12,36,60,84,108]){
-      await swipe.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x-108+dx,y,id:1}]});
-    }
-    await swipe.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-    await page.waitForFunction(before=>Math.abs(document.querySelector('[data-testid="player-new-world-object-shop"]').getBoundingClientRect().x-before)<6,start.x);
     await swipe.detach();
     const gardenPlot=page.getByRole("button",{name:"Open Garden Plot"});
     await gardenPlot.tap();
@@ -345,7 +338,7 @@ try{
     assert.ok(distant.every((channel,i)=>Math.abs(channel-[8,17,9][i])<=2),
       `${name}: distant artwork retains saved 60% dim: ${distant}`);
     await hideGlow.evaluate(node=>node.remove());
-    const closeRoom=page.getByRole("button",{name:"Close building"});
+    const closeRoom=page.getByRole("button",{name:"Leave building"});
     const closeBounds=await closeRoom.boundingBox();
     assert.ok(closeBounds.y>=8 && closeBounds.y+closeBounds.height<=height && closeBounds.width>=44 && closeBounds.height>=44,
       "close button is reachable with a touch-sized target");
@@ -424,20 +417,12 @@ try{
     const exitArt = "data:image/svg+xml;base64,"+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80"><rect width="200" height="80" fill="#795939"/></svg>').toString("base64");
     scene.exitSigns=[{buildingId:"shop",imageUrl:exitArt,xPct:.5,yPct:.35,size:190}];
     await page.evaluate(()=>window.refreshScene());
-    const customExit=page.getByTestId("player-new-world-exit-sign");
-    await customExit.waitFor({state:"visible"});
-    await page.waitForFunction(()=>!document.querySelector('[data-testid="player-new-world-exit-sign"]')?.disabled);
-    assert.equal(await page.getByTestId("player-new-world-close-building").count(),0,"artwork replaces the fallback without a header");
-    const exitBounds=await customExit.boundingBox(), roomBounds=await interior.boundingBox();
-    assert.ok(Math.abs(exitBounds.x+exitBounds.width/2-(roomBounds.x+roomBounds.width*.5))<2);
-    assert.ok(Math.abs(exitBounds.y+exitBounds.height/2-(roomBounds.y+roomBounds.height*.35))<2);
-    await customExit.tap();
-    await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
-    await shop.tap();await interior.waitFor({state:"visible"});
-    scene.exitSigns[0].imageUrl="/unavailable-exit-artwork.png";
-    await page.evaluate(()=>window.refreshScene());
-    await page.getByTestId("player-new-world-close-building").waitFor({state:"visible"});
-    await page.getByTestId("player-new-world-close-building").tap();
+    const leave=page.getByRole("button",{name:"Leave building"});
+    await leave.waitFor({state:"visible"});
+    assert.equal(await leave.count(),1);
+    assert.equal(await leave.innerText(),"Leave");
+    assert.equal(await page.getByTestId("player-new-world-exit-sign").count(),0,"historical sign artwork is ignored");
+    await leave.tap();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await shop.tap();await interior.waitFor({state:"visible"});
     await page.getByTestId("player-new-world-enter-linked-page").tap();
@@ -458,7 +443,7 @@ try{
     await page.getByTestId("player-new-world").waitFor({state:"visible"});
     assert.deepEqual(writes,[...["hoe","plant","water","water","water","harvest","water","harvest"].map(action=>"/api/worlds/swamp/garden/plots/garden/"+action),"/api/worlds/swamp/water-sources/spring/refill","/api/shop/world-scene/buy/"+merchandise.id,"/api/quests/janson/catch_fish/start"]);
     assert.deepEqual(errors,[]);
-    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, two-harvest world garden and refill, live room edits, custom Exit and broken-art fallback, linked retired entry, recovery, original Janson quest handoff");
+    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, two-harvest world garden and refill, live room edits, fixed Leave (including historic exit data), linked retired entry, recovery, original Janson quest handoff");
     await context.close();
   }
 }finally{await browser.close();await server.close();}

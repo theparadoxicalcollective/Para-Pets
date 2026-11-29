@@ -1,6 +1,5 @@
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
 import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
-import { worldRoomExitArtworkBox, worldRoomExitReachable, type WorldRoomExit } from "@shared/worlds/worldRoomExit";
 import WorldSwimFish from "@/components/WorldSwimFish";
 import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
@@ -49,9 +48,11 @@ import FloatingWalkJoystick, { FLOATING_WALK_JOYSTICK_SIZE, FLOATING_WALK_JOYSTI
 import PlayerCharacterRenderer from "@/components/PlayerCharacterRenderer";
 import { fetchPlayerAvatar, playerAvatarQueryKey, wardrobeLayers, type PlayerAvatarState } from "@/lib/playerAvatarWardrobe";
 import { usePetWalkController } from "@/hooks/usePetWalkController";
-import { worldDoubleTap, worldJoystickCenter, worldJoystickHit, worldTapSlop, worldShortTap, worldPlacementLocal, worldTerrainHitIndex, type WorldEmptyTap } from "@/lib/worldSceneInput";
+import { WORLD_JOYSTICK_HOLD_MS, worldWalkDeflected, worldJoystickCenter, worldTapSlop, worldShortTap, worldPlacementLocal, worldTerrainHitIndex } from "@/lib/worldSceneInput";
 import { useWorldArtworkMasks } from "@/hooks/useWorldArtworkMasks";
 import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkCameraPan, worldWalkCollision, worldWalkSpawn, worldWalkStep } from "@/lib/worldSceneWalk";
+
+import { advanceWorldWalkGait, REST_WORLD_GAIT } from "@/lib/worldWalkGait";
 
 const WorldSceneSoulExchange = lazy(() => import("@/components/world/WorldSceneSoulExchange"));
 const WorldSceneFishingDialog = lazy(() => import("@/components/world/WorldSceneFishingDialog"));
@@ -82,6 +83,7 @@ export default function WorldScenePlayerPage({
   // React render for each position sample; future followers can consume the
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
+  const gait = useRef(REST_WORLD_GAIT);
   const thumbOffset = useRef<Point>({ x: 0, y: 0 });
   const notified = useRef(false);
   // Start unmeasured instead of flashing a legacy phone-sized scene on
@@ -90,7 +92,8 @@ export default function WorldScenePlayerPage({
   const [zoom, setZoom] = useState(PLAYER_WORLD_INITIAL_ZOOM);
   const [pan, setPan] = useState<Point | null>(null);
   const points = useRef(new Map<number, Point>());
-  const drag = useRef<{ id: number; x: number; y: number; pan: Point; walk: boolean; startedAt: number; receivedAt: number } | null>(null);
+  const press = useRef<{ id: number; x: number; y: number; walk: boolean; startedAt: number; receivedAt: number } | null>(null);
+  const holdTimer = useRef<number | null>(null);
   const pinch = useRef<{ distance: number; zoom: number; center: Point; pan: Point; scale: number } | null>(null);
   const cameraFrame = useRef<number | null>(null);
   const zoomSettleTimer = useRef<number | null>(null);
@@ -106,15 +109,19 @@ export default function WorldScenePlayerPage({
     joystickCenterRef.current = center;
     setJoystickCenter(center);
   }, []);
-  const pendingEmptyTap = useRef<WorldEmptyTap | null>(null);
+  const cancelHold = useCallback(() => {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  }, []);
   const clearGesture = useCallback(() => {
     points.current.clear();
-    drag.current = null;
+    cancelHold();
+    press.current = null;
     pinch.current = null;
     gestureRect.current = null;
-    pendingEmptyTap.current = null;
+    setJoystick(null);
     moved.current = true;
-  }, []);
+  }, [cancelHold, setJoystick]);
   const cancelCameraFrame = useCallback(() => {
     if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
     cameraFrame.current = null;
@@ -125,10 +132,6 @@ export default function WorldScenePlayerPage({
   }, []);
   const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
   const visibleJoystick = joystickCenter ? worldJoystickCenter(joystickCenter, viewport, joystickInset) : null;
-  // Input reads the committed gesture state immediately, not a potentially
-  // delayed React render of the popup.
-  const liveJoystick = () => joystickCenterRef.current
-    ? worldJoystickCenter(joystickCenterRef.current, viewport, joystickInset) : null;
   const [selectedNpc, setSelectedNpc] = useState<{ name: string; message: string } | null>(null);
   const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks, forTap: artworkMaskForTap } = useWorldArtworkMasks();
   const [inside, setInside] = useState<string | null>(null);
@@ -158,7 +161,7 @@ export default function WorldScenePlayerPage({
     cancelCameraFrame(); cancelZoomSettle(); clearGesture(); notified.current = false;
     setJoystick(null);
   }, [worldId, cancelCameraFrame, cancelZoomSettle, clearGesture, setJoystick]);
-  useEffect(() => () => { cancelCameraFrame(); cancelZoomSettle(); }, [cancelCameraFrame, cancelZoomSettle]);
+  useEffect(() => () => { cancelCameraFrame(); cancelZoomSettle(); cancelHold(); }, [cancelCameraFrame, cancelZoomSettle, cancelHold]);
   useEffect(() => {
     const target = viewportRef.current;
     if (!target) return;
@@ -273,6 +276,12 @@ export default function WorldScenePlayerPage({
     if (!node) return;
     const geometry = renderedCamera.current.geometry;
     node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, -94%)`;
+    const pose = gait.current;
+    node.style.setProperty("--world-step-x", pose.stepX + "cqh");
+    node.style.setProperty("--world-step-y", pose.stepY + "cqh");
+    node.style.setProperty("--world-left-lift", pose.leftLift + "cqh");
+    node.style.setProperty("--world-right-lift", pose.rightLift + "cqh");
+    node.style.setProperty("--world-squash", String(pose.squash));
     const depth = String(playerWorldStableActorDepth(parkDepthIndex({
       yPct: position.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
     }), sceneDepths));
@@ -361,6 +370,9 @@ export default function WorldScenePlayerPage({
     renderMotion: false, onJoystickOffsetChange: paintThumb,
     resolveStep: (from, attempted) => worldWalkStep(from, attempted, worldSize, blocked),
     onPositionChange: position => {
+      const previous = actorPosition.current;
+      gait.current = advanceWorldWalkGait(gait.current, (position.x - previous.x) * worldSize.width,
+        (position.y - previous.y) * worldSize.height);
       actorPosition.current = position;
       paintActor(position);
       const current = latestCamera.current;
@@ -373,11 +385,10 @@ export default function WorldScenePlayerPage({
       commitCamera(latestCamera.current);
     },
   });
-  // Closing or changing worlds cannot leave a captured walking pointer
-  // active while the popup is hidden.
-  useEffect(() => {
-    if (joystickCenter === null) walk.stopMovement();
-  }, [joystickCenter, worldId, walk.stopMovement]);
+  useLayoutEffect(() => {
+    if (!walk.isMoving) gait.current = REST_WORLD_GAIT;
+  }, [walk.isMoving]);
+  useEffect(() => { walk.stopMovement(); }, [worldId, walk.stopMovement]);
   const focusedJanson = useRef(false);
   const resetWalk = useRef(walk.resetPosition);
   resetWalk.current = walk.resetPosition;
@@ -398,7 +409,7 @@ export default function WorldScenePlayerPage({
   }, [worldId, userId, worldSize, spawnReady]);
   // Hub fishing opens the published map centered on the authored NPC, once
   // per entry. Wait for the normal avatar spawn so it cannot override this
-  // camera position; do not recenter during drags or live scene refreshes.
+  // camera position; do not recenter during movement or live scene refreshes.
   useEffect(() => {
     if (!focusJanson || worldId !== ELYSIAN_BAYOU_WORLD_ID) {
       focusedJanson.current = false;
@@ -414,6 +425,15 @@ export default function WorldScenePlayerPage({
     focusedJanson.current = true;
     const current = latestCamera.current;
     const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
+    // With outdoor exploration drag removed, arrive near Janson rather than
+    // leaving the walking character offscreen at the normal spawn.
+    if (avatar) {
+      const nearby = worldWalkSpawn(worldSize, blocked, {
+        x: Math.max(bounds.xMin, Math.min(bounds.xMax, janson.xPct + (janson.size * .22 + 20) / worldSize.width)),
+        y: Math.max(bounds.yMin, Math.min(bounds.yMax, janson.yPct + (janson.size * .45 + 20) / worldSize.height)),
+      });
+      resetWalk.current(nearby);
+    }
     const next = { pan: worldEditorClampCamera({
       x: viewport.width / 2 - janson.xPct * geometry.sceneWidth,
       y: viewport.height / 2 - janson.yPct * geometry.sceneHeight,
@@ -422,13 +442,13 @@ export default function WorldScenePlayerPage({
     latestCamera.current = next;
     setPan(next.pan);
   }, [focusJanson, worldId, viewportReady, sceneContent, userId, avatarQuery.isPending,
-    placements, npcsById, viewport, groundLevel, cancelCameraFrame]);
+    placements, npcsById, viewport, groundLevel, cancelCameraFrame, avatar, bounds, blocked, worldSize]);
   useEffect(() => {
     if (!walkEnabled) {
-      setJoystick(null);
+      walk.stopMovement();
       clearGesture();
     }
-  }, [walkEnabled, clearGesture, setJoystick]);
+  }, [walkEnabled, clearGesture, walk.stopMovement]);
   useEffect(() => {
     const clear = () => {
       walk.stopMovement();
@@ -546,169 +566,119 @@ export default function WorldScenePlayerPage({
     const rect = gestureRect.current ?? event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
-  function registerEmptyTap(event: ReactPointerEvent<HTMLDivElement>, point: Point, startedAt: number) {
-    if (!walkEnabled) return;
-    // Use browser input timestamps, not the time React gets to process
-    // the event after a potentially expensive scenery/camera render.
-    const tap = { ...point, at: event.timeStamp, startedAt, receivedAt: performance.now(), pointerType: event.pointerType };
-    if (worldDoubleTap(pendingEmptyTap.current, tap)) {
-      pendingEmptyTap.current = null;
-      walk.stopMovement();
-      setJoystick(joystickCenterRef.current ? null : worldJoystickCenter(point, viewport, joystickInset));
-    } else pendingEmptyTap.current = tap;
+  // Zoom around the walking character (or the center in a read-only scene).
+  // Translating two held fingers at constant separation cannot pan outdoors.
+  function zoomAnchor(current = latestCamera.current) {
+    if (!avatar) return { x: viewport.width / 2, y: viewport.height / 2 };
+    const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
+    return {
+      x: current.pan.x + actorPosition.current.x * geometry.sceneWidth,
+      y: current.pan.y + actorPosition.current.y * geometry.sceneHeight,
+    };
   }
-  function beginJoystick(event: ReactPointerEvent<HTMLDivElement>, center: Point) {
-    const rect = gestureRect.current ?? event.currentTarget.getBoundingClientRect();
-    if (!walk.onJoystickPointerDown(event, { x: rect.left + center.x, y: rect.top + center.y }, false)) return;
-    // Commit the last queued exploration frame before walking owns camera
-    // follow. A delayed drag/pinch RAF must never overwrite a walking frame.
-    if (cameraFrame.current !== null || latestCamera.current.zoom !== renderedCamera.current.zoom) finishCameraGesture();
+  function showJoystick(origin: NonNullable<typeof press.current>) {
+    cancelHold();
+    setJoystick({ x: origin.x, y: origin.y });
   }
   function onDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (zoomSettleTimer.current !== null) finishCameraGesture();
-    // A new primary touch recovers from a missed release/system gesture.
+    // Recover from a missed primary release. Nothing survives a new press.
     if (event.isPrimary && points.current.size) {
       walk.stopMovement();
       if (pinch.current) finishCameraGesture();
       clearGesture();
     }
-    if (points.current.size >= 2) return;
+    if (points.current.size >= 2 || (!points.current.size && !event.isPrimary)) return;
     if (!points.current.size) {
       moved.current = false;
       gestureRect.current = event.currentTarget.getBoundingClientRect();
     }
-    points.current.set(event.pointerId, local(event));
-    const active = [...points.current.values()];
-    const current = latestCamera.current;
-    if (active.length === 1) {
-      const point = active[0];
-      // Decide the gesture owner ONCE at pointerdown. The joystick is a
-      // small, explicitly enabled control; every other drag pans the room.
-      const center = liveJoystick();
-      const joystick = walkEnabled && worldJoystickHit(point, center, FLOATING_WALK_JOYSTICK_SIZE / 2);
-      // Do not force a layout/alpha hit test at pointerdown: a drag should
-      // begin instantly even over a dense scene. Only completed taps resolve
-      // the artwork at the beginning and end of their stationary gesture.
-      drag.current = { id: event.pointerId, x: point.x, y: point.y, pan: current.pan, walk: joystick,
+    const point = local(event);
+    points.current.set(event.pointerId, point);
+    safeSetPointerCapture(event.currentTarget, event.pointerId);
+    if (points.current.size === 1) {
+      // Reserve the pointer immediately, but do not move until deflected.
+      // A quick tap still resolves an NPC, building, garden, or other action.
+      const canWalk = walkEnabled && walk.onJoystickPointerDown(event, { x: event.clientX, y: event.clientY }, false);
+      const origin = { id: event.pointerId, ...point, walk: canWalk,
         startedAt: event.timeStamp, receivedAt: performance.now() };
-      pinch.current = null;
-      // Capture immediately for touch (and joystick mouse) so culling or
-      // nested artwork cannot steal a gesture. Mouse clicks retain native
-      // focus; all actual pointer taps are resolved at release.
-      if (event.pointerType !== "mouse" || joystick) safeSetPointerCapture(event.currentTarget, event.pointerId);
-      if (joystick && center) beginJoystick(event, center);
-      else walk.stopMovement();
-    } else if (active.length === 2) {
+      press.current = origin;
+      if (canWalk) {
+        holdTimer.current = window.setTimeout(() => {
+          if (press.current === origin && points.current.size === 1) showJoystick(origin);
+        }, WORLD_JOYSTICK_HOLD_MS);
+      }
+    } else {
+      cancelHold();
       walk.stopMovement();
-      pendingEmptyTap.current = null;
-      drag.current = null;
+      setJoystick(null);
+      press.current = null;
+      const [first, second] = [...points.current.values()];
+      const current = latestCamera.current;
       pinch.current = {
-        distance: Math.max(1, Math.hypot(active[0].x - active[1].x, active[0].y - active[1].y)),
+        distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
         zoom: current.zoom, pan: current.pan,
         scale: worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom).scale,
-        center: { x: (active[0].x + active[1].x) / 2, y: (active[0].y + active[1].y) / 2 },
+        center: zoomAnchor(current),
       };
       moved.current = true;
-      captureGesture(event.currentTarget);
-    }
-  }
-  function captureGesture(target: HTMLDivElement) {
-    for (const id of points.current.keys()) {
-      try { if (!target.hasPointerCapture(id)) target.setPointerCapture(id); } catch {}
     }
   }
   function onMove(event: ReactPointerEvent<HTMLDivElement>) {
     if (!points.current.has(event.pointerId)) return;
-    points.current.set(event.pointerId, local(event));
-    const active = [...points.current.values()];
-    if (active.length === 2 && pinch.current) {
-      const distance = Math.hypot(active[0].x - active[1].x, active[0].y - active[1].y);
-      const center = { x: (active[0].x + active[1].x) / 2, y: (active[0].y + active[1].y) / 2 };
-      const newZoom = clampPlayerWorldZoom(pinch.current.zoom * distance / pinch.current.distance, minimum);
+    const point = local(event);
+    points.current.set(event.pointerId, point);
+    if (points.current.size === 2 && pinch.current) {
+      const [first, second] = [...points.current.values()];
+      const distance = Math.hypot(first.x - second.x, first.y - second.y);
+      const start = pinch.current;
+      const newZoom = clampPlayerWorldZoom(start.zoom * distance / start.distance, minimum);
       const nextCamera = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, newZoom);
-      const ratio = nextCamera.scale / pinch.current.scale;
-      moved.current = true;
-      captureGesture(event.currentTarget);
-      queueCamera(worldEditorClampCamera({
-        x: center.x - (pinch.current.center.x - pinch.current.pan.x) * ratio,
-        y: center.y - (pinch.current.center.y - pinch.current.pan.y) * ratio,
-      }, nextCamera, viewport), newZoom);
+      queueCamera(worldEditorZoomAnchorPan(start.pan, start.scale, nextCamera.scale, start.center, nextCamera, viewport), newZoom);
       event.preventDefault();
-    } else if (active.length === 1 && drag.current?.id === event.pointerId) {
-      const dx = active[0].x - drag.current.x, dy = active[0].y - drag.current.y;
-      if (drag.current.walk) {
-        if (Math.hypot(dx, dy) < worldTapSlop(event.pointerType) && !moved.current) return;
-        moved.current = true; pendingEmptyTap.current = null;
-        if (walkEnabled) walk.onJoystickPointerMove(event);
-        event.preventDefault();
-        return;
+    } else if (points.current.size === 1 && press.current?.id === event.pointerId) {
+      const origin = press.current;
+      const distance = Math.hypot(point.x - origin.x, point.y - origin.y);
+      const visible = joystickCenterRef.current !== null;
+      if (!worldWalkDeflected(distance, event.pointerType, visible, moved.current)) return;
+      moved.current = true;
+      cancelHold();
+      if (origin.walk && walkEnabled) {
+        if (!visible) showJoystick(origin);
+        walk.onJoystickPointerMove(event);
       }
-      if (Math.hypot(dx, dy) < worldTapSlop(event.pointerType) && !moved.current) return;
-      moved.current = true; pendingEmptyTap.current = null;
-      captureGesture(event.currentTarget);
-      const current = latestCamera.current;
-      const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
-      const next = worldEditorClampCamera({
-        x: drag.current.pan.x + dx, y: drag.current.pan.y + dy,
-      }, geometry, viewport);
-      // Rebase on the clamped position: reversing direction at a world edge
-      // must move immediately instead of retracing discarded overscroll.
-      drag.current = { ...drag.current, x: active[0].x, y: active[0].y, pan: next };
-      queueCamera(next, current.zoom);
       event.preventDefault();
     }
   }
   function onEnd(event: ReactPointerEvent<HTMLDivElement>) {
-    // Transferring touch capture emits bubbling lostpointercapture FROM
-    // the artwork, not a cancelled gesture.
     if (event.type === "lostpointercapture" && event.target !== event.currentTarget) return;
     if (!points.current.delete(event.pointerId)) return;
     const release = local(event);
-    const origin = drag.current;
+    const origin = press.current;
     const tap = !moved.current && event.type === "pointerup" &&
       points.current.size === 0 && origin?.id === event.pointerId &&
       Math.hypot(release.x - origin.x, release.y - origin.y) < worldTapSlop(event.pointerType);
-    // The controller already checks that this is its owning pointer.
+    cancelHold();
     walk.onJoystickPointerUp(event);
-    if (event.type !== "pointerup" || !tap) {
-      moved.current = true; pendingEmptyTap.current = null;
-    }
+    setJoystick(null);
     const wasPinching = pinch.current !== null;
     pinch.current = null;
     if (wasPinching) finishCameraGesture();
-    drag.current = null;
-    if (points.current.size === 1) {
-      // A remaining pinch finger can pan, but must lift and intentionally
-      // touch the joystick again before it may move the character.
-      const [id, position] = [...points.current][0];
-      drag.current = { id, x: position.x, y: position.y, pan: latestCamera.current.pan,
-        walk: false, startedAt: event.timeStamp, receivedAt: performance.now() };
-    } else gestureRect.current = null;
+    press.current = null;
+    // A finger remaining after a pinch must lift before it can walk.
+    if (!points.current.size) gestureRect.current = null;
     if (event.type === "pointerup") {
-      // Resolve a genuine touch/mouse tap at the actual release point.
-      // Suppress its native/compatibility click so it can't double-open an
-      // action or click through a modal. Keyboard activation stays native.
       touchTapPending.current = true;
-      if (tap && origin) {
+      if (tap && origin && worldShortTap(origin.startedAt, event.timeStamp, performance.now() - origin.receivedAt,
+        origin.walk ? WORLD_JOYSTICK_HOLD_MS : undefined)) {
         event.preventDefault();
-        const shortTap = worldShortTap(origin.startedAt, event.timeStamp, performance.now() - origin.receivedAt);
-        if (origin.walk) {
-          // Taps on the enabled base have the SAME touch tolerance as taps
-          // on the scene, so normal finger jitter cannot defeat hide/show.
-          if (shortTap) registerEmptyTap(event, release, origin.startedAt);
-          else pendingEmptyTap.current = null;
-        } else {
-          const hit = sceneHitAt(event.clientX, event.clientY, event.currentTarget);
-          const rect = event.currentTarget.getBoundingClientRect();
-          const startHit = Math.hypot(release.x - origin.x, release.y - origin.y) < 1
-            ? hit : sceneHitAt(rect.left + origin.x, rect.top + origin.y, event.currentTarget);
-          if (hit.placement && hit.placement.id === startHit.placement?.id) {
-            pendingEmptyTap.current = null;
-            activate(hit.placement);
-          } else if (hit.empty && startHit.empty && shortTap) registerEmptyTap(event, release, origin.startedAt);
-          else pendingEmptyTap.current = null;
-        }
+        const hit = sceneHitAt(event.clientX, event.clientY, event.currentTarget);
+        const rect = event.currentTarget.getBoundingClientRect();
+        const startHit = Math.hypot(release.x - origin.x, release.y - origin.y) < 1
+          ? hit : sceneHitAt(rect.left + origin.x, rect.top + origin.y, event.currentTarget);
+        if (hit.placement && hit.placement.id === startHit.placement?.id) activate(hit.placement);
       }
     }
   }
@@ -726,7 +696,7 @@ export default function WorldScenePlayerPage({
     const point = worldPointAt(clientX, clientY, target);
     // Captured pointerup must resolve at the actual release point. Transparent
     // padding of an interactive building is not a button; look through it
-    // rather than accidentally opening a room or rejecting an empty double tap.
+    // rather than accidentally opening a room.
     const elements = document.elementsFromPoint(clientX, clientY);
     const seen = new Set<Element>();
     let insideViewport = false;
@@ -983,13 +953,12 @@ export default function WorldScenePlayerPage({
       onPointerLeave={event => {
         if (points.current.has(event.pointerId) && !event.currentTarget.hasPointerCapture(event.pointerId)) onEnd(event);
       }}
+      onContextMenu={event => event.preventDefault()}
       onWheel={event => {
         if (inside || walk.isJoystickActive || points.current.size) return;
-        pendingEmptyTap.current = null;
         event.preventDefault();
-        const rect = event.currentTarget.getBoundingClientRect();
         changeZoom(latestCamera.current.zoom + (event.deltaY < 0 ? PLAYER_WORLD_ZOOM_STEP : -PLAYER_WORLD_ZOOM_STEP),
-          { x: event.clientX - rect.left, y: event.clientY - rect.top });
+          zoomAnchor());
         cancelZoomSettle();
         zoomSettleTimer.current = window.setTimeout(finishCameraGesture, PLAYER_WORLD_ZOOM_SETTLE_MS);
       }}>
@@ -1062,14 +1031,11 @@ export default function WorldScenePlayerPage({
           imageUrl={interiorUrl}
           nightImageUrl={activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
           worldId={worldId} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
-          onClose={() => { touchTapPending.current = true; setInside(null); }}
           onTouchAction={() => { touchTapPending.current = true; }}
-          exitSign={sceneContent?.exitSigns?.find(sign => sign.buildingId === activeBuilding.id)}
-          hasLinkedPage={!!linkedPage}
           items={(sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
-          : <><div className="flex items-center justify-center h-full">This room has no interior artwork yet.</div>
-            <RoomExitFallback onClose={() => { touchTapPending.current = true; setInside(null); }} /></>}
+          : <div className="flex items-center justify-center h-full">This room has no interior artwork yet.</div>}
+        <RoomLeaveButton onClose={() => { touchTapPending.current = true; setInside(null); }} />
       </div>
       {linkedPage && <button data-testid="player-new-world-enter-linked-page"
         type="button" className="touch-manipulation absolute inset-x-4 z-40 py-3 rounded-full bg-[#204d34] border border-[#b99952]" style={{ bottom: "max(16px, calc(env(safe-area-inset-bottom) + 8px))" }}
@@ -1133,10 +1099,10 @@ export default function WorldScenePlayerPage({
 
 /** A single compact fallback, not a title bar, guarantees an exit in old
  * rooms, during artwork loading, and when an uploaded sign is off-screen. */
-function RoomExitFallback({ onClose }: { onClose: () => void }) {
+function RoomLeaveButton({ onClose }: { onClose: () => void }) {
   const press = useRef<{ id: number; x: number; y: number } | null>(null);
-  return <button type="button" aria-label="Close building" data-ios-edge-control="true"
-    data-testid="player-new-world-close-building" data-room-exit-fallback="true"
+  return <button type="button" aria-label="Leave building" data-ios-edge-control="true"
+    data-testid="player-new-world-close-building" data-room-leave="true"
     className="pointer-events-auto touch-manipulation absolute z-40 flex min-h-11 min-w-11 items-center justify-center rounded-full border border-[#b99952] bg-[#122a20]/95 px-4 text-sm text-[#f1d899]"
     style={{ top: "max(12px, calc(env(safe-area-inset-top) + 8px))", right: "max(16px, env(safe-area-inset-right))" }}
     onPointerDown={event => { if (event.isPrimary) press.current = { id: event.pointerId, x: event.clientX, y: event.clientY }; }}
@@ -1150,17 +1116,14 @@ function RoomExitFallback({ onClose }: { onClose: () => void }) {
       event.preventDefault();
       onClose();
     }}
-    onClick={onClose}>Exit</button>;
+    onClick={onClose}>Leave</button>;
 }
 
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onClose, onTouchAction, exitSign, hasLinkedPage, items, assets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
+function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
   worldId: string; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
-  onClose: () => void;
   onTouchAction: () => void;
-  exitSign?: WorldRoomExit;
-  hasLinkedPage: boolean;
   items: WorldSceneInteriorItem[]; assets: Map<string, WorldSceneAsset>;
   lighting: ReturnType<typeof useHomeOutdoorLighting>;
 }) {
@@ -1169,7 +1132,6 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
   const [ratio, setRatio] = useState<number | null>(null);
   const [center, setCenter] = useState({ x: .5, y: .5 });
   const [artError, setArtError] = useState(false);
-  const [exitArtwork, setExitArtwork] = useState<{ url: string; aspect: number } | null>(null);
   const roomDrag = useRef<{ id: number; x: number; y: number; pan: Point; tapTarget: HTMLButtonElement | null } | null>(null);
   const roomMoved = useRef(false);
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
@@ -1190,10 +1152,6 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
   }, []);
   const { width, height, pan } = playerWorldRoomCamera(viewport, ratio ?? 4 / 3, center);
   const ready = ratio !== null && viewport.width > 0 && viewport.height > 0;
-  const exitAspect = exitArtwork?.url === exitSign?.imageUrl ? exitArtwork?.aspect : undefined;
-  const exitBox = exitSign ? worldRoomExitArtworkBox(exitSign.size, width, exitAspect ?? 1) : null;
-  const exitReachable = !!(ready && exitSign && exitAspect &&
-    worldRoomExitReachable(exitSign, { width, height, pan }, viewport, exitAspect, hasLinkedPage ? 80 : 0));
   useEffect(() => { roomDrag.current = null; }, [viewport.width, viewport.height, ratio]);
   const endRoomDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.type === "lostpointercapture" && event.target !== event.currentTarget) return;
@@ -1310,22 +1268,6 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
         itemIds={building.shopItemIds} placements={building.shopItemPlacements}
         canEditPark={false} imageWidth={width} imageHeight={height}
         showPicker={false} onShowPickerChange={() => {}} />}
-      {exitSign && exitBox && <button type="button" data-testid="player-new-world-exit-sign"
-        aria-label="Close building" disabled={!exitReachable} aria-hidden={!exitReachable}
-        className="absolute pointer-events-auto touch-manipulation z-20 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300"
-        style={{ left: exitSign.xPct * width, top: exitSign.yPct * height,
-          width: exitBox.hitWidth, height: exitBox.hitHeight, transform: "translate(-50%,-50%)",
-          visibility: exitAspect && ready ? "visible" : "hidden", pointerEvents: exitReachable ? "auto" : "none" }}
-        onClick={onClose}>
-        <img src={exitSign.imageUrl} alt="" draggable={false}
-          className="pointer-events-none absolute left-1/2 top-1/2 max-w-none object-contain select-none"
-          style={{ width: exitBox.width, height: exitBox.height, transform: "translate(-50%,-50%)" }}
-          onLoad={event => {
-            const image = event.currentTarget;
-            if (image.naturalWidth && image.naturalHeight) setExitArtwork({ url: exitSign.imageUrl, aspect: image.naturalWidth / image.naturalHeight });
-          }}
-          onError={() => setExitArtwork(null)} />
-      </button>}
     </div>
     {!ready && <div role={artError ? "alert" : "status"} className="absolute inset-0 grid place-items-center p-6 text-center text-[#f1d899]">
       {artError ? "Room artwork could not be loaded. Close and reopen the room." : "Loading room artwork…"}
@@ -1336,6 +1278,5 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
         onTouchAction={onTouchAction} onClose={() => setSoulStoneId(null)} />
     </Suspense>}
   </div>
-    {!exitReachable && <RoomExitFallback onClose={onClose} />}
   </>;
 }

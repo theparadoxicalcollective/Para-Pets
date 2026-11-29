@@ -123,7 +123,7 @@ try {
     await modal.waitFor({state:"detached"});
     assert.deepEqual(await board.boundingBox(),before,"closing board preserves camera");
 
-    // Drag starting on the linked ripple must pan instead of opening fishing.
+    // Drag starting on the linked ripple neither pans nor opens fishing.
     const initial=await ripple.boundingBox(), session=await context.newCDPSession(page);
     const p={x:initial.x+initial.width/2,y:initial.y+initial.height/2};
     await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{...p,id:1}]});
@@ -131,7 +131,7 @@ try {
     await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     assert.equal(await modal.count(),0);
     const after=await ripple.boundingBox();
-    assert.ok(Math.abs(after.x-initial.x)>5||Math.abs(after.y-initial.y)>5);
+    assert.deepEqual(after,initial,"outdoor drag no longer pans");
     await page.waitForTimeout(500);
 
     const pondResponse=page.waitForResponse(res=>res.url().endsWith(`/api/location/${wraithwater}/pond-fish`));
@@ -209,16 +209,32 @@ try {
     assert.ok(Math.abs(focused.y+focused.height/2-height/2)<100,"NPC is vertically in view");
     assert.equal(await npc.isEnabled(),true);
     assert.equal(new URL(page.url()).searchParams.has("fishHint"),false);
-    // Once focused, drag-to-explore remains in control, including after polling.
+    // The shortcut arrives with Janson AND the walking avatar in view.
+    const feet=()=>page.evaluate(()=>{
+      const actor=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
+      const world=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
+      return {x:(actor.x+actor.width/2-world.x)/world.width,y:(actor.y+actor.height*.94-world.y)/world.height,
+        visible:actor.x+actor.width/2>0&&actor.x+actor.width/2<innerWidth&&actor.y+actor.height*.94>0&&actor.y+actor.height*.94<innerHeight};
+    });
+    const arrived=await feet();
+    assert.ok(arrived.visible && Math.abs(arrived.x-.82)<.08 && Math.abs(arrived.y-.22)<.08,"avatar arrives beside Janson");
     await page.mouse.move(width/2,height*.8);await page.mouse.down();
-    await page.mouse.move(width/2+120,height*.8,{steps:8});await page.mouse.up();
-    await page.waitForTimeout(400);
+    await page.getByTestId("floating-joystick").waitFor({state:"visible"});
+    await page.mouse.move(width/2-40,height*.8,{steps:4});
+    await page.waitForFunction(before=>{
+      const actor=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
+      const world=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
+      return (actor.x+actor.width/2-world.x)/world.width<before-.025;
+    },arrived.x);
+    await page.mouse.up();
+    await page.getByTestId("floating-joystick").waitFor({state:"hidden"});
     const panned=await npc.boundingBox();
-    assert.ok(Math.abs(panned.x-focused.x)>20,"focus does not prevent panning");
+    const walked=await feet();
     bayouSceneResponse={...jansonScene};
     await page.evaluate(()=>window.refreshScene());
     await page.waitForTimeout(400);
     assert.deepEqual(await npc.boundingBox(),panned,"live scene refresh does not force camera back to NPC");
+    assert.deepEqual(await feet(),walked,"live scene refresh does not teleport the avatar");
     await page.goto("http://127.0.0.1:4203/world/volcanic",{waitUntil:"commit"});
     await ripple.waitFor();
     assert.equal(await rippleRim(),"rgba(255, 196, 95, 0.8)");

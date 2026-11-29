@@ -171,35 +171,46 @@
   0%, 50%, 100% { translate: 0 0; }
   25%, 75% { translate: 0 -0.35%; }
 }
-/* Published world characters use a slightly shorter, grounded silhouette.
-   The complete rig (including face, shoes, clothing and back layers) uses
-   the same foot-anchored compression twice per existing left/right cycle. */
+/* Outdoor gait follows distance actually traveled, never a free-running
+   clock. Whole-rig squash keeps the feet anchored; shoes and clothing
+   receive the same shallow alternating reach as their matching body parts. */
 .world-scene-player-avatar .player-character-renderer {
   transform-origin: 50% 94%;
   transform: scaleY(.84);
 }
 .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
-  animation-name: pc-world-walk-squash;
+  animation: none;
+  transform: scaleY(var(--world-squash, .84));
 }
-/* The front-facing world rig takes shallow alternating steps: one foot
-   reaches slightly forward (down the scene) while the other draws back.
-   Keep shoes and trouser layers on exactly the same part translation. */
 .world-scene-player-avatar [data-character-motion="walk"] :is(
   [data-character-part="left_leg"], [data-clothing-part="left_leg"],
-  [data-character-part="right_leg"], [data-clothing-part="right_leg"],
-  [data-character-part="left_foot"], [data-clothing-part="left_foot"],
-  [data-character-part="right_foot"], [data-clothing-part="right_foot"]) {
-  --walk-lift: 0.5cqh;
-  --walk-forward: 0.25cqh;
+  [data-character-part="left_foot"], [data-clothing-part="left_foot"]) {
+  animation: none;
+  translate: var(--world-step-x, 0px) calc(var(--world-step-y, 0px) - var(--world-left-lift, 0px));
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is(
-  [data-character-part="left_arm"], [data-clothing-part="left_arm"],
-  [data-character-part="right_arm"], [data-clothing-part="right_arm"]) {
-  --walk-lift: 0.25cqh;
+  [data-character-part="right_leg"], [data-clothing-part="right_leg"],
+  [data-character-part="right_foot"], [data-clothing-part="right_foot"]) {
+  animation: none;
+  translate: calc(-1 * var(--world-step-x, 0px)) calc(-1 * var(--world-step-y, 0px) - var(--world-right-lift, 0px));
 }
-@keyframes pc-world-walk-squash {
-  0%, 50%, 100% { transform: scale(1.008, .83); translate: 0 0; }
-  25%, 75% { transform: scale(1, .855); translate: 0 -0.12%; }
+.world-scene-player-avatar [data-character-motion="walk"] :is(
+  [data-character-part="left_arm"], [data-clothing-part="left_arm"]) {
+  animation: none;
+  translate: calc(-.25 * var(--world-step-x, 0px)) calc(-.25 * var(--world-step-y, 0px));
+}
+.world-scene-player-avatar [data-character-motion="walk"] :is(
+  [data-character-part="right_arm"], [data-clothing-part="right_arm"]) {
+  animation: none;
+  translate: calc(.25 * var(--world-step-x, 0px)) calc(.25 * var(--world-step-y, 0px));
+}
+@media (prefers-reduced-motion: reduce) {
+  .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
+    transform: scaleY(.84);
+  }
+  .world-scene-player-avatar [data-character-motion="walk"] :is([data-character-part], [data-clothing-part]) {
+    translate: none !important;
+  }
 }
 @keyframes pc-walk-left {
   0%, 50%, 100% { translate: 0 0; }

@@ -166,7 +166,7 @@ try{
     await tray.getByRole("button",{name:"Close Soul Exchange"})[mobile?"tap":"click"]();
     await tray.waitFor({state:"detached"});
     assert.ok(await stone.isVisible());
-    await page.getByRole("button",{name:"Close building"})[mobile?"tap":"click"]();
+    await page.getByRole("button",{name:"Leave building"})[mobile?"tap":"click"]();
     await page.getByTestId("player-new-world-object-building").waitFor({state:"visible"});
     assert.deepEqual(errors,[],name+": no runtime errors");
     await context.close();
