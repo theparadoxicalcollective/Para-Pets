@@ -20,6 +20,7 @@ import ViewportModalPortal from "@/components/ViewportModalPortal";
 import PetParkShopShelf from "@/components/PetParkShopShelf";
 import { gardenCropArtPhase, gardenCropProgress, gardenItemNeedsRefill, gardenPlotIsTilled, type GardenPlayerState } from "@shared/garden";
 import { HomeInteriorDarknessLayer } from "@/components/HomeInteriorEffect";
+import WorldInteriorNightArtwork from "@/components/world/WorldInteriorNightArtwork";
 import { parkDepthIndex } from "@/lib/petParkDepth";
 import { decorDrawDepth } from "@shared/decorSurface";
 import { worldInteriorLights } from "@/lib/worldInteriorLighting";
@@ -408,7 +409,8 @@ export default function WorldScenePlayerPage({
   const spawnReady = !!(avatar && sceneContent && viewportReady);
   useEffect(() => {
     if (!spawnReady) return;
-    const spawn = worldWalkSpawn(worldSize, blocked);
+    const entry = sceneContent?.entryPoint;
+    const spawn = worldWalkSpawn(worldSize, blocked, entry ? { x: entry.xPct, y: entry.yPct } : WORLD_WALK_SPAWN);
     resetWalk.current(spawn);
     const current = latestCamera.current;
     const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
@@ -1258,14 +1260,15 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
           const image = event.currentTarget;
           if (image.naturalWidth && image.naturalHeight) setRatio(image.naturalWidth / image.naturalHeight);
         }} />}
-      {ready && nightImageUrl && lighting.nightInteriorArtworkActive && <WorldSceneArtwork imageUrl={nightImageUrl} cssSize={Math.max(viewport.width, viewport.height)} alt="" aria-hidden="true"
-        data-testid="player-new-world-interior-night" draggable={false} className="absolute inset-0 h-full w-full object-fill pointer-events-none select-none" />}
+      {ready && nightImageUrl && lighting.nightInteriorArtworkActive && <WorldInteriorNightArtwork
+        imageUrl={nightImageUrl} visible width={width} height={height} effects={lights}
+        cssSize={Math.max(viewport.width, viewport.height)} testId="player-new-world-interior-night" />}
       {ready && <WorldSwimFish areas={swimAreas} fish={swimFish} buildingId={building.id} groundLevel={1}
         width={width} height={height} scale={width / 850} panX={pan.x} panY={pan.y}
         viewportWidth={viewport.width} viewportHeight={viewport.height} />}
       {ready && <HomeInteriorDarknessLayer darkness={building.interiorDarkness ?? 35}
         effects={lights} panX={0} imgWidth={width} sceneHeight={height}
-        sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldLampCutouts />}
+        sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldRoomCutouts />}
       {ready && (["decor", "effect"] as const).map(kind => <div key={kind}
         className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
         {items.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep").map(item => {

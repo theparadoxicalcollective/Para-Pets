@@ -346,17 +346,21 @@ try{
     assert.ok(dimmedDecor[0] < 110, `${name}: ordinary placed decor is dimmed too: ${dimmedDecor}`);
     // Hide ONLY the visible effects for the next frame: a tinted orb alone
     // must never satisfy this test. The actual night artwork (#142b17)
-    // should be restored around both lamp types, with a soft falloff.
+    // should be locally illuminated around both lamp types AND campfires,
+    // even though the actual uploaded night artwork is already dark.
     const hideGlow = await page.addStyleTag({content:
       '[data-testid^="player-new-world-interior-item-"] [data-testid^="home-outdoor-effect-"] { visibility: hidden !important; }'});
+    const nightLight=interior.getByTestId("world-interior-night-light");
+    await nightLight.waitFor({state:"visible"});
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-interior-night-light"]')?.naturalWidth > 0);
     ({data,info}=await sharp(await page.screenshot()).raw().toBuffer({resolveWithObject:true}));
-    for(const [type,x,y] of [["lamp_light",.3,.335],["colored_light",.7,.235]]) {
-      const restored=pixel(x,y);
-      assert.ok(restored.every((channel,i)=>Math.abs(channel-[20,43,23][i])<=2),
-        `${name}: ${type} neutral cutout restores original night artwork outside its center: ${restored}`);
+    for(const [type,x,y] of [["lamp_light",.3,.335],["colored_light",.7,.235],["fire",.64,.455]]) {
+      const lit=pixel(x,y);
+      assert.ok(lit.every((channel,i)=>Math.abs(channel-[36,77,41][i])<=3),
+        `${name}: ${type} lights the actual nighttime background, not just its orb/flame: ${lit}`);
     }
     const fade=pixel(.3,.45), distant=pixel(.5,.78);
-    assert.ok(fade[1]>distant[1]+4 && fade[1]<40,
+    assert.ok(fade[1]>distant[1]+4 && fade[1]<65,
       `${name}: lamp smoothly fades back to room darkness: ${fade} vs ${distant}`);
     assert.ok(distant.every((channel,i)=>Math.abs(channel-[8,17,9][i])<=2),
       `${name}: distant artwork retains saved 60% dim: ${distant}`);

@@ -8,6 +8,12 @@ on:
       - 'shared/petParkAtmosphere.ts'
       - 'script/park-world-scene-lamp-pixels-smoke.mjs'
       - 'script/world-scene-raster-smoke.mjs'
+      - 'script/world-interior-light-pixels-smoke.mjs'
+      - 'client/src/components/HomeInteriorEffect.tsx'
+      - 'client/src/components/world/WorldInteriorNightArtwork.tsx'
+      - 'client/src/lib/worldInteriorLighting.ts'
+      - 'client/src/pages/WorldSceneEditorPage.tsx'
+      - 'client/src/pages/WorldScenePlayerPage.tsx'
       - 'client/src/components/MiniPetRenderer.tsx'
       - 'client/src/components/PetParkTerrain.tsx'
       - 'client/src/lib/petParkTerrain.ts'
@@ -40,4 +46,5 @@ jobs:
           SCENE_LIGHT_BROWSER: webkit
         run: |
           node script/park-world-scene-lamp-pixels-smoke.mjs
+          node script/world-interior-light-pixels-smoke.mjs
           node script/world-scene-raster-smoke.mjs

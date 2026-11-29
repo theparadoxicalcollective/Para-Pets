@@ -1,3 +1,4 @@
+import type { WorldEntryPoint } from "./worldEntryPoint";
 import { isParkGroundLevel } from "../petParkGround";
 import { isWorldGroundTheme, type WorldGroundTheme } from "./worldGroundTheme";
 import { isKnownWorldId, type WorldId } from "./worldRegistry";
@@ -13,6 +14,7 @@ export type WorldSceneDraftSettings = {
 
 export type WorldSceneDraft = WorldSceneDraftSettings & {
   worldId: WorldId;
+  entryPoint?: WorldEntryPoint;
   hasSavedDraft: boolean;
   updatedAt: string | null;
 };
