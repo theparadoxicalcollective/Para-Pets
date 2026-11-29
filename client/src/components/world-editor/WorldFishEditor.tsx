@@ -8,6 +8,7 @@ import {
 } from "@shared/worlds/worldSwimAreas";
 
 import SwimAreaOutline from "../SwimAreaOutline";
+import SwimEditorButton from "../SwimEditorButton";
 
 type Props = {
   worldId: string; worldName: string; buildingId: string | null; groundLevel: number;
@@ -182,19 +183,19 @@ export default function WorldFishEditor(p: Props) {
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1"><strong className="block text-sm" style={{color: accent}}>Fish &amp; Swim Areas</strong>
           <span className="block truncate text-[11px]">{p.worldName} · {p.buildingId ? "Inside this building" : "Outdoors"}</span></div>
-        <button type="button" className={button} disabled={busy} onClick={p.onClose}>Done</button>
+        <SwimEditorButton type="button" className={button} disabled={busy} onClick={p.onClose}>Done</SwimEditorButton>
       </div>
       <div className="mt-1 grid grid-cols-2 gap-1.5">
-        <button type="button" className={button} aria-pressed={mode === "area"} style={mode === "area" ? {borderColor: accent, background: "#385745"} : {}} disabled={busy}
-          onClick={() => {cancel(); setMode(mode==="area"?"fish":"area"); setSelectedFish(null); setMessage("");}}>Create Swim Area</button>
-        <button type="button" className={button} aria-pressed={mode === "fish"} style={mode === "fish" ? {borderColor: accent, background: "#385745"} : {}} disabled={busy}
-          onClick={() => {cancel(); setMode("fish"); setSelectedFish(null); setMessage("");}}>Add Fish</button>
+        <SwimEditorButton type="button" className={button} aria-pressed={mode === "area"} style={mode === "area" ? {borderColor: accent, background: "#385745"} : {}} disabled={busy}
+          onClick={() => {cancel(); setMode(mode==="area"?"fish":"area"); setSelectedFish(null); setMessage("");}}>Create Swim Area</SwimEditorButton>
+        <SwimEditorButton type="button" className={button} aria-pressed={mode === "fish"} style={mode === "fish" ? {borderColor: accent, background: "#385745"} : {}} disabled={busy}
+          onClick={() => {cancel(); setMode("fish"); setSelectedFish(null); setMessage("");}}>Add Fish</SwimEditorButton>
       </div>
       <p className="mt-1 text-xs leading-snug">{mode === "area" ? "Drag across the water to create a swim area. Toggle off to adjust corners."
         : selectedFish ? "Drag or tap to place the fish. Select area to adjust corners." : "Tap an outlined area and drag its corners, or choose a fish to place."}</p>
       {mode === "fish" && <div className="mt-1">
         {catalog.isLoading ? <p className="text-xs">Loading fish…</p> : catalog.isError ?
-          <button type="button" className={button} onClick={() => void catalog.refetch()}>Retry fish list</button> :
+          <SwimEditorButton type="button" className={button} onClick={() => void catalog.refetch()}>Retry fish list</SwimEditorButton> :
           <div className="grid grid-cols-3 gap-1">
             {catalog.data?.fish.map(f => <button key={f.id} type="button" aria-label={`Select ${f.name}`} aria-pressed={selectedFish?.id === f.id}
               className="flex min-w-0 touch-none flex-col items-center rounded-md border bg-[#193c2c] p-1 text-center text-[10px] leading-tight"
@@ -209,19 +210,19 @@ export default function WorldFishEditor(p: Props) {
             {catalog.data?.fish.length === 0 && <p className="col-span-3 text-xs">No fish in the catalogue.</p>}
           </div>}
         <div className="mt-1 flex items-center justify-between gap-1">
-          <button type="button" className={button} disabled={!page || busy} onClick={() => setPage(n => n - 1)}>Previous</button>
-          <button type="button" className={button} disabled={!selectedFish} onClick={() => setSelectedFish(null)}>Select area</button>
-          <button type="button" className={button} disabled={!catalog.data?.more || busy} onClick={() => setPage(n => n + 1)}>Next</button>
+          <SwimEditorButton type="button" className={button} disabled={!page || busy} onClick={() => setPage(n => n - 1)}>Previous</SwimEditorButton>
+          <SwimEditorButton type="button" className={button} disabled={!selectedFish} onClick={() => setSelectedFish(null)}>Select area</SwimEditorButton>
+          <SwimEditorButton type="button" className={button} disabled={!catalog.data?.more || busy} onClick={() => setPage(n => n + 1)}>Next</SwimEditorButton>
         </div>
       </div>}
       {selection && !selectedFish && <div className="mt-1 flex items-center gap-1 text-[11px]">
         <span className="flex-1">{selection.fish.length} fish in selected area</span>
-        {selection.fish.length > 0 && <button className={button} type="button" disabled={busy} onClick={() => void save(p.areas.map(a => a.id === selection.id ? {...a, fish: a.fish.slice(0, -1)} : a), "Last fish removed.")}>Undo fish</button>}
-        <button className={button} type="button" disabled={busy} onClick={() => {
+        {selection.fish.length > 0 && <SwimEditorButton className={button} type="button" disabled={busy} onClick={() => void save(p.areas.map(a => a.id === selection.id ? {...a, fish: a.fish.slice(0, -1)} : a), "Last fish removed.")}>Undo fish</SwimEditorButton>}
+        <SwimEditorButton className={button} type="button" disabled={busy} onClick={() => {
           if (!confirmRemove && selection.fish.length) {setConfirmRemove(true); return;}
           setConfirmRemove(false); setSelectedArea(null);
           void save(p.areas.filter(a => a.id !== selection.id), "Swim area removed.");
-        }}>{confirmRemove ? "Remove all?" : "Remove area"}</button>
+        }}>{confirmRemove ? "Remove all?" : "Remove area"}</SwimEditorButton>
       </div>}
       {(busy || message) && <p role="status" className="mt-1 text-xs" style={{color: accent}}>{busy ? "Saving…" : message}</p>}
     </section>

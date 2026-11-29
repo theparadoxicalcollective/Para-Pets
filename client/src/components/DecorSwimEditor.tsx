@@ -7,6 +7,7 @@ import { containsSwimAreaPoint, reshapeSwimArea, swimAreaCorners, swimAreaFishPo
 
 import DecorSwimFish from "./DecorSwimFish";
 import SwimAreaOutline from "./SwimAreaOutline";
+import SwimEditorButton from "./SwimEditorButton";
 
 const button = "min-h-10 rounded-lg border border-[#b99a4c]/65 bg-[#214532] px-2 py-1.5 text-xs font-semibold text-[#f5d890] disabled:opacity-40";
 export const EMPTY_DECOR_SWIM: DecorSwimScene = {swimAreas: [], swimFish: []};
@@ -118,13 +119,13 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
   return <section data-testid="decor-swim-editor" className="space-y-2 rounded-xl border border-[#b99a4c]/55 bg-[#153523] p-2 text-amber-100"
     onPointerDown={e => e.stopPropagation()}>
     <strong className="block text-xs text-[#f5d98e]">Fish &amp; Swim Areas ({areas.length} areas · {count} fish)</strong>
-    <button type="button" className={button} aria-expanded={mode !== null} disabled={disabled || !imageUrl}
-      onClick={() => {cancel();setMode(mode ? null : "fish");setChoice(null);setSelected(null);setMessage("");}}>Add Fish</button>
+    <SwimEditorButton type="button" className={button} aria-expanded={mode !== null} disabled={disabled || !imageUrl}
+      onClick={() => {cancel();setMode(mode ? null : "fish");setChoice(null);setSelected(null);setMessage("");}}>Add Fish</SwimEditorButton>
     {!imageUrl && <p className="text-[11px]">Upload decor artwork to enable these tools.</p>}
     {imageUrl && mode && <>
-      <button type="button" className={button} aria-pressed={mode === "area"} disabled={disabled}
+      <SwimEditorButton type="button" className={button} aria-pressed={mode === "area"} disabled={disabled}
         style={mode === "area" ? {background:"#385745",borderColor:"#83e0cb"} : {}}
-        onClick={() => {cancel();setMode(mode === "area" ? "fish" : "area");setChoice(null);setMessage("");}}>Create Swim Area</button>
+        onClick={() => {cancel();setMode(mode === "area" ? "fish" : "area");setChoice(null);setMessage("");}}>Create Swim Area</SwimEditorButton>
       <p className="text-xs">{mode === "area" ? "Drag over the water to create a swim area. Toggle off to adjust corners." : choice ? "Tap inside a swim area to place the selected fish, or choose Select Area to edit." : "Tap an outlined swim area, then drag any of its four corners to fit the water. Choose a fish to place it."}</p>
       <div ref={surface} data-testid="decor-swim-surface" className="relative mx-auto aspect-square w-full max-w-[320px] touch-none overflow-hidden rounded-lg border border-[#b99a4c]/65 bg-[#10291d]"
         onPointerDown={start} onPointerMove={move} onPointerUp={finish}
@@ -142,41 +143,41 @@ export default function DecorSwimEditor({imageUrl, value, onChange, disabled = f
         })}
         {drawing && <div className="pointer-events-none absolute z-[4] border-2 border-dashed border-[#83e0cb] bg-[#72d6c0]/20" style={box(drawing)}/>}
       </div>
-      {count > 0 && <button type="button" className={button} aria-pressed={previewSwimming} onClick={() => setPreviewSwimming(v=>!v)}>{previewSwimming?"Show placement markers":"Preview Swimming"}</button>}
+      {count > 0 && <SwimEditorButton type="button" className={button} aria-pressed={previewSwimming} onClick={() => setPreviewSwimming(v=>!v)}>{previewSwimming?"Show placement markers":"Preview Swimming"}</SwimEditorButton>}
       {mode === "fish" && <>
-        {catalog.isLoading ? <p className="text-xs">Loading fish…</p> : catalog.isError ? <button type="button" className={button} onClick={() => void catalog.refetch()}>Retry fish list</button> :
+        {catalog.isLoading ? <p className="text-xs">Loading fish…</p> : catalog.isError ? <SwimEditorButton type="button" className={button} onClick={() => void catalog.refetch()}>Retry fish list</SwimEditorButton> :
           <div className="grid grid-cols-3 gap-1">
-            {catalog.data?.fish.map(f => <button type="button" key={f.id} aria-label={`Select ${f.name}`} aria-pressed={choice?.id===f.id}
-              disabled={disabled} className="min-w-0 touch-manipulation rounded border bg-[#214532] p-1 text-[10px]" style={{borderColor:choice?.id===f.id?"#83e0cb":"#b99a4c55"}} onPointerDown={e => {if (e.isPrimary && e.button===0) {setChoice(f);setMessage("Tap a swim area to place the fish.");}}} onClick={() => {setChoice(f);setMessage("Tap a swim area to place the fish.");}}>
+            {catalog.data?.fish.map(f => <SwimEditorButton type="button" key={f.id} aria-label={`Select ${f.name}`} aria-pressed={choice?.id===f.id}
+              disabled={disabled} className="min-w-0 touch-manipulation rounded border bg-[#214532] p-1 text-[10px]" style={{borderColor:choice?.id===f.id?"#83e0cb":"#b99a4c55"}} onClick={() => {setChoice(f);setMessage("Tap a swim area to place the fish.");}}>
               <img src={f.imageUrl!} alt="" className="h-10 w-full object-contain" draggable={false}/><span className="block truncate">{f.name}</span>
-            </button>)}
+            </SwimEditorButton>)}
             {!catalog.data?.fish.length && <p className="col-span-3 text-xs">No fish available.</p>}
           </div>}
         <div className="flex justify-between gap-1">
-          <button type="button" className={button} disabled={!page} onClick={() => setPage(n=>n-1)}>Previous</button>
-          <button type="button" className={button} onClick={() => setChoice(null)}>Select Area</button>
-          <button type="button" className={button} disabled={!catalog.data?.more} onClick={() => setPage(n=>n+1)}>Next</button>
+          <SwimEditorButton type="button" className={button} disabled={!page} onClick={() => setPage(n=>n-1)}>Previous</SwimEditorButton>
+          <SwimEditorButton type="button" className={button} onClick={() => setChoice(null)}>Select Area</SwimEditorButton>
+          <SwimEditorButton type="button" className={button} disabled={!catalog.data?.more} onClick={() => setPage(n=>n+1)}>Next</SwimEditorButton>
         </div>
       </>}
       {active && <div className="flex flex-wrap items-center gap-1">
         <span className="flex-1 text-xs">{active.fish.length} fish in area</span>
-        <button type="button" className={button} disabled={disabled || !active.fish.length} onClick={() => {update(areas.map(a => a.id===active.id?{...a,fish:a.fish.slice(0,-1)}:a));setChoice(null);}}>Undo Fish</button>
-        <button type="button" className={button} disabled={disabled} onClick={() => {
+        <SwimEditorButton type="button" className={button} disabled={disabled || !active.fish.length} onClick={() => {update(areas.map(a => a.id===active.id?{...a,fish:a.fish.slice(0,-1)}:a));setChoice(null);}}>Undo Fish</SwimEditorButton>
+        <SwimEditorButton type="button" className={button} disabled={disabled} onClick={() => {
           if (!confirmRemove && active.fish.length) {setConfirmRemove(true);return;}
           update(areas.filter(a=>a.id!==active.id));setSelected(null);setConfirmRemove(false);
-        }}>{confirmRemove?"Remove all?":"Remove Area"}</button>
+        }}>{confirmRemove?"Remove all?":"Remove Area"}</SwimEditorButton>
       </div>}
       {active && active.fish.length > 0 && <div className="flex flex-wrap gap-1">
         {active.fish.map((fish,index) => {
           const entry=value.swimFish.find(f=>f.id===fish.fishId);
-          return <button key={fish.id} type="button" className={button} disabled={disabled}
+          return <SwimEditorButton key={fish.id} type="button" className={button} disabled={disabled}
             aria-label={`Remove ${entry?.name ?? "fish"} ${index+1}`} onClick={() => update(areas.map(a=>a.id===active.id?{...a,fish:a.fish.filter(f=>f.id!==fish.id)}:a))}>
             {entry?.name ?? "Fish"} ×
-          </button>;
+          </SwimEditorButton>;
         })}
       </div>}
       {message && <p role="status" className="text-xs text-[#83e0cb]">{message}</p>}
-      <button type="button" className={button} onClick={() => {cancel();setMode(null);setChoice(null);setSelected(null);}}>Done Editing Fish</button>
+      <SwimEditorButton type="button" className={button} onClick={() => {cancel();setMode(null);setChoice(null);setSelected(null);}}>Done Editing Fish</SwimEditorButton>
     </>}
   </section>;
 }
@@ -194,15 +195,15 @@ export function SavedDecorSwimEditor({imageUrl, initial, disabled, onSave}: {
     <DecorSwimEditor imageUrl={imageUrl} value={draft ?? confirmed ?? initial ?? EMPTY_DECOR_SWIM} disabled={disabled || saving}
       onChange={value => {setDraft(value);setStatus("");}}/>
     {draft && <div className="flex gap-2">
-      <button type="button" className={button} disabled={disabled || saving} onClick={async () => {
+      <SwimEditorButton type="button" className={button} disabled={disabled || saving} onClick={async () => {
         setSaving(true);setStatus("");
         try {
           if (await onSave(draft.swimAreas)) {setConfirmed(draft);setStatus("Swim areas saved.");setDraft(null);}
           else setStatus("Could not save. Your draft is still here.");
         } catch {setStatus("Could not save. Your draft is still here.");}
         finally {setSaving(false);}
-      }}>{saving?"Saving…":"Save Swim Areas & Fish"}</button>
-      <button type="button" className={button} disabled={saving} onClick={() => {setDraft(null);setStatus("");}}>Discard Draft</button>
+      }}>{saving?"Saving…":"Save Swim Areas & Fish"}</SwimEditorButton>
+      <SwimEditorButton type="button" className={button} disabled={saving} onClick={() => {setDraft(null);setStatus("");}}>Discard Draft</SwimEditorButton>
     </div>}
     {status && <p role="status" className="text-xs text-amber-100">{status}</p>}
   </div>;

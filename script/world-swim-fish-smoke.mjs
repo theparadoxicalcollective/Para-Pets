@@ -80,6 +80,15 @@ try {
     page.setDefaultTimeout(12000);
     const errors=[],writes=[];
     page.on("pageerror",e=>errors.push(e.message));
+    await page.addInitScript(()=>{
+      window.__swimEvents=[];
+      for(const type of ["pointerdown","pointerup","pointercancel","click"]) document.addEventListener(type,e=>{
+        const target=e.target.closest?.("button,[data-testid]")??e.target;
+        window.__swimEvents.push({type,id:e.pointerId,pointer:e.pointerType,button:target.getAttribute?.("aria-label")??target.getAttribute?.("data-testid")??target.textContent?.slice(0,60),x:e.clientX,y:e.clientY});
+        if(window.__swimEvents.length>24)window.__swimEvents.shift();
+      },true);
+    });
+    try {
     await page.route("**/fish-catalog?*",route=>route.fulfill({json:{fish:[fish],more:false}}));
     await page.route("**/swim-areas",route=>{
       const {areas}=route.request().postDataJSON();writes.push(areas);
@@ -281,6 +290,10 @@ try {
     assert.equal(await decorTrack.count(),0);
     assert.deepEqual(errors,[]);
     console.log("PASS "+label+": actual toggle draw, touch reshape, drag and tap fish, normalized save, room isolation, bounded swimming, reduced motion, offscreen culling, actual facing, rarity, bottom zones, intermittent schools and decor-local touch reshape, open/close outlines, placement, flip, resize and undo");
-    await context.close();
+    } catch(error) {
+      console.error(label+" recent input events",JSON.stringify(await page.evaluate(()=>window.__swimEvents)));
+      console.error("page errors",errors);
+      throw error;
+    } finally {await context.close();}
   }
 } finally {await browser.close();await server.close();}
