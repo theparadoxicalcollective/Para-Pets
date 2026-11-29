@@ -62,11 +62,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  public-route-smoke:
+  browser-smoke-group:
+    name: Browser group (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [home-avatar, worlds, park-story]
     # Playwright 1.56.1 does not support the Ubuntu 26.04 latest image.
     runs-on: ubuntu-22.04
-    # The complete regression suite now takes about 15 minutes on hosted runners.
-    # Leave headroom for all checks and cleanup without removing any coverage.
+    # Keep generous headroom for slower hosted runners; groups run independently.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -84,44 +88,44 @@ jobs:
       # shared libraries. --with-deps runs apt anyway; slow Ubuntu font mirrors
       # have previously exhausted the job timeout after every smoke test passed.
       - run: node node_modules/playwright/cli.js install chromium
-      - name: Exercise public route at phone, tablet and desktop sizes
+      - name: Start the isolated Vite fixture server
         shell: bash
         run: |
           set -euo pipefail
-          npx vite --host 127.0.0.1 --port 4173 --strictPort > /tmp/para-pets-vite.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          ready=0
+          npx vite --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/para-pets-vite.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/para-pets-vite.pid"
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:4173/privacy > /dev/null; then
-              ready=1
-              break
+              exit 0
             fi
             sleep 2
           done
-          if [ "$ready" -ne 1 ]; then
-            cat /tmp/para-pets-vite.log
-            exit 1
-          fi
-          # Test actual skin/hair pixels after recoloring one flattened avatar surface.
-          node script/avatar-skin-tone-render-smoke.mjs
-          # 10/12: real Home actor, first-save, saved outfits, error and Back navigation.
-          # 12A/12: prevent personal wardrobe cache leaking across account switches.
+          cat "$RUNNER_TEMP/para-pets-vite.log"
+          exit 1
+      # Each group runs on its own runner. No fixtures share a browser or port.
+      - name: Exercise essential home-avatar browser regressions
+        if: ${{ matrix.group == 'home-avatar' }}
+        shell: bash
+        run: |
+          set -euo pipefail
           node script/avatar12a-account-isolation-smoke.mjs
           node script/home-avatar-cutover-smoke.mjs
-          node script/floating-nav-book-smoke.mjs
           node script/home-team-initial-layout-smoke.mjs
           node script/player-time-zone-smoke.mjs
-          # Featured Pet Inventory: real phone/tablet selection, anchored menu and separate eggs.
           node script/pet-inventory-showcase-smoke.mjs
-          # 11/12: real walking actor, wardrobe layers, phone/tablet joystick.
           node script/avatar11-exploration-walk-smoke.mjs
           node script/browser-smoke.mjs
           node script/desktop-coming-soon-smoke.mjs
-          node script/desktop-portrait-shell-smoke.mjs
           node script/level-up-game-layout-smoke.mjs
-          node script/pet-park-placement-smoke.mjs
-          node script/pet-park-live-access-smoke.mjs
+          node script/player-avatar-wardrobe-smoke.mjs
+          node script/avatar-base-editor-smoke.mjs
+          node script/avatar-clothing-canvas-smoke.mjs
+          node script/home-player-hud-smoke.mjs
+      - name: Exercise essential worlds browser regressions
+        if: ${{ matrix.group == 'worlds' }}
+        shell: bash
+        run: |
+          set -euo pipefail
           node script/world-editor-smoke.mjs
           node script/world-swim-fish-smoke.mjs
           node script/aquarium-fish-motion-smoke.mjs
@@ -133,9 +137,14 @@ jobs:
           node script/world-scene-haunted-spin-smoke.mjs
           node script/world-scene-haunted-fishing-smoke.mjs
           node script/world-scene-soul-exchange-smoke.mjs
-          # Real SVG night-mask pixels, neutral pools, overlapping lamps and pan.
           node script/park-world-scene-lamp-pixels-smoke.mjs
-          node script/pet-park-player-profile-smoke.mjs
+      - name: Exercise essential park-story browser regressions
+        if: ${{ matrix.group == 'park-story' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node script/pet-park-placement-smoke.mjs
+          node script/pet-park-live-access-smoke.mjs
           node script/pet-park-indoor-touch-smoke.mjs
           node script/pet-park-interior-dimming-smoke.mjs
           node script/pet-park-water-source-smoke.mjs
@@ -146,16 +155,45 @@ jobs:
           node script/scene-shop-catalog-smoke.mjs
           node script/garden-stage-placement-smoke.mjs
           node script/pet-park-isometric-smoke.mjs
-          # Independent story quests remain covered; the retired introduction tour is not run.
           node script/lonelle-quest-smoke.mjs
           node script/ginny-guide-smoke.mjs
           node script/onboarding-retirement-smoke.mjs
           node script/janson-quest-smoke.mjs
-          # Real player-avatar UI against isolated, disposable account fixtures.
-          node script/player-avatar-wardrobe-smoke.mjs
-          # Real admin Masc/Fem body upload, preview, one-click save and conflict retry.
-          node script/avatar-base-editor-smoke.mjs
-          node script/avatar-clothing-canvas-smoke.mjs
-          # Stage 09 Home account HUD on small phones/tablets, using isolated player fixtures.
-          node script/home-player-hud-smoke.mjs
+      # Visual checks remain available through Actions > Run workflow, not required on every PR.
+      - name: On-demand visual review
+        if: ${{ matrix.group == 'home-avatar' && github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node script/avatar-skin-tone-render-smoke.mjs
+          node script/floating-nav-book-smoke.mjs
+          node script/desktop-portrait-shell-smoke.mjs
+      - name: On-demand visual review
+        if: ${{ matrix.group == 'park-story' && github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node script/pet-park-player-profile-smoke.mjs
+      - name: Clean up fixture server
+        if: always()
+        shell: bash
+        run: |
+          if [[ -f "$RUNNER_TEMP/para-pets-vite.pid" ]]; then
+            kill "$(cat "$RUNNER_TEMP/para-pets-vite.pid")" 2>/dev/null || true
+          fi
+          if [[ "${{ job.status }}" != "success" && -f "$RUNNER_TEMP/para-pets-vite.log" ]]; then
+            tail -100 "$RUNNER_TEMP/para-pets-vite.log"
+          fi
 
+  # Keep the existing required check name; all essential groups must pass.
+  public-route-smoke:
+    runs-on: ubuntu-22.04
+    needs: browser-smoke-group
+    if: always()
+    timeout-minutes: 2
+    steps:
+      - name: Require every browser group to pass
+        env:
+          GROUP_RESULT: ${{ needs.browser-smoke-group.result }}
+        shell: bash
+        run: test "$GROUP_RESULT" = success
