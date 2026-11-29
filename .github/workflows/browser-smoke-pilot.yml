@@ -65,7 +65,9 @@ jobs:
   public-route-smoke:
     # Playwright 1.56.1 does not support the Ubuntu 26.04 latest image.
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    # The complete regression suite now takes about 15 minutes on hosted runners.
+    # Leave headroom for all checks and cleanup without removing any coverage.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -80,7 +82,7 @@ jobs:
           ln -s "$RUNNER_TEMP/para-browser/node_modules/playwright-core" node_modules/playwright-core
       # ubuntu-22.04 GitHub-hosted runners already provide Chromium's required
       # shared libraries. --with-deps runs apt anyway; slow Ubuntu font mirrors
-      # have exhausted this 15-minute job after every smoke test passed.
+      # have previously exhausted the job timeout after every smoke test passed.
       - run: node node_modules/playwright/cli.js install chromium
       - name: Exercise public route at phone, tablet and desktop sizes
         shell: bash
