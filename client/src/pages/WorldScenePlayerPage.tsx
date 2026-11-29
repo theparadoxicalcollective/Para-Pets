@@ -1043,7 +1043,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onCl
         viewportWidth={viewport.width} viewportHeight={viewport.height} />}
       {ready && <HomeInteriorDarknessLayer darkness={building.interiorDarkness ?? 35}
         effects={lights} panX={0} imgWidth={width} sceneHeight={height}
-        sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} />}
+        sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldLampCutouts />}
       {ready && (["decor", "effect"] as const).map(kind => <div key={kind}
         className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
         {items.filter(item => item.kind === kind).map(item => {

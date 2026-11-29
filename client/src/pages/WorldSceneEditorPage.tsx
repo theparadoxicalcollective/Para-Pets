@@ -916,7 +916,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           darkness={interiorDarkness}
           effects={interiorLights}
           panX={0} imgWidth={interiorW} sceneHeight={interiorH}
-          sunlightStrength={previewSunlightStrength} keepMaskMounted transitionMs={0} zIndex={2}/>
+          sunlightStrength={previewSunlightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldLampCutouts/>
         {/* As in Pet Park: darken the room and decor together, then draw the
             visible effects above the mask. Depth sorting stays within each layer. */}
         {(["decor", "effect"] as const).map(kind => <div key={kind}

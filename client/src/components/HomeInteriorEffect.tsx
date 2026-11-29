@@ -1,6 +1,8 @@
 import { useId, type PointerEvent as ReactPointerEvent } from "react";
 import { HOUSE_INTERIOR_DARKNESS_MAX, HOUSE_INTERIOR_DARKNESS_MIN, getHouseInteriorLightCutoutStrength, getHouseInteriorLightRadiusRatio, isHouseInteriorLightEffectType, isHouseOutdoorEffectType, type HouseInteriorEffect, type HouseInteriorEffectType, type HouseOutdoorEffectType } from "@shared/housing";
 
+import { WORLD_INTERIOR_LAMP_FALLOFF, worldInteriorLampRadius } from "@/lib/worldInteriorLighting";
+
 export const HOME_INTERIOR_EFFECT_OPTIONS: Array<{
   type: HouseInteriorEffectType;
   label: string;
@@ -525,6 +527,7 @@ export function HomeInteriorDarknessLayer({
   zIndex = 2,
   transitionMs = 260,
   keepMaskMounted = false,
+  worldLampCutouts = false,
 }: {
   darkness: number;
   effects?: readonly HouseInteriorEffect[];
@@ -537,6 +540,8 @@ export function HomeInteriorDarknessLayer({
   transitionMs?: number;
   /** Keep one SVG darkness surface when the last scene light is added/removed. */
   keepMaskMounted?: boolean;
+  /** Authored world-room lamps clear the room dim around their orb. */
+  worldLampCutouts?: boolean;
 }) {
   const numericDarkness = Number(darkness);
   const safeDarkness = Number.isFinite(numericDarkness)
@@ -579,6 +584,10 @@ export function HomeInteriorDarknessLayer({
 
   const width = imgWidth ?? 1;
   const height = sceneHeight ?? 1;
+  const isWorldLamp = (effect: HouseInteriorEffect) => worldLampCutouts && effect.type === "lamp_light";
+  const lightRadius = (effect: HouseInteriorEffect) => isWorldLamp(effect)
+    ? worldInteriorLampRadius(effect, height)
+    : Math.max(12, getHouseInteriorLightRadiusRatio(effect) * height);
 
   return (
     <svg
@@ -601,7 +610,7 @@ export function HomeInteriorDarknessLayer({
       <defs>
         {activeLights.map((effect, index) => {
           const gradientId = `${maskId}-light-${index}`;
-          const radius = Math.max(12, getHouseInteriorLightRadiusRatio(effect) * height);
+          const radius = lightRadius(effect);
           const strength = getHouseInteriorLightCutoutStrength(effect.type)
             * (effect.type === "warm_glow" ? safeSunlight : 1);
           return (
@@ -613,10 +622,14 @@ export function HomeInteriorDarknessLayer({
               cy={effect.y * height}
               r={radius}
             >
-              <stop offset="0%" stopColor="black" stopOpacity={strength} />
-              <stop offset="38%" stopColor="black" stopOpacity={strength * 0.7} />
-              <stop offset="72%" stopColor="black" stopOpacity={strength * 0.25} />
-              <stop offset="100%" stopColor="black" stopOpacity={0} />
+              {isWorldLamp(effect) ? WORLD_INTERIOR_LAMP_FALLOFF.map(([offset, reveal]) => (
+                <stop key={offset} offset={`${offset}%`} stopColor="black" stopOpacity={reveal} />
+              )) : <>
+                <stop offset="0%" stopColor="black" stopOpacity={strength} />
+                <stop offset="38%" stopColor="black" stopOpacity={strength * 0.7} />
+                <stop offset="72%" stopColor="black" stopOpacity={strength * 0.25} />
+                <stop offset="100%" stopColor="black" stopOpacity={0} />
+              </>}
             </radialGradient>
           );
         })}
@@ -632,7 +645,7 @@ export function HomeInteriorDarknessLayer({
         >
           <rect x={0} y={0} width={width} height={height} fill="white" />
           {activeLights.map((effect, index) => {
-            const radius = Math.max(12, getHouseInteriorLightRadiusRatio(effect) * height);
+            const radius = lightRadius(effect);
             return (
               <circle
                 key={effect.id}
