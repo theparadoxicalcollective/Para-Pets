@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "vite";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 
 // The actual published-world page and account avatar, using disposable scene
 // data. Touches go through Chromium's native pointer/capture/click pipeline.
@@ -46,7 +46,8 @@ const shoes={category:"shoes",inventoryId:"shoes-owned",shopItemId:"shoes-shop",
   imageUrl:art,segments:["left_foot","right_foot"].map(partType=>({partType,imageUrl:art,fit,
     renderPlane:"with_part",canvasAligned:partType==="right_foot"}))};
 await server.listen();
-const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{
+const webkitInput = process.env.WORLD_TOUCH_BROWSER === "webkit";
+const browser=await (webkitInput ? webkit : chromium).launch({headless:true,...(!webkitInput && process.env.CHROMIUM_EXECUTABLE_PATH?{
   executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
 try {
   for(const [width,height,worldId] of [[320,700,"haunted_woods"],[390,844,"swamp"],[834,1194,"volcanic"]]){
@@ -108,7 +109,7 @@ try {
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
       return {x:(a.x+a.width/2-w.x)/w.width,y:(a.y+a.height*.94-w.y)/w.height,panX:w.x,panY:w.y};
     });
-    const cdp=await context.newCDPSession(page);
+    const cdp=webkitInput ? null : await context.newCDPSession(page);
     const x=Math.round(width*.20),y=Math.round(height*.72);
     const touch=(type,points)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:points});
     const tapAt=async(tx,ty)=>{
@@ -116,7 +117,7 @@ try {
       await touch("touchEnd",[]);
     };
     const showJoystick=async(tx=x,ty=y)=>{
-      assert.equal(await joy.count(),0,"joystick is hidden before a new press");
+      assert.equal(await joy.isVisible(),false,"joystick is hidden before a new press");
       await touch("touchStart",[{x:tx,y:ty,id:1}]);
       await joy.waitFor({state:"visible"});
       assert.equal(await page.getByRole("dialog").count(),0,"holding ground must not open a scene action");
@@ -157,6 +158,71 @@ try {
     assert.equal(new Set(loadedRequests).size,10,"every unique nearby asset eventually loads");
     assert.equal(await page.locator('button[data-world-static-art]').count(),0,"ordinary scenery is not a disabled tap target");
     console.log("scenery load peak",width,height,peakLoads);
+    // The same real world page runs on WebKit, where Playwright provides
+    // native touchscreen taps but no multi-touch drag CDP API. Exercise
+    // pointer ownership even when setPointerCapture is unavailable, using
+    // DOM pointer samples, and verify a real native touch action separately.
+    const openGround = await findEmptyPoint();
+    assert.ok(openGround,"open ground for responsive joystick regression");
+    const synthetic = async (type,id,point=openGround,outside=false,primary=true) => page.evaluate(({type,id,point,outside,primary})=>{
+      const target=outside?document.body:document.elementFromPoint(point.x,point.y);
+      target.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:"touch",isPrimary:primary,
+        clientX:point.x,clientY:point.y,button:0,buttons:type==="pointerup"||type==="pointercancel"?0:1,bubbles:true,cancelable:true}));
+      const control=document.querySelector('[data-testid="floating-joystick"]');
+      return !!control && getComputedStyle(control).display!=="none";
+    },{type,id,point,outside,primary});
+    const beforeResize=await position();
+    assert.equal(await synthetic("pointerdown",71),true,"openGround ground opens joystick in the pointerdown handler, without a React commit or hold timer");
+    await page.evaluate(()=>{document.getElementById("root").style.bottom="22px";});
+    await page.waitForFunction(h=>document.querySelector('[data-testid="player-new-world-viewport"]').getBoundingClientRect().height<h-10,height);
+    await page.waitForTimeout(160);
+    assert.equal(await joy.isVisible(),true,"mobile toolbar-sized resize cannot cancel an active joystick");
+    sameFeet(await position(),beforeResize,"stationary touch does not move on resize");
+    // Capture cannot be granted to a synthetic pointer. Release outside the
+    // viewport must still reach the sole owner even with no React event.
+    assert.equal(await synthetic("pointerup",71,openGround,true),false,"window release clears uncaptured touch");
+    await page.evaluate(()=>{document.getElementById("root").style.bottom="0px";});
+    await page.waitForFunction(h=>Math.abs(document.querySelector('[data-testid="player-new-world-viewport"]').getBoundingClientRect().height-h)<1,height);
+    await page.waitForTimeout(120);
+    for(let i=0;i<8;i++){
+      // iOS can mark a new viewport touch non-primary when another finger
+      // is touching a HUD/control elsewhere. The first tracked ID owns it.
+      assert.equal(await synthetic("pointerdown",80+i,openGround,false,i%2===0),true);
+      assert.equal(await synthetic(i%2?"pointercancel":"pointerup",80+i,openGround,true),false);
+    }
+    // A missing primary release cannot keep the old controller reservation.
+    assert.equal(await synthetic("pointerdown",95),true);
+    assert.equal(await synthetic("pointerdown",96),true);
+    assert.equal(await synthetic("pointerup",96,openGround,true),false);
+    if(webkitInput){
+      const initial=await position();
+      assert.equal(await synthetic("pointerdown",97),true);
+      // Deflection from open ground should work without waiting for a hold.
+      await synthetic("pointermove",97,{x:openGround.x-9,y:openGround.y},true);
+      await page.waitForFunction(before=>{
+        const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
+        const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
+        return (a.x+a.width/2-w.x)/w.width<before-.001;
+      },initial.x);
+      await synthetic("pointercancel",97,openGround,true);
+      await hiddenJoystick();
+      const stopped=await position();
+      await page.waitForTimeout(100);
+      sameFeet(await position(),stopped,"movement stops on a window cancellation");
+      // A browser-delivered tap still resolves a real interactive building.
+      await page.getByTestId("player-new-world-object-building").tap();
+      await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
+      assert.equal(await actor.count(),0);
+      await page.getByRole("button",{name:"Leave building"}).tap();
+      await actor.waitFor({state:"visible"});
+      assert.equal(await joy.isVisible(),false);
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(writes,[]);
+      console.log("PASS WebKit world touch ownership, viewport resize, uncaptured release, repeated press, drag and actual native building tap",width,height,worldId);
+      await context.close();
+      continue;
+    }
+
     // A long native pinch on a dense scene must preview on the
     // compositor, not resize every artwork / rebuild the React tree per move.
     // Release restores the sharp, exact camera; zoom-out checkpoints refill
@@ -205,12 +271,12 @@ try {
       "pinch midpoint stays over the same world point across the round trip");
     assert.ok(roundTrip.commits-zoomed.commits<12,"zoom-out refreshes overscan only as needed");
     console.log("zoom preview React commits",width,height,{in:preview.commits-zoomStart.commits,out:roundTrip.commits-zoomed.commits});
-    assert.equal(await joy.count(),0,"pinch cannot toggle the joystick");
+    assert.equal(await joy.isVisible(),false,"pinch cannot toggle the joystick");
     let initial=await position();
-    assert.equal(await joy.count(),0,"joystick starts hidden");
+    assert.equal(await joy.isVisible(),false,"joystick starts hidden");
     await tapAt(x,y);
     await tapAt(x,y);
-    assert.equal(await joy.count(),0,"even two quick taps do not toggle walking");
+    assert.equal(await joy.isVisible(),false,"even two quick taps do not toggle walking");
     assert.equal(await page.getByTestId("player-new-world-viewport").getAttribute("data-gameplay-touch-gesture"),"true");
     await showJoystick();
     sameFeet(await position(),initial,"stationary hold opens joystick without walking");
@@ -278,7 +344,7 @@ try {
     assert.ok(new Set(gait.map(f=>f.pose["body-left_leg"])).size>3,"a visible step changes with movement");
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
-      assert.ok(frame.scale>=.839&&frame.scale<=.851,"subtle whole-body compression");
+      assert.ok(frame.scale>=.821&&frame.scale<=.855,"subtle whole-body compression");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
         assert.equal(frame.pose["body-"+side+"_leg"],frame.pose["body-"+side+"_foot"],"leg and foot share a hip pivot");
@@ -297,6 +363,7 @@ try {
     }
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[4])>.01),"lifted left foot visibly angles inward");
     assert.ok(gait.some(f=>f.scale>.843),"small body bounce appears during a step");
+    assert.ok(gait.some(f=>f.scale<.835),"soft contact compression appears during a step");
     // Rightward walking stops at the opaque fence, not at the viewport edge.
     await page.waitForFunction(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect(), w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -426,7 +493,7 @@ try {
     await page.getByRole("button",{name:"Leave building"}).tap();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
-    assert.equal(await joy.count(),0);
+    assert.equal(await joy.isVisible(),false);
     // Native keyboard and mouse must remain valid ways to activate objects,
     // even after removing the old duplicate pointer-click activation path.
     await building.press("Enter");
@@ -438,7 +505,7 @@ try {
     await page.getByRole("button",{name:"Leave building"}).click();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
-    assert.equal(await joy.count(),0);
+    assert.equal(await joy.isVisible(),false);
     // A stationary tap still opens the canvas terrain action. Zoom out
     // around the actor first to retain the authored water diamond in view.
     const waterPoint=await page.getByTestId("player-new-world-art").evaluate(node=>{
@@ -449,7 +516,7 @@ try {
     await tapAt(Math.round(waterPoint.x),Math.round(waterPoint.y));
     const waterDialog=page.getByRole("dialog",{name:"Refill Water"});
     await waterDialog.waitFor({state:"visible"});
-    assert.equal(await joy.count(),0,"interactive water cannot activate joystick");
+    assert.equal(await joy.isVisible(),false,"interactive water cannot activate joystick");
     await waterDialog.getByRole("button",{name:"Close refill popup"}).tap();
     await waterDialog.waitFor({state:"hidden"});
     // Reduced motion must leave both the body and full-canvas clothing still,

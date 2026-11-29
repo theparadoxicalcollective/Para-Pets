@@ -3,7 +3,7 @@ import type { WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 export type WorldInputPoint = { x: number; y: number };
 export const WORLD_TAP_MAX_DURATION = 550;
 export const WORLD_TAP_SLOP = 6;
-export const WORLD_JOYSTICK_HOLD_MS = 180;
+export const WORLD_JOYSTICK_HOLD_MS = 135;
 export const WORLD_JOYSTICK_DEAD_ZONE = 4;
 
 /** Touch jitter is larger than mouse movement, especially on a busy phone. */
@@ -77,4 +77,38 @@ export function worldTerrainHitIndex(placements: readonly WorldScenePlacement[],
     }
     return water;
   };
+}
+
+/** Own pointer samples at the viewport boundary, not at the changing artwork
+ * underneath. Window capture also finishes drags when WebKit cannot grant
+ * pointer capture or an element under the finger is removed. Only the page's
+ * tracked IDs are processed by move/end; unrelated HUD input is untouched. */
+export function bindWorldPointerInput(target: HTMLDivElement, handlers: {
+  down: (event: PointerEvent, target: HTMLDivElement) => void;
+  move: (event: PointerEvent, target: HTMLDivElement) => void;
+  end: (event: PointerEvent, target: HTMLDivElement) => void;
+}) {
+  const down = (event: PointerEvent) => handlers.down(event, target);
+  const move = (event: PointerEvent) => handlers.move(event, target);
+  const end = (event: PointerEvent) => handlers.end(event, target);
+  const options = { capture: true, passive: false };
+  target.addEventListener("pointerdown", down, options);
+  window.addEventListener("pointermove", move, options);
+  window.addEventListener("pointerup", end, options);
+  window.addEventListener("pointercancel", end, options);
+  target.addEventListener("lostpointercapture", end);
+  return () => {
+    target.removeEventListener("pointerdown", down, options);
+    window.removeEventListener("pointermove", move, options);
+    window.removeEventListener("pointerup", end, options);
+    window.removeEventListener("pointercancel", end, options);
+    target.removeEventListener("lostpointercapture", end);
+  };
+}
+
+/** Mobile browser chrome/safe-area height changes are not new gestures.
+ * Actual rotations or major geometry changes invalidate pinch coordinates. */
+export function worldGestureViewportInvalidated(previous: {width: number; height: number}, next: {width: number; height: number}) {
+  return Math.abs(next.width - previous.width) > 2 ||
+    Math.abs(next.height - previous.height) > Math.max(80, previous.height * .25);
 }

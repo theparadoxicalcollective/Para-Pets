@@ -8,6 +8,14 @@ on:
       - 'shared/petParkAtmosphere.ts'
       - 'script/park-world-scene-lamp-pixels-smoke.mjs'
       - 'script/world-scene-raster-smoke.mjs'
+      - 'script/world-scene-walk-smoke.mjs'
+      - 'script/world-editor-smoke.mjs'
+      - 'client/src/lib/worldSceneInput.ts'
+      - 'client/src/lib/worldSceneWalk.ts'
+      - 'client/src/lib/worldWalkGait.ts'
+      - 'client/src/hooks/usePetWalkController.ts'
+      - 'client/src/components/world/WorldWalkVisuals.tsx'
+      - 'client/src/components/world-editor/WorldEntryMarker.tsx'
       - 'script/world-interior-light-pixels-smoke.mjs'
       - 'client/src/components/HomeInteriorEffect.tsx'
       - 'client/src/components/world/WorldInteriorNightArtwork.tsx'
@@ -48,3 +56,9 @@ jobs:
           node script/park-world-scene-lamp-pixels-smoke.mjs
           node script/world-interior-light-pixels-smoke.mjs
           node script/world-scene-raster-smoke.mjs
+      - name: Check published-world touch ownership in WebKit
+        env:
+          WORLD_TOUCH_BROWSER: webkit
+        run: |
+          node script/world-scene-walk-smoke.mjs
+          node script/world-editor-smoke.mjs

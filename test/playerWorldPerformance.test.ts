@@ -109,13 +109,13 @@ test("player prefetch shares the live query cache and loading uses the actual ne
   assert.match(player, /!nearby && !effectsNearby && p.kind !== "npc" && !p.legacyLocationId/);
   assert.doesNotMatch(player, /player-world-zoom-(in|out)/);
   assert.match(player, /start.zoom \* distance \/ start.distance/);
-  assert.match(player, /onPointerMove=\{onMove\}/);
+  assert.match(player, /bindWorldPointerInput\(target,/);
   assert.doesNotMatch(overlay, /WorldLoadingScreen|<img|MIN_MS|bgUrl/);
 });
 
 test("player camera retains touch capture through a child capture transfer and coalesces camera work", () => {
   const source = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
-  assert.match(source, /event.type === "lostpointercapture" && event.target !== event.currentTarget/);
+  assert.match(source, /event.type === "lostpointercapture" && event.target !== target/);
   assert.match(source, /cameraFrame.current = requestAnimationFrame/);
   assert.doesNotMatch(source, /drag.current.pan.x \+ dx/);
   assert.match(source, /worldEditorZoomAnchorPan\(start.pan, start.scale, nextCamera.scale, start.center,/);
@@ -127,13 +127,14 @@ test("published worlds capture touches immediately, separate taps from walking, 
   const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
   const css = readFileSync("client/src/components/PlayerCharacterRenderer.css", "utf8");
   const pointerDown = page.slice(page.indexOf("  function onDown"), page.indexOf("  function onMove"));
-  assert.match(pointerDown, /safeSetPointerCapture\(event.currentTarget, event.pointerId\)/);
-  assert.match(pointerDown, /walkEnabled && walk.onJoystickPointerDown\(event, \{ x: event.clientX, y: event.clientY \}, false\)/);
+  assert.match(pointerDown, /safeSetPointerCapture\(target, event.pointerId\)/);
+  assert.match(pointerDown, /walkEnabled && walk.beginJoystickPointer\(event.pointerId, \{ x: event.clientX, y: event.clientY \}\)/);
   assert.match(pointerDown, /showJoystick\(origin\);[\s\S]*walk.updateJoystickPointer\(origin.id, held.x \+ rect.left, held.y \+ rect.top\)/);
   assert.match(pointerDown, /event.isPrimary && points.current.size/);
   assert.match(page, /walkEnabled && <WorldJoystick ref=\{joystickVisual\}/);
   assert.match(page, /enabled: walkEnabled, keyboardEnabled: false/);
   assert.doesNotMatch(pointerDown, /sceneHitAt\(/);
+  assert.match(pointerDown, /control && target.contains\(control\) && !control.hasAttribute\("data-player-world-placement"\)/, "nested quest controls retain their own pointer ownership");
   assert.match(page, /joystickCenterRef.current = center/);
   assert.match(page, /data-gameplay-touch-gesture="true"/);
   assert.match(page, /renderMotion: false/);
@@ -160,7 +161,7 @@ test("world collision masks remain stable when placed artwork is culled or zoome
   assert.doesNotMatch(page, /artworkMasks\.current\.size >=/);
   assert.match(page, /const activeArt = new Set\(placements\.flatMap/);
   const masks = readFileSync("client/src/hooks/useWorldArtworkMasks.ts", "utf8");
-  assert.match(masks, /if \(!active\.has\(url\)\) masks\.current\.delete\(url\)/);
+  assert.match(masks, /if \(!active\.has\(url\)\) \{ masks\.current\.delete\(url\)/);
   assert.match(masks, /next\[1\]\.collision \|\| \(!activeInput\.current\(\)/);
   assert.doesNotMatch(page, /!needsMask \|\| \(!avatar/);
 });
@@ -340,4 +341,18 @@ test("warm terrain tiles are outside the displayed raster and lead camera travel
   assert.ok(forward.every(p=>!visible.some(t=>t.x===p.x&&t.y===p.y)));
   assert.equal(forward[0].x,1024);
   assert.equal(back[0].x,-512);
+});
+
+
+test("world artwork queue lowers new fetch concurrency during a press, then resumes",async()=>{
+  const queue=new WorldArtworkQueue(),starts:string[]=[];
+  const settle=()=>new Promise<void>(r=>queueMicrotask(r));
+  queue.setInputActive(true);
+  for(let i=0;i<5;i++)queue.subscribe(String(i),()=>i,source=>starts.push(source));
+  await settle();
+  assert.deepEqual(starts,["0","1"]);
+  queue.finish("0","0");await settle();
+  assert.deepEqual(starts,["0","1","2"]);
+  queue.setInputActive(false);await settle();
+  assert.deepEqual(starts,["0","1","2","3","4"]);
 });

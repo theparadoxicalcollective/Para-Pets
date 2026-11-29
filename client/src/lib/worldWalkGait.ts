@@ -38,8 +38,9 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
     rightScale: 1 - .13 * right,
     leftInward: 3.2 * left,
     rightInward: right ? -3.2 * right : 0,
-    armSwing: .35 * swing,
-    // Alternating gentle rise (the planted foot stays anchored).
-    squash: .84 + .010 * left + .006 * right,
+    armSwing: .95 * swing,
+    // Soft contact compression, then an alternating rise. The foot
+    // anchor stays fixed and neither arm moves farther from the torso.
+    squash: .84 - .018 * Math.cos(angle) ** 4 + .014 * left + .010 * right,
   };
 }

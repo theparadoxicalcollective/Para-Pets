@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { worldWalkArtworkMask, worldWalkBounds, worldWalkCollision, worldWalkPlacementDepth, worldWalkSpawn, worldWalkStep, worldWalkCameraPan, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
+import { createWorldWalkResolver, WORLD_AVATAR_SIZE, worldWalkArtworkMask, worldWalkBounds, worldWalkCollision, worldWalkPlacementDepth, worldWalkSpawn, worldWalkStep, worldWalkCameraPan, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
 import { worldEditorCameraGeometry } from "../client/src/lib/worldEditorCamera";
 import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
 
@@ -238,4 +238,26 @@ test("spawn is on clear ground and camera follows without exposing outside the w
     assert.equal(next.x, -camera.limitX);
     assert.equal(next.y, -camera.limitY);
   }
+});
+
+test("large late-loading overlaps recover without repeatedly searching on every animation frame", () => {
+  const size = { width: 5400, height: 8100 };
+  let revision = 0, probes = 0;
+  const start = { x: .5, y: .5 };
+  let fullyBlocked = true;
+  const blocks = (p: { x: number; y: number }) => {
+    probes++;
+    return fullyBlocked || Math.hypot((p.x-start.x)*size.width,(p.y-start.y)*size.height) < 700 ||
+      p.x <= 0 || p.x >= 1 || p.y <= 0 || p.y >= 1;
+  };
+  const resolve = createWorldWalkResolver(size, blocks, () => revision);
+  const attempted = {x: .51, y: .5};
+  assert.equal(resolve(start, attempted), start);
+  const first = probes;
+  for(let i=0;i<60;i++) assert.equal(resolve(start, attempted), start);
+  assert.ok(probes-first<=60, "one collision check, not a full search, per trapped frame");
+  fullyBlocked = false; revision++;
+  const escaped = resolve(start, attempted);
+  assert.ok(!blocks(escaped), "a changed mask can free a player even beyond the former 600-unit limit");
+  assert.equal(WORLD_AVATAR_SIZE, 180);
 });
