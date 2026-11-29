@@ -806,7 +806,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
           scale={camera.scale} panX={actualPan.x} panY={actualPan.y}
           dirtPatches={dirtPatches} stonePatches={stonePatches} waterPatches={waterPatches} />
-        <div data-world-editor-artwork className="pointer-events-none absolute left-0 top-0"
+        <div data-world-editor-artwork className="pointer-events-none absolute left-0 top-0 z-0 isolate"
           style={{ width: camera.sceneWidth, height: camera.sceneHeight,
             transform: `translate(${actualPan.x}px, ${actualPan.y}px)` }}>
           <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={null} groundLevel={groundLevel}
@@ -908,8 +908,13 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             transitionMs={worldLighting.transitionMs} zIndex={2}/>
         </div>
         {!fishMode && !paintMode && <WorldEntryMarker key={worldId} point={entryPoint}
-          editing={editingEntry} saving={saveEntry.isPending} width={camera.sceneWidth} height={camera.sceneHeight}
+          editing={editingEntry} saving={saveEntry.isPending || saveDraft.isPending} width={camera.sceneWidth} height={camera.sceneHeight}
           panX={actualPan.x} panY={actualPan.y} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
+          onSelect={() => {
+            resetPageGesture();
+            setSelectedId(null);
+            setEditingEntry(true);
+          }}
           onSave={point => saveEntry.mutate(point)} />}
       </> : interiorImageUrl ? <div
         ref={interiorRef} data-testid="world-editor-interior"

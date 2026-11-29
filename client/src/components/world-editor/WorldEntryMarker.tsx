@@ -3,18 +3,19 @@ import type { WorldEntryPoint } from "@shared/worlds/worldEntryPoint";
 import { worldWalkBounds } from "@/lib/worldSceneWalk";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 
-/** Admin-only ground-contact marker. Dedicated drag mode keeps ordinary
+/** Admin-only ground-contact marker. Direct selection and drag keep ordinary
  * scenery selection, camera gestures and terrain/fish tools independent. */
-export default function WorldEntryMarker({ point, editing, saving, width, height, panX, panY, worldWidth, worldHeight, onSave }: {
+export default function WorldEntryMarker({ point, editing, saving, width, height, panX, panY, worldWidth, worldHeight, onSelect, onSave }: {
   point: WorldEntryPoint; editing: boolean; saving: boolean;
   width: number; height: number; panX: number; panY: number;
   worldWidth: number; worldHeight: number;
+  onSelect: () => void;
   onSave: (point: WorldEntryPoint) => void;
 }) {
   const drag = useRef<{ id: number; x: number; y: number; origin: WorldEntryPoint; latest: WorldEntryPoint; scaleX: number; scaleY: number } | null>(null);
   const [preview, setPreview] = useState<WorldEntryPoint | null>(null);
   const cancel = () => { drag.current = null; setPreview(null); };
-  useEffect(cancel, [editing, width, height, panX, panY]);
+  useEffect(cancel, [width, height, panX, panY]);
   useEffect(() => { if (!saving) setPreview(null); }, [saving, point.xPct, point.yPct]);
   const shown = preview ?? point;
   const clamp = (value: WorldEntryPoint) => {
@@ -25,15 +26,17 @@ export default function WorldEntryMarker({ point, editing, saving, width, height
   return <div
     data-testid="world-entry-point-marker" data-world-entry-marker
     data-x-pct={shown.xPct} data-y-pct={shown.yPct}
-    role={editing ? "button" : undefined} tabIndex={editing && !saving ? 0 : undefined}
+    role="button" tabIndex={saving ? -1 : 0} aria-pressed={editing} aria-disabled={saving}
     aria-label="Player entry point. Drag to move; arrow keys also move the spawn."
-    className="absolute z-[15] flex h-10 w-28 select-none items-center justify-center rounded-[50%] border-2 border-dashed border-[#f5cf64] bg-[#143c27]/80 text-center text-[10px] font-semibold text-[#f5cf64] shadow-[0_0_10px_rgba(245,207,100,.55)]"
+    className="absolute z-20 flex h-10 w-28 select-none items-center justify-center rounded-[50%] border-2 border-dashed border-[#f5cf64] text-center text-[10px] font-semibold text-[#f5cf64] shadow-[0_0_10px_rgba(245,207,100,.55)]"
     style={{ left: panX + shown.xPct * width, top: panY + shown.yPct * height,
       transform: "translate(-50%, -50%)", touchAction: "none",
-      pointerEvents: editing ? "auto" : "none", cursor: editing ? "grab" : "default" }}
+      backgroundColor: editing ? "rgba(20,60,39,.8)" : "rgba(20,60,39,.18)",
+      pointerEvents: editing ? "auto" : "none", cursor: saving ? "wait" : "grab" }}
     onPointerDown={event => {
       event.stopPropagation();
-      if (!editing || saving || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      if (saving || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      onSelect();
       const viewport = event.currentTarget.parentElement?.getBoundingClientRect();
       // Convert client movement into normalized artwork coordinates, including
       // any CSS viewport scaling. Never use the oval's dimensions as world units.
@@ -60,14 +63,27 @@ export default function WorldEntryMarker({ point, editing, saving, width, height
       else setPreview(null);
     }}
     onPointerCancel={event => { event.stopPropagation(); cancel(); }}
-    onLostPointerCapture={() => { if (drag.current) cancel(); }}
+    onLostPointerCapture={event => { event.stopPropagation(); if (drag.current) cancel(); }}
+    onClick={event => { event.stopPropagation(); if (!saving && event.detail === 0) onSelect(); }}
     onKeyDown={event => {
-      if (!editing || saving) return;
+      if (saving) return;
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(); return; }
       const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
       if (!step) return;
       event.preventDefault(); event.stopPropagation();
+      onSelect();
       onSave(clamp({ xPct: point.xPct + step[0] * 20 / worldWidth, yPct: point.yPct + step[1] * 20 / worldHeight }));
     }}>
-    {saving ? "Saving…" : "Player entry"}
+    {/* The outline and label remain selectable above the scenery in normal
+        mode, without stealing taps from an NPC/decor centered in the oval.
+        Once selected the whole oval is a drag target. */}
+    <svg viewBox="0 0 112 40" className="absolute inset-0 h-full w-full overflow-visible pointer-events-none" aria-hidden="true">
+      <ellipse cx="56" cy="20" rx="49" ry="14" fill="none" stroke="transparent" strokeWidth="18"
+        style={{ pointerEvents: "stroke" }} />
+    </svg>
+    <span className={editing ? "pointer-events-none" : "absolute bottom-full left-1/2 -translate-x-1/2 min-h-8 w-28 flex items-center justify-center rounded-full bg-[#143c27]/90 border border-[#f5cf64] pointer-events-auto"}
+      style={{ cursor: saving ? "wait" : "grab" }}>
+      {saving ? "Saving…" : editing ? "Drag player entry" : "Player entry"}
+    </span>
   </div>;
 }

@@ -13,16 +13,27 @@ export type WorldJoystickHandle = { show: (center: Point|null) => void; paintThu
 /** The small HUD updates independently of the world and owns its own thumb
  * DOM sink. Release and the very next press never await a scenery commit. */
 export const WorldJoystick=forwardRef<WorldJoystickHandle,{worldId:string}>(function WorldJoystick({worldId},ref) {
-  const [center,setCenter]=useState<Point|null>(null);
-  // The latest offset can arrive before the control's local mount.
-  const thumb = useRef({node:null as HTMLDivElement|null,offset:{x:0,y:0}}).current;
+  // Keep the visual mounted. React reconciliation of nearby scenery is
+  // no longer on the critical path between pointerdown and joystick paint.
+  const root = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref,()=>({
-    show: setCenter,
-    paintThumb: offset=>{
-      thumb.offset=offset;
-      if(thumb.node) thumb.node.style.transform=`translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`;
+    show: center => {
+      const node = root.current;
+      if (!node) return;
+      if (center) {
+        node.style.left = center.x + "px";
+        node.style.top = center.y + "px";
+        node.style.display = "";
+      } else {
+        node.style.display = "none";
+      }
     },
-  }),[thumb]);
-  return center ? <div className="absolute inset-0 z-20 pointer-events-none"><FloatingWalkJoystick
-    worldId={worldId} center={center} offset={thumb.offset} thumbRef={node=>{thumb.node=node;}} /></div>:null;
+    paintThumb: offset => {
+      if (thumb.current) thumb.current.style.transform = `translate(calc(-50% + ${offset.x}px), calc(-50% + ${offset.y}px))`;
+    },
+  }),[]);
+  return <div className="absolute inset-0 z-20 pointer-events-none"><FloatingWalkJoystick
+    worldId={worldId} center={{x:0,y:0}} offset={{x:0,y:0}}
+    rootRef={root} thumbRef={thumb} managedVisibility /></div>;
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
-import { worldWalkDeflected, worldJoystickDirection, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, WORLD_JOYSTICK_HOLD_MS } from "../client/src/lib/worldSceneInput";
+import { worldGestureViewportInvalidated, worldWalkDeflected, worldJoystickDirection, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, WORLD_JOYSTICK_HOLD_MS } from "../client/src/lib/worldSceneInput";
 
 test("held joystick responds to a gentle deflection while quick taps tolerate jitter", () => {
   assert.ok(WORLD_JOYSTICK_HOLD_MS > 100 && WORLD_JOYSTICK_HOLD_MS < 300);
@@ -55,4 +55,12 @@ test("published-world radial joystick has a continuous dead zone and normalized 
   assert.deepEqual(worldJoystickDirection(0, -50, 26), {dx: 0, dy: -1});
   const d = worldJoystickDirection(45, 45, 26);
   assert.ok(Math.abs(Math.hypot(d.dx,d.dy)-1) < 1e-9);
+});
+
+test("small iOS viewport height changes keep the active gesture; rotation cancels it",()=>{
+  const before={width:390,height:844};
+  assert.equal(worldGestureViewportInvalidated(before,{width:390,height:816}),false);
+  assert.equal(worldGestureViewportInvalidated(before,{width:390,height:780}),false);
+  assert.equal(worldGestureViewportInvalidated(before,{width:844,height:390}),true);
+  assert.equal(worldGestureViewportInvalidated(before,{width:390,height:400}),true);
 });

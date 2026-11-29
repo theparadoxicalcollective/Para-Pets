@@ -6,7 +6,7 @@ import { parkDepthIndex } from "./petParkDepth";
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type Sampler = (x: number, y: number) => boolean;
-export const WORLD_AVATAR_SIZE = 190;
+export const WORLD_AVATAR_SIZE = 180;
 export const WORLD_WALK_SPEED = 240; // authored units/second, independent of map tier and zoom
 const CELL = 240;
 const STEP = 1.5;
@@ -144,7 +144,21 @@ const SLIDE_ANGLES = [Math.PI / 8, Math.PI / 4, 3 * Math.PI / 8]
  * Each obstructed step takes a small, bounded set of collision probes:
  * forward, axis projections, and short tangent slides. No long ray marches
  * or repeated searches around the whole obstacle in the animation loop. */
-export function worldWalkStep(from: Point, attempted: Point, world: Size, blocked: (p: Point) => boolean) {
+type WalkRecovery = {
+  lastClear?: Point;
+  failed?: { point: Point; revision: number };
+  revision: () => number;
+};
+
+/** One resolver per published collision index. Late masks are read live;
+ * remember a safe position and don't repeat hundreds of escape probes on
+ * every frame when a live edit places the player inside overlapping art. */
+export function createWorldWalkResolver(world: Size, blocked: (p: Point) => boolean, revision: () => number) {
+  const recovery: WalkRecovery = { revision };
+  return (from: Point, attempted: Point) => worldWalkStep(from, attempted, world, blocked, recovery);
+}
+
+export function worldWalkStep(from: Point, attempted: Point, world: Size, blocked: (p: Point) => boolean, recovery?: WalkRecovery) {
   const dx = (attempted.x - from.x) * WORLD_WALK_SPEED;
   const dy = (attempted.y - from.y) * WORLD_WALK_SPEED;
   const length = Math.hypot(dx, dy);
@@ -156,8 +170,23 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
   // A decoded mask or a live edit can overlap the current feet. Escape
   // locally first; expanding rings cap exceptional recovery work.
   if (blocked(from)) {
+    const revision = recovery?.revision();
+    const failed = recovery?.failed;
+    if (failed && failed.revision === revision && failed.point.x === from.x && failed.point.y === from.y) return from;
     current = worldWalkSpawn(world, blocked, from, 600, { x: dx, y: dy });
+    if (current === from && recovery) {
+      // Beyond the normal local escape distance, fall back to the last
+      // clear feet or a bounded, wider search. Only for actual overlap,
+      // never a regular collision with a wall or water.
+      if (recovery.lastClear && !blocked(recovery.lastClear)) current = recovery.lastClear;
+      else current = worldWalkSpawn(world, blocked, from, Math.hypot(world.width, world.height), { x: dx, y: dy });
+      if (current === from) recovery.failed = { point: from, revision: revision! };
+    }
     if (current === from) return from;
+  }
+  if (recovery) {
+    recovery.lastClear = current;
+    recovery.failed = undefined;
   }
   const at = (origin: Point, x: number, y: number): Point => ({
     x: origin.x + x / world.width, y: origin.y + y / world.height,
@@ -204,11 +233,15 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
         }
       }
     }
-    if (!best && tangent) {
-      // A sampled staircase may need one lateral substep before it
-      // can advance. Only take it toward a proven sloping edge.
-      const side = clearStep(current, tangent * tx * stepLength, tangent * ty * stepLength);
-      if (side && clearStep(side, sx, sy)) best = side;
+    if (!best && (diagonal || tangent)) {
+      // Pixel stairs and adjoining mask edges can block every projected
+      // step even when a tiny lateral adjustment leads to open ground.
+      // Never take a side step unless it enables the next intended step;
+      // cardinal input still requires a proven slope.
+      for (const sign of diagonal ? [1, -1] : [tangent]) {
+        const side = clearStep(current, sign * tx * stepLength, sign * ty * stepLength);
+        if (side && clearStep(side, sx, sy)) { best = side; break; }
+      }
     }
     if (!best) break;
     current = best;

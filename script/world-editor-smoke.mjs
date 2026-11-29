@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "vite";
 import sharp from "sharp";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 
 // Exercises the REAL WorldSceneEditorPage with mocked, isolated admin endpoints.
 // Nothing connects to Railway, Pet Park, purchases, or real player inventory.
@@ -134,7 +134,8 @@ function makeScene(worldId) {
   };
 }
 await server.listen();
-const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, args: ["--no-sandbox", "--disable-dev-shm-usage"] } : {}) });
+const webkitEntry = process.env.WORLD_TOUCH_BROWSER === "webkit";
+const browser = await (webkitEntry ? webkit : chromium).launch({ headless: true, ...(!webkitEntry && process.env.CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, args: ["--no-sandbox", "--disable-dev-shm-usage"] } : {}) });
 try {
   for (const [name, width, height] of [["phone", 390, 844], ["tablet", 834, 1194]]) {
     const context = await browser.newContext({
@@ -364,6 +365,35 @@ try {
       throw error;
     }
     await page.getByRole("button", { name: "+ Building" }).waitFor({ state: "visible" });
+    if (webkitEntry || process.env.WORLD_ENTRY_ONLY === "1") {
+      const marker = page.getByTestId("world-entry-point-marker");
+      const toggle = page.getByTestId("world-entry-point-toggle");
+      await marker.waitFor({state:"visible"});
+      const box = await marker.boundingBox();
+      const rim = {x:box.x+box.width-7,y:box.y+box.height/2};
+      assert.ok(await marker.evaluate((el,p)=>el.contains(document.elementFromPoint(p.x,p.y)),rim),
+        "the entry outline is a touch target above the artwork");
+      // Real touchscreen tap (also in WebKit), then mouse pointer drag for
+      // WebKit, which does not expose Chromium's multi-touch CDP API.
+      await page.touchscreen.tap(rim.x,rim.y);
+      await page.waitForFunction(()=>document.querySelector('[data-testid="world-entry-point-toggle"]').getAttribute("aria-pressed")==="true");
+      const save=page.waitForResponse(r=>r.url().endsWith("/entry-point")&&r.request().method()==="PUT");
+      await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+      await page.mouse.down();
+      await page.mouse.move(box.x+box.width/2+30,box.y+box.height/2-20,{steps:5});
+      await page.mouse.up();
+      assert.ok((await save).ok());
+      const saved=worlds.haunted_woods.draft.entryPoint;
+      assert.ok(saved.xPct>.5 && saved.yPct<.5);
+      await toggle.click();
+      assert.equal(worlds.swamp.draft.entryPoint,undefined);
+      assert.equal(apiWrites.filter(w=>w.tail==="entry-point").length,1);
+      assert.deepEqual(errors,[]);
+      console.log("PASS",name,"entry marker native touch, drag, isolated saved point",webkitEntry?"WebKit":"Chromium");
+      await context.close();
+      continue;
+    }
+
     const placedRipple = page.getByTestId("world-scene-placement-test-water-ripple").locator(".park-water-effect--water_ripple");
     await placedRipple.waitFor();
     assert.equal(await placedRipple.evaluate(el => getComputedStyle(el, ":before").borderTopColor), "rgba(190, 197, 239, 0.8)");
@@ -1404,13 +1434,22 @@ try {
     const entryMarker = page.getByTestId("world-entry-point-marker");
     const entryToggle = page.getByTestId("world-entry-point-toggle");
     assert.equal(await entryMarker.count(),1);
-    assert.equal(await entryMarker.evaluate(el=>getComputedStyle(el).pointerEvents),"none");
+    assert.equal(await entryMarker.evaluate(el=>getComputedStyle(el.querySelector("ellipse")).pointerEvents),"stroke");
+    // The toolbar remains a convenient way to find the point, but tapping
+    // the actual oval must work without first entering a separate mode.
     await entryToggle.click();
+    await entryToggle.click();
+    assert.equal(await entryToggle.getAttribute("aria-pressed"),"false");
     const entryBox = await entryMarker.boundingBox();
-    const entryX=entryBox.x+entryBox.width/2,entryY=entryBox.y+entryBox.height/2;
+    const entryX=entryBox.x+entryBox.width-7,entryY=entryBox.y+entryBox.height/2;
+    assert.ok(await entryMarker.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width-7,r.y+r.height/2));
+    }),"entry oval is above scenery and night overlay");
     const entryTouch=await context.newCDPSession(page);
     const entrySave=page.waitForResponse(r=>r.url().endsWith("/entry-point")&&r.request().method()==="PUT");
     await entryTouch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:entryX,y:entryY,id:1}]});
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-entry-point-toggle"]')?.getAttribute("aria-pressed")==="true");
     for(const d of [10,25,40]) await entryTouch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:entryX+d,y:entryY-20,id:1}]});
     await entryTouch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await entrySave;

@@ -31,6 +31,8 @@ interface Options {
   resolveStep?: (from: PetWalkPos, attempted: PetWalkPos) => PetWalkPos;
   onPositionChange?: (position: PetWalkPos) => void;
   keyboardEnabled?: boolean;
+  /** Published-world input owns blur, cancellation and pointer capture. */
+  externalPointerLifecycle?: boolean;
   /** World scenes render continuous position/joystick motion via a small DOM
    * sink. Legacy walk scenes retain their React position/offset updates. */
   renderMotion?: boolean;
@@ -48,6 +50,7 @@ export interface PetWalkController {
   isJoystickActive: boolean;
   /** Pixel offset of joystick thumb from its base centre (for rendering). */
   joystickOffset: { x: number; y: number };
+  beginJoystickPointer: (pointerId: number, origin: PetWalkPos) => boolean;
   onJoystickPointerDown: (e: React.PointerEvent, origin: { x: number; y: number }, capturePointer?: boolean) => boolean;
   onJoystickPointerMove: (e: React.PointerEvent) => void;
   /** Replay the latest held pointer sample when a floating joystick opens. */
@@ -68,7 +71,7 @@ function clamp(pos: PetWalkPos, b: WalkableBounds): PetWalkPos {
   };
 }
 
-export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = true, resolveStep, onPositionChange, keyboardEnabled = true, renderMotion = true, onJoystickOffsetChange, onMovingChange }: Options): PetWalkController {
+export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = true, resolveStep, onPositionChange, keyboardEnabled = true, externalPointerLifecycle = false, renderMotion = true, onJoystickOffsetChange, onMovingChange }: Options): PetWalkController {
   const [petPos, setPetPos]             = useState<PetWalkPos>(() => clamp(spawn, bounds));
   const [facingLeft, setFacingLeft]     = useState(false);
   const [aimDirection, setAimDirection] = useState({ dx: 1, dy: 0 });
@@ -232,11 +235,21 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
 
   // ── Joystick handlers ─────────────────────────────────────────────────────
   useEffect(() => {
+    if (externalPointerLifecycle) return;
     const onVisibility = () => { if (document.visibilityState !== "visible") stopMovement(); };
     window.addEventListener("blur", stopMovement);
     document.addEventListener("visibilitychange", onVisibility);
     return () => { window.removeEventListener("blur", stopMovement); document.removeEventListener("visibilitychange", onVisibility); stopMovement(); };
-  }, [stopMovement]);
+  }, [stopMovement, externalPointerLifecycle]);
+
+  const beginJoystickPointer = useCallback((pointerId: number, origin: PetWalkPos) => {
+    if (!enabledRef.current || activePointerIdRef.current !== null) return false;
+    activePointerIdRef.current = pointerId;
+    if (motionRef.current.renderMotion) setIsJoystickActive(true);
+    joyOriginRef.current = origin;
+    dirRef.current = { dx: 0, dy: 0 };
+    return true;
+  }, []);
 
   const onJoystickPointerDown = useCallback((e: React.PointerEvent, origin: { x: number; y: number }, capturePointer = true) => {
     if (!enabledRef.current || activePointerIdRef.current !== null) return false;
@@ -246,12 +259,8 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     if (capturePointer) {
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { stopMovement(); return false; }
     }
-    activePointerIdRef.current = e.pointerId;
-    if (motionRef.current.renderMotion) setIsJoystickActive(true);
-    joyOriginRef.current = origin;
-    dirRef.current = { dx: 0, dy: 0 };
-    return true;
-  }, [stopMovement]);
+    return beginJoystickPointer(e.pointerId, origin);
+  }, [stopMovement, beginJoystickPointer]);
 
   const updateJoystickPointer = useCallback((pointerId: number, clientX: number, clientY: number) => {
     if (pointerId !== activePointerIdRef.current) return;
@@ -290,6 +299,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     isMoving,
     isJoystickActive,
     joystickOffset,
+    beginJoystickPointer,
     onJoystickPointerDown,
     onJoystickPointerMove,
     updateJoystickPointer,

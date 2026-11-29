@@ -8,6 +8,7 @@ import { WORLD_WALK_MASK_SIZE, worldWalkArtworkMask, type WorldWalkArtworkMask }
 export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
   const activeInput=useRef(inputActive);activeInput.current=inputActive;
   const masks = useRef(new Map<string, WorldWalkArtworkMask>());
+  const collisionRevision = useRef(0);
   const pending = useRef(new Map<string, {image:HTMLImageElement; collision:boolean; priority:number}>());
   const unreadable = useRef(new Map<string, string>());
   const scheduled = useRef<{ id: number; idle: boolean } | null>(null);
@@ -20,7 +21,7 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     revisionTimer.current = window.setTimeout(() => {
       revisionTimer.current = null;
       startTransition(() => setRevision(value => value + 1));
-    }, 200);
+    }, activeInput.current() ? 400 : 200);
   }, []);
   const prepare = useCallback((url: string, image: HTMLImageElement) => {
     const existing = masks.current.get(url);
@@ -33,6 +34,7 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     }
     const mask = worldWalkArtworkMask(opaque);
     masks.current.set(url, mask);
+    collisionRevision.current++;
     unreadable.current.delete(url);
     notifyDepth();
     return mask;
@@ -67,6 +69,10 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     const critical=[...pending.current.values()].some(p=>p.collision);
     if(!critical && activeInput.current()) {
       scheduled.current = {idle:false,id:window.setTimeout(()=>{scheduled.current=null;enqueueWork();},100)};
+    } else if (activeInput.current()) {
+      // Keep collision preparation live, but avoid consecutive synchronous
+      // readbacks in the small idle slices between touch/animation frames.
+      scheduled.current = { idle: false, id: window.setTimeout(() => run(), 120) };
     } else if (typeof window.requestIdleCallback === "function") {
       // Don't force a non-collision readback into a walking/joystick frame.
       // Necessary barrier masks still get bounded delivery.
@@ -74,7 +80,7 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     } else {
       // WebKit fallback: one readback per interval, never a burst of
       // synchronous canvases competing with input and camera RAF.
-      scheduled.current = { idle: false, id: window.setTimeout(() => run(), activeInput.current()?64:32) };
+      scheduled.current = { idle: false, id: window.setTimeout(() => run(), 32) };
     }
   }, [prepare]);
   const queue = useCallback((url: string, image: HTMLImageElement, collision=false, priority=0) => {
@@ -89,7 +95,7 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     schedule();
   }, [schedule]);
   const prune = useCallback((active: ReadonlySet<string>) => {
-    for (const url of masks.current.keys()) if (!active.has(url)) masks.current.delete(url);
+    for (const url of masks.current.keys()) if (!active.has(url)) { masks.current.delete(url); collisionRevision.current++; }
     for (const url of pending.current.keys()) if (!active.has(url)) pending.current.delete(url);
     for (const url of unreadable.current.keys()) if (!active.has(url)) unreadable.current.delete(url);
   }, []);
@@ -104,5 +110,5 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     revisionTimer.current = null;
     pending.current.clear();
   }, []);
-  return { masks, queue, prune, forTap, revision };
+  return { masks, queue, prune, forTap, revision, collisionRevision };
 }

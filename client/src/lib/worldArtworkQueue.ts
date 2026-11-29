@@ -9,6 +9,7 @@ export class WorldArtworkQueue {
   private requests = new Map<string, Request>();
   private loaded = new Map<string, string>();
   private scheduled = false;
+  private inputActive = false;
   constructor(private limit = WORLD_ARTWORK_LOAD_LIMIT) {}
   subscribe(key: string, priority: () => number, ready: (source: string) => void) {
     const cached = this.loaded.get(key);
@@ -35,6 +36,14 @@ export class WorldArtworkQueue {
     this.schedule();
   }
 
+  /** Take pressure off image decoding during responsive touch movement.
+   * Existing downloads finish; the next slots resume normally on release. */
+  setInputActive(active: boolean) {
+    if (active === this.inputActive) return;
+    this.inputActive = active;
+    this.schedule();
+  }
+
   private schedule() {
     if (this.scheduled) return;
     // Wait for the whole React commit to register its subscriptions before
@@ -42,7 +51,7 @@ export class WorldArtworkQueue {
     this.scheduled = true;
     queueMicrotask(() => {
       this.scheduled = false;
-      let slots = this.limit - [...this.requests.values()].filter(request => request.started).length;
+      let slots = (this.inputActive ? Math.min(2, this.limit) : this.limit) - [...this.requests.values()].filter(request => request.started).length;
       if (slots <= 0) return;
       const waiting = [...this.requests.entries()].filter(([,r])=>!r.started)
         .map(([key,r])=>({key,r,priority:Math.min(...[...r.subscribers].map(s=>s.priority()))}))
