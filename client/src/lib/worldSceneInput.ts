@@ -4,7 +4,7 @@ export type WorldInputPoint = { x: number; y: number };
 export const WORLD_TAP_MAX_DURATION = 550;
 export const WORLD_TAP_SLOP = 6;
 export const WORLD_JOYSTICK_HOLD_MS = 180;
-export const WORLD_JOYSTICK_DEAD_ZONE = 6;
+export const WORLD_JOYSTICK_DEAD_ZONE = 4;
 
 /** Touch jitter is larger than mouse movement, especially on a busy phone. */
 export function worldTapSlop(pointerType: string) {
@@ -22,6 +22,15 @@ export function worldShortTap(startedAt: number, endedAt: number, deliveredDurat
  * send the pointer back to the controller, including a return to center. */
 export function worldWalkDeflected(distance: number, pointerType: string, visible: boolean, moving: boolean) {
   return moving || distance >= (visible ? WORLD_JOYSTICK_DEAD_ZONE : worldTapSlop(pointerType));
+}
+
+/** Radial analog input: zero motion at center, then continuously ramp to
+ * full speed instead of jumping straight to 20%-25% speed at first deflection. */
+export function worldJoystickDirection(x: number, y: number, maxRadius: number) {
+  const distance = Math.hypot(x, y);
+  if (distance <= WORLD_JOYSTICK_DEAD_ZONE) return { dx: 0, dy: 0 };
+  const magnitude = Math.min(1, (distance - WORLD_JOYSTICK_DEAD_ZONE) / (maxRadius - WORLD_JOYSTICK_DEAD_ZONE));
+  return { dx: x / distance * magnitude, dy: y / distance * magnitude };
 }
 
 export function worldJoystickCenter(point: WorldInputPoint, viewport: { width: number; height: number }, inset: number): WorldInputPoint {

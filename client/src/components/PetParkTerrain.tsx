@@ -413,11 +413,16 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
         canvas.style.transformOrigin = "0 0";
         canvas.style.transform = `translate(${dx}px, ${dy}px) scale(${ratio})`;
         canvas.dataset.parkCameraPreview = "true";
-        // Cancel/restart as new camera frames arrive. One accurate raster
-        // rebuild at rest instead of dozens of heavy canvas repaints.
-        timer = window.setTimeout(() => {
-          frame = window.requestAnimationFrame(paint);
-        }, 110);
+        // At the same zoom a translated world raster is already exact.
+        // Published worlds used to repaint/copy all terrain tiles after
+        // every small camera commit (110ms later, mid-walk). Retain that
+        // bitmap until overscan runs out; rebuild at settled zoom only.
+        // Editor/Park rendering retains its existing debounce.
+        if (!view.cacheRasterTiles || Math.abs(ratio - 1) >= .0001) {
+          timer = window.setTimeout(() => {
+            frame = window.requestAnimationFrame(paint);
+          }, 110);
+        }
       }
     }
     return () => {

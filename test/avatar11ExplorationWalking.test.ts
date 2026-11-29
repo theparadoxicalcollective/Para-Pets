@@ -123,7 +123,7 @@ test("movement joystick stays hidden until a walk touch, is small and never stea
   assert.match(css, /opacity: \.68/);
   assert.doesNotMatch(ui, /onPointerDown|setInterval|requestAnimationFrame/);
   assert.match(controller, /activePointerIdRef/);
-  assert.match(controller, /e\.pointerId !== activePointerIdRef\.current/);
+  assert.match(controller, /pointerId !== activePointerIdRef\.current/);
   assert.match(controller, /e\.pointerId === activePointerIdRef\.current/);
   assert.match(controller, /MAX_JOY_RADIUS = 26/);
   assert.match(controller, /document\.addEventListener\("visibilitychange", onVisibility\)/);
