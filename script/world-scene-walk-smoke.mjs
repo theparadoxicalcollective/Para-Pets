@@ -93,7 +93,33 @@ try {
       await touch("touchEnd",[]);
     };
     const doubleTap=async(tx,ty)=>{await tapAt(tx,ty);await tapAt(tx,ty);};
-    const showJoystick=async()=>{await doubleTap(x,y);await joy.waitFor({state:"visible"});};
+    const showJoystick=async(tx=x,ty=y)=>{
+      assert.equal(await joy.count(),0,"joystick is hidden before the activation pair");
+      await doubleTap(tx,ty);
+      // A single strictly asserted pair: no retries or synthetic state changes.
+      await joy.waitFor({state:"visible"});
+      assert.equal(await page.getByRole("dialog").count(),0,"empty double tap must not open a scene action");
+    };
+    const findEmptyPoint=()=>page.evaluate(({placements,width,height})=>{
+      const viewport=document.querySelector('[data-testid="player-new-world-viewport"]');
+      const art=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
+      // Fixture ground level 2 is 2700 world units wide. Connected water has
+      // no DOM button, so exclude its actual projected authored diamond too.
+      const scale=art.width/2700;
+      const terrain=placements.filter(p=>p.kind==="terrain" &&
+        (p.effectType==="water_path"||p.effectType==="garden_plot"));
+      for(const [fx,fy] of [[.2,.72],[.2,.38],[.8,.38],[.8,.72],[.5,.25],[.25,.85],[.75,.85]]){
+        const x=Math.round(width*fx),y=Math.round(height*fy);
+        const target=document.elementFromPoint(x,y);
+        if(!target||!viewport.contains(target)||target.closest("button,a,input,select,textarea,[data-interactive]"))continue;
+        // Conservative clearance from interactive canvas terrain, not just
+        // the center of its tile. The fixture uses unrotated diamonds.
+        if(terrain.some(p=>Math.abs(x-art.x-p.xPct*art.width)<=p.size*scale/2+12 &&
+          Math.abs(y-art.y-p.yPct*art.height)<=p.size*scale/4+12))continue;
+        return {x,y};
+      }
+      return null;
+    },{placements:scene.placements,width,height});
     const neutralJoystick=async()=>{
       await joy.waitFor({state:"visible"});
       await page.waitForFunction(()=>{
@@ -111,9 +137,12 @@ try {
       await page.waitForTimeout(100);
     };
     const start=async(dx,dy)=>{
-      await touch("touchStart",[{x,y,id:1}]);
       await joy.waitFor({state:"visible"});
-      await touch("touchMove",[{x:x+dx,y:y+dy,id:1}]);
+      const base=await joy.getByTestId("joystick-base").boundingBox();
+      assert.ok(base,"the enabled joystick has a visible base");
+      const jx=Math.round(base.x+base.width/2),jy=Math.round(base.y+base.height/2);
+      await touch("touchStart",[{x:jx,y:jy,id:1}]);
+      await touch("touchMove",[{x:jx+dx,y:jy+dy,id:1}]);
       assert.equal(await joy.getAttribute("data-world-theme"),worldId);
     };
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-new-world-object-fence"] img')?.naturalWidth>0);
@@ -312,12 +341,35 @@ try {
     await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
     assert.equal(await actor.count(),0,"outdoor avatar cannot overlay the interior");
     await page.getByRole("button",{name:"Close building"}).tap();
+    await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
     assert.equal(await joy.count(),0);
+    // The old joystick coordinate can now land on water owing to camera
+    // follow/pinch/pan. Deliberately align it to the interactive canvas tile
+    // and verify that a stationary tap activates the water, not walking.
+    const waterPoint=()=>page.getByTestId("player-new-world-art").evaluate(node=>{
+      const art=node.getBoundingClientRect();
+      return {x:art.x+art.width*.5,y:art.y+art.height*.58};
+    });
+    const waterBefore=await waterPoint();
+    const dx=Math.round(x-waterBefore.x),dy=Math.round(y-waterBefore.y);
+    if(Math.hypot(dx,dy)>=6)await pan(Math.round(width/2-dx/2),Math.round(height/2-dy/2),dx,dy);
+    const waterNow=await waterPoint();
+    assert.ok(Math.hypot(waterNow.x-x,waterNow.y-y)<7,"camera places water underneath the former joystick coordinate");
+    await tapAt(x,y);
+    const waterDialog=page.getByRole("dialog",{name:"Refill Water"});
+    await waterDialog.waitFor({state:"visible"});
+    assert.equal(await joy.count(),0,"interactive water cannot activate joystick");
+    await waterDialog.getByRole("button",{name:"Close refill popup"}).tap();
+    await waterDialog.waitFor({state:"hidden"});
     // Reduced motion must leave both the body and full-canvas clothing still,
     // without disabling joystick travel or discarding authored transforms.
+    // Resolve fresh empty ground in the current scene, never assume that
+    // screen coordinates from before walking/panning still identify ground.
     await page.emulateMedia({reducedMotion:"reduce"});
-    await showJoystick();
+    const empty=await findEmptyPoint();
+    assert.ok(empty,"an unoccupied visible world area exists after room exit");
+    await showJoystick(empty.x,empty.y);
     await start(45,0);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
     assert.deepEqual(await rig.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.animationName).filter(name=>name?.startsWith("pc-"))),[]);

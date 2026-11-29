@@ -44,7 +44,7 @@ import FloatingWalkJoystick, { FLOATING_WALK_JOYSTICK_SIZE, FLOATING_WALK_JOYSTI
 import PlayerCharacterRenderer from "@/components/PlayerCharacterRenderer";
 import { fetchPlayerAvatar, playerAvatarQueryKey, wardrobeLayers, type PlayerAvatarState } from "@/lib/playerAvatarWardrobe";
 import { usePetWalkController } from "@/hooks/usePetWalkController";
-import { worldDoubleTap, worldJoystickCenter, worldJoystickHit, WORLD_TAP_MAX_DURATION, WORLD_TAP_SLOP, type WorldEmptyTap } from "@/lib/worldSceneInput";
+import { worldDoubleTap, worldJoystickCenter, worldJoystickHit, WORLD_TAP_SLOP, worldShortTap, type WorldEmptyTap } from "@/lib/worldSceneInput";
 import { parkSquareArtworkSampler } from "@/lib/petParkImageHit";
 import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkArtworkMask, worldWalkBounds, worldWalkCameraPan, worldWalkCollision, worldWalkSpawn, worldWalkStep, type WorldWalkArtworkMask } from "@/lib/worldSceneWalk";
 
@@ -367,7 +367,9 @@ export default function WorldScenePlayerPage({
   };
   function registerEmptyTap(event: ReactPointerEvent<HTMLDivElement>, point: Point) {
     if (!walkEnabled) return;
-    const tap = { ...point, at: performance.now(), pointerType: event.pointerType };
+    // Use browser input timestamps, not the time React gets to process
+    // the event after a potentially expensive scenery/camera render.
+    const tap = { ...point, at: event.timeStamp, pointerType: event.pointerType };
     if (worldDoubleTap(pendingEmptyTap.current, tap)) {
       pendingEmptyTap.current = null;
       walk.stopMovement();
@@ -415,7 +417,7 @@ export default function WorldScenePlayerPage({
         !terrainAt(event.clientX, event.clientY, event.currentTarget));
       if (!emptyStart) pendingEmptyTap.current = null;
       drag.current = { id: event.pointerId, x: point.x, y: point.y, pan: current.pan, walk: joystick,
-        startedAt: performance.now(), emptyStart };
+        startedAt: event.timeStamp, emptyStart };
       pinch.current = null;
       // Capture immediately for touch (and joystick mouse) so culling or
       // nested artwork cannot steal a gesture. Mouse clicks retain native
@@ -507,7 +509,7 @@ export default function WorldScenePlayerPage({
       // touch the joystick again before it may move the character.
       const [id, position] = [...points.current][0];
       drag.current = { id, x: position.x, y: position.y, pan: latestCamera.current.pan,
-        walk: false, startedAt: performance.now(), emptyStart: false };
+        walk: false, startedAt: event.timeStamp, emptyStart: false };
     } else gestureRect.current = null;
     if (event.type === "pointerup") {
       // Resolve a genuine touch/mouse tap at the actual release point.
@@ -519,7 +521,7 @@ export default function WorldScenePlayerPage({
         const target = document.elementFromPoint(event.clientX, event.clientY);
         const button = target?.closest<HTMLButtonElement>("button[data-player-world-placement]");
         const placementId = button && !button.disabled ? button.dataset.playerWorldPlacement : null;
-        const shortTap = performance.now() - origin.startedAt <= WORLD_TAP_MAX_DURATION;
+        const shortTap = worldShortTap(origin.startedAt, event.timeStamp);
         if (origin.walk) {
           // Two still taps on the already-visible base can also hide it;
           // the player's fingers cannot accidentally activate underlying art.

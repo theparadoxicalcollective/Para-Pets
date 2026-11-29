@@ -7,6 +7,10 @@ export const WORLD_TAP_SLOP = 6;
 export const WORLD_DOUBLE_TAP_INTERVAL = 350;
 export const WORLD_DOUBLE_TAP_RADIUS = 28;
 
+export function worldShortTap(startedAt: number, endedAt: number) {
+  return endedAt >= startedAt && endedAt - startedAt <= WORLD_TAP_MAX_DURATION;
+}
+
 export function worldDoubleTap(previous: WorldEmptyTap | null, current: WorldEmptyTap) {
   return !!previous && current.pointerType === previous.pointerType &&
     current.at >= previous.at && current.at - previous.at <= WORLD_DOUBLE_TAP_INTERVAL &&
