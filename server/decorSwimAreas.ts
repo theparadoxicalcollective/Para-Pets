@@ -13,8 +13,9 @@ export class DecorSwimInputError extends Error {}
 export async function prepareDecorSwimAreas(db: Reader, raw: unknown): Promise<WorldSwimArea[] | undefined> {
   if (raw === undefined) return undefined;
   if (!validDecorSwimAreas(raw)) throw new DecorSwimInputError("Invalid decor swim areas or fish limit exceeded");
-  const areas = raw.map(({id, x, y, width, height, fish}) => ({
+  const areas = raw.map(({id, x, y, width, height, corners, fish}) => ({
     id, buildingId: null, groundLevel: 1, x, y, width, height,
+    ...(corners && {corners: corners.map(({x,y})=>({x,y})) as WorldSwimArea["corners"]}),
     fish: fish.map(({id, fishId, x, y}) => ({id, fishId, x, y})),
   }));
   if ((await referencedFish(db, areas)).length !== fishIds(areas).length)

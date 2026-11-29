@@ -48,8 +48,8 @@ export function registerWorldSwimAreasRoutes(app: Express, {db, isAdmin}: { db: 
     if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId)) return res.status(404).json({message: "Unknown world"});
     if (!validSwimAreas(req.body?.areas)) return res.status(400).json({message: "Invalid swim areas or fish limit exceeded"});
     // Only persist explicitly supported layout fields, not catalog artwork or arbitrary client data.
-    const areas: WorldSwimArea[] = req.body.areas.map(({id, buildingId, groundLevel, x, y, width, height, fish}: WorldSwimArea) =>
-      ({id, buildingId, groundLevel, x, y, width, height, fish: fish.map(({id, fishId, x, y}) => ({id, fishId, x, y}))}));
+    const areas: WorldSwimArea[] = req.body.areas.map(({id, buildingId, groundLevel, x, y, width, height, corners, fish}: WorldSwimArea) =>
+      ({id, buildingId, groundLevel, x, y, width, height, ...(corners && {corners: corners.map(({x,y})=>({x,y})) as WorldSwimArea["corners"]}), fish: fish.map(({id, fishId, x, y}) => ({id, fishId, x, y}))}));
     try {
       const buildings = [...new Set(areas.flatMap(a => a.buildingId ? [a.buildingId] : []))];
       if (buildings.length) {

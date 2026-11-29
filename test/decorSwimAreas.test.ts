@@ -5,7 +5,7 @@ import { gameSettings, shopItems } from "../shared/schema";
 import { decorSwimKey, readDecorSwimAreas, validDecorSwimAreas, DECOR_SWIM_AREA_LIMIT, DECOR_SWIM_FISH_LIMIT } from "../shared/decorSwimAreas";
 import { DecorSwimInputError, prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "../server/decorSwimAreas";
 import { planWorldFishMotion } from "../client/src/lib/worldFishMotion";
-import type { WorldSwimArea, WorldFishCatalogEntry } from "../shared/worlds/worldSwimAreas";
+import { containsSwimAreaPoint, reshapeSwimArea, type WorldSwimArea, type WorldFishCatalogEntry } from "../shared/worlds/worldSwimAreas";
 
 const asset = randomUUID(), fishId = randomUUID();
 const fish = { id: randomUUID(), fishId, x: .4, y: .6 };
@@ -34,10 +34,12 @@ test("save validates the real fish catalog, strips untrusted artwork and does no
     delete: (table: unknown) => {assert.equal(table,gameSettings);return {where: async (filter: unknown) => {deletes.push(filter);}};},
   } as any;
   assert.equal(await prepareDecorSwimAreas(db, undefined), undefined);
-  const safe = await prepareDecorSwimAreas(db, [{...area, imageUrl:"fake", fish:[{...fish, price:500, imageUrl:"fake"}]}]);
-  assert.deepEqual(safe,[area]);
+  const shaped=reshapeSwimArea(area,area,0,{x:.36,y:.38})!;
+  const safe = await prepareDecorSwimAreas(db, [{...shaped, imageUrl:"fake", fish:[{...fish, price:500, imageUrl:"fake"}]}]);
+  assert.deepEqual(safe,[shaped]);
   await saveDecorSwimAreas(db,"home",asset,safe);
-  assert.deepEqual(writes,[{key:decorSwimKey("home",asset), value: JSON.stringify([area])}]);
+  assert.equal((writes[0] as {key:string}).key,decorSwimKey("home",asset));
+  assert.deepEqual(JSON.parse((writes[0] as {value:string}).value),[shaped]);
   await saveDecorSwimAreas(db,"home",asset,undefined);
   assert.equal(writes.length,1); assert.equal(deletes.length,0);
   await saveDecorSwimAreas(db,"home",asset,[]);
@@ -72,5 +74,26 @@ test("motion remains within the authored decor rectangle and scales proportional
       assert.ok(p.y >= 0 && p.y+tracks[index].size <= area.height*size+1e-8);
     }
     assert.ok(Math.abs(tracks[index].size/size-tracks[0].size/80)<1e-8);
+  }
+});
+
+test("fish sprites and interpolated paths remain wholly inside distorted decor areas at every size", () => {
+  const shaped=reshapeSwimArea(area,area,0,{x:.48,y:.39})!;
+  const trapezoid=reshapeSwimArea(shaped,shaped,2,{x:.7,y:.6})!;
+  const entries=[catalog[0],{...catalog[0],id:randomUUID(),starRarity:5,fishSwimZone:"bottom"}];
+  const placements=[fish,{...fish,id:randomUUID(),fishId:entries[1].id}];
+  const map=new Map(entries.map(f=>[f.id,f]));
+  for(const size of [80,400,1000]) {
+    const b={x:0,y:0,width:trapezoid.width*size,height:trapezoid.height*size};
+    for(const track of planWorldFishMotion(placements,map,b.width,b.height,size/400,trapezoid.corners)) {
+      assert.ok(track.size>0);
+      track.points.slice(0,-1).forEach((p,i)=>{
+        const next=track.points[i+1];
+        for(const t of [0,.25,.5,.75,1]) for(const dx of [0,track.size]) for(const dy of [0,track.size]) {
+          assert.ok(containsSwimAreaPoint(trapezoid,b,{x:p.x+(next.x-p.x)*t+dx,y:p.y+(next.y-p.y)*t+dy}));
+        }
+      });
+      assert.ok(new Set(track.points.map(p=>p.x)).size>1);
+    }
   }
 });
