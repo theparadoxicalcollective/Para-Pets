@@ -6,7 +6,7 @@ import { WORLD_ARTWORK_SIZES, worldArtworkSize, worldArtworkUrl } from "../share
 import { worldEditorCameraGeometry, worldEditorMinZoom } from "../client/src/lib/worldEditorCamera";
 import { clampPlayerWorldZoom } from "../shared/worlds/worldScenePublication";
 import { parkTerrainRasterTileWindow, PARK_TERRAIN_TILE_PIXELS } from "../client/src/lib/petParkTerrain";
-import { PLAYER_WORLD_INITIAL_ZOOM, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, PLAYER_WORLD_CAMERA_COMMIT_DISTANCE, playerWorldCameraNeedsCommit, playerWorldCullOrigin, playerWorldRoomCamera, playerWorldArtworkVisibility, playerWorldSceneQuery } from "../client/src/lib/playerWorldScene";
+import { PLAYER_WORLD_INITIAL_ZOOM, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, PLAYER_WORLD_CAMERA_COMMIT_DISTANCE, playerWorldCameraNeedsCommit, playerWorldStableActorDepth, playerWorldCullOrigin, playerWorldRoomCamera, playerWorldArtworkVisibility, playerWorldSceneQuery } from "../client/src/lib/playerWorldScene";
 import { createWorldArtworkService, encodeWorldArtwork, WorldArtworkBusyError } from "../server/routes/worldArtworkMedia.routes";
 
 const id = "12345678-1234-1234-1234-123456789abc";
@@ -126,16 +126,18 @@ test("published worlds capture touches immediately, separate taps from walking, 
   const css = readFileSync("client/src/components/PlayerCharacterRenderer.css", "utf8");
   const pointerDown = page.slice(page.indexOf("  function onDown"), page.indexOf("  function captureGesture"));
   assert.match(pointerDown, /safeSetPointerCapture\(event.currentTarget, event.pointerId\)/);
-  assert.match(pointerDown, /walkEnabled && worldJoystickHit\(point, visibleJoystick,/);
-  assert.match(pointerDown, /if \(joystick && visibleJoystick\) beginJoystick\(event, visibleJoystick\)/);
+  assert.match(pointerDown, /walkEnabled && worldJoystickHit\(point, center,/);
+  assert.match(pointerDown, /if \(joystick && center\) beginJoystick\(event, center\)/);
   assert.match(pointerDown, /event.isPrimary && points.current.size/);
   assert.match(page, /walkEnabled && visibleJoystick &&\s*<div/);
-  assert.match(page, /enabled: walkEnabled && joystickCenter !== null/);
+  assert.match(page, /enabled: walkEnabled, keyboardEnabled: false/);
+  assert.doesNotMatch(pointerDown, /sceneHitAt\(/);
+  assert.match(page, /joystickCenterRef.current = center/);
   assert.match(page, /data-gameplay-touch-gesture="true"/);
   assert.match(page, /renderMotion: false/);
   assert.match(page, /worldDoubleTap\(pendingEmptyTap.current, tap\)/);
   assert.match(page, /document.elementsFromPoint\(clientX, clientY\)/);
-  assert.match(page, /hit.placement.id === origin.startPlacementId/);
+  assert.match(page, /hit.placement.id === startHit.placement\?\.id/);
   assert.match(page, /if \(points.current.size === 1\) \{/);
   assert.match(controller, /capturePointer = true/);
   assert.match(controller, /if \(capturePointer\) \{/);
@@ -243,9 +245,19 @@ test("published-world gestures keep one pending camera and joystick owner, with 
   const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
   assert.doesNotMatch(page, /pendingCamera|walkingPointer|touchStartPlacement|onTerrainClick/);
+  assert.match(page, /playerWorldCameraNeedsCommit\(requestedCamera.current, next\)/);
   assert.match(page, /commitCamera\(latestCamera.current\)/);
   assert.match(page, /if \(event.detail === 0\) activateLatest.current\(p\)/);
   assert.doesNotMatch(controller, /onSceneClick|targetRef|joyActiveRef/);
   assert.match(controller, /if \(e.pointerId !== activePointerIdRef.current\) return/);
   assert.match(controller, /if \(e.pointerId === activePointerIdRef.current\) stopMovement\(\)/);
+});
+
+test("actor stacking only changes when crossing actual scenery depth", () => {
+  const depths = [5_000_000,5_000_300,5_000_800];
+  assert.equal(playerWorldStableActorDepth(4_999_999,depths),4_999_999);
+  assert.equal(playerWorldStableActorDepth(5_000_020,depths),5_000_001);
+  assert.equal(playerWorldStableActorDepth(5_000_299,depths),5_000_001);
+  assert.equal(playerWorldStableActorDepth(5_000_300,depths),5_000_301);
+  assert.equal(playerWorldStableActorDepth(5_000_900,depths),5_000_801);
 });

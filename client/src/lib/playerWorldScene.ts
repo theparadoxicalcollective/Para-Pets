@@ -70,12 +70,25 @@ export function playerWorldRoomCamera(
 
 /** Keep continuous camera movement compositor-only between spatial commits.
  * Extra pixels cover both normal movement and a delayed React commit. */
-export const PLAYER_WORLD_CAMERA_COMMIT_DISTANCE = 32;
-export const PLAYER_WORLD_CAMERA_PADDING = 64;
+export const PLAYER_WORLD_CAMERA_COMMIT_DISTANCE = 64;
+export const PLAYER_WORLD_CAMERA_PADDING = 128;
 export function playerWorldCameraNeedsCommit(
   rendered: { pan: { x: number; y: number }; zoom: number },
   next: { pan: { x: number; y: number }; zoom: number },
 ) {
   return rendered.zoom !== next.zoom ||
     Math.max(Math.abs(rendered.pan.x - next.pan.x), Math.abs(rendered.pan.y - next.pan.y)) >= PLAYER_WORLD_CAMERA_COMMIT_DISTANCE;
+}
+
+/** The actor only needs a new stacking value when it crosses a real scenery
+ * depth. This avoids resorting hundreds of scene layers on every footstep. */
+export function playerWorldStableActorDepth(depth: number, sortedDepths: readonly number[]) {
+  let lo = 0, hi = sortedDepths.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sortedDepths[mid] <= depth) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo === 0) return sortedDepths.length ? sortedDepths[0] - 1 : 5_000_000;
+  return Math.min(sortedDepths[lo - 1] + 1, (sortedDepths[lo] ?? Infinity) - 1);
 }

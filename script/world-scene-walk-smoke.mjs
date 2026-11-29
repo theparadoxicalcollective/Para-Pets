@@ -163,13 +163,13 @@ try {
     assert.ok(panned.panX>initial.panX+20,"camera actually pans");
     assert.equal(await joy.count(),0,"drag cannot enable walking");
     await pan(x+50,y,-50,0);
-    // Native touch movement of 8px and a modest pause are both valid taps.
+    // Native touch movement of 14px and a modest pause are both valid taps.
     // The viewport must opt out of the app-wide iOS browser navigation guard.
     assert.equal(await page.getByTestId("player-new-world-viewport").getAttribute("data-gameplay-touch-gesture"),"true");
     await touch("touchStart",[{x,y,id:1}]);
-    await touch("touchMove",[{x:x+8,y:y+2,id:1}]);
+    await touch("touchMove",[{x:x+14,y:y+2,id:1}]);
     await touch("touchEnd",[]);
-    await page.waitForTimeout(220);
+    await page.waitForTimeout(360);
     await tapAt(x,y);
     await joy.waitFor({state:"visible"});
     const enabled=await position();
@@ -182,7 +182,11 @@ try {
     await doubleTap(20,Math.round(height*.4));
     await joy.waitFor({state:"hidden"});
     await showJoystick();
-    await doubleTap(x,y); // the same spot now contains the visible joystick
+    // Finger jitter on the visible base must still allow a double tap to hide it.
+    await touch("touchStart",[{x,y,id:1}]);
+    await touch("touchMove",[{x:x+7,y:y+5,id:1}]);
+    await touch("touchEnd",[]);
+    await tapAt(x,y);
     await joy.waitFor({state:"hidden"});
     await pan(x,y,40,0);
     sameFeet(await position(),initial,"hidden joystick cannot be dragged");
@@ -280,7 +284,7 @@ try {
     const stopped=await position();
     await page.waitForTimeout(150);
     assert.deepEqual(await position(),stopped,"release immediately stops walking and camera");
-    // A small barrier is solid over the entire silhouette. Walk around
+    // A small barrier blocks all its opaque pixels. Walk around
     // its upper edge, then try to enter the artwork from behind.
     const waitFeet = (axis, direction, threshold)=>page.waitForFunction(({axis,direction,threshold})=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
@@ -303,7 +307,7 @@ try {
     await start(0,45);
     await page.waitForTimeout(350);
     const rearBlocked=await position();
-    assert.ok(rearBlocked.y<.472,"small barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
+    assert.ok(rearBlocked.y<.4723,"small barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
     await touch("touchEnd",[]);
     await neutralJoystick();
     await start(45,0);
@@ -327,10 +331,10 @@ try {
     const treeDepth=await page.getByTestId("player-new-world-object-tree").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<treeDepth,"tree paints in front of actor behind its base");
     await start(0,45);
-    await waitFeet("y","above",.523);
+    await waitFeet("y","above",.535);
     await page.waitForTimeout(350);
     const treeBlocked=await position();
-    assert.ok(treeBlocked.y>.523 && treeBlocked.y<.530,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
+    assert.ok(treeBlocked.y>.535 && treeBlocked.y<.537,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
     await touch("touchEnd",[]);
     await neutralJoystick();
     await start(45,0);

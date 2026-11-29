@@ -3,23 +3,30 @@ import type { WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 /** Two completed, nearby, stationary taps are required. Drag, pinch, action
  * taps and lifecycle cancellation clear the pending first tap in the caller. */
 export type WorldInputPoint = { x: number; y: number };
-export type WorldEmptyTap = WorldInputPoint & { at: number; pointerType: string };
-export const WORLD_TAP_MAX_DURATION = 450;
+export type WorldEmptyTap = WorldInputPoint & { at: number; startedAt?: number; pointerType: string };
+export const WORLD_TAP_MAX_DURATION = 550;
 export const WORLD_TAP_SLOP = 6;
-export const WORLD_DOUBLE_TAP_INTERVAL = 500;
-export const WORLD_DOUBLE_TAP_RADIUS = 44;
+export const WORLD_DOUBLE_TAP_INTERVAL = 650;
+export const WORLD_DOUBLE_TAP_RADIUS = 56;
 
 /** Touch jitter is larger than mouse movement, especially on a busy phone. */
 export function worldTapSlop(pointerType: string) {
-  return pointerType === "mouse" ? WORLD_TAP_SLOP : 12;
+  return pointerType === "mouse" ? WORLD_TAP_SLOP : 16;
 }
 export function worldShortTap(startedAt: number, endedAt: number) {
   return endedAt >= startedAt && endedAt - startedAt <= WORLD_TAP_MAX_DURATION;
 }
 
 export function worldDoubleTap(previous: WorldEmptyTap | null, current: WorldEmptyTap) {
+  // Compare the second touch's beginning with the first release, not the
+  // delay until its release handler. Each tap still has its own duration cap.
+  // Touch timestamps may overlap by a few milliseconds even when pointerup
+  // is delivered before the next pointerdown (observed in mobile Chromium).
+  // The caller has already rejected overlapping pointers and pinch gestures.
+  const secondStart = current.startedAt ?? current.at;
   return !!previous && current.pointerType === previous.pointerType &&
-    current.at >= previous.at && current.at - previous.at <= WORLD_DOUBLE_TAP_INTERVAL &&
+    current.at >= previous.at && secondStart >= previous.at - 50 &&
+    secondStart - previous.at <= WORLD_DOUBLE_TAP_INTERVAL &&
     Math.hypot(current.x - previous.x, current.y - previous.y) <= WORLD_DOUBLE_TAP_RADIUS;
 }
 

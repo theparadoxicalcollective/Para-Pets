@@ -11,6 +11,11 @@ test("double tap requires two nearby completed taps of the same pointer type", (
   assert.equal(worldDoubleTap(first, { ...first, at: 200, x: 70 + WORLD_DOUBLE_TAP_RADIUS + 1 }), false);
   assert.equal(worldDoubleTap(first, { ...first, at: 200, pointerType: "mouse" }), false);
   assert.equal(worldDoubleTap(first, { ...first, at: 99 }), false);
+  assert.equal(worldDoubleTap(first, { ...first, startedAt: 96, at: 115 }), true,
+    "sequential native touches may have slightly overlapping timestamps");
+  assert.equal(worldDoubleTap(first, { ...first, startedAt: 40, at: 115 }), false);
+  assert.equal(worldDoubleTap(first, { ...first, startedAt: 100 + WORLD_DOUBLE_TAP_INTERVAL - 30,
+    at: 100 + WORLD_DOUBLE_TAP_INTERVAL + 180 }), true, "second press begins in time even when its release is delayed");
 });
 
 test("the joystick is hit-testable only inside its enabled circle", () => {
@@ -34,7 +39,7 @@ test("tap duration uses the event clock instead of handler execution time", () =
 });
 
 test("touch jitter has a forgiving tap threshold without loosening mouse drag", () => {
-  assert.ok(worldTapSlop("touch") > 8);
+  assert.ok(worldTapSlop("touch") > 14);
   assert.ok(worldTapSlop("mouse") < 8);
 });
 
