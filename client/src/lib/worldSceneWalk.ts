@@ -147,40 +147,146 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   };
 }
 
-/** Small intermediate steps prevent crossing a thin fence after a slow frame.
- * Axis sliding lets a diagonal drag glide along an edge instead of sticking. */
+// Precomputed directions for sliding around a polygon/alpha-mask edge. Use
+// projections of the intended step, not full-speed sideways movement.
+const SLIDE_ANGLES = [Math.PI / 8, Math.PI / 4, 3 * Math.PI / 8]
+  .flatMap(angle => [angle, -angle]).map(angle => ({
+    cos: Math.cos(angle), sin: Math.sin(angle),
+  }));
+
+/** Small swept steps prevent crossing a thin fence after a slow frame.
+ * Prefer the requested direction. If a slanted or irregular edge blocks it,
+ * choose the clear direction that makes the most progress on the joystick
+ * vector. A straight wall still stops forward travel; diagonal edges glide
+ * rather than pinning the actor on the mask's pixel-sized corners. */
 export function worldWalkStep(from: Point, attempted: Point, world: Size, blocked: (p: Point) => boolean) {
   const dx = (attempted.x - from.x) * WORLD_WALK_SPEED;
   const dy = (attempted.y - from.y) * WORLD_WALK_SPEED;
-  const count = Math.max(1, Math.ceil(Math.hypot(dx, dy) / STEP));
-  // Artwork masks and live admin placements can resolve after spawning.
-  // A player already caught inside a newly solid footprint otherwise cannot
-  // take even one step out. Recover to the nearest clear ground on input.
-  let current = blocked(from) ? worldWalkSpawn(world, blocked, from, 600) : from;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) return from;
+  const count = Math.max(1, Math.ceil(length / STEP));
+  const sx = dx / count, sy = dy / count;
+  // A late artwork mask or live edit can cover the current feet position.
+  // Recover to nearby clear ground only if already overlapping, never to
+  // bypass a barrier during normal movement. Prefer the escape direction.
+  let current = from;
+  if (blocked(from)) {
+    current = worldWalkSpawn(world, blocked, from, 600, { x: dx, y: dy });
+    if (current === from) return from;
+  }
   for (let i = 0; i < count; i++) {
-    const x = dx / count / world.width, y = dy / count / world.height;
-    const next = { x: current.x + x, y: current.y + y };
-    if (!blocked(next)) current = next;
-    else {
-      const horizontal = { x: next.x, y: current.y };
-      if (!blocked(horizontal)) current = horizontal;
-      const vertical = { x: current.x, y: next.y };
-      if (!blocked(vertical)) current = vertical;
+    const clearStep = (x: number, y: number, origin = current): Point | null => {
+      const half = { x: origin.x + x / (2 * world.width), y: origin.y + y / (2 * world.height) };
+      const next = { x: origin.x + x / world.width, y: origin.y + y / world.height };
+      return !blocked(next) && !blocked(half) ? next : null;
+    };
+    const direct = clearStep(sx, sy);
+    if (direct) { current = direct; continue; }
+    // Use the remaining forward clearance before choosing a tangent; a
+    // straight approach to a flat face shouldn't veer off to one side.
+    const partial = clearStep(sx / 2, sy / 2) ?? clearStep(sx / 4, sy / 4);
+    if (partial) { current = partial; continue; }
+
+    let best: Point | null = null, progress = 0;
+    const consider = (x: number, y: number) => {
+      const advance = x * sx + y * sy;
+      if (advance <= progress + 1e-9) return;
+      const next = clearStep(x, y);
+      if (next) { best = next; progress = advance; }
+    };
+    // Exact axis projections are best for vertical and horizontal walls.
+    consider(sx, 0);
+    consider(0, sy);
+    // Isometric fences and irregular tree/rock bases can need a diagonal
+    // tangent instead. All alternatives are no longer than the input step.
+    // For a single-axis input, require evidence of a sloping edge first;
+    // guessing left/right tangents lets straight input creep around fences.
+    const diagonalInput = Math.abs(sx) > 1e-8 && Math.abs(sy) > 1e-8;
+    if (diagonalInput) {
+      for (const { cos, sin } of SLIDE_ANGLES) {
+        consider((sx * cos - sy * sin) * cos, (sx * sin + sy * cos) * cos);
+      }
     }
+    if (!best) {
+      // A stair-step in the low-resolution alpha mask can require moving
+      // sideways briefly before forward progress is possible. Look a few
+      // authored units along each tangent, but only move ONE input-length
+      // step, and only if that route leads to a clear forward step. This
+      // prevents both pixel-corner traps and drifting along flat walls.
+      const stepLength = Math.hypot(sx, sy);
+      const tx = -sy / stepLength, ty = sx / stepLength;
+      const forwardHits = (origin: Point, distance: number) => {
+        if (blocked(origin)) return true;
+        let probe: Point | null = origin;
+        for (let d = STEP; d <= distance && probe; d += STEP) {
+          probe = clearStep(sx / stepLength * STEP, sy / stepLength * STEP, probe);
+        }
+        return !probe;
+      };
+      // Don't turn a straight joystick around the END of a solid fence:
+      // a real sloping face still exists to either side of the contact.
+      // Checking both nearby rays also rejects the clearance band at the
+      // rounded corner of an otherwise perfectly vertical/horizontal wall.
+      if (!diagonalInput && ![-1, 1].every(sign => forwardHits({
+        x: current.x + sign * tx * 12 / world.width,
+        y: current.y + sign * ty * 12 / world.height,
+      }, 36))) break;
+      const probes: (Point | null)[] = [current, current];
+      for (let distance = STEP; distance <= 12 && !best; distance += STEP) {
+        for (let side = 0; side < 2 && !best; side++) {
+          const sign = side === 0 ? 1 : -1;
+          const probe = probes[side];
+          if (!probe) continue;
+          probes[side] = clearStep(sign * tx * STEP, sign * ty * STEP, probe);
+          const ahead = probes[side];
+          if (ahead && clearStep(sx, sy, ahead)) {
+            // Past the end of a flat wall, the whole forward path is open.
+            // Don't automatically steer around that corner on straight input.
+            // A sampled stair-step on an angled face becomes blocked again
+            // shortly ahead, so the tangent nudge is appropriate there.
+            if (forwardHits(ahead, 12)) {
+              // Slide along the proven tangent when a diagonal step fits;
+              // otherwise move only a single step sideways past the pixel.
+              for (const { cos, sin } of SLIDE_ANGLES) {
+                if (Math.sign(sin) === sign) consider((sx * cos - sy * sin) * cos, (sx * sin + sy * cos) * cos);
+              }
+              if (!best) best = clearStep(sign * tx * stepLength, sign * ty * stepLength);
+            }
+          }
+        }
+      }
+    }
+    if (best) current = best;
+    else break; // fully blocked: wait for a different direction, not jitter
   }
   return current;
 }
 
-export function worldWalkSpawn(world: Size, blocked: (p: Point) => boolean, origin = WORLD_WALK_SPAWN, searchRadius = Math.hypot(world.width, world.height)) {
+export function worldWalkSpawn(world: Size, blocked: (p: Point) => boolean, origin = WORLD_WALK_SPAWN,
+  searchRadius = Math.hypot(world.width, world.height), preferred?: Point) {
   if (!blocked(origin)) return origin;
-  // Search rings around the original spawn or an actor caught in a newly
-  // loaded obstacle. Only run when the original position is actually blocked.
-  for (let radius = 12; radius < searchRadius + 12; radius += 12) {
-    for (let angle = 0; angle < 16; angle++) {
-      const point = { x: origin.x + Math.cos(angle * Math.PI / 8) * radius / world.width,
-        y: origin.y + Math.sin(angle * Math.PI / 8) * radius / world.height };
+  // A shallow overlap should not jump a full 12 authored units. Search the
+  // immediate ring first (including subpixel grazes), then expand. For equal
+  // distances, try the player's input direction before either side.
+  const heading = preferred ? Math.atan2(preferred.y, preferred.x) : 0;
+  const angles = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8];
+  const ring = (radius: number) => {
+    for (const offset of angles) {
+      const angle = heading + offset * Math.PI / 8;
+      const point = { x: origin.x + Math.cos(angle) * radius / world.width,
+        y: origin.y + Math.sin(angle) * radius / world.height };
       if (!blocked(point)) return point;
     }
+    return null;
+  };
+  for (const radius of [1, 2, 4, 8]) {
+    if (radius > searchRadius) break;
+    const point = ring(radius);
+    if (point) return point;
+  }
+  for (let radius = 12; radius <= searchRadius; radius += 12) {
+    const point = ring(radius);
+    if (point) return point;
   }
   return origin;
 }

@@ -135,8 +135,16 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(controller, /capturePointer = true/);
   assert.match(controller, /if \(capturePointer\) \{/);
   assert.match(page, /className="world-scene-player-avatar absolute/);
-  assert.match(css, /\.world-scene-player-avatar \.player-character-renderer \{[\s\S]*?transform-origin: 50% 94%;[\s\S]*?transform: scaleY\(\.90\)/);
+  assert.match(css, /\.world-scene-player-avatar \.player-character-renderer \{[\s\S]*?transform-origin: 50% 94%;[\s\S]*?transform: scaleY\(\.84\)/);
+  assert.match(css, /\.world-scene-player-avatar \[data-character-motion="walk"\] :is\([\s\S]*?--walk-lift: 0\.5cqh;\s*--walk-forward: 0\.25cqh;/);
   assert.match(css, /@keyframes pc-world-walk-squash \{[\s\S]*?0%, 50%, 100%[\s\S]*?25%, 75%/);
+});
+
+test("world collision masks remain stable when placed artwork is culled or zoomed", () => {
+  const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
+  assert.doesNotMatch(page, /artworkMasks\.current\.size >=/);
+  assert.match(page, /const activeArt = new Set\(placements\.flatMap/);
+  assert.match(page, /if \(!activeArt\.has\(url\)\) artworkMasks\.current\.delete\(url\)/);
 });
 
 test("player plots reuse Pet Park actions with world-scoped state and protected player routes", () => {

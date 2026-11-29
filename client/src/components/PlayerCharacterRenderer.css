@@ -130,6 +130,7 @@
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
   --walk-lift: 1.5cqh;
+  --walk-forward: 0cqh;
 }
 [data-character-motion="walk"] :is([data-character-part="left_leg"], [data-clothing-part="left_leg"],
   [data-character-part="left_foot"], [data-clothing-part="left_foot"],
@@ -175,21 +176,39 @@
    the same foot-anchored compression twice per existing left/right cycle. */
 .world-scene-player-avatar .player-character-renderer {
   transform-origin: 50% 94%;
-  transform: scaleY(.90);
+  transform: scaleY(.84);
 }
 .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
   animation-name: pc-world-walk-squash;
 }
+/* The front-facing world rig takes shallow alternating steps: one foot
+   reaches slightly forward (down the scene) while the other draws back.
+   Keep shoes and trouser layers on exactly the same part translation. */
+.world-scene-player-avatar [data-character-motion="walk"] :is(
+  [data-character-part="left_leg"], [data-clothing-part="left_leg"],
+  [data-character-part="right_leg"], [data-clothing-part="right_leg"],
+  [data-character-part="left_foot"], [data-clothing-part="left_foot"],
+  [data-character-part="right_foot"], [data-clothing-part="right_foot"]) {
+  --walk-lift: 0.5cqh;
+  --walk-forward: 0.25cqh;
+}
+.world-scene-player-avatar [data-character-motion="walk"] :is(
+  [data-character-part="left_arm"], [data-clothing-part="left_arm"],
+  [data-character-part="right_arm"], [data-clothing-part="right_arm"]) {
+  --walk-lift: 0.25cqh;
+}
 @keyframes pc-world-walk-squash {
-  0%, 50%, 100% { transform: scale(1.015, .88); translate: 0 0; }
-  25%, 75% { transform: scale(1, .93); translate: 0 -0.35%; }
+  0%, 50%, 100% { transform: scale(1.008, .83); translate: 0 0; }
+  25%, 75% { transform: scale(1, .855); translate: 0 -0.12%; }
 }
 @keyframes pc-walk-left {
   0%, 50%, 100% { translate: 0 0; }
   25% { translate: 0 calc(-1 * var(--walk-lift)); }
+  75% { translate: 0 var(--walk-forward); }
 }
 @keyframes pc-walk-right {
   0%, 50%, 100% { translate: 0 0; }
+  25% { translate: 0 var(--walk-forward); }
   75% { translate: 0 calc(-1 * var(--walk-lift)); }
 }
 
