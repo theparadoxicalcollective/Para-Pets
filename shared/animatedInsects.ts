@@ -29,9 +29,12 @@ export const insectVariant=(insect:{variant?:InsectVariant;layers:readonly {part
 export const insectPartOptions=(variant:InsectVariant,view:InsectView)=>
   variant==="flying"?(view==="front"?FLYING_INSECT_FRONT_PARTS:FLYING_INSECT_SIDE_PARTS):
     (view==="front"?GROUND_INSECT_FRONT_PARTS:GROUND_INSECT_SIDE_PARTS);
-export const hasInsectSideArtwork=(layers:readonly {part?:string;view?:InsectView}[])=>{
+export const hasInsectSideArtwork=(layers:readonly {part?:string;view?:InsectView}[],variant:InsectVariant="ground")=>{
   const side=layers.filter(layer=>insectLayerView(layer)==="side");
-  return side.some(layer=>layer.part==="head")&&side.some(layer=>layer.part==="body");
+  const has=(part:string)=>side.some(layer=>layer.part===part);
+  return has("head")&&has("body")&&(
+    variant==="flying" ? has("backWing")&&has("frontWing") : has("backAntenna")&&has("frontAntenna")
+  );
 };
 export type InsectAttachment={part:InsectPart;view?:InsectView;pivotX:number;pivotY:number};
 export type InsectLayer=PlantLayer & InsectAttachment;
