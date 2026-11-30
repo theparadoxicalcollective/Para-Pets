@@ -1,13 +1,22 @@
 .insect-motion-leftWing, .insect-motion-rightWing {
-  animation: insect-wing-left .72s ease-in-out -.12s infinite;
+  animation: insect-wing-flutter .24s ease-in-out -.06s infinite;
   will-change: transform;
 }
-.insect-motion-rightWing { animation-name: insect-wing-right; }
+/* Keep the front silhouette open. Vertical compression preserves each
+ * pixel's horizontal position and uses the wing's authored joint. */
+@keyframes insect-wing-flutter {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(.88); }
+}
 .insect-motion-leftAntenna, .insect-motion-rightAntenna {
-  animation: insect-antenna-left 3.1s ease-in-out -.81s infinite;
+  animation: insect-front-antenna-sway 4.2s ease-in-out -.8s infinite;
   will-change: transform;
 }
-.insect-motion-rightAntenna { animation-name: insect-antenna-right; }
+.insect-motion-rightAntenna { animation-delay: -2.9s; }
+@keyframes insect-front-antenna-sway {
+  0%, 100% { transform: rotate(-1.2deg); }
+  50% { transform: rotate(1.2deg); }
+}
 @keyframes insect-wing-left {
   0%, 100% { transform: rotateY(8deg); }
   50% { transform: rotateY(58deg); }

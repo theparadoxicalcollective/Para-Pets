@@ -16,7 +16,9 @@ export default function AnimatedInsectArtwork({
     {(!active.length||guide)&&<img src={artwork()} alt="" draggable={false} className={"absolute inset-0 h-full w-full object-contain "+(active.length?"opacity-25":"")}/>}
     {active.map(layer=>{
       const part=layer.part??"";
-      const stack=part.startsWith("back")?0:part==="body"?2:part==="head"?3:part.startsWith("front")?5:4;
+      const frontWing = view === "front" && (part === "leftWing" || part === "rightWing");
+      const stack = part.startsWith("back") ? 0 : frontWing ? 1
+        : part === "body" ? 2 : part === "head" ? 3 : part.startsWith("front") ? 5 : 4;
       return <img key={layer.id} data-insect-part={part} src={layer.id==="draft"?draftUrl:artwork(layer.id)} alt="" draggable={false}
         className={"absolute select-none "+(animated?"insect-motion-"+part:"")}
         style={{...plantLayerStyle(layer),zIndex:stack,transformOrigin:`${(layer.pivotX??.5)*100}% ${(layer.pivotY??.5)*100}%`}}/>;
