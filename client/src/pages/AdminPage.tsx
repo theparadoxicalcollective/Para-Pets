@@ -1,4 +1,5 @@
 import { PURCHASE_REFRESH_OPTIONS } from "@/lib/purchaseRecovery";
+import { useLocation } from "wouter";
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from "recharts";
@@ -88,6 +89,7 @@ interface SelectedHomeReward {
 }
 
 export default function AdminPage({ user }: AdminPageProps) {
+  const [, navigate] = useLocation();
   const [showProfile, setShowProfile] = useState(false);
   const [currentUser, setCurrentUser] = useState(user);
   const [coinAmounts, setCoinAmounts] = useState<Record<string, string>>({});
@@ -221,6 +223,7 @@ export default function AdminPage({ user }: AdminPageProps) {
     { key: "recipe_items"  as const, label: "Recipes",         icon: adminIconItems,         desc: "Mixing Tree brew recipes",     color: "#4ade80", glow: "rgba(74,222,128,0.35)",   bg: "linear-gradient(145deg, rgba(4,40,16,0.92) 0%, rgba(8,64,24,0.88) 100%)",   border: "rgba(74,222,128,0.5)"   },
     { key: "rewards"       as const, label: "Rewards",         icon: adminIconRewards,       desc: "Send bundles",                 color: "#c4b5fd", glow: "rgba(192,132,252,0.35)",  bg: "linear-gradient(145deg, rgba(50,18,88,0.92) 0%, rgba(80,28,120,0.88) 100%)", border: "rgba(192,132,252,0.5)"  },
     { key: "forums"        as const, label: "Forums",          icon: adminIconVeridianWatcher, desc: "Manage forum posts",         color: "#86efac", glow: "rgba(134,239,172,0.30)",  bg: "linear-gradient(145deg, rgba(4,40,16,0.92) 0%, rgba(8,64,24,0.88) 100%)",   border: "rgba(134,239,172,0.45)" },
+    { key: "tranquil" as const, label: "Tranquil", icon: adminIconHouseBundle, desc: "Private animated scene studio", color: "#e8d69a", glow: "rgba(219,181,86,.30)", bg: "linear-gradient(145deg,rgba(12,47,34,.94),rgba(37,76,48,.88))", border: "rgba(219,181,86,.56)" },
     { key: "veridian_watcher" as const, label: "Veridian Watcher", icon: adminIconVeridianWatcher, desc: "Bot quotes & chat filter", color: "#a5f3fc", glow: "rgba(165,243,252,0.30)", bg: "linear-gradient(145deg, rgba(8,40,55,0.92) 0%, rgba(12,65,85,0.88) 100%)", border: "rgba(165,243,252,0.45)" },
     { key: "worlds" as const, label: "Worlds", icon: adminIconHouseBundle, desc: "Lock & unlock player worlds", color: "#f5d77b", glow: "rgba(219,181,86,.30)", bg: "linear-gradient(145deg, rgba(17,52,28,.94), rgba(46,71,30,.88))", border: "rgba(219,181,86,.56)" },
   ];
@@ -268,7 +271,7 @@ export default function AdminPage({ user }: AdminPageProps) {
                   <button
                     key={s.key}
                     data-testid={`section-card-${s.key}`}
-                    onClick={() => setActiveSection(s.key)}
+                    onClick={() => { if (s.key === "tranquil") navigate("/admin/tranquil"); else setActiveSection(s.key); }}
                     className="flex flex-col items-start gap-3 p-4 rounded-2xl transition-all active:scale-95 text-left relative overflow-hidden"
                     style={{
                       background: s.bg,

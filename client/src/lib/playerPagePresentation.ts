@@ -7,6 +7,7 @@ const ISOLATED_EXACT = new Set([
   "/forum",
   "/founders",
   "/admin",
+  "/admin/tranquil",
 ]);
 
 const ISOLATED_PREFIXES = [
@@ -19,6 +20,7 @@ const NAV_HIDDEN_EXACT = new Set([
   "/hub",
   "/privacy",
   "/admin",
+  "/admin/tranquil",
   "/equip-accessories",
   "/pvp",
   "/games/molten-blocks",
