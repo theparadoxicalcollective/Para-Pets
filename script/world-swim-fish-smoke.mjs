@@ -11,6 +11,7 @@ const fishSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="70" height="40">
 const imageUrl = "data:image/svg+xml;base64," + Buffer.from(fishSvg).toString("base64");
 const leftImageUrl = "data:image/svg+xml;base64," + Buffer.from(fishSvg.replace("<path",'<g transform="translate(70 0) scale(-1 1)"><path').replace("</svg>","</g></svg>")).toString("base64");
 const fish = {id:fishId,name:"Golden Fish",imageUrl,facingDirection:"right",starRarity:1,fishSwimZone:"full"};
+const layeredFish = {...fish, hasParts:true};
 const schoolFish = {...fish,id:"minnow",name:"Left-facing minnow",imageUrl:leftImageUrl,facingDirection:"left"};
 const variants = [schoolFish, {...fish,id:"rare",starRarity:3}, {...fish,id:"large",starRarity:4,fishSwimZone:"bottom"},
   {...fish,id:"huge",starRarity:5,fishSwimZone:"bottom",imageUrl:leftImageUrl,facingDirection:"left"}, {...fish,id:"bottom",starRarity:2,fishSwimZone:"bottom"}];
@@ -92,11 +93,15 @@ try {
     });
     try {
     await page.route("**/fish-catalog?*",route=>route.fulfill({json:{fish:route.request().url().includes("/decor-swim/")
-      ? [fish,{...fish,id:"60000000-0000-4000-8000-000000000006",name:"Silver Fish"},{...fish,id:"60000000-0000-4000-8000-000000000007",name:"Rare Violet Fish",starRarity:4}]
+      ? [layeredFish,{...fish,id:"60000000-0000-4000-8000-000000000006",name:"Silver Fish"},{...fish,id:"60000000-0000-4000-8000-000000000007",name:"Rare Violet Fish",starRarity:4}]
       : [fish,...Array.from({length:5},(_,i)=>({...fish,id:`60000000-0000-4000-8000-00000000000${i+3}`,name:`Fish ${i+2}`}))],more:false}}));
+    await page.route("**/api/fish-parts/"+fishId,route=>route.fulfill({json:[
+      {id:"body",partType:"body",imageUrl,posX:0,posY:0,width:500,height:500,zIndex:2},
+      {id:"tail",partType:"tail",imageUrl,posX:0,posY:125,width:150,height:250,zIndex:1},
+    ]}));
     await page.route("**/swim-areas",route=>{
       const {areas}=route.request().postDataJSON();writes.push(areas);
-      return route.fulfill({json:{swimAreas:areas,swimFish:[fish]}});
+      return route.fulfill({json:{swimAreas:areas,swimFish:[layeredFish]}});
     });
     const cdp=webkitEditor?null:await context.newCDPSession(page);
     // Playwright WebKit supports real touchscreen taps and mouse pointer
@@ -149,6 +154,10 @@ try {
     await page.getByTestId("world-fish-area-outline").first().waitFor({state:"detached"});
     const sprite=page.locator("[data-world-fish]");
     await sprite.waitFor();
+    const tail = sprite.locator('[data-fish-part="tail"]');
+    await tail.waitFor();
+    assert.equal(await tail.evaluate(el=>getComputedStyle(el).animationName),"fishTailWag");
+    assert.equal(await sprite.locator(".world-swim-sprite").evaluate(el=>getComputedStyle(el).animationName),"world-swim-turn");
     // Seek the actual CSS animation through all directions and inspect the
     // entire sprite's rendered bounds, not just the declared keyframes.
     const samples=await sprite.evaluate(el=>{
@@ -163,7 +172,8 @@ try {
     assert.ok(Math.max(...samples.map(s=>s.x))-Math.min(...samples.map(s=>s.x))>30);
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.waitForFunction(()=>getComputedStyle(document.querySelector("[data-world-fish]")).animationName==="none");
-    assert.deepEqual(await sprite.evaluate(el=>[el,...el.querySelectorAll("*")].map(n=>getComputedStyle(n).animationName)),["none","none"]);
+    assert.equal(await sprite.locator(".world-swim-sprite").evaluate(el=>getComputedStyle(el).animationName),"none");
+    assert.equal(await tail.evaluate(el=>getComputedStyle(el).animationPlayState),"paused");
     await page.getByRole("button",{name:"Switch room"}).tap();
     assert.equal(await sprite.count(),0);
     await page.getByRole("button",{name:"Edit fish"}).tap();
@@ -419,6 +429,9 @@ try {
     await page.getByText("2 fish in tank",{exact:true}).waitFor();
     assert.equal(await decorTrack.count(),2);
     assert.equal(await decorPreview.locator("[data-decor-swim-habitat]").count(),1);
+    const decorTail = decorPreview.locator('[data-fish-part="tail"]').first();
+    await decorTail.waitFor();
+    assert.equal(await decorTail.evaluate(el=>getComputedStyle(el).animationName),"fishTailWag");
     await page.getByRole("button",{name:"Area 1",exact:true}).tap();
     await page.getByRole("button",{name:"Remove Area",exact:true}).tap();
     await page.getByText("2 fish in tank",{exact:true}).waitFor();

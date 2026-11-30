@@ -8,10 +8,10 @@ export type BirdPose = "up" | "down";
  * alternatives stay visible instead of blinking out on every other beat. */
 export default function AnimatedBirdArtwork({
   bird,layers=bird.layers,animated=true,draftUrl,guide=false,publicArtwork=false,
-  view="front",previewPose="up",previewEyes="open",
+  view="front",previewPose="up",previewEyes="open",roaming=false,
 }:{
   bird:AnimatedScenery;layers?:SceneryLayer[];animated?:boolean;draftUrl?:string;
-  guide?:boolean;publicArtwork?:boolean;view?:BirdView;
+  guide?:boolean;publicArtwork?:boolean;view?:BirdView;roaming?:boolean;
   previewPose?:BirdPose;previewEyes?:"open"|"closed";
 }){
   const artwork=(layer="still")=>publicArtwork?"/api/scene-roam/artwork/bird/"+bird.id+"/"+layer:sceneryArtworkUrl("bird",bird.id,layer);
@@ -24,7 +24,7 @@ export default function AnimatedBirdArtwork({
     if(layer.part==="rightWing")return !uploaded.some(other=>other.part==="rightWingUp"||other.part==="rightWingDown");
     return true;
   });
-  const flightMissing=view==="side"&&!hasBirdFlightArtwork(layers);
+  const flightMissing=!roaming&&view==="side"&&!hasBirdFlightArtwork(layers);
   const has=(part:string)=>active.some(layer=>layer.part===part);
   return <div className={"pointer-events-none absolute inset-0 bird-artwork "+(animated?"bird-animated":"bird-still")} data-testid="animated-bird-artwork" data-bird-view={view} aria-hidden="true">
     {(!active.length||guide||flightMissing)&&<img src={artwork()} alt="" draggable={false} className={"absolute inset-0 h-full w-full object-contain "+(active.length?"opacity-25":"")}/>}
@@ -44,9 +44,10 @@ export default function AnimatedBirdArtwork({
       const stack=part.startsWith("backWing")?0:part==="tail"?1:part==="body"?2:part.includes("Wing")?3:part==="head"?4:eyes||part==="eye"?5:3;
       const blink=animated&&hasEyePair;
       const wing=animated&&hasPair;
+      const legacyWing=animated&&roaming&&(part==="leftWing"||part==="rightWing");
       return <img key={layer.id} data-bird-part={part} src={layer.id==="draft"?draftUrl:artwork(layer.id)}
         alt="" draggable={false}
-        className={"absolute select-none "+(blink?"bird-eyes-"+(part==="openEyes"?"open":"closed"):wing?"bird-pose-"+(pose![2]==="Up"?"up":"down"):animated&&part==="tail"?"bird-motion-tail":"")}
+        className={"absolute select-none "+(blink?"bird-eyes-"+(part==="openEyes"?"open":"closed"):wing?"bird-pose-"+(pose![2]==="Up"?"up":"down"):legacyWing?"bird-legacy-"+part:animated&&part==="tail"?"bird-motion-tail":"")}
         style={{...plantLayerStyle(layer),zIndex:stack,transformOrigin:`${(layer.pivotX??.5)*100}% ${(layer.pivotY??.5)*100}%`}}/>;
     })}
   </div>;

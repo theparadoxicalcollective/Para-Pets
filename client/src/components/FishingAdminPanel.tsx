@@ -141,6 +141,7 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/fish-parts", selectedFishId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/fish-parts", selectedFishId] });
       setUploadPartType(null);
       toast({ title: "Added", description: "Part added" });
     },
@@ -156,6 +157,7 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/fish-parts", selectedFishId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/fish-parts", selectedFishId] });
     },
   });
 
@@ -165,6 +167,7 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/fish-parts", selectedFishId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/fish-parts", selectedFishId] });
       setSelectedPartId(null);
       toast({ title: "Removed", description: "Part removed" });
     },

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
 import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
-import {parseRoamAreas,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
+import {parseRoamAreas,roamArtworkView,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
 
 const p={x:.5,y:.5,width:.4,height:.4};
 test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
@@ -84,4 +84,15 @@ test("roam scope identifiers never permit setting-key injection",()=>{
   assert.equal(roamScopeId("x:y"),false);
   assert.equal(roamScopeId("../secret"),false);
   assert.equal(roamKey("decor-home","123"),"scene-roam:decor-home:123");
+});
+
+
+test("scene creatures use uploaded side parts when front artwork is absent", () => {
+  const front = {id:randomUUID(), ...p, part:"body", view:"front"} as const;
+  const side = {...front, id:randomUUID(), view:"side"} as const;
+  for (const kind of ["bird", "insect"] as const) {
+    assert.equal(roamArtworkView(kind,{layers:[]}),"front");
+    assert.equal(roamArtworkView(kind,{layers:[front,side]}),"front");
+    assert.equal(roamArtworkView(kind,{layers:[side]}),"side");
+  }
 });

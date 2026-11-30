@@ -1,3 +1,4 @@
+import { birdDisplayParts, hasBirdFlightArtwork, hasInsectSideArtwork, insectLayerView, insectVariant, type AnimatedScenery } from "./animatedInsects";
 import { plantId } from "./animatedPlants";
 export const ROAM_AREA_LIMIT=12;
 export const ROAM_CREATURE_LIMIT=36;
@@ -6,7 +7,18 @@ export type RoamScope="tranquil"|"world"|"park"|"home-bundle"|"decor-world"|"dec
 export type RoamCreature={id:string;kind:RoamKind;assetId:string;size:number;speed:number};
 export type RoamArea={id:string;x:number;y:number;width:number;height:number;creatures:RoamCreature[]};
 export type RoamScene={revision:number;areas:RoamArea[]};
-export type RoamPayload=RoamScene & {catalog:Record<string,import("./animatedInsects").AnimatedScenery>};
+export type RoamPayload=RoamScene & {catalog:Record<string,AnimatedScenery>};
+
+/** Prefer a usable side view in motion. If only side layers have been
+ * uploaded, use those while the catalog artwork is still being built. */
+export function roamArtworkView(kind: RoamKind, asset: Pick<AnimatedScenery, "layers" | "variant">): "front" | "side" {
+  const { layers } = asset;
+  if (kind === "bird") {
+    return hasBirdFlightArtwork(layers) || (layers.length > 0 && !birdDisplayParts(layers, "front").length) ? "side" : "front";
+  }
+  return hasInsectSideArtwork(layers, insectVariant(asset)) ||
+    (layers.length > 0 && !layers.some(layer => insectLayerView(layer) === "front")) ? "side" : "front";
+}
 export const EMPTY_ROAM_SCENE:RoamScene={revision:0,areas:[]};
 const finite=(n:unknown,min:number,max:number):n is number=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 export const roamScope=(s:unknown):s is RoamScope=>s==="tranquil"||s==="world"||s==="park"||s==="home-bundle"||s==="decor-world"||s==="decor-park"||s==="decor-home"||s==="decor-tranquil";

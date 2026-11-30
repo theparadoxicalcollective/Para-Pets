@@ -1,3 +1,5 @@
+import { loadDecorSwimScenes } from "../decorSwimAreas";
+import { decorSwimKey, type DecorSwimScene } from "@shared/decorSwimAreas";
 import type { Express, RequestHandler } from "express";
 import { and, asc, eq } from "drizzle-orm";
 import { homeDecorItems, houseBundleGardenPlots, houseBundleIncludedItems, houseBundles as houseBundlesTable, shopItems } from "@shared/schema";
@@ -311,7 +313,7 @@ export function registerHouseBundleRoutes(
   });
 
   // ── Home Bundle included Decor / Objects ───────────────────────────────────
-  const enrichIncludedItem = async (row: typeof houseBundleIncludedItems.$inferSelect) => {
+  const enrichIncludedItem = async (row: typeof houseBundleIncludedItems.$inferSelect, decorSwim?: DecorSwimScene) => {
     if (row.itemType === "decor") {
       const [item] = await db.select({
         id: homeDecorItems.id,
@@ -319,7 +321,7 @@ export function registerHouseBundleRoutes(
         imageUrl: homeDecorItems.imageUrl,
         homeSceneSize: homeDecorItems.homeSceneSize,
       }).from(homeDecorItems).where(eq(homeDecorItems.id, row.itemId)).limit(1);
-      return item ? { ...row, item: { ...item, type: "decor" as const } } : null;
+      return item ? { ...row, item: { ...item, type: "decor" as const, decorSwim } } : null;
     }
 
     const [item] = await db.select({
@@ -339,7 +341,8 @@ export function registerHouseBundleRoutes(
           eq(houseBundleIncludedItems.active, true),
         ))
         .orderBy(asc(houseBundleIncludedItems.createdAt), asc(houseBundleIncludedItems.id));
-      const detailed = (await Promise.all(rows.map(enrichIncludedItem))).filter(Boolean);
+      const swimScenes = await loadDecorSwimScenes(db, "home", rows.filter(row => row.itemType === "decor").map(row => row.itemId));
+      const detailed = (await Promise.all(rows.map(row => enrichIncludedItem(row, swimScenes.get(decorSwimKey("home", row.itemId)))))).filter(Boolean);
       return res.json(detailed);
     } catch (err: any) {
       return res.status(500).json({ message: err.message });

@@ -1,3 +1,4 @@
+import FishPartsArtwork from "./FishPartsArtwork";
 import { memo, useMemo, type CSSProperties } from "react";
 import { swimAreaBounds, swimAreaCorners, type WorldSwimArea, type WorldFishCatalogEntry } from "@shared/worlds/worldSwimAreas";
 import { planWorldFishMotion, type WorldFishMotionProfile } from "@/lib/worldFishMotion";
@@ -36,8 +37,10 @@ export function WorldFishTracks({tracks}: {tracks: ReturnType<typeof planWorldFi
         data-fish-species={track.entry.id} data-fish-zone={track.entry.fishSwimZone ?? "full"}
         data-fish-rarity={track.entry.starRarity ?? 1}
         style={style as CSSProperties}>
-        <img className="world-swim-sprite" src={track.entry.imageUrl!}
-          alt="" draggable={false} decoding="async" />
+        {track.entry.hasParts ? <div className="world-swim-sprite relative">
+          <FishPartsArtwork fishItemId={track.entry.id} isSeaAnimal={track.entry.isSeaAnimal} imageUrl={track.entry.imageUrl} />
+        </div> : <img className="world-swim-sprite" src={track.entry.imageUrl!}
+          alt="" draggable={false} decoding="async" />}
       </div>;
     })}</>;
 }

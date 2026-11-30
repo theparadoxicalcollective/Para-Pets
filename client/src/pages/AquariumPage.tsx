@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { clientPointInStageElement } from "@/lib/stage";
 import { AQUARIUM_STEP_MS, aquariumFishSize, confineAquariumFish, makeSwimmer, stepAquariumFish, type AqFishEntry, type SwimmingFish } from "@/lib/aquariumFishMotion";
+import FishPartsArtwork from "@/components/FishPartsArtwork";
 import { fishArtFacingScale, isBottomFish } from "@/lib/fishSwimMotion";
 import aquariumBg from "@assets/bg_aquarium.png";
 import bayouAquariumBg from "@assets/C98FF13A-0E53-4BA8-9036-24139DA75818_1783394294636.png";
@@ -33,98 +34,6 @@ const AQUARIUM_CONFIG: Record<"bayou" | "volcanic", { label: string; price: numb
   bayou:    { label: "Bayou Aquarium",    price: BAYOU_PRICE,    bg: bayouAquariumBg,    desc: "A murky second tank — 30 fish capacity" },
   volcanic: { label: "Volcanic Aquarium", price: VOLCANIC_PRICE, bg: volcanicAquariumBg, desc: "A smoldering deep-sea tank — 30 fish capacity" },
 };
-
-const FISH_PARTS_CANVAS = 500;
-const FISH_RENDER_SIZE = 220;
-
-const FISH_PART_ANIM: Record<string, { anim: string; duration: string; origin: string }> = {
-  tail:           { anim: "fishTailWag",    duration: "0.55s", origin: "15% 50%" },
-  top_fin:        { anim: "fishTopFinSway", duration: "2.6s",  origin: "50% 95%" },
-  side_fin:       { anim: "fishSideFin",    duration: "3.2s",  origin: "10% 50%" },
-  bottom_fin_1:   { anim: "fishFinDown",    duration: "1.4s",  origin: "50% 5%"  },
-  bottom_fin_2:   { anim: "fishFinDown",    duration: "1.6s",  origin: "50% 5%"  },
-  bottom_fin:     { anim: "fishFinDown",    duration: "1.4s",  origin: "50% 5%"  },
-  head_fin:       { anim: "fishHeadFin",    duration: "1.8s",  origin: "50% 50%" },
-  front_arm:      { anim: "fishLimbSwayA",  duration: "1.7s",  origin: "50% 0%"  },
-  front_leg:      { anim: "fishLimbSwayB",  duration: "1.9s",  origin: "50% 0%"  },
-  back_arm:       { anim: "fishLimbSwayA",  duration: "2.1s",  origin: "50% 0%"  },
-  back_leg:       { anim: "fishLimbSwayB",  duration: "2.3s",  origin: "50% 0%"  },
-  tail_1:         { anim: "fishTailSegA",   duration: "1.8s",  origin: "50% 0%"  },
-  tail_2:         { anim: "fishTailSegB",   duration: "2.0s",  origin: "50% 0%"  },
-  tail_3:         { anim: "fishTailSegA",   duration: "2.4s",  origin: "50% 0%"  },
-  eyes_open:      { anim: "fishBlink",      duration: "3.4s",  origin: "50% 50%" },
-};
-
-const FISH_LAYER_ORDER_NORMAL: Record<string, number> = {
-  tail: 1, body: 2, bottom_fin_2: 3, bottom_fin_1: 4, bottom_fin: 4,
-  accessory: 5, side_fin: 6, top_fin: 7, head: 8, eyes_open: 9, head_accessory: 10, head_fin: 9,
-};
-const FISH_LAYER_ORDER_SEA_ANIMAL: Record<string, number> = {
-  tail_3: 1, tail_2: 2, tail_1: 3, back_accessory: 4, back_leg: 5, back_arm: 6,
-  body: 7, front_leg: 8, front_arm: 9, head: 10, eyes_open: 11, head_accessory: 12, tail: 1,
-};
-const fishEffectiveZ = (partType: string, fallbackZ: number, isSeaAnimal: boolean): number => {
-  const table = isSeaAnimal ? FISH_LAYER_ORDER_SEA_ANIMAL : FISH_LAYER_ORDER_NORMAL;
-  return table[partType] ?? fallbackZ;
-};
-
-interface FishPartData {
-  id: string;
-  partType: string;
-  imageUrl: string;
-  posX: number;
-  posY: number;
-  width: number;
-  height: number;
-  zIndex: number;
-}
-
-const FishPartsView = React.memo(function FishPartsView({ fishItemId, size, isSeaAnimal }: { fishItemId: string; size: number; isSeaAnimal: boolean }) {
-  const { data: parts = [] } = useQuery<FishPartData[]>({
-    queryKey: ["/api/fish-parts", fishItemId],
-    queryFn: async () => {
-      const res = await fetch(`/api/fish-parts/${fishItemId}`, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load fish parts");
-      return res.json();
-    },
-    staleTime: Infinity,
-  });
-
-  const scale = size / FISH_RENDER_SIZE;
-
-  return (
-    <div style={{ position: "relative", width: size, height: size, overflow: "visible", transform: "scaleX(var(--aquarium-fish-facing, 1))" }}>
-      <div style={{ position: "absolute", top: 0, left: 0, width: FISH_RENDER_SIZE, height: FISH_RENDER_SIZE, transform: `scale(${scale})`, transformOrigin: "top left" }}>
-        {[...parts]
-          .sort((a, b) => fishEffectiveZ(a.partType, a.zIndex, isSeaAnimal) - fishEffectiveZ(b.partType, b.zIndex, isSeaAnimal))
-          .map(part => {
-            const anim = FISH_PART_ANIM[part.partType];
-            const layerZ = fishEffectiveZ(part.partType, part.zIndex, isSeaAnimal);
-            return (
-              <img
-                key={part.id}
-                src={part.imageUrl}
-                alt={part.partType}
-                draggable={false}
-                style={{
-                  position: "absolute",
-                  left: `${(part.posX / FISH_PARTS_CANVAS) * 100}%`,
-                  top: `${(part.posY / FISH_PARTS_CANVAS) * 100}%`,
-                  width: `${(part.width / FISH_PARTS_CANVAS) * 100}%`,
-                  height: `${(part.height / FISH_PARTS_CANVAS) * 100}%`,
-                  zIndex: layerZ,
-                  objectFit: "contain",
-                  pointerEvents: "none",
-                  userSelect: "none",
-                  ...(anim ? { animation: `${anim.anim} ${anim.duration} ease-in-out infinite${part.partType === "eyes_open" ? "" : " alternate"}`, transformOrigin: anim.origin, animationPlayState: "var(--aquarium-fish-play-state, running)" } : {}),
-                }}
-              />
-            );
-          })}
-      </div>
-    </div>
-  );
-});
 
 // Fish positions stay in the existing image-independent tank percentages.
 // Only the fish layer changes transforms each frame; the aquarium UI, bag,
@@ -246,7 +155,9 @@ const AquariumSwimmers = React.memo(function AquariumSwimmers({
           }}
         >
           {f.hasParts
-            ? <FishPartsView fishItemId={f.shopItemId} size={fishSize} isSeaAnimal={f.isSeaAnimal ?? false} />
+            ? <div style={{ position: "relative", width: fishSize, height: fishSize, transform: "scaleX(var(--aquarium-fish-facing, 1))" }}>
+                <FishPartsArtwork fishItemId={f.shopItemId} isSeaAnimal={f.isSeaAnimal} imageUrl={f.imageUrl} />
+              </div>
             : f.imageUrl
               ? <img src={f.imageUrl} alt={f.name} style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", userSelect: "none", transform: "scaleX(var(--aquarium-fish-facing, 1))" }} draggable={false} />
               : <img src={fishInvIconPH} alt="" style={{ width: 34, height: 34, objectFit: "contain", opacity: 0.7, pointerEvents: "none", userSelect: "none" }} draggable={false} />}
