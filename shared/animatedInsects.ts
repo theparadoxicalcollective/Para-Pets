@@ -75,7 +75,7 @@ export function parseInsectPlacement(value:unknown): (PlantPlacement & {part:Ins
   const {part,pivotX,pivotY,view}=value as Record<string,unknown>;
   if(!isInsectPart(part)||!fraction(pivotX)||!fraction(pivotY))return null;
   if(view!==undefined&&view!=="front"&&view!=="side")return null;
-  if(view!==undefined&&insectLayerView({part,view})!==view)return null;
+  if(view!==undefined&&insectPartView(part)!==view&&part!=="head"&&part!=="body")return null;
   if(view==="side"&&!FLYING_INSECT_SIDE_PARTS.some(p=>p===part)&&!GROUND_INSECT_SIDE_PARTS.some(p=>p===part))return null;
   if(view==="front"&&!FLYING_INSECT_FRONT_PARTS.some(p=>p===part))return null;
   return {...placement,part,pivotX,pivotY,...(view===undefined?{}:{view})};
