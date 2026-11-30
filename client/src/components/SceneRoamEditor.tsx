@@ -16,6 +16,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
   const [selected,setSelected]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
+  const [quantity,setQuantity]=useState(1);
   const [draftGeometry,setDraftGeometry]=useState<{x:number;y:number;width:number;height:number}|null>(null);
   useEffect(()=>{setDraftGeometry(null);},[selected]);
   const [drawing,setDrawing]=useState<{id:number;startX:number;startY:number;x:number;y:number}|null>(null);
@@ -64,8 +65,8 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     const area=active;
     if(!area){setMessage("Create or select a roam area first.");return;}
     if(count>=ROAM_CREATURE_LIMIT){setMessage("Roaming creature limit reached.");return;}
-    const creature={id:crypto.randomUUID(),kind,assetId,size:Math.min(26,Math.max(8,25)),speed:1};
-    if(await save(areas.map(a=>a.id===area.id?{...a,creatures:[...a.creatures,creature]}:a)))setMessage("Added "+kind+" to the selected roam area.");
+    const copies=Array.from({length:Math.min(quantity,ROAM_CREATURE_LIMIT-count)},()=>({id:crypto.randomUUID(),kind,assetId,size:25,speed:1}));
+    if(await save(areas.map(a=>a.id===area.id?{...a,creatures:[...a.creatures,...copies]}:a)))setMessage("Added "+copies.length+" "+kind+(copies.length===1?"":"s")+" to the selected roam area.");
   };
   const changeCreature=(areaId:string,id:string,changes:Partial<RoamArea["creatures"][number]>)=>
     void save(areas.map(a=>a.id===areaId?{...a,creatures:a.creatures.map(c=>c.id===id?{...c,...changes}:c)}:a));
@@ -100,6 +101,8 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     {mode==="area"&&<p className="text-xs">Drag a rectangle across the preview to create a new roam area.</p>}
     {(mode==="bird"||mode==="insect")&&<div className="space-y-2">
       <p className="text-xs">{active?"Adding to selected roam area.":"Select an area above first, or create one."}</p>
+      <label className="flex items-center gap-2 text-xs">Quantity <input aria-label="Roaming creature quantity" type="number" min={1} max={Math.max(1,Math.min(12,ROAM_CREATURE_LIMIT-count))} className="w-20 rounded border border-amber-400/40 bg-[#122a20] p-2 text-base text-amber-100"
+        disabled={busy||count>=ROAM_CREATURE_LIMIT} value={Math.min(quantity,Math.max(1,ROAM_CREATURE_LIMIT-count))} onChange={e=>setQuantity(Math.max(1,Math.min(12,ROAM_CREATURE_LIMIT-count,Number(e.target.value)||1)))}/></label>
       {catalog.isLoading?<p className="text-xs">Loading {mode}s…</p>:catalog.isError?<button className={button} onClick={()=>void catalog.refetch()}>Retry catalog</button>:
         <div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto">{catalog.data?.map(asset=><button type="button" key={asset.id}
           className={button+" flex flex-col items-center"} disabled={busy||!active||count>=ROAM_CREATURE_LIMIT}
