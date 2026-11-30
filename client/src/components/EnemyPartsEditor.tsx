@@ -93,7 +93,7 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs">
           <label className="flex items-center gap-2"><input type="checkbox" checked={guide} onChange={e=>setGuide(e.target.checked)}/> Original image guide</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={animate} onChange={e=>setAnimate(e.target.checked)} disabled={!!draft}/> Preview animation</label>
-          {parts.some(part=>part.partType==="open_mouth")&&<label className="flex items-center gap-2"><input type="checkbox" checked={mouthOpen} onChange={e=>setMouthOpen(e.target.checked)} disabled={!!draft}/> Preview open mouth</label>}
+          {parts.some(part=>part.partType==="open_mouth")&&<button type="button" aria-pressed={mouthOpen} className={button+(mouthOpen?" border-amber-300 bg-amber-900":"")} onClick={()=>setMouthOpen(open=>!open)} disabled={!!draft}>Preview open mouth</button>}
         </div>
         <div ref={canvas} data-testid="enemy-part-canvas" className="relative mx-auto aspect-square w-full max-w-[400px] overflow-hidden rounded-xl border border-emerald-500/45 bg-emerald-950/80" style={{touchAction:draft?"none":undefined}}
           onPointerMove={pointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>

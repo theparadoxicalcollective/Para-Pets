@@ -113,7 +113,8 @@ try {
   }
   assert.equal(await placed.locator('[data-enemy-part="closed_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"1");
   assert.equal(await placed.locator('[data-enemy-part="open_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"0");
-  await editor.getByLabel("Preview open mouth").check();
+  await editor.getByRole("button",{name:"Preview open mouth"}).tap();
+  assert.equal(await editor.getByRole("button",{name:"Preview open mouth"}).getAttribute("aria-pressed"),"true");
   assert.equal(await canvas.locator('[data-enemy-part="open_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"1");
   assert.equal(await canvas.locator('[data-enemy-part="closed_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"0");
   assert.ok(writes.every(w=>!w.body||!Object.hasOwn(w.body,"enemyId")));

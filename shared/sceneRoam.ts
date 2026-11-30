@@ -20,19 +20,46 @@ export function roamArtworkView(kind: RoamKind, asset: Pick<AnimatedScenery, "la
   return hasInsectSideArtwork(layers, insectVariant(asset)) ||
     (layers.length > 0 && !layers.some(layer => insectLayerView(layer) === "front")) ? "side" : "front";
 }
-/** Fly with the complete front pose when available. Rest with the side
- * and front poses in turn without exposing partially uploaded artwork. */
+/** A side pose may intentionally have just one visible wing. Never switch
+ * to a partially uploaded head/body view when a usable pose exists. */
 export function roamInsectFlightViews(asset: Pick<AnimatedScenery, "layers" | "variant">): {
-  airborne: InsectView; firstLanding: InsectView; secondLanding: InsectView;
+  airborne: InsectView; returnAirborne: InsectView; firstLanding: InsectView; secondLanding: InsectView;
 } {
-  const front = asset.layers.filter(layer => insectLayerView(layer) === "front");
-  const frontReady = ["head", "body", "leftWing", "rightWing"].every(part => front.some(layer => layer.part === part));
-  const sideReady = hasInsectSideArtwork(asset.layers, "flying");
-  const airborne = frontReady ? "front" : roamArtworkView("insect", asset);
-  const firstLanding = sideReady || airborne === "side" ? "side" : "front";
-  const secondLanding = frontReady || airborne === "front" ? "front" : firstLanding;
-  return { airborne, firstLanding, secondLanding };
+  const parts = (view: InsectView) => new Set(asset.layers.filter(layer => insectLayerView(layer) === view).map(layer => layer.part));
+  const front = parts("front"), side = parts("side");
+  const frontBody = front.has("head") && front.has("body");
+  const sideBody = side.has("head") && side.has("body");
+  const frontFlight = frontBody && (front.has("leftWing") || front.has("rightWing"));
+  const sideFlight = sideBody && (side.has("backWing") || side.has("frontWing"));
+  const airborne = sideFlight ? "side" : frontFlight ? "front" : frontBody ? "front" : sideBody ? "side" : roamArtworkView("insect", asset);
+  return {
+    airborne,
+    returnAirborne: frontFlight && sideFlight ? "front" : airborne,
+    firstLanding: sideBody ? "side" : airborne,
+    secondLanding: frontBody ? "front" : airborne,
+  };
 }
+
+/** Stable per-creature variation. Renders, camera movement and scene saves
+ * must not reset or synchronize the flight. No simulation timer is needed. */
+export function roamInsectFlightMotion(id: string, speed: number) {
+  let seed = 2166136261;
+  for (const char of id) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0;
+  const next = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const axis = () => (next() < .5 ? -1 : 1) * (.72 + next() * .28);
+  const x = axis(), y = axis();
+  const duration = (20 + next() * 4) / speed;
+  return {
+    x, y, duration, phase: next() * duration,
+    bank: (next() < .5 ? -1 : 1) * (9 + next() * 7),
+    wingDuration: .42 + next() * .10,
+    bend: -.38 + next() * .50, returnBend: -.16 + next() * .56,
+  };
+}
+
 export const EMPTY_ROAM_SCENE:RoamScene={revision:0,areas:[]};
 const finite=(n:unknown,min:number,max:number):n is number=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 export const roamScope=(s:unknown):s is RoamScope=>s==="tranquil"||s==="world"||s==="park"||s==="home-bundle"||s==="decor-world"||s==="decor-park"||s==="decor-home"||s==="decor-tranquil";
