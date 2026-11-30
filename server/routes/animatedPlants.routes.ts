@@ -77,12 +77,17 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
     if(req.body?.revision!==old.plant.revision)return conflict(res);
     const maxLayers=insect?(insectVariant(old.plant)==="ground"?GROUND_INSECT_FRONT_PARTS.length+GROUND_INSECT_SIDE_PARTS.length:layerLimit):layerLimit;
     if(old.plant.layers.length>=maxLayers)return res.status(409).json({message:label+" layer limit reached."});
-    if(insect&&"part" in placement){
-      const view=insectLayerView(placement);
-      if(!insectPartOptions(insectVariant(old.plant),view).some(part=>part===placement.part))
-        return res.status(400).json({message:"This insect part does not belong to the selected insect type/view."});
-    }
-    if(structured&&"part" in placement&&old.plant.layers.some(layer=>layer.part===placement.part&&(!bird&&!insect||bird&&"view" in placement&&birdLayerView(layer)===placement.view||insect&&"part" in placement&&insectLayerView(layer)===insectLayerView(placement))))
+    const insectView=insect&&"part" in placement?insectLayerView({
+      part:typeof placement.part==="string"?placement.part:undefined,
+      view:"view" in placement&&(placement.view==="side"||placement.view==="front")?placement.view:undefined,
+    }):"front";
+    if(insect&&"part" in placement&&
+      !insectPartOptions(insectVariant(old.plant),insectView).some(part=>part===placement.part))
+      return res.status(400).json({message:"This insect part does not belong to the selected insect type/view."});
+    if(structured&&"part" in placement&&old.plant.layers.some(layer=>
+      layer.part===placement.part&&
+      (bird?"view" in placement&&birdLayerView(layer)===placement.view:
+        insect?insectLayerView(layer)===insectView:true)))
       return res.status(409).json({message:"This "+kind+" part already exists in this view."});
     let artwork:Awaited<ReturnType<typeof prepareTranquilArtwork>>;
     try{artwork=await prepareTranquilArtwork(req.body?.imageData,false,true);}catch{return res.status(400).json({message:"Choose a valid still PNG, JPEG or WebP layer."});}
