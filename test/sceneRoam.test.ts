@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
-import {BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
+import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
 import {parseRoamAreas,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
 
 const p={x:.5,y:.5,width:.4,height:.4};
@@ -34,6 +34,29 @@ test("birds validate separate front and side pose sets with adjustable pivots an
   const legacy=BIRD_LEGACY_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p)}));
   assert.equal(parseBirdLayers(legacy)?.length,3);
   assert.equal(birdDisplayParts(legacy,"front").length,3);
+});
+test("regular insects have wingless front and side sections; flying insects retain independent wings and antennae",()=>{
+  assert.deepEqual(GROUND_INSECT_FRONT_PARTS,["body","head","leftAntenna","rightAntenna"]);
+  assert.deepEqual(GROUND_INSECT_SIDE_PARTS,["body","head","backAntenna","frontAntenna"]);
+  assert.deepEqual(FLYING_INSECT_FRONT_PARTS,["leftAntenna","rightAntenna","head","body","leftWing","rightWing"]);
+  assert.deepEqual(FLYING_INSECT_SIDE_PARTS,["backAntenna","backWing","head","frontAntenna","body","frontWing"]);
+  const create=(part:string,view:"front"|"side")=>({id:randomUUID(),...p,...initialInsectAttachment(part as typeof INSECT_PARTS[number],p,view)});
+  const ground=[...GROUND_INSECT_FRONT_PARTS.map(part=>create(part,"front")),...GROUND_INSECT_SIDE_PARTS.map(part=>create(part,"side"))];
+  const flying=[...FLYING_INSECT_FRONT_PARTS.map(part=>create(part,"front")),...FLYING_INSECT_SIDE_PARTS.map(part=>create(part,"side"))];
+  assert.deepEqual(parseInsectLayers(ground,"ground"),ground);
+  assert.deepEqual(parseInsectLayers(flying,"flying"),flying);
+  assert.equal(parseInsectLayers(flying,"ground"),null,"wingless insects reject all wing parts");
+  assert.equal(parseInsectLayers([...ground,{...ground[0],id:randomUUID()}],"ground"),null,"duplicate role within a view");
+  assert.equal(parseInsectLayers([{...ground[0],view:"side",id:randomUUID()},...ground],"ground"),null,"duplicate body in side view");
+  assert.equal(parseInsectLayers([...ground,{...ground[0],id:randomUUID(),part:"leftWing"}],"ground"),null);
+  assert.equal(insectVariant({layers:INSECT_PARTS.map(part=>create(part,"front"))}),"flying","legacy winged insect remains flying");
+  assert.equal(insectVariant({layers:ground}),"ground");
+  assert.equal(insectVariant({variant:"flying",layers:[]}),"flying");
+  assert.equal(insectLayerView(ground[4]),"side");
+  assert.deepEqual(insectPartOptions("ground","side"),GROUND_INSECT_SIDE_PARTS);
+  assert.equal(hasInsectSideArtwork(ground),true);
+  assert.equal(hasInsectSideArtwork(FLYING_INSECT_FRONT_PARTS.map(part=>create(part,"front"))),false);
+  assert.equal(parseInsectLayers(INSECT_PARTS.map(part=>create(part,"front")),"flying")?.length,6,"older six-part insects continue to validate");
 });
 test("roam areas validate coordinates, duplicate creatures, limits and independently assigned types",()=>{
   const one={id:randomUUID(),kind:"bird" as const,assetId:randomUUID(),size:22,speed:1};
