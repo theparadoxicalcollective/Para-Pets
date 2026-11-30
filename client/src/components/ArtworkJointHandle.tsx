@@ -35,6 +35,11 @@ export default function ArtworkJointHandle({layer,parent,canvas,onChange,onCommi
       if(!delta)return;e.preventDefault();
       const joint=jointAt(layer,{x:point.x+delta[0],y:point.y+delta[1]},parent);onChange(joint);onCommit?.(joint);
     }}>
-    <span className="pointer-events-none size-5 rounded-full border-2 border-white bg-amber-400/90 shadow-[0_0_0_3px_#152a1f,0_0_8px_#f7d56d]"/>
+    {/* Keep the 40px invisible drag target, but leave the artwork visible
+        through the small ring and pinpoint the exact joint at its center. */}
+    <span data-testid="artwork-joint-marker" aria-hidden="true"
+      className="pointer-events-none grid size-3 place-items-center rounded-full border border-amber-200 bg-transparent shadow-[0_0_0_1px_#152a1f]">
+      <span className="size-0.5 rounded-full bg-amber-200 shadow-[0_0_0_1px_#152a1f]"/>
+    </span>
   </button>;
 }
