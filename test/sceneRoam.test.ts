@@ -50,7 +50,8 @@ test("regular insects have wingless front and side sections; flying insects reta
   assert.equal(parseInsectLayers([{...ground[0],view:"side",id:randomUUID()},...ground],"ground"),null,"duplicate body in side view");
   assert.equal(parseInsectLayers([...ground,{...ground[0],id:randomUUID(),part:"leftWing"}],"ground"),null);
   assert.equal(insectVariant({layers:INSECT_PARTS.map(part=>create(part,"front"))}),"flying","legacy winged insect remains flying");
-  assert.equal(insectVariant({layers:ground}),"ground");
+  assert.equal(insectVariant({variant:"ground",layers:ground}),"ground");
+  assert.equal(insectVariant({layers:[]}),"flying","incomplete historical insects still accept their original wings");
   assert.equal(insectVariant({variant:"flying",layers:[]}),"flying");
   assert.equal(insectLayerView(ground[4]),"side");
   assert.deepEqual(insectPartOptions("ground","side"),GROUND_INSECT_SIDE_PARTS);
