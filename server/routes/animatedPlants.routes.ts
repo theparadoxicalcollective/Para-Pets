@@ -3,7 +3,7 @@ import type { Express, RequestHandler } from "express";
 import { and, eq, like } from "drizzle-orm";
 import { gameSettings } from "@shared/schema";
 import { ANIMATED_PLANT_LIMIT, ANIMATED_PLANT_LAYER_LIMIT, plantId, plantName, parsePlantPlacement } from "@shared/animatedPlants";
-import { INSECT_PARTS, BIRD_PARTS, parseBirdPlacement, parseInsectPlacement, parseSceneryLayers, sceneryRoot, type SceneryKind, type AnimatedScenery } from "@shared/animatedInsects";
+import { INSECT_PARTS, BIRD_FRONT_PARTS, BIRD_SIDE_PARTS, BIRD_LEGACY_PARTS, birdLayerView, parseBirdPlacement, parseInsectPlacement, parseSceneryLayers, sceneryRoot, type SceneryKind, type AnimatedScenery } from "@shared/animatedInsects";
 import { prepareTranquilArtwork } from "./tranquil.routes";
 import type { db as database } from "../db";
 
@@ -23,7 +23,7 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
   const prefix="animated-"+kind+":";
   const key=(id:string)=>prefix+id;
   const artKey=(id:string,part:string)=>"animated-"+kind+"-art:"+id+":"+part;
-  const layerLimit=bird?BIRD_PARTS.length:insect?INSECT_PARTS.length:ANIMATED_PLANT_LAYER_LIMIT;
+  const layerLimit=bird?BIRD_FRONT_PARTS.length+BIRD_SIDE_PARTS.length+BIRD_LEGACY_PARTS.length:insect?INSECT_PARTS.length:ANIMATED_PLANT_LAYER_LIMIT;
   const label=bird?"Bird":insect?"Insect":"Plant";
   const noCache:RequestHandler=(_req,res,next)=>{res.setHeader("Cache-Control","private, no-store");next();};
   const safe=(handler:RequestHandler):RequestHandler=>async(req,res,next)=>{
@@ -74,7 +74,7 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
     if(!old)return res.status(404).end();
     if(req.body?.revision!==old.plant.revision)return conflict(res);
     if(old.plant.layers.length>=layerLimit)return res.status(409).json({message:label+" layer limit reached."});
-    if(structured&&"part" in placement&&old.plant.layers.some(layer=>layer.part===placement.part))return res.status(409).json({message:"This "+kind+" part already exists."});
+    if(structured&&"part" in placement&&old.plant.layers.some(layer=>layer.part===placement.part&&(!bird||birdLayerView(layer)===placement.view)))return res.status(409).json({message:"This "+kind+" part already exists."});
     let artwork:Awaited<ReturnType<typeof prepareTranquilArtwork>>;
     try{artwork=await prepareTranquilArtwork(req.body?.imageData,false,true);}catch{return res.status(400).json({message:"Choose a valid still PNG, JPEG or WebP layer."});}
     const layer={id:randomUUID(),...placement};
@@ -97,7 +97,7 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
     if(req.body?.revision!==old.plant.revision)return conflict(res);
     const existing=new Set(old.plant.layers.map(layer=>layer.id));
     if(layers.some(layer=>!existing.has(layer.id)))return res.status(400).json({message:"Upload the layer before placing it."});
-    if(structured&&layers.some(layer=>old.plant.layers.find(oldLayer=>oldLayer.id===layer.id)?.part!==layer.part))return res.status(400).json({message:"Layer roles cannot be changed. Remove and upload the new part instead."});
+    if(structured&&layers.some(layer=>{const previous=old.plant.layers.find(oldLayer=>oldLayer.id===layer.id);return previous?.part!==layer.part||(bird&&previous&&birdLayerView(previous)!==birdLayerView(layer));}))return res.status(400).json({message:"Layer roles cannot be changed. Remove and upload the new part instead."});
     const next={...old.plant,revision:old.plant.revision+1,layers};
     const kept=new Set(layers.map(layer=>layer.id));
     const changed=await db.transaction(async tx=>{
