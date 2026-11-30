@@ -9,7 +9,7 @@ import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation, useSearch } from "wouter";
 import worldBagIcon from "@assets/generated_images/icon_powerup_bag.png";
-import { sampleWorldRewardTrail, type WorldBagItem } from "@shared/worlds/worldBag";
+import { isWorldBagItems, sampleWorldRewardTrail, type WorldBagItem } from "@shared/worlds/worldBag";
 import { fetchAuthenticatedUser } from "@/lib/queryClient";
 import { isJansonNpc, isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -92,26 +92,23 @@ export default function WorldScenePlayerPage({
   const movingRig = useRef<WorldWalkRigHandle>(null);
   const artworkQueue = useMemo(() => new WorldArtworkQueue(), [worldId]);
   // One authoritative world-space feet position. Walking never drives a
-  // React render for each position sample; future followers can consume the
+  // React render for each position sample; reward followers consume the
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
-  const [bagOpen,setBagOpen] = useState(false);
+  const [bagOpen, setBagOpen] = useState(false);
   const bag = useQuery<WorldBagItem[]>({
-    queryKey:["world-exploration-bag",userId,worldId], enabled:!!userId,
+    queryKey: ["world-exploration-bag", userId, worldId], enabled: !!userId,
     queryFn: async ({ signal }) => {
       const response = await fetch("/api/worlds/" + encodeURIComponent(worldId) + "/exploration-bag",
         { credentials: "include", signal, cache: "no-store" });
       if (!response.ok) throw new Error("Could not load world rewards");
       const data: unknown = await response.json();
-      if (!Array.isArray(data) || data.some(item => !item || typeof item.key !== "string" ||
-        typeof item.name !== "string" || typeof item.imageUrl !== "string" ||
-        !Number.isSafeInteger(item.quantity) || item.quantity < 1))
-        throw new Error("Invalid world rewards");
-      return data as WorldBagItem[];
+      if (!isWorldBagItems(data)) throw new Error("Invalid world rewards");
+      return data;
     },
   });
-  const trailNodes=useRef<HTMLDivElement>(null);
-  const trail=useRef<Point[]>([]);
+  const trailNodes = useRef<HTMLDivElement>(null);
+  const trail = useRef<Point[]>([]);
   useLayoutEffect(() => { trail.current = []; setBagOpen(false); }, [userId, worldId]);
   const gait = useRef(REST_WORLD_GAIT);
   const notified = useRef(false);
@@ -452,6 +449,8 @@ export default function WorldScenePlayerPage({
     const spawn = worldWalkSpawn(worldSize, blocked, entry ? { x: entry.xPct, y: entry.yPct } : WORLD_WALK_SPAWN);
     clearGesture();
     resetWalk.current(spawn);
+    trail.current = [];
+    paintActor(actorPosition.current);
     const current = latestCamera.current;
     const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
     const next = { pan: worldWalkCameraPan(spawn, current.pan, geometry, viewport), zoom: current.zoom };
@@ -487,6 +486,8 @@ export default function WorldScenePlayerPage({
         y: Math.max(bounds.yMin, Math.min(bounds.yMax, janson.yPct + (janson.size * .45 + 20) / worldSize.height)),
       });
       resetWalk.current(nearby);
+      trail.current = [];
+      paintActor(actorPosition.current);
     }
     const next = { pan: worldEditorClampCamera({
       x: viewport.width / 2 - janson.xPct * geometry.sceneWidth,
@@ -1131,8 +1132,8 @@ export default function WorldScenePlayerPage({
       <img src={worldBagIcon} alt="" className="h-full w-full object-contain"/></button>}
     {bagOpen && <ViewportModalPortal><div className="absolute inset-0 z-[80] grid place-items-center bg-black/65 p-4">
       <section role="dialog" aria-modal="true" aria-label="World bag" className="max-h-[70%] w-full max-w-sm overflow-auto rounded-xl border border-amber-500/50 bg-[#10291d] p-4 text-amber-100">
-        <div className="mb-3 flex items-center justify-between"><h2>World bag</h2><button type="button" onClick={()=>setBagOpen(false)}>Done</button></div>
-        {bag.isLoading ? "Loading rewards…" : bag.isError ? <button onClick={()=>void bag.refetch()}>Retry loading rewards</button> :
+        <div className="mb-3 flex items-center justify-between"><h2>World bag</h2><button type="button" onClick={() => setBagOpen(false)}>Done</button></div>
+        {bag.isLoading ? "Loading rewards…" : bag.isError ? <button type="button" onClick={() => void bag.refetch()}>Retry loading rewards</button> :
           bag.data?.length ? bag.data.map(item=><div key={item.key} className="flex items-center gap-2 py-1">
             <img src={item.imageUrl} alt="" className="h-9 w-9 object-contain"/>{item.name}<span className="ml-auto">×{item.quantity}</span></div>) :
           <p>No rewards collected in this world yet.</p>}

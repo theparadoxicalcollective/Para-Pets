@@ -63,6 +63,8 @@ test("large tree canopy, trunk and raised pixels stay walkable above the lowest 
   const slopeCollision = worldWalkCollision([p], world, () => slope);
   assert.equal(slopeCollision(pointAt(p, .12, .44 + .5 * .12)), true, "the raised end of a continuous sloping rail blocks the feet");
   assert.equal(slopeCollision(pointAt(p, .88, .44 + .5 * .88)), true, "opaque lowest visible edge");
+  assert.ok(slope.groundContact(90, false)! > .88, "the left and right rotated ends use the full sloping footprint");
+  assert.ok(slope.groundContact(90, true)! > .88, "mirrored raised end is also included in projected draw depth");
   for (const transform of [{ flipped: true }, { rotation: 35 }, { rotation: 35, flipped: true }]) {
     const rail = { ...p, ...transform };
     const blocks = worldWalkCollision([rail], world, () => slope);
@@ -282,4 +284,26 @@ test("a delayed rail mask rolls a completed crossing back to its approach side",
   assert.ok(feet.x >= .5 && feet.x < .502);
   step();
   assert.ok(feet.x < .502);
+});
+
+
+test("collision reuses a prepared mask until the artwork revision changes", () => {
+  const p = placement({ size: 180 });
+  let mask: ReturnType<typeof worldWalkArtworkMask> | undefined;
+  let revision = 0;
+  let reads = 0;
+  const blocked = worldWalkCollision([p], world, () => { reads++; return mask; }, () => revision);
+  const center = { x: p.xPct, y: p.yPct };
+  assert.equal(blocked(center), false);
+  assert.equal(blocked(center), false);
+  assert.equal(reads, 1, "even an unavailable mask is cached for its revision");
+  mask = worldWalkArtworkMask(() => true);
+  revision++;
+  assert.equal(blocked(center), true, "a decoded barrier becomes authoritative immediately");
+  assert.equal(blocked(center), true);
+  assert.equal(reads, 2);
+  mask = undefined;
+  revision++;
+  assert.equal(blocked(center), false, "a pruned mask cannot become a stale invisible barrier");
+  assert.equal(reads, 3);
 });

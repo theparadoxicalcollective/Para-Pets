@@ -37,7 +37,7 @@ export function parkImageHitAt(
 /** Strict world collision/tap sampler. Unlike the Park's admin hit test,
  * unreadable artwork must NOT become a solid rectangle. Sample the actual
  * object-contain square at a fixed resolution, without measuring the DOM.
- * Area averaging when reducing large images retains narrow painted rails. */
+ * Smooth downsampling helps retain narrow painted rails when reducing artwork. */
 export function parkSquareArtworkSampler(image: HTMLImageElement, size: number): ((x: number, y: number) => boolean) | undefined {
   if (!image.complete || !image.naturalWidth || !image.naturalHeight) return;
   const canvas = document.createElement("canvas");

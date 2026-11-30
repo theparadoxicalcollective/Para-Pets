@@ -1,5 +1,7 @@
+export const WORLD_DROP_KINDS = ["coin", "essence", "potion", "egg", "miniPet", "adornment", "clothing", "item"] as const;
+export type WorldDropKind = typeof WORLD_DROP_KINDS[number];
 export type WorldDrop = {
-  kind: "coin" | "essence" | "potion" | "egg" | "miniPet" | "adornment" | "clothing" | "item";
+  kind: WorldDropKind;
   assetId: string;
   name: string;
   imageUrl: string;
@@ -8,24 +10,73 @@ export type WorldDrop = {
 export type WorldPickup = { id: string; drops: WorldDrop[]; collectedAt?: number };
 export type WorldBagItem = WorldDrop & { key: string };
 
-export function worldBagItems(pickups: WorldPickup[]): WorldBagItem[] {
+// A trusted pickup can contain many currency units, but individual rewards
+// expand to one entry each. Reject pathological unstacked drop counts before
+// they can allocate an impractically large trail. No total bag limit is set.
+const MAX_INDIVIDUAL_DROP_QUANTITY = 1000;
+
+function stacks(kind: WorldDropKind) {
+  return kind === "coin" || kind === "essence" || kind === "potion";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function nonemptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+export function isWorldDrop(value: unknown): value is WorldDrop {
+  if (!isRecord(value) || !WORLD_DROP_KINDS.some(kind => kind === value.kind) ||
+      !nonemptyString(value.assetId) || !nonemptyString(value.name) || !nonemptyString(value.imageUrl) ||
+      typeof value.quantity !== "number" || !Number.isSafeInteger(value.quantity) || value.quantity < 1) return false;
+  return stacks(value.kind as WorldDropKind) || value.quantity <= MAX_INDIVIDUAL_DROP_QUANTITY;
+}
+
+export function isWorldPickup(value: unknown): value is WorldPickup {
+  return isRecord(value) && nonemptyString(value.id) && Array.isArray(value.drops) &&
+    value.drops.every(isWorldDrop) &&
+    (value.collectedAt === undefined || (typeof value.collectedAt === "number" &&
+      Number.isSafeInteger(value.collectedAt) && value.collectedAt >= 0));
+}
+
+export function isWorldBagItems(value: unknown): value is WorldBagItem[] {
+  if (!Array.isArray(value)) return false;
+  const keys = new Set<string>();
+  return value.every(item => {
+    if (!isRecord(item) || !nonemptyString(item.key) || keys.has(item.key) ||
+        !isWorldDrop(item) || (!stacks(item.kind) && item.quantity !== 1)) return false;
+    keys.add(item.key);
+    return true;
+  });
+}
+
+export function worldBagItems(pickups: readonly WorldPickup[]): WorldBagItem[] {
   const entries = new Map<string, WorldBagItem>();
-  for (const pickup of pickups) for (const [index, drop] of pickup.drops.entries()) {
-    if (["coin", "essence", "potion"].includes(drop.kind)) {
-      const key = JSON.stringify([drop.kind, drop.assetId]);
-      const row = entries.get(key);
-      if (row) row.quantity += drop.quantity;
-      else entries.set(key, { ...drop, key });
-    } else {
-      for (let i = 0; i < drop.quantity; i++) {
-        const key = JSON.stringify([pickup.id, index, i]);
-        entries.set(key, { ...drop, quantity: 1, key });
+  const seenPickups = new Set<string>();
+  for (const pickup of pickups) {
+    if (!isWorldPickup(pickup) || seenPickups.has(pickup.id)) throw new Error("Invalid or duplicate world pickup");
+    seenPickups.add(pickup.id);
+    for (const [index, drop] of pickup.drops.entries()) {
+      if (stacks(drop.kind)) {
+        const key = JSON.stringify([drop.kind, drop.assetId]);
+        const row = entries.get(key);
+        if (row) {
+          const quantity = row.quantity + drop.quantity;
+          if (!Number.isSafeInteger(quantity)) throw new Error("World reward quantity exceeds safe integer range");
+          row.quantity = quantity;
+        } else entries.set(key, { ...drop, key });
+      } else {
+        for (let i = 0; i < drop.quantity; i++) {
+          const key = JSON.stringify([pickup.id, index, i]);
+          entries.set(key, { ...drop, quantity: 1, key });
+        }
       }
     }
   }
   return [...entries.values()];
 }
-
 
 type TrailPoint = { x: number; y: number };
 type TrailSize = { width: number; height: number };

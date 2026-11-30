@@ -75,6 +75,7 @@ try {
       imageUrl:"/api/media/90000000-0000-4000-8000-"+String(i).padStart(12,"0"),
     }));
     let outstanding=0,peakLoads=0;
+    let malformedBag = width === 320;
     const loadedRequests=[];
     const scene={groundLevel:2,groundTheme:worldId==="swamp"?"swamp":worldId==="volcanic"?"volcanic":"haunted",
       assets:[{id:"fence-art",name:"Fence",kind:"decor",worldId,imageUrl:fence},
@@ -103,7 +104,7 @@ try {
         outstanding--;
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
       }
-      if(path.endsWith("/exploration-bag")) return route.fulfill({json:[{key:"coin",kind:"coin",assetId:"coin",quantity:4,name:"Coins",imageUrl:art}]});
+      if(path.endsWith("/exploration-bag")) return route.fulfill({json:malformedBag ? [{key:"coin",quantity:4}] : [{key:"coin",kind:"coin",assetId:"coin",quantity:4,name:"Coins",imageUrl:art}]});
       if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?parts.map(part=>({...part,xPct:50,yPct:50,widthPct:100})):parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
@@ -124,6 +125,13 @@ try {
     await page.getByRole("button",{name:"World bag",exact:true}).tap();
     const bag=page.getByRole("dialog",{name:"World bag"});
     await bag.waitFor({state:"visible"});
+    if (malformedBag) {
+      const retry=bag.getByRole("button",{name:"Retry loading rewards"});
+      await retry.waitFor({state:"visible"});
+      assert.ok(await actor.isVisible(),"malformed bag data cannot crash the scene");
+      malformedBag=false;
+      await retry.tap();
+    }
     await bag.getByText("×4",{exact:true}).waitFor({state:"visible"});
     await bag.getByRole("button",{name:"Done",exact:true}).tap();
     await bag.waitFor({state:"hidden"});

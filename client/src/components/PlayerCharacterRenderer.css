@@ -179,9 +179,12 @@
   transform-origin: 50% 94%;
   transform: scaleY(.84);
 }
+/* The rest compensation (1 / .84) preserves the head's authored size.
+   The gait supplies the inverse of each live squash while walking. */
 .player-character-renderer__world-head {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   transform-origin: 50% 45%;
   transform: scaleY(1.19047619);
 }

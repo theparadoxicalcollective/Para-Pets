@@ -120,7 +120,10 @@ export default function PlayerCharacterRenderer({
   // saved joint. An identical wrapper moves the shin, foot, trousers and
   // shoes without opening seams or changing their authored layer order.
   const gaitLayer = (partType: PlayerCharacterPartType, key: string, depth: number, child: ReactNode, preserveHead = partType === "head") => {
-    if (worldGait && preserveHead) return <div key={key} className="player-character-renderer__world-head" style={{zIndex:depth}}>{child}</div>;
+    // Keep every head-attached layer in its existing depth and coordinate
+    // plane while compensating for the shared world body squash.
+    if (worldGait && preserveHead) return <div key={key} className="player-character-renderer__world-head"
+      style={{ zIndex: depth }}>{child}</div>;
     if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
     const side = partType.startsWith("left") ? "left" : "right";
     const leg = partByType.get(side === "left" ? "left_leg" : "right_leg");
