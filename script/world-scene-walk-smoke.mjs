@@ -96,6 +96,7 @@ try {
         outstanding--;
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
       }
+      if(path.endsWith("/exploration-bag")) return route.fulfill({json:[{key:"coin",kind:"coin",assetId:"coin",quantity:4,name:"Coins",imageUrl:art}]});
       if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?parts.map(part=>({...part,xPct:50,yPct:50,widthPct:100})):parts},equipped:[outfit,shoes],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
@@ -423,13 +424,15 @@ try {
             return [matrix.a,matrix.d,matrix.e,matrix.f,matrix.c,layer?getComputedStyle(layer).transformOrigin:"none"].join("|");
           })()
         ]));
-        frames.push({pose,scale:new DOMMatrix(getComputedStyle(el).transform).d});
+        const head=el.querySelector("[data-character-part=head]").closest(".player-character-renderer__world-head");
+        frames.push({pose,scale:new DOMMatrix(getComputedStyle(el).transform).d,headScale:new DOMMatrix(getComputedStyle(head).transform).d});
       }
       return frames;
     });
     assert.ok(new Set(gait.map(f=>f.pose["body-left_leg"])).size>3,"a visible step changes with movement");
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
+      assert.ok(Math.abs(frame.scale*frame.headScale-1)<.0001,"head retains natural proportions during each step");
       assert.ok(frame.scale>=.8059&&frame.scale<=.8601,"subtle whole-body compression");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
