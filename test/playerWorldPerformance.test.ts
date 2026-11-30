@@ -168,7 +168,9 @@ test("world collision masks remain stable when placed artwork is culled or zoome
   assert.doesNotMatch(page, /artworkMasks\.current\.size >=/);
   assert.match(page, /const activeArt = new Set\(placements\.flatMap/);
   const masks = readFileSync("client/src/hooks/useWorldArtworkMasks.ts", "utf8");
-  assert.match(masks, /if \(!active\.has\(url\)\) \{ masks\.current\.delete\(url\)/);
+  assert.match(masks, /if \(!active\.has\(url\)\) \{\s*masks\.current\.delete\(url\)/);
+  assert.match(masks, /if \(collisionArtwork\.current\.has\(url\)\) collisionRevision\.current\+\+/);
+  assert.match(page, /needsMask = importantMask \|\| \(p\.kind === "decor" && p\.decorSurface === "grass"\)/);
   assert.match(masks, /next\[1\]\.collision \|\| \(!activeInput\.current\(\)/);
   assert.doesNotMatch(page, /!needsMask \|\| \(!avatar/);
 });

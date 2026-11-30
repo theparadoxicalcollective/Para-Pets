@@ -11,6 +11,13 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
   const activeInput=useRef(inputActive);activeInput.current=inputActive;
   const masks = useRef(new Map<string, WorldWalkArtworkMask>());
   const collisionRevision = useRef(0);
+  // Visual-only masks (grass/NPCs) must not trigger a walk-trail recovery.
+  const collisionArtwork = useRef(new Set<string>());
+  const markCollision = useCallback((url: string) => {
+    if (collisionArtwork.current.has(url)) return;
+    collisionArtwork.current.add(url);
+    if (masks.current.has(url)) collisionRevision.current++;
+  }, []);
   const pending = useRef(new Map<string, PendingMask>());
   const unreadable = useRef(new Map<string, string>());
   const scheduled = useRef<{ id: number; idle: boolean } | null>(null);
@@ -40,7 +47,7 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     }
     const mask = worldWalkArtworkMask(opaque);
     masks.current.set(url, mask);
-    collisionRevision.current++;
+    if (collisionArtwork.current.has(url)) collisionRevision.current++;
     unreadable.current.delete(url);
     notifyDepth();
     return mask;
@@ -48,10 +55,11 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
   // A tap on a just-loaded interactive image must see its alpha immediately,
   // even if the background queue has not reached it yet. No readback on drag
   // or walking frames. Reuse the same prepared mask for later collisions.
-  const forTap = useCallback((url: string, image: HTMLImageElement) => {
+  const forTap = useCallback((url: string, image: HTMLImageElement, collision = false) => {
+    if (collision) markCollision(url);
     pending.current.delete(url);
     return prepare(url, image);
-  }, [prepare]);
+  }, [prepare, markCollision]);
   const schedule = useCallback(function enqueueWork() {
     if (scheduled.current || !pending.current.size) return;
     const run = (deadline?: IdleDeadline) => {
@@ -94,6 +102,7 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     }
   }, [prepare]);
   const queue = useCallback((url: string, image: HTMLImageElement, collision=false, priority=0) => {
+    if (collision) markCollision(url);
     if (masks.current.has(url) || unreadable.current.get(url) === (image.currentSrc || image.src)) return;
     const previous=pending.current.get(url);
     pending.current.set(url, {image,collision:collision||!!previous?.collision,priority:Math.min(priority,previous?.priority??Infinity)});
@@ -103,9 +112,13 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
       window.cancelIdleCallback(scheduled.current.id);scheduled.current=null;
     }
     schedule();
-  }, [schedule]);
+  }, [schedule, markCollision]);
   const prune = useCallback((active: ReadonlySet<string>) => {
-    for (const url of masks.current.keys()) if (!active.has(url)) { masks.current.delete(url); collisionRevision.current++; }
+    for (const url of masks.current.keys()) if (!active.has(url)) {
+      masks.current.delete(url);
+      if (collisionArtwork.current.has(url)) collisionRevision.current++;
+    }
+    for (const url of collisionArtwork.current) if (!active.has(url)) collisionArtwork.current.delete(url);
     for (const url of pending.current.keys()) if (!active.has(url)) pending.current.delete(url);
     for (const url of unreadable.current.keys()) if (!active.has(url)) unreadable.current.delete(url);
   }, []);

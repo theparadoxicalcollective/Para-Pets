@@ -50,7 +50,9 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
   app.put("/api/admin/scene-roam/:scope/:id",isAdmin,nocache,safe(async(req,res)=>{
     const key=keyFor(req.params.scope,req.params.id);if(!key)return res.status(404).end();
     if(!await ownedTranquil(req,String(req.params.scope),String(req.params.id)))return res.status(404).end();
-    const areas=parseRoamAreas(req.body?.areas);
+    const scope=req.params.scope;
+    if(!roamScope(scope))return res.status(404).end();
+    const areas=parseRoamAreas(req.body?.areas,scope);
     if(!areas)return res.status(400).json({message:"Invalid roam areas, creature size or artwork reference."});
     const old=await find(key);
     if(req.body?.revision!==(old?.scene.revision??0))return res.status(409).json({message:"Roam areas changed in another editor. Reload before saving."});

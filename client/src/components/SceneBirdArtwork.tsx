@@ -31,7 +31,7 @@ export default function SceneBirdArtwork({creature,bird,admin=false}:{creature:R
     "--bird-bank":motion.bank+"deg",
   } as CSSProperties;
   return <div className={"scene-bird pointer-events-none absolute "+(perchOnly?"scene-bird-perch-only":"scene-bird-roaming")}
-    data-roam-kind="bird" data-roam-creature={creature.id} data-bird-perch-only={perchOnly} style={style}>
+    data-roam-kind="bird" data-roam-creature={creature.id} data-bird-perch-only={perchOnly} data-roam-large={creature.size>40||undefined} style={style}>
     <div className="scene-bird-track absolute inset-0" data-bird-track>
     <div className="scene-bird-perched absolute inset-0" data-bird-pose="perched">
       <AnimatedBirdArtwork bird={bird} view={views.perched} motion="idle" stillOnly={!views.frontLayered} publicArtwork={!admin} scene/>

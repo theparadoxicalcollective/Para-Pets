@@ -1,6 +1,6 @@
 /* Scene-relative roam tracks. No animation intervals, timers or pointer targets. */
 @keyframes insect-roam {
-  0%,100% {transform:translate(-50%,-50%) scaleX(1);}
+  0%,100% {transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px))) scaleX(1);}
   20%,31% {transform:translate(calc(-50% - var(--travel-x)),calc(-50% - var(--travel-y))) scaleX(-1);}
   44%,57% {transform:translate(calc(-50% + var(--travel-x)),-50%) scaleX(1);}
   69%,80% {transform:translate(-50%,calc(-50% + var(--travel-y))) scaleX(1);}
@@ -18,11 +18,15 @@
   width:var(--flight-width);
   animation:insect-flight-horizontal var(--roam-duration) ease-in-out var(--roam-phase) infinite;
 }
+.roam-flying-insect[data-roam-large="true"] {
+  --flight-width:var(--flight-size);
+  --flight-radius:max(8cqmin, calc(44cqmin - var(--flight-width) * var(--flight-diagonal) / 2));
+}
 .roam-insect-flight-track {
   animation:insect-flight-vertical var(--roam-duration) ease-in-out var(--roam-phase) infinite;
 }
 @keyframes insect-flight-horizontal {
-  0%,86%,100% {transform:translate(calc(-50% - .30 * var(--wander-x)),-50%);}
+  0%,86%,100% {transform:translate(calc(-50% + var(--roam-start-x, calc(-.30 * var(--wander-x)))),-50%);}
   12% {transform:translate(calc(-50% + .65 * var(--wander-x)),-50%);}
   24% {transform:translate(calc(-50% + var(--wander-bend) * var(--wander-x)),-50%);}
   36%,50% {transform:translate(calc(-50% + .80 * var(--wander-x)),-50%);}
@@ -30,7 +34,7 @@
   76% {transform:translate(calc(-50% - .82 * var(--wander-x)),-50%);}
 }
 @keyframes insect-flight-vertical {
-  0%,86%,100% {transform:translateY(calc(.32 * var(--wander-y)));}
+  0%,86%,100% {transform:translateY(var(--roam-start-y, calc(.32 * var(--wander-y))));}
   8% {transform:translateY(calc(-.20 * var(--wander-y)));}
   20% {transform:translateY(calc(-.83 * var(--wander-y)));}
   28% {transform:translateY(calc(-.55 * var(--wander-y)));}
@@ -97,9 +101,21 @@
 .roam-insect-landed .insect-motion-backWing {--side-wing-lift:-1.5deg;}
 .roam-insect {animation:insect-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
 @media (prefers-reduced-motion:reduce){
-  .roam-insect,.roam-flying-insect{animation:none!important;transform:translate(-50%,-50%)!important;}
+  .roam-insect,.roam-flying-insect{animation:none!important;transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px)))!important;}
   .roam-insect-flight-track {animation:none!important;transform:none!important;}
   .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1;visibility:visible;}
   .roam-insect-air-second {opacity:0;visibility:hidden;}
   .roam-insect-landed {animation:none!important;opacity:0;visibility:hidden;}
 }
+
+
+/* Editing shows the exact starting spot, while retaining layered artwork. */
+[data-roam-editing="true"] .roam-insect,
+[data-roam-editing="true"] .roam-flying-insect {
+  animation:none!important;
+  transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px)))!important;
+}
+[data-roam-editing="true"] .roam-insect-flight-track {animation:none!important;transform:none!important;}
+[data-roam-editing="true"] .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1;visibility:visible;}
+[data-roam-editing="true"] .roam-insect-air-second,
+[data-roam-editing="true"] .roam-insect-landed {animation:none!important;opacity:0;visibility:hidden;}

@@ -6,11 +6,12 @@
   --bird-height:calc(var(--bird-width) / var(--bird-aspect));
   --bird-start-x:calc(var(--bird-perch-x) - 50%);
   --bird-start-y:calc(var(--bird-perch-y) - 100%);
-  --bird-room-x:calc(100cqw - var(--bird-width));
-  --bird-room-y:calc(100cqh - var(--bird-height));
+  --bird-room-x:max(0px,calc(100cqw - var(--bird-width)));
+  --bird-room-y:max(0px,calc(100cqh - var(--bird-height)));
   left:0;top:0;width:var(--bird-width);
   transform:translateX(var(--bird-start-x));
 }
+.scene-bird[data-roam-large="true"] {--bird-width:var(--bird-size);}
 .scene-bird-track {transform:translateY(var(--bird-start-y));}
 .scene-bird-roaming {
   animation:bird-perch-horizontal var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
@@ -67,3 +68,11 @@
   .scene-bird-perched {opacity:1;visibility:visible;}
   .scene-bird-flight {opacity:0;visibility:hidden;}
 }
+
+
+[data-roam-editing="true"] .scene-bird-roaming,
+[data-roam-editing="true"] .scene-bird-roaming .scene-bird-track,
+[data-roam-editing="true"] .scene-bird-roaming .scene-bird-perched,
+[data-roam-editing="true"] .scene-bird-flight {animation:none!important;}
+[data-roam-editing="true"] .scene-bird-perched {opacity:1;visibility:visible;}
+[data-roam-editing="true"] .scene-bird-flight {opacity:0;visibility:hidden;}

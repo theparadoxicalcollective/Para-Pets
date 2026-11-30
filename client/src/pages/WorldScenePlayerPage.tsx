@@ -331,16 +331,20 @@ export default function WorldScenePlayerPage({
       localDepthCandidates.current = candidates;
     }
     const nextOverrides = new Map<string, HTMLDivElement>();
+    // The feet anchor is the collision point, but the rig has a visible
+    // width. In a transparent column, consult nearby real artwork instead
+    // of using the far corner of the enclosing square for the draw order.
+    const overlap = WORLD_AVATAR_SIZE * .28;
     const feetDepth = parkDepthIndex({yPct: position.y, worldHeight: worldSize.height, kind: "pet", size: 0});
     for (const p of candidates.items) {
       const element = placementNodes.current.get(p.id);
       if (!element) continue;
       const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2;
-      if (Math.abs(px - p.xPct * worldSize.width) > radius ||
+      if (Math.abs(px - p.xPct * worldSize.width) > radius + overlap ||
           py < p.yPct * worldSize.height - radius || py - WORLD_AVATAR_SIZE > p.yPct * worldSize.height + radius) continue;
       const url = assetsById.get(p.assetId ?? "")?.imageUrl;
       if (!url) continue;
-      const contact = worldWalkPlacementDepthAt(p, worldSize, position.x, artworkMasks.current.get(url));
+      const contact = worldWalkPlacementDepthAt(p, worldSize, position.x, artworkMasks.current.get(url), overlap);
       const normalDepth = placementDepths.get(p.id);
       if (contact === undefined || normalDepth === undefined) continue;
       const actorInFront = feetDepth >= contact;
@@ -895,7 +899,7 @@ export default function WorldScenePlayerPage({
         const image = button.querySelector("img");
         // Invisible/unloaded art is not an interactive rectangle.
         if (url && (!image?.complete || !image.naturalWidth)) continue;
-        const mask = url && image ? artworkMasks.current.get(url) ?? artworkMaskForTap(url, image) : undefined;
+        const mask = url && image ? artworkMasks.current.get(url) ?? artworkMaskForTap(url, image, worldWalkArtworkAffectsTraversal(placement)) : undefined;
         const uv = worldPlacementLocal(placement, point, worldSize);
         if (mask && !mask.opaque(uv.x, uv.y)) continue;
         return { placement, empty: false };
@@ -998,10 +1002,13 @@ export default function WorldScenePlayerPage({
       const isWaterSource = p.kind === "decor" && p.isWaterSource;
       const isInteractive = p.kind === "building" || p.kind === "npc" || !!action || isGardenPlot || isWaterSource;
       const affectsTraversal = worldWalkArtworkAffectsTraversal(p);
-      const needsMask = isInteractive || affectsTraversal;
+      // Walkable grass still has visual depth. Prepare its mask in idle
+      // time, without ever adding it to the traversal index.
+      const importantMask = isInteractive || affectsTraversal;
+      const needsMask = importantMask || (p.kind === "decor" && p.decorSurface === "grass");
       const Surface = isInteractive ? "button" : "div";
       const distance = Math.hypot(x-cullViewport.width/2,y-cullViewport.height/2);
-      const loadPriority = (visible ? (needsMask ? 0 : 1) : (needsMask ? 2 : 3)) * 10_000 + distance;
+      const loadPriority = (visible ? (importantMask ? 0 : 1) : (importantMask ? 2 : 3)) * 10_000 + distance;
       const legacyId = p.kind === "npc" ? npc?.legacyLocationId : p.legacyLocationId;
       // Portal mounts are the stable original location IDs used by Ginny,
       // Janson and their guide arrows. Keep only one mount per ID.
@@ -1047,7 +1054,7 @@ export default function WorldScenePlayerPage({
                 className="absolute inset-0 h-full w-full object-contain enemy-roam-fallback" draggable={false} />}
           </WorldSceneRoamingArtwork>}
           {nearby && art && <WorldSceneArtwork imageUrl={art} cssSize={size} alt=""
-            loading="eager" fetchPriority={visible ? (needsMask ? "high" : "auto") : "low"} queue={artworkQueue} loadPriority={loadPriority}
+            loading="eager" fetchPriority={visible ? (importantMask ? "high" : "auto") : "low"} queue={artworkQueue} loadPriority={loadPriority}
             data-world-collision-art={needsMask ? p.id : undefined}
             onLoad={event => {
               if (!needsMask) return;

@@ -3,12 +3,15 @@ import { plantId } from "./animatedPlants";
 export const ROAM_MIN_AREA_FRACTION=.005;
 export const ROAM_AREA_LIMIT=12;
 export const ROAM_CREATURE_LIMIT=36;
+export const ROAM_DECOR_MARGIN=.3;
+export const ROAM_MIN_CREATURE_SIZE=5;
+export const ROAM_MAX_CREATURE_SIZE=100;
 export type RoamKind="bird"|"insect";
 export type RoamScope="tranquil"|"world"|"park"|"home-bundle"|"decor-world"|"decor-park"|"decor-home"|"decor-tranquil";
 export type RoamPoint={x:number;y:number};
 /** Perch coordinates are local to the flight area. Older bird records are
  * still valid and default to its center. Perch-only stays at that point. */
-export type RoamCreature={id:string;kind:RoamKind;assetId:string;size:number;speed:number;perch?:RoamPoint;perchOnly?:boolean};
+export type RoamCreature={id:string;kind:RoamKind;assetId:string;size:number;speed:number;perch?:RoamPoint;perchOnly?:boolean;start?:RoamPoint};
 export type RoamArea={id:string;x:number;y:number;width:number;height:number;creatures:RoamCreature[]};
 export type RoamScene={revision:number;areas:RoamArea[]};
 export type RoamPayload=RoamScene & {catalog:Record<string,AnimatedScenery>};
@@ -24,6 +27,9 @@ export function roamArtworkView(kind: RoamKind, asset: Pick<AnimatedScenery, "la
     (layers.length > 0 && !layers.some(layer => insectLayerView(layer) === "front")) ? "side" : "front";
 }
 export const birdPerch=(creature: Pick<RoamCreature,"perch">):RoamPoint=>creature.perch??{x:.5,y:.5};
+/** Attached decor has a little airspace beyond its original artwork.
+ * Full world/park/room scenes still use their original 0..1 coordinates. */
+export const roamSceneExtent=(scope:RoamScope)=>scope.startsWith("decor-")?{min:-ROAM_DECOR_MARGIN,max:1+ROAM_DECOR_MARGIN}:{min:0,max:1};
 const clamp01=(value:number)=>Math.max(0,Math.min(1,value));
 /** Convert a scene-relative tap into the selected area's coordinates. */
 export function birdPerchInArea(area:Pick<RoamArea,"x"|"y"|"width"|"height">,point:RoamPoint):RoamPoint{
@@ -33,20 +39,38 @@ export function birdPerchOnScene(area:Pick<RoamArea,"x"|"y"|"width"|"height">,cr
   const perch=birdPerch(creature);
   return {x:area.x+area.width*perch.x,y:area.y+area.height*perch.y};
 }
-/** A bird can be placed directly without making a rectangle first. Give
- * it a small nearby flight area, with extra room above the tapped perch. */
-export function defaultBirdRoamBounds(point:RoamPoint,decor:boolean):Pick<RoamArea,"x"|"y"|"width"|"height">{
-  const width=decor ? .65 : .24, height=decor ? .65 : .28;
-  return {x:Math.max(0,Math.min(1-width,point.x-width/2)),
-    y:Math.max(0,Math.min(1-height,point.y-height*.72)),width,height};
+/** Convert from the original artwork coordinate system, not the padded
+ * editor preview. A saved marker stays on the same physical perch. */
+export function roamCreatureAnchor(area:RoamArea,creature:RoamCreature):RoamPoint {
+  return birdPerchOnScene(area,{perch:creature.kind==="bird"?creature.perch:creature.start});
 }
-
-/** Resizing a flight area should not move a bird off its physical perch.
- * Reject bounds that leave any of its saved resting points outside. */
+export function defaultBirdRoamBounds(point:RoamPoint,decor:boolean):Pick<RoamArea,"x"|"y"|"width"|"height">{
+  const {min,max}=decor?roamSceneExtent("decor-world"):roamSceneExtent("world");
+  const width=decor ? .65 : .24, height=decor ? .65 : .28;
+  return {x:Math.max(min,Math.min(max-width,point.x-width/2)),
+    y:Math.max(min,Math.min(max-height,point.y-height*.72)),width,height};
+}
+/** Resizing preserves every explicit start/perch and legacy bird perch.
+ * Legacy insects without an explicit start retain their usual roaming. */
 export function resizeRoamAreaPreservingPerches(area:RoamArea,bounds:Pick<RoamArea,"x"|"y"|"width"|"height">):RoamArea|null{
-  const perches=area.creatures.map(creature=>creature.kind==="bird"?birdPerchOnScene(area,creature):null);
-  if(perches.some(p=>p&&(p.x<bounds.x-1e-8||p.x>bounds.x+bounds.width+1e-8||p.y<bounds.y-1e-8||p.y>bounds.y+bounds.height+1e-8)))return null;
-  return {...area,...bounds,creatures:area.creatures.map((creature,i)=>perches[i]?{...creature,perch:birdPerchInArea(bounds,perches[i]!)}:creature)};
+  const anchors=area.creatures.map(c=>c.kind==="bird"||c.start?roamCreatureAnchor(area,c):null);
+  if(anchors.some(p=>p&&(p.x<bounds.x-1e-8||p.x>bounds.x+bounds.width+1e-8||p.y<bounds.y-1e-8||p.y>bounds.y+bounds.height+1e-8)))return null;
+  return {...area,...bounds,creatures:area.creatures.map((c,i)=>{
+    if(!anchors[i])return c;
+    const anchor=birdPerchInArea(bounds,anchors[i]!);
+    return c.kind==="bird"?{...c,perch:anchor}:{...c,start:anchor};
+  })};
+}
+/** Moving an anchor outside its current rectangle grows the rectangle just
+ * enough to include the point, without displacing other authored anchors. */
+export function moveRoamCreatureAnchor(area:RoamArea,id:string,point:RoamPoint,scope:RoamScope):RoamArea {
+  const {min,max}=roamSceneExtent(scope);
+  const x=Math.max(min,Math.min(max,point.x)),y=Math.max(min,Math.min(max,point.y));
+  const left=Math.min(area.x,x),top=Math.min(area.y,y);
+  const bounds={x:left,y:top,width:Math.max(area.x+area.width,x)-left,height:Math.max(area.y+area.height,y)-top};
+  const adjusted=resizeRoamAreaPreservingPerches(area,bounds)??area;
+  const anchor=birdPerchInArea(adjusted,{x,y});
+  return {...adjusted,creatures:adjusted.creatures.map(c=>c.id!==id?c:c.kind==="bird"?{...c,perch:anchor}:{...c,start:anchor})};
 }
 
 export function roamBirdViews(asset:Pick<AnimatedScenery,"layers">):{
@@ -128,21 +152,24 @@ const finite=(n:unknown,min:number,max:number):n is number=>typeof n==="number"&
 export const roamScope=(s:unknown):s is RoamScope=>s==="tranquil"||s==="world"||s==="park"||s==="home-bundle"||s==="decor-world"||s==="decor-park"||s==="decor-home"||s==="decor-tranquil";
 export const roamScopeId=(id:unknown):id is string=>typeof id==="string"&&/^[a-zA-Z0-9_-]{1,80}$/.test(id);
 export const roamKey=(scope:RoamScope,id:string)=>"scene-roam:"+scope+":"+id;
-export function parseRoamAreas(value:unknown):RoamArea[]|null{
+export function parseRoamAreas(value:unknown,scope:RoamScope="world"):RoamArea[]|null{
+  const {min,max}=roamSceneExtent(scope),span=max-min;
   if(!Array.isArray(value)||value.length>ROAM_AREA_LIMIT)return null;
   const ids=new Set<string>(),creatureIds=new Set<string>();let total=0;
   const result:RoamArea[]=[];
   for(const a of value){
-    if(!a||typeof a!=="object"||!plantId(a.id)||ids.has(a.id)||!finite(a.x,0,1)||!finite(a.y,0,1)||!finite(a.width,ROAM_MIN_AREA_FRACTION,1)||!finite(a.height,ROAM_MIN_AREA_FRACTION,1)||a.x+a.width>1.000001||a.y+a.height>1.000001||!Array.isArray(a.creatures))return null;
+    if(!a||typeof a!=="object"||!plantId(a.id)||ids.has(a.id)||!finite(a.x,min,max)||!finite(a.y,min,max)||!finite(a.width,ROAM_MIN_AREA_FRACTION,span)||!finite(a.height,ROAM_MIN_AREA_FRACTION,span)||a.x+a.width>max+1e-6||a.y+a.height>max+1e-6||!Array.isArray(a.creatures))return null;
     const creatures:RoamCreature[]=[];
     for(const c of a.creatures){
-      if(!c||typeof c!=="object"||!plantId(c.id)||creatureIds.has(c.id)||(c.kind!=="bird"&&c.kind!=="insect")||!plantId(c.assetId)||!finite(c.size,5,40)||!finite(c.speed,.3,3))return null;
+      if(!c||typeof c!=="object"||!plantId(c.id)||creatureIds.has(c.id)||(c.kind!=="bird"&&c.kind!=="insect")||!plantId(c.assetId)||!finite(c.size,ROAM_MIN_CREATURE_SIZE,ROAM_MAX_CREATURE_SIZE)||!finite(c.speed,.3,3))return null;
       if(c.perch!==undefined&&(c.kind!=="bird"||!c.perch||typeof c.perch!=="object"||!finite(c.perch.x,0,1)||!finite(c.perch.y,0,1)))return null;
+      if(c.start!==undefined&&(c.kind!=="insect"||!c.start||typeof c.start!=="object"||!finite(c.start.x,0,1)||!finite(c.start.y,0,1)))return null;
       if(c.perchOnly!==undefined&&(c.kind!=="bird"||typeof c.perchOnly!=="boolean"))return null;
       creatureIds.add(c.id);total++;if(total>ROAM_CREATURE_LIMIT)return null;
       creatures.push({id:c.id,kind:c.kind,assetId:c.assetId,size:c.size,speed:c.speed,
         ...(c.perch!==undefined?{perch:{x:c.perch.x,y:c.perch.y}}:{}),
-        ...(c.perchOnly!==undefined?{perchOnly:c.perchOnly}:{})});
+        ...(c.perchOnly!==undefined?{perchOnly:c.perchOnly}:{}),
+        ...(c.start!==undefined?{start:{x:c.start.x,y:c.start.y}}:{})});
     }
     ids.add(a.id);result.push({id:a.id,x:a.x,y:a.y,width:a.width,height:a.height,creatures});
   }

@@ -52,7 +52,7 @@ try{
       ...mothParts(["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"],"front"),
       ...mothParts(["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"],"side"),
     ].map(l=>l.part==="head"?{...l,x:.5,y:.3,width:.38,height:.34,pivotX:.5,pivotY:.86}:l.part==="openEyes"?{...l,x:.5,y:.27,width:.32,height:.1}:l)};
-    const decorRoam={revision:0,areas:[],catalog:{["bird:"+bird.id]:bird}};
+    const decorRoam={revision:0,areas:[],catalog:{["bird:"+bird.id]:bird,["insect:"+moth.id]:moth}};
     const errors=[],writes=[],foreignWrites=[];
     page.on("pageerror",error=>errors.push(error.message));
     await page.addInitScript(()=>{
@@ -215,6 +215,7 @@ try{
       await tap("Pond Moth");
       await page.touchscreen.tap(width*.5,height*.37);
       await wait(()=>roam.areas[0].creatures[0]?.assetId===moth.id);
+      assert.ok(roam.areas[0].creatures[0].start,"insect placement records the tapped starting spot");
       await tap("Done");
       await tap("Add Bird");
       await tap("Pond Bird");
@@ -612,7 +613,7 @@ try{
       // taps, a cancelled drag, repositioning, and persistence into public view.
       await page.goto("http://127.0.0.1:4199/admin/tranquil?bird-perches");
       const decorEditor=page.getByTestId("scene-roam-editor-decor-world");
-      const decorSurface=page.getByTestId("roam-editor-surface");
+      const decorSurface=page.getByTestId("roam-editor-reference");
       await decorEditor.getByRole("button",{name:"Add Bird",exact:true}).tap();
       await decorEditor.getByRole("button",{name:"Perch & occasional flights"}).tap();
       await decorEditor.getByLabel("Roaming creature quantity").fill("2");
@@ -638,12 +639,42 @@ try{
       const savedPoint=c=>({x:decorRoam.areas[0].x+decorRoam.areas[0].width*c.perch.x,y:decorRoam.areas[0].y+decorRoam.areas[0].height*c.perch.y});
       assert.ok(Math.hypot(savedPoint(one).x-.42,savedPoint(one).y-.68)<.012);
       assert.ok(Math.hypot(savedPoint(two).x-.68,savedPoint(two).y-.61)<.012);
-      await decorEditor.getByRole("button",{name:"Move perch",exact:true}).first().tap();
+      await decorEditor.getByTestId("roam-anchor-"+one.id).tap();
+      await decorEditor.getByRole("button",{name:"Move perch",exact:true}).tap();
       await touchAt(.30,.55);
       await decorEditor.getByText("Bird's perch moved.",{exact:true}).waitFor();
       assert.ok(Math.hypot(savedPoint(decorRoam.areas[0].creatures[0]).x-.30,savedPoint(decorRoam.areas[0].creatures[0]).y-.55)<.012);
       await decorEditor.getByRole("button",{name:"Perch only",exact:true}).first().tap();
       await wait(()=>decorRoam.areas[0].creatures[0].perchOnly===false);
+      const selectedSize=decorEditor.getByRole("slider",{name:"Creature size"});
+      await selectedSize.fill("70");
+      await selectedSize.blur();
+      await wait(()=>decorRoam.areas[0].creatures[0].size===70);
+      // Drag the marker into airspace beyond the original image.
+      await decorSurface.scrollIntoViewIfNeeded();
+      const artworkBox=await decorSurface.boundingBox();
+      const anchorBox=await decorEditor.getByTestId("roam-anchor-"+one.id).boundingBox();
+      await drag(anchorBox.x+anchorBox.width/2,anchorBox.y+anchorBox.height/2,artworkBox.x-artworkBox.width*.12,artworkBox.y+artworkBox.height*.55);
+      await wait(()=>decorRoam.areas[0].x<0);
+      assert.ok(Math.hypot(savedPoint(decorRoam.areas[0].creatures[0]).x+.12,savedPoint(decorRoam.areas[0].creatures[0]).y-.55)<.025);
+      assert.ok(Math.hypot(savedPoint(decorRoam.areas[0].creatures[1]).x-.68,savedPoint(decorRoam.areas[0].creatures[1]).y-.61)<.012);
+
+      // A new insect needs no pre-drawn area, and can begin outside the artwork.
+      await decorEditor.getByRole("button",{name:"Add Insect",exact:true}).tap();
+      await decorEditor.getByLabel("Roaming creature quantity").fill("1");
+      await decorEditor.getByRole("button",{name:"Pond Moth",exact:true}).tap();
+      await touchAt(1.12,.10);
+      await wait(()=>decorRoam.areas.length===2);
+      const insectArea=decorRoam.areas[1], insect=insectArea.creatures[0];
+      assert.equal(insect.kind,"insect");
+      assert.ok(Math.hypot(insectArea.x+insectArea.width*insect.start.x-1.12,insectArea.y+insectArea.height*insect.start.y-.10)<.025);
+      await decorEditor.getByRole("button",{name:"Increase creature size"}).tap();
+      await wait(()=>decorRoam.areas[1].creatures[0].size===30);
+      await decorEditor.getByRole("button",{name:"Move starting spot"}).tap();
+      await touchAt(1.20,.24);
+      await wait(()=>decorRoam.areas[1].creatures[0].start.y!==insect.start.y);
+      const insectMoved=decorRoam.areas[1], newStart=insectMoved.creatures[0].start;
+      assert.ok(Math.hypot(insectMoved.x+insectMoved.width*newStart.x-1.20,insectMoved.y+insectMoved.height*newStart.y-.24)<.025);
       await page.goto("http://127.0.0.1:4199/admin/tranquil?bird-player");
       const publicDecor=page.getByTestId("player-decor");
       await publicDecor.locator('[data-roam-kind="bird"]').nth(1).waitFor();
