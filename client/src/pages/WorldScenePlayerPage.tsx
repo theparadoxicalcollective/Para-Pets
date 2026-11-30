@@ -1016,7 +1016,7 @@ export default function WorldScenePlayerPage({
     <button onClick={() => navigate("/map")} className="border border-amber-600 rounded-lg px-4 py-2">Back to Map</button>
   </div>;
 
-  return <div data-testid="player-new-world" data-world-water-style={worldWaterStyle(worldId)} data-has-haunted-spin={hasHauntedSpin ? "true" : undefined} className="relative w-full h-full overflow-hidden bg-[#08140d]"
+  return <div data-testid="player-new-world" data-world-water-style={worldWaterStyle(worldId)} data-has-haunted-spin={hasHauntedSpin ? "true" : undefined} className="relative w-full h-full overflow-hidden bg-[#08140d] pointer-events-auto"
     onPointerDownCapture={() => { touchTapPending.current = false; }}
     onKeyDownCapture={() => { touchTapPending.current = false; }}
     onMouseDownCapture={event => {
@@ -1033,7 +1033,7 @@ export default function WorldScenePlayerPage({
     <SceneCharacterMotionStyles />
     <div ref={viewportRef} data-testid="player-new-world-viewport" data-quest-guide-pan-surface
       data-gameplay-touch-gesture="true"
-      className="absolute inset-0 z-0 isolate overflow-hidden touch-none"
+      className="absolute inset-0 z-0 isolate overflow-hidden touch-none pointer-events-auto"
       style={HOME_TOUCH_SURFACE_STYLE}
       onContextMenu={event => event.preventDefault()}
       onWheel={event => {
@@ -1088,11 +1088,6 @@ export default function WorldScenePlayerPage({
         </div>
         {walkEnabled && <WorldJoystick ref={joystickVisual} worldId={worldId} />}
       </>}
-    </div>
-    <div className="absolute z-30 flex gap-2 items-center" style={{ left: "max(12px, env(safe-area-inset-left))", top: "max(16px, calc(env(safe-area-inset-top) + 8px))" }}>
-      <button data-testid="player-new-world-back" type="button"
-        onClick={() => navigate("/map")}
-        className="touch-manipulation min-h-11 px-3 py-2 rounded-full border border-[#b99952] bg-[#081911e8] text-[#f5dc9e] text-sm">← Map</button>
     </div>
     {!avatar && avatarQuery.isError && !activeBuilding && <div role="status"
       className="absolute z-30 top-[max(64px,calc(env(safe-area-inset-top)+56px))] inset-x-3 flex justify-center pointer-events-none">
