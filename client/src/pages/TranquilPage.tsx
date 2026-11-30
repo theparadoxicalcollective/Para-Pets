@@ -118,7 +118,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
   const [selected,setSelected]=useState<string|null>(null);
   const [draft,setDraft]=useState<TranquilItem|null>(null);
   const [selectionDock,setSelectionDock]=useState<"top"|"bottom">("bottom");
-  const [tool,setTool]=useState<"effects"|"mini"|"decor"|"fish"|"lighting"|"clear"|"roam"|null>(null);
+  const [tool,setTool]=useState<"effects"|"mini"|"decor"|"fish"|"lighting"|"clear"|"bird"|"insect"|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [lampColor,setLampColor]=useState(DEFAULT_PARK_LIGHT_COLOR);
@@ -223,7 +223,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
   const cancelGesture=()=>{gesture.current=null;lastTap.current=null;setDraft(null);};
   const panTo=(x:number)=>setCenter(interiorCameraCenterX(size.width,camera.width,x));
   function pointerDown(event:PointerEvent,target:HTMLDivElement){
-    if(!artworkReady||tool==="fish"||saving.current||!event.isPrimary||event.button!==0||gesture.current)return;
+    if(!artworkReady||tool==="fish"||tool==="bird"||tool==="insect"||saving.current||!event.isPrimary||event.button!==0||gesture.current)return;
     // Tool panels are siblings, never input targets on the artwork surface.
     let hit=!viewing&&event.target instanceof Element?event.target.closest<HTMLElement>("[data-tranquil-item]")?.dataset.tranquilItem:null;
     // The actively selected object remains draggable even underneath a large
@@ -325,13 +325,15 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
     {!viewing&&tool==="fish"&&artworkReady&&<WorldFishEditor worldId="tranquil" worldName={scene.name} sceneLabel="Private scene" buildingId={null} groundLevel={TRANQUIL_GROUND_LEVEL}
       areas={scene.swimAreas} width={camera.width} height={camera.height} panX={camera.pan.x} panY={0} viewportWidth={size.width} viewportHeight={size.height}
       catalogUrl="/api/admin/decor-swim/fish-catalog" saveAreas={saveAreas} onSaved={()=>{}} onClose={()=>setTool(null)}/>}
-    {!viewing&&tool!=="fish"&&<>
+    {!viewing&&(tool==="bird"||tool==="insect")&&artworkReady&&<SceneRoamEditor key={tool} scope="tranquil" sceneId={scene.id}
+      initialMode={tool} worldView={{width:camera.width,height:camera.height,x:camera.pan.x,y:0,onClose:closeTool}}/>}
+    {!viewing&&tool!=="fish"&&tool!=="bird"&&tool!=="insect"&&<>
       <div data-testid="tranquil-tools" className="pointer-events-none absolute inset-x-3 top-0 z-10 space-y-2" style={{paddingTop:"max(14px, env(safe-area-inset-top))"}}>
         <div className="pointer-events-auto flex items-center gap-2"><SwimEditorButton type="button" className={button} disabled={busy||reading} onClick={onBack}>← Scenes</SwimEditorButton>
           <strong className="min-w-0 flex-1 truncate rounded-xl bg-[#0e281ee0] px-2 py-2 text-center">{scene.name}</strong>
           <SwimEditorButton type="button" data-testid="tranquil-view" className={button} disabled={busy||reading||!artworkReady} onClick={view}>View Scene</SwimEditorButton></div>
         <div className="pointer-events-auto flex flex-wrap gap-1 rounded-xl bg-[#10291d]/90 p-1">
-          {([["effects","Add Effects"],["mini","Add Mini Pet"],["fish","Add Fish"],["decor","Add Decor"],["roam","Birds & Insects"],["lighting","Lighting"]] as const).map(([key,label])=>
+          {([["effects","Add Effects"],["mini","Add Mini Pet"],["fish","Add Fish"],["decor","Add Decor"],["bird","Add Bird"],["insect","Add Insect"],["lighting","Lighting"]] as const).map(([key,label])=>
             <SwimEditorButton key={key} type="button" className={button+" flex-1 text-xs"} disabled={busy||reading||!artworkReady} aria-pressed={tool===key}
               onClick={()=>{setSelected(null);setReplacement(null);setDarkness(sceneRef.current.darkness);setTool(tool===key?null:key);setMessage("");}}>{label}</SwimEditorButton>)}
           <SwimEditorButton type="button" className={button+" flex-1 border-red-400/60 text-xs text-red-200"} disabled={busy||reading}
@@ -358,7 +360,6 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
             <label className="mt-2 block text-xs">Decoration name<input aria-label="Decoration name" value={decorName} maxLength={80} onChange={e=>setDecorName(e.target.value)} className="mt-1 w-full rounded-lg border border-[#c9a65e]/60 bg-[#0c2217] p-2 text-base"/></label>
             <SwimEditorButton type="button" className={button+" mt-2 w-full"} disabled={busy||reading||!decorData||scene.items.length>=TRANQUIL_ITEM_LIMIT} onClick={()=>void addDecor()}>{reading?"Preparing…":"Place Decoration"}</SwimEditorButton>
           </>)}
-          {tool==="roam"&&panelTitle("Birds, Insects & Roam Areas",<SceneRoamEditor scope="tranquil" sceneId={scene.id} imageUrl={tranquilArtworkUrl(scene.id)+"?background="+backgroundRevision} aspect={scene.aspect} disabled={busy||reading}/>)}
           {tool==="clear"&&panelTitle("Clear Scene",<>
             <p className="mb-3 text-sm text-red-200">Start from scratch in this private scene. Your current artwork, placements, effects and fish will be removed only when you continue with a new background.</p>
             <label className="block cursor-pointer rounded-xl border border-dashed border-[#c9a65e]/70 p-3 text-center text-sm">Add New Scene Background

@@ -25,6 +25,7 @@ const fixture = `
 import React,{useState} from "react";
 import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import SceneRoamEditor from "@/components/SceneRoamEditor";
 import WorldFishEditor from "@/components/world-editor/WorldFishEditor";
 import WorldSwimFish from "@/components/WorldSwimFish";
 import DecorSwimEditor from "@/components/DecorSwimEditor";
@@ -59,7 +60,7 @@ function Decor(){
   <DecorSwimEditor imageUrl="${imageUrl}" value={scene} onChange={setScene}/>
  </div>;
 }
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{location.search==="?decor"?<Decor/>:<World/>}</QueryClientProvider>);
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{["?park","?world"].includes(location.search)?<SceneRoamEditor scope={location.search.slice(1)} sceneId={location.search==="?park"?"main":"haunted_woods"} initialMode="area" worldView={{width:6000,height:7000,x:-1000,y:-2000,onClose:()=>{}}}/>:location.search==="?decor"?<Decor/>:<World/>}</QueryClientProvider>);
 `;
 const server = await createServer({
   server:{host:"127.0.0.1",port:4197,strictPort:true},
@@ -118,6 +119,24 @@ try {
       if(cdp)await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
       else await page.mouse.up();
     };
+    for(const scope of ["park","world"]){
+      const payload={revision:0,areas:[],catalog:{}};
+      await page.route("**/api/admin/scene-roam/"+scope+"/*",route=>{
+        if(route.request().method()==="PUT"){
+          payload.areas=route.request().postDataJSON().areas;payload.revision++;
+        }
+        return route.fulfill({json:payload});
+      });
+      await page.goto("http://127.0.0.1:4197/fixture?"+scope);
+      await page.getByRole("button",{name:"Create Roam Area",exact:true}).waitFor();
+      await page.waitForFunction(()=>!Array.from(document.querySelectorAll("button")).find(b=>b.textContent==="Create Roam Area")?.disabled);
+      await drag({x:80,y:150},{x:156,y:226});
+      await page.getByRole("button",{name:"Select roam area 1",exact:true}).waitFor();
+      assert.equal(payload.revision,1);
+      const [area]=payload.areas;
+      assert.ok(Math.abs(area.x-1080/6000)<.001 && Math.abs(area.y-2150/7000)<.001);
+      assert.ok(Math.abs(area.width-76/6000)<.001 && Math.abs(area.height-76/7000)<.001);
+    }
     await page.goto("http://127.0.0.1:4197/fixture");
     await page.getByTestId("world-fish-surface").waitFor();
     const controls=page.getByTestId("world-fish-controls"), worldCatalog=page.getByTestId("world-fish-catalog");

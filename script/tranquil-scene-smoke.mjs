@@ -40,6 +40,9 @@ try{
     const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
     const page=await context.newPage();page.setDefaultTimeout(12000);
     let saved=null,plantSaved=null,insectSaved=null,backgroundReplaced=false;
+    const roam={revision:0,areas:[],catalog:{}};
+    const moth={id:randomUUID(),name:"Pond Moth",aspect:1,variant:"flying",layers:[]};
+    const bird={...moth,id:randomUUID(),name:"Pond Bird"};
     const errors=[],writes=[],foreignWrites=[];
     page.on("pageerror",error=>errors.push(error.message));
     await page.addInitScript(()=>{
@@ -52,6 +55,18 @@ try{
     });
     await page.route("**/api/**",async route=>{
       const request=route.request(),path=new URL(request.url()).pathname,method=request.method();
+      if(path==="/api/admin/scene-roam/tranquil/"+sceneId){
+        if(method==="PUT"){
+          const data=request.postDataJSON();
+          assert.equal(data.revision,roam.revision);
+          roam.revision++;roam.areas=data.areas;
+          roam.catalog={["insect:"+moth.id]:moth,["bird:"+bird.id]:bird};
+        }
+        return route.fulfill({json:roam});
+      }
+      if(path==="/api/admin/animated-birds")return route.fulfill({json:[bird]});
+      if(path.startsWith("/api/admin/animated-birds/artwork/"))return route.fulfill({contentType:"image/png",body:objectArt});
+      if(path===insectRoot&&method==="GET"&&!page.url().includes("?insects"))return route.fulfill({json:[moth]});
       if(path==="/api/admin/mini-pets")return route.fulfill({json:[pet]});
       if(path==="/api/admin/decor-swim/fish-catalog")return route.fulfill({json:{fish:[fish],more:false}});
       if(path.startsWith(plantRoot)){
@@ -160,6 +175,20 @@ try{
       await tap("Lighting");
       const slider=page.getByRole("slider",{name:"Scene darkness"});
       await slider.fill("65");await tap("Save Lighting");await wait(()=>saved.darkness===65);
+      await tap("Add Insect");
+      assert.equal(await page.getByAltText("Scene preview").count(),0);
+      await tap("Create Roam Area");
+      await drag(width*.2,height*.25,width*.8,height*.5);
+      await wait(()=>roam.areas.length===1);
+      await tap("Pond Moth");
+      await page.touchscreen.tap(width*.5,height*.37);
+      await wait(()=>roam.areas[0].creatures[0]?.assetId===moth.id);
+      await tap("Done");
+      await tap("Add Bird");
+      await tap("Pond Bird");
+      await page.touchscreen.tap(width*.5,height*.37);
+      await wait(()=>roam.areas[0].creatures[1]?.assetId===bird.id);
+      await tap("Done");
       await tap("Add Fish");await tap("Create Swim Area");
       await drag(width*.2,height*.25,width*.8,height*.5);
       await wait(()=>saved.swimAreas.length===1);

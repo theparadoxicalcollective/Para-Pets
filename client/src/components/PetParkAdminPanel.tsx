@@ -1,5 +1,4 @@
 import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
-import SceneRoamEditor from "@/components/SceneRoamEditor";
 import { SceneMiniPetPicker } from "@/components/SceneCharacterControls";
 import { sceneIdleAnimation } from "@shared/miniPet";
 import { useState } from "react";
@@ -29,9 +28,8 @@ type CreatedParkObject = { kind: "building" | "item"; id: string; xPct: number; 
 const GOLD_BORDER = "rgba(255,215,0,0.38)";
 const GOLD = "#f5cf64";
 
-export default function PetParkAdminPanel({ initialMode = "scene", mode, creationPosition, onCreated, sceneAspect }: {
-  initialMode?: "scene" | "effects" | "decor" | "miniPet" | "bird" | "insect" | "area";
-  sceneAspect?:number;
+export default function PetParkAdminPanel({ initialMode = "scene", mode, creationPosition, onCreated }: {
+  initialMode?: "scene" | "effects" | "decor" | "miniPet";
   mode: "create" | "settings";
   creationPosition?: { xPct: number; yPct: number };
   onCreated?: (object: CreatedParkObject) => void;
@@ -175,7 +173,7 @@ export default function PetParkAdminPanel({ initialMode = "scene", mode, creatio
       </div>
 
       </> : <>
-      {(initialMode==="bird"||initialMode==="insect"||initialMode==="area")?<SceneRoamEditor key={initialMode} scope="park" sceneId="main" aspect={sceneAspect??1} initialMode={initialMode}/>:initialMode === "miniPet" ? <SceneMiniPetPicker busy={mutation.isPending}
+      {initialMode === "miniPet" ? <SceneMiniPetPicker busy={mutation.isPending}
         onPlace={pet => mutation.mutate({ method: "POST", url: "/api/admin/pet-park/items", body: {
           kind: "mini_pet", miniPetId: pet.shopItemId, idleAnimation: sceneIdleAnimation(pet.animationStyle),
           xPct: creationPosition?.xPct ?? 0.5, yPct: creationPosition?.yPct ?? 0.5,

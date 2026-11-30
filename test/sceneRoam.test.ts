@@ -66,7 +66,8 @@ test("roam areas validate coordinates, duplicate creatures, limits and independe
   assert.deepEqual(parseRoamAreas([area]),[area]);
   assert.deepEqual(parseRoamAreas([]),[]);
   assert.equal(parseRoamAreas([{...area,x:.7}]),null);
-  assert.equal(parseRoamAreas([{...area,width:.01}]),null);
+  assert.ok(parseRoamAreas([{...area,width:.005,height:.005}]));
+  assert.equal(parseRoamAreas([{...area,width:.004}]),null);
   assert.equal(parseRoamAreas([{...area,creatures:[one,{...one}]}]),null);
   assert.equal(parseRoamAreas([{...area,creatures:[{...one,kind:"plant"}]}]),null);
   assert.equal(parseRoamAreas([{...area,creatures:[{...one,speed:0}]}]),null);
