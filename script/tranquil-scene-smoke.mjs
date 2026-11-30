@@ -10,6 +10,10 @@ const artwork=await sharp({create:{width:1600,height:800,channels:3,background:"
 const replacementArt=await sharp({create:{width:800,height:1200,channels:3,background:"#294d37"}}).png().toBuffer();
 const objectArt=await sharp({create:{width:80,height:80,channels:4,background:"#e5b957"}}).png().toBuffer();
 const imageUrl="data:image/png;base64,"+objectArt.toString("base64");
+// An off-center shoulder on two full transparent canvases, like the
+// admin's real wing uploads, not a cropped or opaque placeholder.
+const paddedWing=async(tip)=>sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path d="M32 49 L'+tip+'" stroke="#91d7c9" stroke-width="9" stroke-linecap="round"/></svg>')).png().toBuffer();
+const paddedUp=await paddedWing("72 18"),paddedDown=await paddedWing("57 83");
 const pet={shopItemId:petId,name:"Tiny Owl",imageUrl,parts:[],animationStyle:"float"};
 const fish={id:fishId,name:"Golden Fish",imageUrl,facingDirection:"right",starRarity:2,fishSwimZone:"full"};
 const fixtureId="/__tranquil-scene.tsx";
@@ -51,7 +55,8 @@ try{
     const bird={id:randomUUID(),name:"Pond Bird",aspect:1,revision:0,layers:[
       ...mothParts(["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"],"front"),
       ...mothParts(["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"],"side"),
-    ].map(l=>l.part==="head"?{...l,x:.5,y:.3,width:.38,height:.34,pivotX:.5,pivotY:.86}:l.part==="openEyes"?{...l,x:.5,y:.27,width:.32,height:.1}:l)};
+    ].map(l=>l.part==="head"?{...l,x:.5,y:.3,width:.38,height:.34,pivotX:.5,pivotY:.86}:l.part==="openEyes"?{...l,x:.5,y:.27,width:.32,height:.1}:l.part==="frontWingUp"||l.part==="frontWingDown"?{...l,width:1,height:1}:l)};
+    const paddedBirdLayers=new Map(bird.layers.filter(l=>l.part==="frontWingUp"||l.part==="frontWingDown").map(l=>[l.id,l.part==="frontWingUp"?paddedUp:paddedDown]));
     const decorRoam={revision:0,areas:[],catalog:{["bird:"+bird.id]:bird,["insect:"+moth.id]:moth}};
     const errors=[],writes=[],foreignWrites=[];
     page.on("pageerror",error=>errors.push(error.message));
@@ -84,7 +89,7 @@ try{
         return route.fulfill({json:decorRoam});
       }
       if(path==="/api/admin/animated-birds")return route.fulfill({json:[bird]});
-      if(path.includes("/artwork/")&&(path.startsWith("/api/admin/animated-birds/")||path.startsWith("/api/scene-roam/artwork/bird/")))return route.fulfill({contentType:"image/png",body:objectArt});
+      if(path.includes("/artwork/")&&(path.startsWith("/api/admin/animated-birds/")||path.startsWith("/api/scene-roam/artwork/bird/")))return route.fulfill({contentType:"image/png",body:paddedBirdLayers.get(path.split("/").at(-1))??objectArt});
       if(path==="/api/admin/animated-birds/"+bird.id)return route.fulfill({json:bird});
       if(path==="/api/admin/animated-birds/"+bird.id+"/layers"&&method==="POST"){
         const data=request.postDataJSON();
@@ -282,7 +287,9 @@ try{
           animation.play();
         }
         for (const animation of animations) animation.play();
-        return {samples,poses,wings,wingFlex,duration};
+        const facing=air.dataset.roamFacing;
+        const mirror=new DOMMatrix(getComputedStyle(air.querySelector(".roam-insect-direction")).transform);
+        return {samples,poses,wings,wingFlex,duration,facing,reflection:mirror.m11};
       });
       const points=track.samples;
       assert.deepEqual(track.poses,["side","front","side","front"]);
@@ -291,6 +298,11 @@ try{
       assert.ok(points.every(p=>Math.abs(p.opacity.reduce((a,b)=>a+b,0)-1)<.02),"the insect never vanishes between poses");
       assert.ok(Math.max(...points.map(p=>p.x))-Math.min(...points.map(p=>p.x))>4 && Math.max(...points.map(p=>p.y))-Math.min(...points.map(p=>p.y))>4,"wandering flight covers both axes");
       assert.ok(points.some(p=>p.angles.some(a=>Math.abs(a)>.1)) && points.every(p=>p.angles.every(a=>Math.abs(a)<Math.PI/4)),"the insect gently banks without flipping upside down");
+      const direction=track.facing==="right"?1:-1;
+      assert.equal(track.reflection,track.facing==="right"?-1:1,"left-authored side artwork mirrors only for rightward travel");
+      assert.ok(direction*(points[36].x-points[0].x)>1,"the airborne side pose faces the direction traveled");
+      assert.ok(points.slice(1,37).every((p,i)=>direction*(p.x-points[i].x)>=-.01),"outbound flight never moves backward");
+      assert.ok(points.slice(51,87).every((p,i)=>direction*(p.x-points[i+50].x)<=.01),"return flight never reverses unexpectedly");
       const sameSpot = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<1;
       assert.ok(sameSpot(points[36],points[43]) && sameSpot(points[43],points[50]),"side landing stays still");
       assert.ok(sameSpot(points[86],points[93]) && sameSpot(points[93],points[100]),"front landing stays still");
@@ -327,6 +339,9 @@ try{
         const sideEyesLinked=sideEyes.parentElement===sideHead.parentElement&&opacity(sideEyes)===1;
         const tailName=getComputedStyle(parts("tail")).animationName;
         const viewNames=[rest,out,back].map(p=>p.querySelector('[data-bird-view]').dataset.birdView);
+        const facing=out.dataset.birdFacing;
+        const mirrorTransform=getComputedStyle(out.querySelector(".scene-bird-direction")).transform;
+        const mirrored=mirrorTransform==="none"?1:new DOMMatrix(mirrorTransform).m11;
         const wingFrames=[];
         for(const [wrapper,part] of [[out,"frontWing"],[back,"leftWing"]]){
           const up=wrapper.querySelector('[data-bird-part="'+part+'Up"]'),down=wrapper.querySelector('[data-bird-part="'+part+'Down"]');
@@ -335,13 +350,33 @@ try{
           await Promise.all(ani.map(a=>a.ready));
           for(const a of ani)a.currentTime=0;
           const closed=[opacity(up),opacity(down)];
-          for(const a of ani)a.currentTime=a.effect.getTiming().duration*.75;
-          const open=[opacity(up),opacity(down)];
-          wingFrames.push({closed,open});
+          const sample=phase=>{
+            for(const a of ani)a.currentTime=a.effect.getTiming().duration*phase;
+            return {opacity:[opacity(up),opacity(down)],matrix:[up,down].map(node=>{
+              const m=new DOMMatrix(getComputedStyle(node).transform);
+              return {angle:Math.atan2(m.m12,m.m11),determinant:m.m11*m.m22-m.m12*m.m21};
+            })};
+          };
+          const before=sample(.03),middle=sample(.06),open=sample(.12),second=sample(.36),glide=sample(.72),end=sample(1);
+          wingFrames.push({closed,before,middle,open,second,glide,end,cycle:ani[0].effect.getTiming().duration});
           for(const a of ani)a.play();
         }
+        // Breathing is an independent continuous clock during both rest
+        // and a nap. Its transform must never move the bottom-center anchor.
+        const rig=rest.querySelector("[data-bird-rig]"),breath=rig.getAnimations().find(a=>a.animationName==="bird-breathe");
+        breath.pause();await breath.ready;
+        const breatheAt=()=>{
+          breath.currentTime=0;
+          const before=rig.getBoundingClientRect();
+          breath.currentTime=breath.effect.getTiming().duration*.42;
+          const after=rig.getBoundingClientRect();
+          return {scale:after.height/before.height,anchor:Math.hypot(before.bottom-after.bottom,before.left+before.width/2-after.left-after.width/2)};
+        };
+        seek(delay+duration*.05);const awakeBreath=breatheAt();
+        seek(delay+duration*.30);const sleepBreath=breatheAt();
+        breath.play();
         for(const a of animations)a.play();
-        return {initial,samples,linked,sideEyesLinked,tailName,viewNames,wingFrames,delay,duration};
+        return {initial,samples,linked,sideEyesLinked,tailName,viewNames,wingFrames,awakeBreath,sleepBreath,facing,mirrored,delay,duration};
       });
       const bs=birdBehavior.samples;
       assert.deepEqual(birdBehavior.viewNames,["front","side","front"]);
@@ -353,7 +388,8 @@ try{
       assert.equal(birdBehavior.initial.sleep,0);
       assert.ok(Math.hypot(birdBehavior.initial.x-birdSpot.x,birdBehavior.initial.y-birdSpot.y)<3,"bird's feet start on the tapped perch");
       assert.ok(bs.every(p=>Math.abs(p.poses.reduce((a,b)=>a+b,0)-1)<.02),"bird never vanishes between poses");
-      assert.ok(bs.every(p=>p.wings[0]+p.wings[1]===1&&p.wings[2]+p.wings[3]===1),"each wing displays exactly one authored frame");
+      assert.ok(bs.every(p=>Math.abs(p.wings[0]+p.wings[1]-1)<.002&&Math.abs(p.wings[2]+p.wings[3]-1)<.002),"complementary wing blends preserve the authored poses");
+      assert.ok(bs.some(p=>p.wings[0]>.05&&p.wings[0]<.95),"idle stretch blends through intermediate frames rather than snapping");
       assert.ok(sameSpot(bs[0],bs[40])&&sameSpot(bs[0],bs[80])&&sameSpot(bs[0],bs[164])&&sameSpot(bs[0],bs[200]),"idle and landing keep the exact same perch");
       assert.equal(bs[22].wings[0],1,"standing bird stretches its wings");
       assert.equal(bs[13].eyes,0,"the head's painted closed eyes show for a blink");
@@ -363,8 +399,25 @@ try{
       assert.ok(birdBehavior.linked&&bs[10].head!=="none"&&bs[10].head!==bs[0].head);
       assert.equal(birdBehavior.tailName,"bird-tail");
       assert.ok(bs[108].poses[1]>.99&&bs[145].poses[2]>.99,"uses side flying artwork then the front-facing return");
+      const heading=birdBehavior.facing==="right"?1:-1;
+      assert.ok(heading*(bs[120].x-bs[88].x)>1,"side art faces the actual departure direction");
+      for(let i=89;i<=120;i++)assert.ok(heading*(bs[i].x-bs[i-1].x)>=-.05,"outbound side pose cannot move backward");
+      for(let i=121;i<=128;i++)assert.ok(Math.abs(bs[i].x-bs[120].x)<.1,"turn pose changes while horizontal travel is stationary");
+      for(let i=129;i<=164;i++)assert.ok(heading*(bs[i].x-bs[i-1].x)<=.05,"return only travels back toward the perch");
+      assert.equal(birdBehavior.mirrored,heading===1?-1:1);
       assert.ok(!sameSpot(bs[0],bs[108])&&bs[108].inside&&bs[130].inside&&bs[145].inside);
-      for(const frames of birdBehavior.wingFrames){assert.deepEqual(frames.closed,[0,1]);assert.deepEqual(frames.open,[1,0]);}
+      for(const frames of birdBehavior.wingFrames){
+        assert.deepEqual(frames.closed,[0,1]);assert.deepEqual(frames.open.opacity,[1,0]);
+        assert.deepEqual(frames.second.opacity,[1,0]);assert.deepEqual(frames.glide.opacity,[1,0]);assert.deepEqual(frames.end.opacity,[0,1]);
+        assert.ok(frames.cycle>=3800&&frames.cycle<=5000,"three slower beats and a glide");
+        assert.ok(frames.middle.opacity.every(v=>v>.05&&v<.95),"mid-stroke frames blend instead of snapping");
+        assert.ok(Math.abs(frames.before.matrix[1].angle)>.05,"folded wing begins rotating before the handoff");
+        assert.ok(Math.abs(frames.middle.matrix[0].angle)>.2&&Math.abs(frames.middle.matrix[1].angle)>.2,"both authored wings travel through the intermediate stroke");
+        assert.ok([frames.before,frames.middle,frames.open,frames.second,frames.glide,frames.end].every(f=>f.matrix.every(m=>m.determinant>.9)),"wing sweeps never mirror or collapse the artwork");
+      }
+      for(const breath of [birdBehavior.awakeBreath,birdBehavior.sleepBreath]){
+        assert.ok(breath.scale>1.01&&breath.scale<1.025&&breath.anchor<.5,"subtle breathing keeps the perch stable throughout the nap");
+      }
       await page.emulateMedia({reducedMotion:"reduce"});
       assert.equal(await flight.evaluate(el=>getComputedStyle(el).animationName),"none");
       assert.equal(await flight.locator('[data-roam-pose="airborne"]').evaluate(el=>getComputedStyle(el).opacity),"1");
@@ -374,8 +427,15 @@ try{
       assert.equal(await perchedBird.locator('[data-bird-pose="perched"]').evaluate(el=>getComputedStyle(el).opacity),"1");
       assert.equal(await perchedBird.locator('[data-bird-pose="flight-out"]').evaluate(el=>getComputedStyle(el).opacity),"0");
       assert.equal(await perchedBird.locator('[data-bird-pose="perched"] [data-bird-part="leftWingDown"]').evaluate(el=>getComputedStyle(el).opacity),"1");
-      assert.equal(await perchedBird.locator('[data-bird-state="sleep"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+      assert.equal(await perchedBird.locator('[data-bird-pose="perched"] [data-bird-rig]').evaluate(el=>getComputedStyle(el).animationName),"none");
+      const sleepOverlay=perchedBird.locator('[data-bird-state="sleep"]');
+      assert.deepEqual(await sleepOverlay.evaluate(el=>{
+        const style=getComputedStyle(el);
+        return [style.opacity,style.visibility,style.display,style.animationName];
+      }),["0","hidden","none","none"],"switching to reduced motion during a nap hides and stops the Zzz overlay");
+      assert.equal(await sleepOverlay.evaluate(el=>el.getAnimations({subtree:true}).length),0,"no hidden Zzz animation clocks keep running");
       await page.emulateMedia({reducedMotion:"no-preference"});
+      assert.equal(await sleepOverlay.evaluate(el=>getComputedStyle(el).animationName),"bird-nap-zzz","restoring motion restores the nap cycle");
       await tap("Add Fish");await tap("Create Swim Area");
       await drag(width*.2,height*.25,width*.8,height*.5);
       await wait(()=>saved.swimAreas.length===1);
@@ -606,6 +666,16 @@ try{
       await tap("Preview motion");
       assert.equal(await birdPreview.getAttribute("data-bird-motion"),"flight");
       assert.equal(await birdPreview.locator('[data-bird-part="frontWingDown"]').count(),1);
+      // The folded frame was already decoded in the static preview.
+      // Starting animation must still recover the common shoulder.
+      await page.waitForFunction(()=>{
+        const wing=document.querySelector('[data-bird-motion="flight"] [data-bird-part="frontWingUp"]');
+        if(!wing)return false;
+        const [x,y]=wing.style.transformOrigin.split(" ").map(parseFloat);
+        return x>25&&x<40&&y>42&&y<57;
+      });
+      const inferredOrigins=await birdPreview.locator('[data-bird-part="frontWingUp"], [data-bird-part="frontWingDown"]').evaluateAll(els=>els.map(el=>el.style.transformOrigin));
+      assert.equal(inferredOrigins[0],inferredOrigins[1],"both padded wing frames rotate around the same recovered shoulder");
       await tap("Preview motion");
       assert.equal(await birdPreview.getAttribute("data-bird-motion"),"static");
 
@@ -675,10 +745,43 @@ try{
       await wait(()=>decorRoam.areas[1].creatures[0].start.y!==insect.start.y);
       const insectMoved=decorRoam.areas[1], newStart=insectMoved.creatures[0].start;
       assert.ok(Math.hypot(insectMoved.x+insectMoved.width*newStart.x-1.20,insectMoved.y+insectMoved.height*newStart.y-.24)<.025);
+      // Older side-only birds need a direction-correct return as well.
+      const sideOnly={...bird,id:randomUUID(),layers:bird.layers.filter(layer=>layer.view==="side")};
+      const sideOnlyId=randomUUID();
+      decorRoam.catalog["bird:"+sideOnly.id]=sideOnly;
+      decorRoam.areas[0].creatures.push({id:sideOnlyId,kind:"bird",assetId:sideOnly.id,size:25,speed:1,perch:{x:.2,y:.65}});
+      // Both side-only flight legs and wingless crawling respect the
+      // authored left-facing silhouette, including starts near either edge.
+      const sideMoth={...moth,id:randomUUID(),layers:moth.layers.filter(l=>l.view==="side")};
+      const crawler={...sideMoth,id:randomUUID(),variant:"ground",layers:sideMoth.layers.filter(l=>!l.part.endsWith("Wing"))};
+      const sideMothId=randomUUID(),crawlerId=randomUUID();
+      decorRoam.catalog["insect:"+sideMoth.id]=sideMoth;
+      decorRoam.catalog["insect:"+crawler.id]=crawler;
+      decorRoam.areas[0].creatures.push(
+        {id:sideMothId,kind:"insect",assetId:sideMoth.id,size:20,speed:1,start:{x:.2,y:.5}},
+        {id:crawlerId,kind:"insect",assetId:crawler.id,size:20,speed:1,start:{x:.8,y:.5}},
+      );
       await page.goto("http://127.0.0.1:4199/admin/tranquil?bird-player");
       const publicDecor=page.getByTestId("player-decor");
       await publicDecor.locator('[data-roam-kind="bird"]').nth(1).waitFor();
       const publicBird=publicDecor.locator('[data-roam-creature="'+two.id+'"]');
+      const reversedBird=publicDecor.locator('[data-roam-creature="'+sideOnlyId+'"]');
+      const rightFlight=reversedBird.locator('[data-bird-pose="flight-out"]'),leftFlight=reversedBird.locator('[data-bird-pose="flight-return"]');
+      assert.equal(await rightFlight.getAttribute("data-bird-facing"),"right");
+      assert.equal(await leftFlight.getAttribute("data-bird-facing"),"left");
+      assert.equal(await rightFlight.locator(".scene-bird-direction").evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).m11),-1);
+      assert.equal(await leftFlight.locator(".scene-bird-direction").evaluate(el=>getComputedStyle(el).transform),"none");
+      const publicMoth=publicDecor.locator('[data-roam-creature="'+sideMothId+'"]');
+      const publicCrawler=publicDecor.locator('[data-roam-creature="'+crawlerId+'"]');
+      const insectFacing=async (root,selector,heading)=>{
+        const pose=root.locator(selector);
+        assert.equal(await pose.getAttribute("data-roam-facing"),heading);
+        assert.equal(await pose.locator(".roam-insect-direction").evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).m11),heading==="right"?-1:1);
+      };
+      await insectFacing(publicMoth,'[data-roam-pose="airborne"]',"right");
+      await insectFacing(publicMoth,'[data-roam-pose="airborne-return"]',"left");
+      await insectFacing(publicCrawler,'.roam-ground-out',"left");
+      await insectFacing(publicCrawler,'.roam-ground-return',"right");
       assert.equal(await publicBird.getAttribute("data-bird-perch-only"),"true");
       assert.equal(await publicBird.locator('[data-bird-pose="flight-out"]').count(),0);
       assert.ok((await publicBird.locator("[data-bird-part]").first().getAttribute("src")).startsWith("/api/scene-roam/artwork/bird/"));

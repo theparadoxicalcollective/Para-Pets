@@ -440,6 +440,7 @@ try {
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
       return (a.x+a.width/2-w.x)/w.width<before-.001;
     },initial.x);
+    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('[data-world-face-look]')).translate)<0);
     await touch("touchEnd",[]);await hiddenJoystick();
     initial=await position();
     // Two-finger translation with unchanged distance cannot drag the camera.
@@ -491,7 +492,9 @@ try {
         const authoredNecks=headLayers.map(node=>parseFloat(node.style.transformOrigin.split(" ")[1])/100);
         const feetOrigin=Number(el.parentElement.dataset.worldFootAnchor||.94);
         const headShifts=headMatrices.map((matrix,i)=>(feetOrigin-authoredNecks[i])*(1-scale)+scale*matrix.f/rigHeight);
-        frames.push({pose,scale,headScales,headShifts,headOrigins,authoredNecks,rigHeight,feetOrigin});
+        const faceLook=parseFloat(getComputedStyle(el.querySelector("[data-world-face-look]")).translate)||0;
+        const otherTranslate=headLayers.filter(node=>!node.hasAttribute("data-world-face-look")).map(node=>getComputedStyle(node).translate);
+        frames.push({pose,scale,headScales,headShifts,headOrigins,authoredNecks,rigHeight,feetOrigin,faceLook,otherTranslate});
       }
       return frames;
     });
@@ -504,9 +507,10 @@ try {
       assert.ok(frame.headOrigins.every((origin,i)=>Math.abs(origin-frame.authoredNecks[i]*frame.rigHeight)<.025
           &&Math.abs(origin-frame.headOrigins[0])<.025),
         "computed neck pivots resolve to the same subpixel position: "+JSON.stringify(frame));
-      assert.ok(frame.headShifts.every(shift=>Math.abs(shift-gait[0].headShifts[0])<.0001),
-        "every head-attached layer remains fixed at the neck throughout each step");
-      assert.ok(Math.abs(frame.scale-.84)<.0001,"torso compression stays fixed");
+      assert.ok(frame.headShifts.every(shift=>Math.abs(shift-(frame.feetOrigin-frame.authoredNecks[0])*(1-frame.scale))<.0001),
+        "every head-attached layer follows the compressed torso neck throughout each step");
+      assert.ok(frame.scale>=.8199&&frame.scale<=.8561,"torso gently alternates compression");
+      assert.ok(frame.otherTranslate.every(value=>value==="none"),"head and hair do not drift with the gaze");
       assert.ok(frame.feetOrigin>.83&&frame.feetOrigin<.87,"real visible foot bottom anchors the actor, not padded 94%");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
@@ -525,7 +529,8 @@ try {
       }
     }
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[4])>.01),"lifted left foot visibly angles inward");
-    assert.ok(gait.every(f=>Math.abs(f.scale-gait[0].scale)<.0001),"upper body never bounces away from neck");
+    assert.ok(Math.max(...gait.map(f=>f.scale))-Math.min(...gait.map(f=>f.scale))>.005,"body height changes with footfalls");
+    assert.ok(gait.some(f=>f.faceLook>0),"the face looks slightly right while walking right");
     // Rightward walking stops at the opaque fence, not at the viewport edge.
     await page.waitForFunction(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect(), w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -695,6 +700,7 @@ try {
     assert.deepEqual(await rig.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.animationName).filter(name=>name?.startsWith("pc-"))),[]);
     assert.ok(await rig.locator('[data-character-part="left_leg"]').evaluate(el=>getComputedStyle(el).transform!=="none"));
     assert.ok(await rig.locator('[data-world-gait-side]').evaluateAll(els=>els.every(el=>getComputedStyle(el).transform==="none")),"reduced motion keeps both legs full length");
+    assert.ok(await rig.evaluate(el=>Math.abs(new DOMMatrix(getComputedStyle(el).transform).d-.84)<.0001 && getComputedStyle(el.querySelector("[data-world-face-look]")).translate==="none"),"reduced motion keeps body height and gaze stable");
     await touch("touchEnd",[]);
     await hiddenJoystick();
     // Saving the marker changes the initial ground contact on a NEW entry;

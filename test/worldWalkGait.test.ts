@@ -31,10 +31,10 @@ test("front-facing steps alternate gentler shortening and mirrored inward foot m
   assert.equal(second.rightInward,-2.4);
   assert.equal(first.rightInward,0);
   assert.equal(second.leftInward,0);
-  assert.equal(first.squash, REST_WORLD_GAIT.squash);
-  assert.equal(second.squash, REST_WORLD_GAIT.squash);
+  assert.ok(Math.abs(first.squash - .856)<1e-9);
+  assert.ok(Math.abs(second.squash - .82)<1e-9);
   const contact=travel(WORLD_GAIT_CYCLE/2+.1);
-  assert.equal(contact.squash, REST_WORLD_GAIT.squash, "upper body stays grounded at foot contact");
+  assert.ok(Math.abs(contact.squash - REST_WORLD_GAIT.squash)<.00001, "smooth transition at foot contact");
   assert.ok(Math.abs(contact.rightScale-1)<.00001,"soft landing/lift near contact");
   let pose = REST_WORLD_GAIT;
   for (let i = 0; i < 100; i++) {
@@ -42,7 +42,7 @@ test("front-facing steps alternate gentler shortening and mirrored inward foot m
     assert.ok(pose.leftScale >= .87 && pose.leftScale <= 1);
     assert.ok(pose.rightScale >= .87 && pose.rightScale <= 1);
     assert.ok(pose.leftScale === 1 || pose.rightScale === 1, "one foot stays planted");
-    assert.equal(pose.squash, .84);
+    assert.ok(pose.squash >= .82-1e-9 && pose.squash <= .856+1e-9);
     assert.ok(pose.leftInward >= 0 && pose.leftInward <= 2.4);
     assert.ok(pose.rightInward <= 0 && pose.rightInward >= -2.4);
     assert.ok(pose.leftInward === 0 || pose.rightInward === 0);
@@ -72,11 +72,13 @@ test("full-canvas and cropped heads compensate around the authored visible neck"
     assert.ok(Math.abs(neck-expected)<1e-8);
     // Head's bottom point is fixed to the compressed torso at its neck,
     // while its tip-to-neck distance remains at original size.
-    const squash = REST_WORLD_GAIT.squash, feet = 94;
+    for (const squash of [.82, .84, .856]) {
+    const feet = 94;
     const transformBody=(y:number)=>feet+(y-feet)*squash;
     const transformHead=(y:number)=>transformBody(neck+(y-neck)/squash);
     assert.equal(transformHead(neck),transformBody(neck));
     assert.ok(Math.abs(transformHead(neck)-transformHead(neck-12)-12)<1e-8);
+    }
   }
 });
 
@@ -89,4 +91,18 @@ test("collision and squash pivot use the actual feet on a padded canvas", () => 
   assert.equal(worldFeetAnchor([foot,right],p=>p===foot?{bounds,aspect:1}:undefined),94,"wait for both feet");
   const cropped={...foot,yPct:75,widthPct:20};
   assert.equal(worldFeetAnchor([cropped],()=>({bounds:{left:.1,top:.1,width:.7,height:.8},aspect:.5})),79);
+});
+
+test("face follows actual horizontal motion smoothly and neutralizes when walking vertically", () => {
+  const right=travel(48), left=travel(48,-1);
+  assert.ok(right.faceLook>1 && right.faceLook<=1.2);
+  assert.equal(right.faceLook,-left.faceLook);
+  assert.ok(Math.abs(right.faceLook-travel(48,1,0,16).faceLook)<1e-9);
+  const turning=advanceWorldWalkGait(right,-1,0);
+  assert.ok(turning.faceLook>0 && turning.faceLook<right.faceLook);
+  let vertical=right;
+  for(let i=0;i<12;i++) vertical=advanceWorldWalkGait(vertical,0,4);
+  assert.ok(Math.abs(vertical.faceLook)<.03);
+  assert.equal(advanceWorldWalkGait(right,0,0),right);
+  assert.equal(advanceWorldWalkGait(right,500,0).faceLook,0);
 });

@@ -177,19 +177,23 @@
    foot translation, or free-running clock. */
 .world-scene-player-avatar .player-character-renderer {
   transform-origin: 50% var(--world-foot-anchor, 94%);
-  transform: scaleY(.84);
+  transform: scaleY(var(--world-body-squash, .84));
 }
-/* The fixed inverse body squash preserves the head's authored size.
-   All head layers use the same actual neck pivot set by the renderer. */
+/* The exact inverse of the current body squash preserves head, face and
+   hair dimensions. All head layers use the same actual neck pivot. */
 .player-character-renderer__world-head {
   position: absolute;
   inset: 0;
   pointer-events: none;
   transform-origin: 50% 45%;
-  transform: scaleY(1.19047619);
+  transform: scaleY(var(--world-head-inverse, 1.19047619));
 }
-.world-scene-player-avatar [data-character-motion="walk"] .player-character-renderer__world-head {
-  transform: scaleY(1.19047619);
+/* Face overlays share the fixed head compensation, and all eyes/mouth
+   artwork (legacy and full-canvas) look together in character space.
+   Individual translate is independent of scale, so the neck cannot lag. */
+.world-scene-player-avatar [data-world-face-look] {
+  translate: var(--world-face-look, 0%) 0;
+  transition: translate 90ms ease-out;
 }
 /* Keep the resting world rig aligned too. Independent idle breathing
    and rotations on full-canvas/cropped pieces can open attachment seams. */
@@ -203,7 +207,7 @@
 }
 .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
   animation: none;
-  transform: scaleY(.84);
+  transform: scaleY(var(--world-body-squash, .84));
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is([data-character-part], [data-clothing-part]) {
   animation: none;
@@ -223,10 +227,12 @@
   translate: 0 var(--world-arm-swing, 0px);
 }
 @media (prefers-reduced-motion: reduce) {
+  .world-scene-player-avatar .player-character-renderer,
   .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
     transform: scaleY(.84);
   }
-  .world-scene-player-avatar [data-character-motion="walk"] .player-character-renderer__world-head { transform: scaleY(1.19047619); }
+  .world-scene-player-avatar .player-character-renderer__world-head { transform: scaleY(1.19047619); }
+  .world-scene-player-avatar [data-world-face-look] { translate: none !important; transition: none; }
   .world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side] {
     transform: none !important;
   }
