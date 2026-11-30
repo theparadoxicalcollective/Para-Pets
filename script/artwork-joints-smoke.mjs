@@ -124,33 +124,37 @@ try{
         });
         const frames=await rig.evaluate(async(el,view)=>{
           const names=view==="front"?["leftWing","rightWing"]:["backWing","frontWing"];
-          const wings=names.map(name=>[el.querySelector(`[data-bird-part="${name}Up"]`),el.querySelector(`[data-bird-part="${name}Down"]`)]);
-          const animations=wings.flat().flatMap(img=>img.getAnimations()).filter(a=>view==="front"?a.animationName==="bird-front-flap":a.animationName?.startsWith("bird-flight-"));
+          const getWings=()=>names.map(name=>[el.querySelector(`[data-bird-part="${name}Up"]`),el.querySelector(`[data-bird-part="${name}Down"]`)]);
+          const animations=getWings().flat().flatMap(img=>img.getAnimations()).filter(a=>view==="front"?a.animationName==="bird-front-flap":a.animationName?.startsWith("bird-flight-"));
           if(animations.length!==(view==="front"?2:8))throw Error("Missing expected flight animations: "+animations.map(a=>a.animationName).join(", "));
-          animations.forEach(a=>a.pause());await Promise.all(animations.map(a=>a.ready));
-          const samples=[];
-          for(const phase of [0,.03,.06,.12,.24,.36,.48,.60,.72,.82,1]){
-            for(const a of animations)a.currentTime=a.effect.getTiming().duration*phase;
-            // A compositor animation may report its previous sampled matrix
-            // until the next animation frame on headless Chromium.
-            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-            samples.push(wings.map(([up,down])=>{
+          // Observe a complete real-time cycle. Seeking paused CSSAnimation
+          // objects after the admin changes pose can sample stale compositor
+          // state if React has replaced a preview layer. The public world
+          // smoke separately checks the precise keyframe phases.
+          const duration=Math.max(...animations.map(a=>Number(a.effect.getTiming().duration)));
+          const samples=[],start=performance.now();
+          do {
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            samples.push(getWings().map(([up,down])=>{
               const u=getComputedStyle(up),d=getComputedStyle(down);
               const matrix=new DOMMatrix(u.transform);
               return {open:Number(u.opacity),folded:Number(d.opacity),hidden:d.display==="none",foldedAnimation:d.animationName,angle:Math.atan2(matrix.m12,matrix.m11)};
             }));
-          }
-          animations.forEach(a=>a.play());
+          } while(performance.now()-start<duration*1.1);
           return samples;
         },view);
+        assert.ok(frames.length>=12,"observed a complete live wing cycle");
         if(view==="front"){
-          assert.ok(frames.flat().every(f=>f.open===1&&f.folded===0&&f.hidden&&f.foldedAnimation==="none"),"folded front art never appears in flight: "+JSON.stringify(frames));
-          for(let side=0;side<2;side++)assert.ok(frames.some(f=>f[side].angle>.05)&&frames.some(f=>f[side].angle<-.05),"open art rotates through up and down strokes: "+JSON.stringify(frames));
+          assert.ok(frames.flat().every(f=>f.open===1&&f.folded===0&&f.hidden&&f.foldedAnimation==="none"),"folded front art never appears in flight");
+          for(let side=0;side<2;side++){
+            const angles=frames.map(f=>f[side].angle);
+            assert.ok(Math.max(...angles)>.05&&Math.min(...angles)<-.05,"open art rotates through up and down strokes: "+JSON.stringify({min:Math.min(...angles),max:Math.max(...angles)}));
+          }
           assert.ok(frames.every(f=>f[0].angle*f[1].angle<=.001),"front wings flap in opposite directions");
           if(expectSymmetry)assert.ok(frames.every(f=>Math.abs(f[0].angle+f[1].angle)<.001),"default joints flap symmetrically");
         }else{
           assert.ok(frames.flat().every(f=>!f.hidden&&Math.abs(f.open+f.folded-1)<.002));
-          assert.ok(frames[0].every(f=>f.open===0&&f.folded===1)&&frames[3].every(f=>f.open===1&&f.folded===0));
+          assert.ok(frames.some(f=>f.every(w=>w.open<.01&&w.folded>.99))&&frames.some(f=>f.every(w=>w.open>.99&&w.folded<.01)),"side flight displays both fully open and folded wing frames");
         }
       };
       if(kind==="fish"){        await page.getByTestId("button-parts-"+id).tap();
