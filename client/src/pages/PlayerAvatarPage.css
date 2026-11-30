@@ -54,9 +54,9 @@
 }
 .player-avatar-page__header {
   display: grid;
-  grid-template-columns: 45px 1fr 45px;
+  grid-template-columns: 44px minmax(0, 1fr) auto 44px;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   flex: 0 0 auto;
   margin-bottom: 0;
   text-align: center;
@@ -158,15 +158,20 @@
   background: radial-gradient(circle at 35% 25%, #74813d, #355737 80%);
   box-shadow: 0 0 0 2px #e0bd6266, 0 0 17px #e7bb6260, inset 0 0 12px #ffe0a31a;
 }
-.player-avatar-page__equipped-dot {
+.player-avatar-page__equipped-check {
   position: absolute;
-  width: 8px;
-  height: 8px;
-  bottom: 0px;
-  right: 3px;
+  right: -2px;
+  bottom: -1px;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 1px solid #b6e5a7;
   border-radius: 50%;
-  background: #e2bb64;
-  box-shadow: 0 0 6px #e5bd64;
+  color: #dcffd6;
+  background: #26733d;
+  box-shadow: 0 1px 5px #0008;
+  pointer-events: none;
 }
 .player-avatar-page__category--accessories { left: 50%; top: 90%; }
 .player-avatar-page__category--head   { left: 50%; top: 8%; }
@@ -183,7 +188,7 @@
   justify-content: center;
   gap: 12px;
   flex: 0 0 auto;
-  margin: 8px auto 9px;
+  margin: 5px auto 5px;
 }
 .player-avatar-page__body-selector {
   display: flex;
@@ -247,8 +252,8 @@
 }
 .player-avatar-page__skin-picker {
   width: min(100%, 620px);
-  margin: 2px auto 13px;
-  padding: 10px 11px 12px;
+  margin: 0 auto 6px;
+  padding: 6px 8px 7px;
   border: 1px solid #ac925a;
   border-radius: 17px;
   background: linear-gradient(170deg, #173c29, #10291d);
@@ -256,8 +261,8 @@
   text-align: center;
 }
 .player-avatar-page__skin-picker h2 {
-  margin: 0 0 9px;
-  font: 600 15px Georgia, serif;
+  margin: 0 0 5px;
+  font: 600 14px Georgia, serif;
   color: #f0d99f;
 }
 .player-avatar-page__skin-swatches {
@@ -265,13 +270,13 @@
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
 }
 .player-avatar-page__skin-swatches > button {
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
   border-radius: 50%;
   border: 2px solid #a88a54;
   box-shadow: inset 0 0 0 1px #0004, 0 2px 6px #0005;
@@ -521,28 +526,28 @@
   flex: 0 0 auto;
   width: min(100%, 620px);
   height: 1px;
-  margin: 1px auto 9px;
+  margin: 1px auto 5px;
   background: linear-gradient(90deg, transparent, #c6a563 18%, #e8d298 50%, #c6a563 82%, transparent);
   box-shadow: 0 1px 4px rgba(219,183,100,.25);
 }
 .player-avatar-page__create { margin-top: auto; padding: 10px; }
-.player-avatar-page__wardrobe { padding: 8px 10px 9px; flex: 0 0 auto; }
+.player-avatar-page__wardrobe { padding: 5px 7px 6px; flex: 0 0 auto; }
 .player-avatar-page__wardrobe-header {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 38px;
+  grid-template-columns: auto minmax(0, 1fr) 34px;
   align-items: center;
-  column-gap: 7px;
-  min-height: 40px;
-  margin-bottom: 5px;
+  column-gap: 5px;
+  min-height: 36px;
+  margin-bottom: 3px;
 }
 .player-avatar-page__wardrobe-header h2 {
   grid-column: 2;
   grid-row: 1;
   margin: 0;
-  font: bold clamp(15px, 4vw, 18px) Georgia, serif;
+  font: bold clamp(14px, 3.8vw, 17px) Georgia, serif;
   text-align: center;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .player-avatar-page__wardrobe-tools {
   grid-column: 1;
@@ -556,20 +561,23 @@
   flex: 0 0 auto;
   margin-left: 0;
   padding: 4px 2px;
-  min-height: 40px;
-  gap: 5px;
+  min-height: 36px;
+  gap: 4px;
 }
 .player-avatar-page__wardrobe-close {
   grid-column: 3;
   grid-row: 1;
   justify-self: end;
+  width: 34px;
+  height: 34px;
+  font-size: 22px;
 }
 .player-avatar-page__clothing-color-toggle {
-  flex: 0 0 40px;
+  flex: 0 0 34px;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   padding: 3px;
   border: 1px solid #d7b46f;
   border-radius: 10px;
@@ -595,7 +603,7 @@
 }
 .player-avatar-page__clothing-color-popup {
   /* Floats over the single-row shelf, never adding another permanent row
-     or pushing the anchored Save Character button below the viewport. */
+     or increasing the permanent height of the wardrobe. */
   position: absolute;
   top: calc(100% + 5px);
   left: 0;
@@ -604,9 +612,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  width: min(232px, calc(100vw - 58px));
-  padding: 10px;
+  gap: 6px;
+  width: min(210px, calc(100vw - 58px));
+  padding: 6px;
   border: 1px solid #d0aa69;
   border-radius: 13px;
   background: linear-gradient(145deg, #254b35, #112d21);
@@ -615,8 +623,8 @@
 .player-avatar-page__color-popup-choice { display: block; flex: 0 0 auto; }
 .player-avatar-page__color-popup-choice input {
   display: block;
-  width: 48px;
-  height: 44px;
+  width: 38px;
+  height: 36px;
   padding: 3px;
   border: 1px solid #c7a667;
   border-radius: 9px;
@@ -625,8 +633,8 @@
 }
 .player-avatar-page__clothing-color-popup button {
   flex: 1;
-  min-height: 44px;
-  padding: 7px 9px;
+  min-height: 36px;
+  padding: 5px 7px;
   border: 1px solid #b49b64;
   border-radius: 13px;
   background: #264e33;
@@ -649,12 +657,14 @@
   touch-action: pan-x;
 }
 .player-avatar-page__item {
-  flex: 0 0 clamp(60px, 17vw, 78px);
-  width: clamp(60px, 17vw, 78px);
-  padding: 4px;
+  flex: 0 0 clamp(54px, 16vw, 68px);
+  width: clamp(54px, 16vw, 68px);
+  padding: 3px;
   border-radius: 11px;
 }
-.player-avatar-page__wardrobe .player-avatar-page__actions { margin-top: 6px; }
+.player-avatar-page__wardrobe .player-avatar-page__actions { margin-top: 3px; }
+.player-avatar-page__wardrobe .player-avatar-page__remove { min-height: 36px; padding: 4px 12px; }
+.player-avatar-page__wardrobe .player-avatar-page__empty { padding: 12px 8px; }
 /* The measured iOS visual viewport may stop above the home-indicator area:
    paint the owning shell in the page's dark green instead of showing black. */
 body:has(.player-avatar-page) { background: #071810; }
@@ -680,58 +690,52 @@ body:has(.player-avatar-page) { background: #071810; }
   pointer-events: none;
 }
 .player-avatar-page__required-hint {
-  margin: 0 auto 8px;
+  margin: 0 auto 3px;
   max-width: 340px;
   color: #f1dfb2;
   text-align: center;
-  font: 12px/1.5 Georgia, serif;
+  font: 12px/1.3 Georgia, serif;
 }
 
-/* One visible bottom commit for both new and edited characters. The wardrobe
-   keeps scrolling independently; iOS home indicators never cover Save. */
-.player-avatar-page__save-footer {
-  flex: 0 0 auto;
-  width: 100%;
-  padding: 9px 8px max(10px, env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid rgba(224, 189, 113, .55);
-  background: linear-gradient(180deg, rgba(19, 51, 32, .92), rgba(9, 33, 21, .98));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  z-index: 4;
-}
-.player-avatar-page__save-footer button {
-  min-width: min(240px, 86vw);
-  min-height: 46px;
-  padding: 9px 22px;
+/* One compact save action in the header, immediately left of Reset. */
+.player-avatar-page__save {
+  min-height: 40px;
+  min-width: 64px;
+  padding: 5px 12px;
   border: 1px solid #e7c985;
-  border-radius: 25px;
+  border-radius: 18px;
   color: #fff1c9;
   background: linear-gradient(150deg, #345a39, #163e29);
-  font: 700 15px Georgia, serif;
+  font: 700 14px Georgia, serif;
   touch-action: manipulation;
-  box-shadow: 0 4px 9px #06190db0, inset 0 1px 0 #e7d09324;
+  box-shadow: 0 3px 7px #06190db0, inset 0 1px 0 #e7d09324;
 }
-.player-avatar-page__save-footer .player-avatar-page__required-hint {
-  margin: 0 auto 3px;
+.player-avatar-page__save:active { transform: scale(.96); }
+.player-avatar-page__header-status { min-width: 0; }
+.player-avatar-page__saved-feedback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font: 700 12px/1.2 Georgia, serif;
+  color: #d5f6b6;
+  animation: avatar-saved-feedback-in .3s ease-out both;
 }
-@media (max-height: 650px) {
-  .player-avatar-page__save-footer { padding-top: 5px; padding-bottom: 5px; }
-  .player-avatar-page__save-footer button { min-height: 44px; }
+.player-avatar-page__saved-feedback svg { flex: 0 0 auto; }
+@keyframes avatar-saved-feedback-in {
+  from { opacity: 0; transform: translateY(3px) scale(.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-avatar-page__saved-feedback { animation: none; }
 }
 
-/* Center the avatar and its ring on page entry; the wardrobe remains a
-   separately scrolling panel, with Save Character pinned to the bottom. */
-/* Three explicit viewport rows prevent an open wardrobe's intrinsic content
-   from pushing Save Character below the iPhone screen. The middle row may
-   shrink to zero; only its wardrobe details scroll internally. */
+/* Header actions are always reachable; only the lower details area scrolls. */
 .player-avatar-page__content--editor {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
 }
-.player-avatar-page__content--editor > .player-avatar-page__header,
-.player-avatar-page__content--editor > .player-avatar-page__save-footer {
+.player-avatar-page__content--editor > .player-avatar-page__header {
   min-height: 0;
 }
 .player-avatar-page__content--editor > .player-avatar-page__editor-layout {
@@ -778,7 +782,8 @@ body:has(.player-avatar-page) { background: #071810; }
   min-height: 0;
 }
 .player-avatar-page__editor-layout--panel-open .player-avatar-page__showcase {
-  height: clamp(190px, min(73vw, 39dvh), 340px);
+  height: clamp(185px, min(73vw, 37dvh), 330px);
+  margin-top: 8px;
 }
 @keyframes avatar-editor-enter {
   from { opacity: .5; transform: translateY(10px); }
@@ -850,7 +855,7 @@ body:has(.player-avatar-page) { background: #071810; }
 }
 @media (max-height: 650px) {
   .player-avatar-page__editor-layout--panel-open .player-avatar-page__showcase {
-    height: clamp(178px, min(69vw, 34dvh), 260px);
+    height: clamp(155px, min(69vw, 32dvh), 250px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -860,144 +865,4 @@ body:has(.player-avatar-page) { background: #071810; }
   .player-avatar-page__body-selector button:active,
   .player-avatar-page__skin-toggle:active { animation: none; }
   .player-avatar-page__sparkle-burst { display: none; }
-}
-
-
-/* Save confirmation: a short, celebratory game reward card, not a generic
-   toast or a second save step. Uses the existing viewport HUD modal layer. */
-.player-avatar-page__saved-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 150;
-  display: grid;
-  place-items: center;
-  padding: calc(16px + env(safe-area-inset-top, 0px)) 18px
-    calc(16px + env(safe-area-inset-bottom, 0px));
-  background: rgba(3, 17, 11, .66);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-}
-.player-avatar-page__saved-celebration {
-  position: relative;
-  box-sizing: border-box;
-  width: min(100%, 365px);
-  max-height: min(86dvh, 440px);
-  overflow: auto;
-  padding: 27px 20px 23px;
-  border: 2px solid #e9c77d;
-  border-radius: 25px;
-  background:
-    radial-gradient(circle at 50% 0%, rgba(116, 139, 73, .4), transparent 58%),
-    linear-gradient(155deg, #28523a 0%, #143624 55%, #0b251a 100%);
-  box-shadow: 0 16px 54px rgba(0, 0, 0, .72),
-    inset 0 0 23px rgba(252, 221, 144, .13),
-    0 0 24px rgba(240, 199, 112, .18);
-  text-align: center;
-  color: #f8e7b9;
-  animation: avatar-saved-arrival .4s cubic-bezier(.2,.8,.2,1) both;
-}
-.player-avatar-page__saved-celebration::before {
-  content: "";
-  position: absolute;
-  inset: 6px;
-  border: 1px solid rgba(243, 207, 126, .43);
-  border-radius: 19px;
-  pointer-events: none;
-}
-.player-avatar-page__saved-star {
-  position: absolute;
-  top: 34px;
-  color: #ffe5a5;
-  font-size: 25px;
-  text-shadow: 0 0 10px rgba(255, 224, 130, .9);
-  pointer-events: none;
-  animation: avatar-saved-twinkle 1.2s ease-in-out infinite alternate;
-}
-.player-avatar-page__saved-star--left { left: 39px; }
-.player-avatar-page__saved-star--right { right: 39px; animation-delay: .35s; }
-.player-avatar-page__saved-emblem {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 83px;
-  height: 83px;
-  margin: 1px auto 16px;
-  border: 2px solid #e7c77f;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 25%, #638747, #315b3a 57%, #163b29);
-  box-shadow: 0 0 0 5px rgba(240, 210, 139, .09),
-    inset 0 0 15px rgba(255, 239, 183, .25),
-    0 0 26px rgba(226, 192, 97, .37);
-  color: #ffe8ac;
-}
-.player-avatar-page__saved-emblem-sparkle {
-  position: absolute;
-  top: -11px;
-  right: -16px;
-  color: #ffe39a;
-  filter: drop-shadow(0 0 5px rgba(255, 219, 122, .9));
-}
-.player-avatar-page__saved-celebration h2 {
-  margin: 0 0 8px;
-  font: 700 clamp(23px, 5.2vw, 29px)/1.2 "Cinzel", Georgia, serif;
-  letter-spacing: .025em;
-  color: #ffe6a1;
-  text-shadow: 0 2px 3px #04150b, 0 0 14px rgba(238, 199, 98, .38);
-}
-.player-avatar-page__saved-celebration p {
-  margin: 0 auto 19px;
-  max-width: 260px;
-  font: 14px/1.5 Georgia, serif;
-  color: #e9ddb5;
-}
-.player-avatar-page__saved-celebration button {
-  position: relative;
-  min-width: 160px;
-  min-height: 46px;
-  padding: 10px 24px;
-  border: 1px solid #f2d699;
-  border-radius: 24px;
-  background: linear-gradient(180deg, #61804b, #2c5735 65%, #1b3b29);
-  box-shadow: inset 0 1px 0 rgba(255, 242, 194, .29), 0 4px 12px #05180d99;
-  color: #fff0c8;
-  font: 700 16px Georgia, serif;
-  touch-action: manipulation;
-}
-.player-avatar-page__saved-celebration button:focus-visible {
-  outline: 2px solid #fff0b0;
-  outline-offset: 3px;
-}
-.player-avatar-page__saved-timer {
-  width: min(76%, 195px);
-  height: 3px;
-  margin: 15px auto 0;
-  overflow: hidden;
-  border-radius: 3px;
-  background: rgba(236, 204, 131, .18);
-}
-.player-avatar-page__saved-timer span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #dbb75b, #fff0b0);
-  transform-origin: left;
-  animation: avatar-saved-countdown 2.8s linear both;
-}
-@keyframes avatar-saved-arrival {
-  from { opacity: 0; transform: translateY(10px) scale(.94); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes avatar-saved-twinkle {
-  from { opacity: .35; transform: scale(.75); }
-  to { opacity: 1; transform: scale(1.1); }
-}
-@keyframes avatar-saved-countdown {
-  from { transform: scaleX(1); }
-  to { transform: scaleX(0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .player-avatar-page__saved-celebration,
-  .player-avatar-page__saved-star,
-  .player-avatar-page__saved-timer span { animation: none; }
 }

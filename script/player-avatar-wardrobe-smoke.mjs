@@ -171,21 +171,25 @@ try {
       const header = box(".player-avatar-page__header");
       const ring = box(".player-avatar-page__showcase");
       const controls = box(".player-avatar-page__body-controls");
-      const footer = box(".player-avatar-page__save-footer");
+      const save = box(".player-avatar-page__save");
+      const reset = box(".player-avatar-page__refresh");
+      const content = box(".player-avatar-page__content");
       const details = box(".player-avatar-page__details");
-      return header && ring && controls && footer && details ? {
+      return header && ring && controls && save && reset && content && details ? {
         characterMidY: (ring.top + controls.bottom) / 2,
-        availableMidY: (header.bottom + footer.top) / 2,
+        availableMidY: (header.bottom + content.bottom) / 2,
         detailsHeight: details.height,
-        footerBottom: footer.bottom,
+        saveLeftOfReset: save.right <= reset.left,
+        saveInHeader: save.top >= header.top && save.bottom <= header.bottom,
+        saveWidth: save.width,
       } : null;
     });
     assert.ok(opening && Math.abs(opening.characterMidY-opening.availableMidY) <= 48,
       name + ": avatar ring and body controls open vertically centered: "+JSON.stringify(opening));
     assert.ok(opening.detailsHeight <= 4,
       name + ": the collapsed wardrobe does not push the initial character upward");
-    assert.ok(opening.footerBottom <= height+1,
-      name + ": the pinned Save Character footer fits inside the viewport");
+    assert.ok(opening.saveLeftOfReset && opening.saveInHeader && opening.saveWidth <= 100,
+      name + ": a compact header Save sits immediately left of Reset");
     assert.equal(await page.locator('[data-testid^="avatar-category-"]').count(), 8,
       name + ": eight circular categories");
     const categoriesFit = await page.locator('[data-testid^="avatar-category-"]').evaluateAll(elements =>
@@ -242,6 +246,12 @@ try {
     await page.getByTestId("avatar-clothing-free-back").tap();
     assert.equal(await page.locator('[data-clothing-part="top"]').count(), 1,
       name + ": a free piece previews on an unsaved character");
+    const backCheck = page.getByTestId("avatar-category-back").locator(".player-avatar-page__equipped-check");
+    assert.equal(await backCheck.count(),1, name + ": selecting a garment shows an equipped check");
+    assert.equal(await backCheck.locator("svg").count(),1);
+    await page.getByTestId("avatar-clothing-free-back").tap();
+    assert.equal(await backCheck.count(),0, name + ": unequipping clears its category check");
+    await page.getByTestId("avatar-clothing-free-back").tap();
     await page.getByTestId("avatar-choose-fem").tap();
     assert.equal(await page.locator('[data-clothing-part="top"]').count(), 1,
       name + ": a draft clothing preview survives switching bodies");
@@ -329,26 +339,16 @@ try {
     await page.getByTestId("avatar-create-button").tap();
     const celebration=page.getByTestId("avatar-save-celebration");
     await celebration.waitFor({ state: "visible" });
-    assert.equal(await page.getByRole("dialog",{name:"Character Saved!"}).count(),1,
-      name + ": game-style character celebration is visible after a confirmed save");
-    const look=await celebration.evaluate(el => {
-      const panel=getComputedStyle(el);
-      const rect=el.getBoundingClientRect();
-      return { border:panel.borderColor, background:panel.backgroundImage,
-        rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom} };
-    });
-    assert.ok(look.border.includes("233, 199, 125") && look.background.includes("gradient"),
-      name + ": saved card uses gold framing and forest-green painted background");
-    assert.ok(look.rect.left >= 0 && look.rect.right <= width + 1 &&
-      look.rect.top >= 0 && look.rect.bottom <= height + 1,
-      name + ": celebratory card fits phone/tablet viewport");
-    assert.equal(await page.getByTestId("return-open-editor").count(),0,
-      name + ": editor remains in place while saved celebration is visible");
-    // No second save/confirmation: Continue dismisses early; a separate
-    // case below verifies the automatic exit.
-    await page.getByTestId("avatar-save-celebration-continue").tap();
+    assert.equal(await page.getByRole("dialog",{name:"Character Saved!"}).count(),0,
+      name + ": save feedback is inline, not a modal");
+    assert.equal(await page.getByTestId("avatar-save-celebration-continue").count(),0);
+    assert.equal(await page.locator(".player-avatar-page__saved-timer").count(),0);
+    assert.equal(await page.locator(".player-avatar-page__sparkle-burst--save").count(),1,
+      name + ": server success triggers a short gold sparkle");
+    assert.equal(await page.getByTestId("avatar-save-character-button").isDisabled(),true,
+      name + ": the confirmation cannot send a duplicate write");
     await page.getByTestId("return-open-editor").waitFor({ state: "visible" });
-    assert.equal(new URL(page.url()).pathname, "/",name + ": Continue closes editor to Home");
+    assert.equal(new URL(page.url()).pathname, "/",name + ": save effect automatically closes editor to Home");
     assert.equal(await page.getByTestId("avatar-clothing-category-panel").count(), 0,
       name + ": successful first save unmounts the wardrobe");
     assert.equal(await page.getByTestId("avatar-skin-tone-picker").count(), 0,
@@ -397,9 +397,9 @@ try {
       name + ": tapping it again restores the previously saved garment");
     await page.getByTestId("avatar-category-head").tap();
     const editStartWrites = writes.length;
-    const footer = page.getByTestId("avatar-save-character-button");
-    await footer.waitFor({state:"visible"});
-    const footerBounds = await footer.boundingBox();
+    const saveButton = page.getByTestId("avatar-save-character-button");
+    await saveButton.waitFor({state:"visible"});
+    const saveBounds = await saveButton.boundingBox();
     const editorLayout = await page.evaluate(() => {
       const rect = selector => {
         const el = document.querySelector(selector);
@@ -413,17 +413,17 @@ try {
         content: rect(".player-avatar-page__content"),
         stage: rect(".player-avatar-page__editor-stage"),
         details: rect(".player-avatar-page__details"),
-        footer: rect(".player-avatar-page__save-footer"),
+        header: rect(".player-avatar-page__header"),
         display: getComputedStyle(document.querySelector(".player-avatar-page__content")).display,
         gridRows: getComputedStyle(document.querySelector(".player-avatar-page__content")).gridTemplateRows,
       };
     });
     assert.equal(editorLayout.display, "grid",
-      name + ": loaded editor uses viewport-constrained header, content and Save rows");
-    assert.ok(footerBounds && footerBounds.y + footerBounds.height <= height + 1,
-      name + ": Save Character stays visible above the phone bottom: " +
-      JSON.stringify({ footerBounds, editorLayout }));
-    assert.ok(footerBounds && footerBounds.y >= 0,
+      name + ": loaded editor uses viewport-constrained header and content rows");
+    assert.ok(saveBounds && saveBounds.y + saveBounds.height <= height + 1,
+      name + ": Save stays visible inside the viewport: " +
+      JSON.stringify({ saveBounds, editorLayout }));
+    assert.ok(saveBounds && saveBounds.y >= 0 && saveBounds.y < 60 && saveBounds.width <= 100,
       name + ": Save Character stays accessible even while the wardrobe is open");
 
     // Trying items is reversible and local. Even body, tuck and hair color
@@ -439,6 +439,34 @@ try {
       name + ": pending Hat and the saved Face render together");
     await page.getByTestId("avatar-category-hair").tap();
     await page.getByTestId("avatar-clothing-hair").tap();
+    // Hair was mounted long after the base head and legacy face. All four
+    // artwork planes must share the same phase/pivot from the first frame.
+    const headSamples = await page.evaluate(async () => {
+      const selectors = ['[data-character-part="head"]', '[data-clothing-key^="face:"]',
+        '[data-clothing-slot="hair_front"]', '[data-clothing-slot="hair_back"]'];
+      const wrappers = selectors.map(selector => document.querySelector(selector)?.closest(".player-character-renderer__synced-head"));
+      if (wrappers.some(wrapper => !wrapper)) return [];
+      const samples = [];
+      const start = performance.now();
+      do {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        samples.push(wrappers.map(wrapper => {
+          const style = getComputedStyle(wrapper);
+          return [style.transform, style.transformOrigin];
+        }));
+      } while (performance.now() - start < 420);
+      return samples;
+    });
+    assert.ok(headSamples.length > 1 && headSamples.every(sample => sample.every(value =>
+      value[0] === sample[0][0] && value[1] === sample[0][1])),
+      name + ": head, legacy face and newly equipped canvas hair share phase and pivot");
+    assert.ok(new Set(headSamples.map(sample => sample[0][0])).size > 1,
+      name + ": synchronized head still sways rather than freezing");
+    await page.emulateMedia({ reducedMotion:"reduce" });
+    assert.ok(await page.locator(".player-character-renderer__synced-head").evaluateAll(elements =>
+      elements.every(el => new DOMMatrix(getComputedStyle(el).transform).isIdentity)),
+      name + ": reduced motion stops the shared sway");
+    await page.emulateMedia({ reducedMotion:"no-preference" });
     await page.getByTestId("avatar-clothing-color-toggle").tap();
     await page.getByTestId("avatar-clothing-color-controls").waitFor({state:"visible"});
     await page.getByTestId("avatar-clothing-custom-color").evaluate(el => {
@@ -499,10 +527,10 @@ try {
     assert.equal(writes.length,editStartWrites,
       name + ": body, tone, clothing, hair and Tuck are all preview-only");
 
-    await footer.tap();
+    await saveButton.tap();
     await page.getByTestId("avatar-save-celebration").waitFor({state:"visible"});
-    assert.equal(await page.getByRole("dialog",{name:"Character Saved!"}).count(),1,
-      name + ": edit Save uses the same themed character celebration");
+    assert.equal(await page.getByRole("dialog",{name:"Character Saved!"}).count(),0,
+      name + ": edit Save uses the same nonmodal success effect");
     await page.getByTestId("return-open-editor").waitFor({state:"visible",timeout:9000});
     assert.equal(new URL(page.url()).pathname, "/",name + ": edit Save automatically returns Home");
     await page.getByTestId("return-open-editor").tap();
@@ -538,9 +566,9 @@ try {
     assert.equal(writes.length,writesBeforeReset,name + ": reset does not write");
     assert.equal(await page.locator('[data-clothing-key]').count(),0,
       name + ": reset previews bare body");
-    await footer.tap();
+    assert.equal(await page.locator(".player-avatar-page__equipped-check").count(),0);
+    await saveButton.tap();
     await page.getByTestId("avatar-save-celebration").waitFor({state:"visible"});
-    await page.getByTestId("avatar-save-celebration-continue").tap();
     await page.getByTestId("return-open-editor").waitFor({state:"visible"});
     await page.getByTestId("return-open-editor").tap();
     await page.getByTestId("avatar-character-viewer").waitFor({state:"visible"});

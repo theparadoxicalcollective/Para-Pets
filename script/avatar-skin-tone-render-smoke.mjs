@@ -71,7 +71,10 @@ const fixture = [
   '  {inventoryId:"shirt",category:"top",colorTint:fabricTint,segments:topSegments},',
   '  {inventoryId:"pants",category:"bottom",colorTint:fabricTint,segments:bottomSegments},',
   ' ] : [];',
-  ' const clothingLayers=[...hairLayers,...fabricLayers];',
+  ' const faceLayers = motion === "idle" ? [{ inventoryId:"face-1",category:"face",segments:[',
+  '   {partType:"head",slot:"face_mouth",imageUrl:hairArt,fit,renderPlane:"with_part"}',
+  ' ] }] : [];',
+  ' const clothingLayers=[...hairLayers,...fabricLayers,...faceLayers];',
   ' return <div style={{padding:16}}>',
   '  <button data-testid="skin-original" onClick={()=>setSkin(null)}>Original</button>',
   '  <button data-testid="skin-light" onClick={()=>setSkin("#f3cfb1")}>Porcelain</button>',
@@ -81,9 +84,11 @@ const fixture = [
   '  <button data-testid="hair-deep" onClick={()=>setHair("#42291f")}>Dark hair</button>',
   '  <button data-testid="clothes-show" onClick={()=>setClothesVisible(true)}>Clothes</button>',
   '  <button data-testid="clothes-color" onClick={()=>setFabricTint("#3c5677")}>Color Clothes</button>',
+  '  <button data-testid="hair-hide" onClick={()=>setHairVisible(false)}>Hide Hair</button>',
+  '  <button data-testid="idle" onClick={()=>setMotion("idle")}>Idle</button>',
   '  <button data-testid="walk" onClick={()=>setMotion(m=>m==="walk"?"static":"walk")}>Walk</button>',
   '  <div data-testid="character-swatch-frame" style={{position:"relative",width:260,height:260,background:"#152b20"}}>',
-  '    <PlayerCharacterRenderer parts={parts} clothingLayers={clothingLayers} skinTone={skin} motion={motion}/>',
+  '    <PlayerCharacterRenderer parts={parts} clothingLayers={clothingLayers} skinTone={skin} motion={motion} synchronizedIdleHead/>',
   '  </div></div>;',
   '}',
   'createRoot(document.getElementById("root")).render(<Fixture/>);',
@@ -226,7 +231,39 @@ try {
     }
     await page.getByTestId("walk").click();
     assert.equal(await rig.getAttribute("data-character-motion"),"static");
+    // The same head synchronization used in the designer must also work
+    // on WebKit, including a legacy face and hair mounted during an idle sway.
+    await page.getByTestId("hair-hide").click();
+    await page.getByTestId("idle").click();
+    await rig.evaluate(el => {
+      const sway = el.getAnimations().find(animation => animation.animationName === "pc-designer-head-sway");
+      assertSway(sway);
+      sway.pause();
+      sway.currentTime = 900;
+      function assertSway(animation) { if (!animation) throw Error("Shared head sway missing"); }
+    });
+    await page.getByTestId("hair-show").click();
+    const swayPhases = await rig.evaluate(el => {
+      const sway = el.getAnimations().find(animation => animation.animationName === "pc-designer-head-sway");
+      const wrappers = [...el.querySelectorAll(".player-character-renderer__synced-head")];
+      const phases = [0, 900, 1800].map(time => {
+        sway.currentTime = time;
+        return wrappers.map(node => {
+          const style = getComputedStyle(node);
+          return { transform: style.transform, pivot: style.transformOrigin };
+        });
+      });
+      return phases;
+    });
+    assert.ok(swayPhases.every(phase => phase.length===3 && phase.every(value =>
+      value.transform===phase[0].transform && value.pivot===phase[0].pivot)),
+      viewport.name+": head, legacy face and late-added canvas hair move together");
+    assert.equal(new Set(swayPhases.map(phase=>phase[0].transform)).size,3,
+      viewport.name+": shared idle angle interpolates smoothly");
     await page.emulateMedia({reducedMotion:"reduce"});
+    assert.ok(await rig.locator(".player-character-renderer__synced-head").evaluateAll(nodes =>
+      nodes.every(node=>new DOMMatrix(getComputedStyle(node).transform).isIdentity)),
+      viewport.name+": reduced-motion preference disables the synchronized sway");
     await page.getByTestId("walk").click();
     assert.equal(await rig.getAttribute("data-character-motion"),"walk");
     // Inspect the applied style (WAAPI may retain previous animation objects
