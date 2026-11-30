@@ -1,39 +1,34 @@
 .insect-motion-leftWing, .insect-motion-rightWing {
-  animation: insect-wing-left .72s ease-in-out -.12s infinite;
+  animation: insect-wing-flutter .24s ease-in-out -.06s infinite;
   will-change: transform;
 }
-.insect-motion-rightWing { animation-name: insect-wing-right; }
-.insect-motion-leftAntenna, .insect-motion-rightAntenna {
-  animation: insect-antenna-left 3.1s ease-in-out -.81s infinite;
-  will-change: transform;
-}
-.insect-motion-rightAntenna { animation-name: insect-antenna-right; }
-@keyframes insect-wing-left {
-  0%, 100% { transform: rotateY(8deg); }
-  50% { transform: rotateY(58deg); }
-}
-@keyframes insect-wing-right {
-  0%, 100% { transform: rotateY(-8deg); }
-  50% { transform: rotateY(-58deg); }
-}
-@keyframes insect-antenna-left {
-  0%, 100% { transform: rotate(-5deg); }
-  50% { transform: rotate(5deg); }
-}
-@keyframes insect-antenna-right {
-  0%, 100% { transform: rotate(5deg); }
-  50% { transform: rotate(-5deg); }
+/* Keep the front silhouette open. Vertical compression preserves each
+ * pixel's horizontal position and uses the wing's authored joint. */
+@keyframes insect-wing-flutter {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(.88); }
 }
 .insect-motion-backWing, .insect-motion-frontWing {
-  animation: insect-wing-left .72s ease-in-out -.12s infinite;
+  animation: insect-side-wing-flutter .24s ease-in-out -.06s infinite;
   will-change: transform;
 }
-.insect-motion-frontWing { animation-name: insect-wing-right; }
+.insect-motion-backWing { animation-delay: -.09s; }
+/* Keep the side profile broad throughout the beat. A small phase offset
+ * gives the two wings independent motion around their saved joints. */
+@keyframes insect-side-wing-flutter {
+  0%, 100% { transform: scaleX(1); }
+  50% { transform: scaleX(.9); }
+}
+.insect-motion-leftAntenna, .insect-motion-rightAntenna,
 .insect-motion-backAntenna, .insect-motion-frontAntenna {
-  animation: insect-antenna-left 3.1s ease-in-out -.81s infinite;
+  animation: insect-antenna-sway 4.2s ease-in-out -.8s infinite;
   will-change: transform;
 }
-.insect-motion-frontAntenna { animation-name: insect-antenna-right; }
+.insect-motion-rightAntenna, .insect-motion-frontAntenna { animation-delay: -2.9s; }
+@keyframes insect-antenna-sway {
+  0%, 100% { transform: rotate(-1.2deg); }
+  50% { transform: rotate(1.2deg); }
+}
 @media (prefers-reduced-motion: reduce) {
   .insect-motion-leftWing, .insect-motion-rightWing,
   .insect-motion-backWing, .insect-motion-frontWing,
