@@ -63,6 +63,12 @@ test("large tree canopy, trunk and raised pixels stay walkable above the lowest 
   const slopeCollision = worldWalkCollision([p], world, () => slope);
   assert.equal(slopeCollision(pointAt(p, .12, .44 + .5 * .12)), true, "the raised end of a continuous sloping rail blocks the feet");
   assert.equal(slopeCollision(pointAt(p, .88, .44 + .5 * .88)), true, "opaque lowest visible edge");
+  for (const transform of [{ flipped: true }, { rotation: 35 }, { rotation: 35, flipped: true }]) {
+    const rail = { ...p, ...transform };
+    const blocks = worldWalkCollision([rail], world, () => slope);
+    assert.equal(blocks(pointAt(rail, .12, .44 + .5 * .12)), true, "raised rail remains solid after transforms");
+    assert.equal(blocks(pointAt(rail, .12, .24 + .5 * .12)), false, "upper artwork remains walkable");
+  }
   const hole = worldWalkArtworkMask((u, v) => u > .1 && u < .9 && v > .2 && v < .9 && !(u > .45 && u < .55));
   assert.equal(hole.footprint(.5, .88), false, "transparent opening is not solid");
   assert.equal(hole.footprint(.25, .88), true);

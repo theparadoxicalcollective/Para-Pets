@@ -90,6 +90,7 @@ try {
         {id:"shop",worldId:"swamp",name:"Fishing Shop",type:"fishing",isShop:true},
         {id:bayouPond,worldId:"swamp",name:"Bayou Fishing Spot",type:"fishing",isShop:false,bgUrl:art},
       ]});
+      if(path.endsWith("/exploration-bag"))return route.fulfill({json:[]});
       if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts},equipped:[],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/location/${wraithwater}`||path===`/api/location/${moonveil}`){
         const primary=path.endsWith(wraithwater);

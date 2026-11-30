@@ -9,8 +9,8 @@ import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation, useSearch } from "wouter";
 import worldBagIcon from "@assets/generated_images/icon_powerup_bag.png";
-import type { WorldBagItem } from "@shared/worlds/worldBag";
-import { apiRequest, fetchAuthenticatedUser } from "@/lib/queryClient";
+import { sampleWorldRewardTrail, type WorldBagItem } from "@shared/worlds/worldBag";
+import { fetchAuthenticatedUser } from "@/lib/queryClient";
 import { isJansonNpc, isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PetParkTerrainComponent from "@/components/PetParkTerrain";
@@ -98,11 +98,21 @@ export default function WorldScenePlayerPage({
   const [bagOpen,setBagOpen] = useState(false);
   const bag = useQuery<WorldBagItem[]>({
     queryKey:["world-exploration-bag",userId,worldId], enabled:!!userId,
-    queryFn:async()=> (await apiRequest("GET","/api/worlds/"+encodeURIComponent(worldId)+"/exploration-bag")).json(),
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/worlds/" + encodeURIComponent(worldId) + "/exploration-bag",
+        { credentials: "include", signal, cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load world rewards");
+      const data: unknown = await response.json();
+      if (!Array.isArray(data) || data.some(item => !item || typeof item.key !== "string" ||
+        typeof item.name !== "string" || typeof item.imageUrl !== "string" ||
+        !Number.isSafeInteger(item.quantity) || item.quantity < 1))
+        throw new Error("Invalid world rewards");
+      return data as WorldBagItem[];
+    },
   });
   const trailNodes=useRef<HTMLDivElement>(null);
   const trail=useRef<Point[]>([]);
-  useEffect(()=>{trail.current=[];setBagOpen(false);},[userId,worldId]);
+  useLayoutEffect(() => { trail.current = []; setBagOpen(false); }, [userId, worldId]);
   const gait = useRef(REST_WORLD_GAIT);
   const notified = useRef(false);
   // Start unmeasured instead of flashing a legacy phone-sized scene on
@@ -295,27 +305,17 @@ export default function WorldScenePlayerPage({
     if (!node) return;
     const geometry = renderedCamera.current.geometry;
     node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, -94%)`;
-    const followers=trailNodes.current?.children;
-    if (followers?.length) {
-      const path=trail.current;
-      const distance=(a:Point,b:Point)=>Math.hypot((a.x-b.x)*worldSize.width,(a.y-b.y)*worldSize.height);
-      if(path.length && distance(position,path[path.length-1])>40) path.length=0;
-      if(!path.length || distance(position,path[path.length-1])>=6) path.push(position);
-      let cursor=path.length-1, near=position, traveled=0;
-      for(let i=0;i<followers.length;i++){
-        const target=(i+1)*38;
-        while(cursor>=0 && traveled+distance(near,path[cursor])<target){
-          traveled+=distance(near,path[cursor]);near=path[cursor--];
-        }
-        const far=path[cursor]??near;
-        const t=Math.min(1,(target-traveled)/(distance(near,far)||1));
-        const x=near.x+(far.x-near.x)*t,y=near.y+(far.y-near.y)*t;
-        const icon=followers[i] as HTMLElement;
-        icon.style.transform=`translate3d(${x*geometry.sceneWidth}px,${y*geometry.sceneHeight}px,0) translate(-50%,-85%)`;
-        icon.style.visibility=cursor<0?"hidden":"visible";
-        icon.style.zIndex=String(playerWorldStableActorDepth(parkDepthIndex({yPct:y,worldHeight:geometry.worldHeight,kind:"pet",size:0}),sceneDepths));
-      }
-      if(cursor>0)path.splice(0,cursor);
+    const followers = trailNodes.current?.children;
+    const followerPositions = sampleWorldRewardTrail(trail.current, position, worldSize, followers?.length ?? 0);
+    for (let i = 0; followers && i < followers.length; i++) {
+      const icon = followers[i] as HTMLElement;
+      const point = followerPositions[i];
+      icon.style.visibility = point ? "visible" : "hidden";
+      if (!point) continue;
+      icon.style.transform = `translate3d(${point.x * geometry.sceneWidth}px,${point.y * geometry.sceneHeight}px,0) translate(-50%,-85%)`;
+      icon.style.zIndex = String(playerWorldStableActorDepth(parkDepthIndex({
+        yPct: point.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
+      }), sceneDepths));
     }
     const pose = gait.current;
     node.style.setProperty("--world-left-scale", String(pose.leftScale));
@@ -1100,7 +1100,7 @@ export default function WorldScenePlayerPage({
         <SceneRoamArtwork scope="world" sceneId={worldId} />
         {placementArtwork}
         <div ref={trailNodes} className="contents" aria-hidden="true">{bag.data?.map(item=>
-          <img key={item.key} src={item.imageUrl} alt="" draggable={false} className="invisible pointer-events-none absolute left-0 top-0 object-contain"
+          <img key={item.key} data-testid="world-reward-follower" src={item.imageUrl} alt="" draggable={false} className="invisible pointer-events-none absolute left-0 top-0 object-contain"
             style={{width:32*camera.scale,height:32*camera.scale}}/>)}</div>
         {avatar?.base && <div ref={actorRef} data-testid="player-world-avatar" className="world-scene-player-avatar absolute pointer-events-none"
           style={{ left: 0, top: 0,
@@ -1126,7 +1126,7 @@ export default function WorldScenePlayerPage({
         {walkEnabled && <WorldJoystick ref={joystickVisual} worldId={worldId} />}
       </>}
     </div>
-    {userId && !activeBuilding && <button type="button" aria-label="World bag" onClick={()=>setBagOpen(true)}
+    {userId && !activeBuilding && <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); }}
       className="absolute left-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-20 h-12 w-12 touch-manipulation">
       <img src={worldBagIcon} alt="" className="h-full w-full object-contain"/></button>}
     {bagOpen && <ViewportModalPortal><div className="absolute inset-0 z-[80] grid place-items-center bg-black/65 p-4">
@@ -1136,6 +1136,7 @@ export default function WorldScenePlayerPage({
           bag.data?.length ? bag.data.map(item=><div key={item.key} className="flex items-center gap-2 py-1">
             <img src={item.imageUrl} alt="" className="h-9 w-9 object-contain"/>{item.name}<span className="ml-auto">×{item.quantity}</span></div>) :
           <p>No rewards collected in this world yet.</p>}
+        <p className="mt-3 text-xs text-amber-100/80">Exploration rewards are kept separate from your main inventory. Selling and depositing at world merchants and banks will be available once those buildings are set up.</p>
       </section></div></ViewportModalPortal>}
     {!avatar && avatarQuery.isError && !activeBuilding && <div role="status"
       className="absolute z-30 top-[max(64px,calc(env(safe-area-inset-top)+56px))] inset-x-3 flex justify-center pointer-events-none">

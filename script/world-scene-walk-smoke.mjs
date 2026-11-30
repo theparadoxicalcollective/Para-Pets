@@ -48,6 +48,13 @@ const outfit={category:"bottom",inventoryId:"pants-owned",shopItemId:"pants-shop
 const shoes={category:"shoes",inventoryId:"shoes-owned",shopItemId:"shoes-shop",name:"Forest Boots",
   imageUrl:art,segments:["left_foot","right_foot"].map(partType=>({partType,imageUrl:art,fit,
     renderPlane:"with_part",canvasAligned:partType==="right_foot"}))};
+const face={category:"face",inventoryId:"face-owned",shopItemId:"face-shop",name:"Face",imageUrl:art,
+  segments:[{partType:"head",slot:"face_open_eyes",imageUrl:art,fit,renderPlane:"with_part",canvasAligned:true}]};
+const hair={category:"hair",inventoryId:"hair-owned",shopItemId:"hair-shop",name:"Hair",imageUrl:art,
+  segments:["hair_front","hair_back"].map(slot=>({partType:"head",slot,imageUrl:art,fit,canvasAligned:true,
+    renderPlane:slot==="hair_back"?"behind_character":"with_part"}))};
+const hat={category:"head",inventoryId:"hat-owned",shopItemId:"hat-shop",name:"Headwear",imageUrl:art,
+  segments:[{partType:"head",imageUrl:art,fit,renderPlane:"with_part",canvasAligned:false}]};
 await server.listen();
 const webkitInput = process.env.WORLD_TOUCH_BROWSER === "webkit";
 const browser=await (webkitInput ? webkit : chromium).launch({headless:true,...(!webkitInput && process.env.CHROMIUM_EXECUTABLE_PATH?{
@@ -97,7 +104,7 @@ try {
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
       }
       if(path.endsWith("/exploration-bag")) return route.fulfill({json:[{key:"coin",kind:"coin",assetId:"coin",quantity:4,name:"Coins",imageUrl:art}]});
-      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?parts.map(part=>({...part,xPct:50,yPct:50,widthPct:100})):parts},equipped:[outfit,shoes],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?parts.map(part=>({...part,xPct:50,yPct:50,widthPct:100})):parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
     });
@@ -105,9 +112,21 @@ try {
     const actor=page.getByTestId("player-world-avatar"), rig=actor.getByTestId("player-character-renderer"), joy=page.getByTestId("floating-joystick");
     await actor.waitFor({state:"visible"});
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="player-world-avatar"] [data-character-part]').length===8);
-    assert.equal(await rig.locator("[data-clothing-part]").count(),4);
+    assert.equal(await rig.locator("[data-clothing-part]").count(),8);
     const idleScale=await rig.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).d);
     assert.ok(Math.abs(idleScale-.84)<.001,"world avatar is shorter even at rest");
+    // The body head, front and back hair, face and legacy headwear must
+    // all use the exact same inverse squash in both idle and walking poses.
+    const idleHeadScales=await rig.locator(".player-character-renderer__world-head").evaluateAll(nodes=>
+      nodes.map(node=>new DOMMatrix(getComputedStyle(node).transform).d));
+    assert.equal(idleHeadScales.length,5);
+    assert.ok(idleHeadScales.every(scale=>Math.abs(idleScale*scale-1)<.0001));
+    await page.getByRole("button",{name:"World bag",exact:true}).tap();
+    const bag=page.getByRole("dialog",{name:"World bag"});
+    await bag.waitFor({state:"visible"});
+    await bag.getByText("×4",{exact:true}).waitFor({state:"visible"});
+    await bag.getByRole("button",{name:"Done",exact:true}).tap();
+    await bag.waitFor({state:"hidden"});
     const position=()=>page.evaluate(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -424,15 +443,15 @@ try {
             return [matrix.a,matrix.d,matrix.e,matrix.f,matrix.c,layer?getComputedStyle(layer).transformOrigin:"none"].join("|");
           })()
         ]));
-        const head=el.querySelector("[data-character-part=head]").closest(".player-character-renderer__world-head");
-        frames.push({pose,scale:new DOMMatrix(getComputedStyle(el).transform).d,headScale:new DOMMatrix(getComputedStyle(head).transform).d});
+        const headScales=[...el.querySelectorAll(".player-character-renderer__world-head")].map(node=>new DOMMatrix(getComputedStyle(node).transform).d);
+        frames.push({pose,scale:new DOMMatrix(getComputedStyle(el).transform).d,headScales});
       }
       return frames;
     });
     assert.ok(new Set(gait.map(f=>f.pose["body-left_leg"])).size>3,"a visible step changes with movement");
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
-      assert.ok(Math.abs(frame.scale*frame.headScale-1)<.0001,"head retains natural proportions during each step");
+      assert.ok(frame.headScales.length===5 && frame.headScales.every(scale=>Math.abs(frame.scale*scale-1)<.0001),"head, face, hair and headwear retain natural proportions during each step");
       assert.ok(frame.scale>=.8059&&frame.scale<=.8601,"subtle whole-body compression");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
@@ -459,6 +478,8 @@ try {
       return (a.x+a.width/2-w.x)/w.width>.534;
     });
     await page.waitForTimeout(350);
+    assert.ok(await page.getByTestId("world-reward-follower").isVisible(),"collected reward follows once enough walking history exists");
+    assert.equal(await page.getByTestId("world-reward-follower").textContent(),"","trail contains artwork only, not quantities");
     const perf=await page.evaluate(()=>{
       window.actorMotionObserver.disconnect();
       return {samples:window.actorMotionSamples,commits:window.worldSceneCommits-window.motionStartCommits};
