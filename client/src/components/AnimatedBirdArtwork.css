@@ -33,10 +33,11 @@
 /* Front-facing flight never paints the folded layer, even mid-stroke.
  * It may still be decoded to infer an old full-canvas shoulder joint. */
 .bird-animated.bird-motion-flight :is(.bird-front-open,.bird-front-open-only) {
+  opacity:1!important;
   animation:bird-front-flap var(--bird-art-flight) ease-in-out infinite;
 }
 .bird-animated.bird-motion-flight :is(.bird-front-folded,.bird-front-folded-only) {
-  display:none;opacity:0;
+  display:none;opacity:0!important;animation:none!important;
 }
 .bird-animated.bird-motion-idle .bird-eyes-open {animation:bird-idle-eye-open var(--bird-art-cycle) steps(1,end) var(--bird-art-delay) infinite backwards;}
 .bird-animated.bird-motion-idle .bird-eyes-closed {animation:bird-idle-eye-closed var(--bird-art-cycle) steps(1,end) var(--bird-art-delay) infinite backwards;}
