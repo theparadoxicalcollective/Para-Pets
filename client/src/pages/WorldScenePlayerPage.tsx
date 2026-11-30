@@ -174,10 +174,11 @@ export default function WorldScenePlayerPage({
     const target = viewportRef.current;
     if (!target) return;
     const resize = () => {
-      const rect = target.getBoundingClientRect();
-      if (rect.width < 1 || rect.height < 1) return;
-      setViewport(old => old.width === rect.width && old.height === rect.height
-        ? old : { width: rect.width, height: rect.height });
+      // The page portal scales during its entrance animation. Measure the
+      // layout box so the next toolbar resize cannot look like a rotation.
+      const { clientWidth: width, clientHeight: height } = target;
+      if (width < 1 || height < 1) return;
+      setViewport(old => old.width === width && old.height === height ? old : { width, height });
     };
     resize();
     const observer = new ResizeObserver(resize);
