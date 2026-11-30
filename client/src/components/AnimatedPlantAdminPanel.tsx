@@ -110,6 +110,10 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   const [busy,setBusy]=useState(false);
   const [guide,setGuide]=useState(true);
   const [animate,setAnimate]=useState(!bird);
+  // Changing flight/idle/static or viewing side artwork starts a fresh
+  // preview timeline, so no old pose animation can retain a transform.
+  const birdMotion=birdView==="side"?"flight":birdFrontMotion;
+  const birdPreviewKey=birdView+":"+(!draft&&animate?birdMotion:"static");
   const [message,setMessage]=useState("");
   const canvas=useRef<HTMLDivElement>(null);
   const gesture=useRef<{id:number;x:number;y:number;startX:number;startY:number}|null>(null);
@@ -204,7 +208,7 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
     </div>}
     <div ref={canvas} data-testid={bird?"bird-layer-canvas":insect?"insect-layer-canvas":"plant-layer-canvas"} className={"relative mx-auto w-full max-w-[400px] isolate rounded-lg border"+(moveJoint?" overflow-visible":" overflow-hidden")+" border-emerald-400/30 bg-[#071d14]"} style={{aspectRatio:plant.aspect,maxWidth:Math.max(80,Math.min(400,plant.aspect*400)),touchAction:draft?"none":undefined}}
       onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
-      {bird?<AnimatedBirdArtwork bird={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={birdView} motion={birdView==="side"?"flight":birdFrontMotion} animated={!draft&&animate} previewPose={draft?.layer.part?.endsWith("Down")?"down":draft?.layer.part?.endsWith("Up")?"up":birdPreviewPose} previewEyes={draft?.layer.part==="openEyes"?"open":birdPreviewEyes} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:insect?<AnimatedInsectArtwork insect={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={insectView} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:<AnimatedPlantArtwork plant={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>}
+      {bird?<AnimatedBirdArtwork key={birdPreviewKey} bird={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={birdView} motion={birdMotion} animated={!draft&&animate} previewPose={draft?.layer.part?.endsWith("Down")?"down":draft?.layer.part?.endsWith("Up")?"up":birdPreviewPose} previewEyes={draft?.layer.part==="openEyes"?"open":birdPreviewEyes} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:insect?<AnimatedInsectArtwork insect={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={insectView} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:<AnimatedPlantArtwork plant={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>}
       {!insect&&<span className="pointer-events-none absolute inset-x-0 bottom-0 border-b border-dashed border-amber-200/60"/>}
       {draft&&activeLayer&&(draft.layer.id!=="draft"||draft.imageData)&&<>
         <div data-testid={bird?"bird-active-layer":insect?"insect-active-layer":"plant-active-layer"} className={"absolute z-[100] touch-none border-2 border-amber-200 "+(moveJoint?"pointer-events-none":"cursor-grab")} style={plantLayerStyle(activeLayer)} onPointerDown={start}/>
