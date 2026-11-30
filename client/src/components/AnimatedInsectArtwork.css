@@ -1,33 +1,33 @@
+/* The uploaded joint is the transform origin. Both front wings lift on
+ * the same beat, with opposite angles on either side of the thorax. */
 .insect-motion-leftWing, .insect-motion-rightWing {
-  animation: insect-wing-flutter .24s ease-in-out -.06s infinite;
+  --wing-lift: 5deg;
+  animation: insect-wing-flutter .34s ease-in-out infinite;
   will-change: transform;
 }
-/* Keep the front silhouette open. Vertical compression preserves each
- * pixel's horizontal position and uses the wing's authored joint. */
+.insect-motion-rightWing { --wing-lift: -5deg; }
 @keyframes insect-wing-flutter {
-  0%, 100% { transform: scaleY(1); }
-  50% { transform: scaleY(.88); }
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(var(--wing-lift)); }
 }
 .insect-motion-backWing, .insect-motion-frontWing {
-  animation: insect-side-wing-flutter .24s ease-in-out -.06s infinite;
+  animation: insect-side-wing-flutter .88s ease-in-out infinite;
   will-change: transform;
 }
-.insect-motion-backWing { animation-delay: -.09s; }
-/* Keep the side profile broad throughout the beat. A small phase offset
- * gives the two wings independent motion around their saved joints. */
+.insect-motion-backWing { animation-delay: -.04s; }
 @keyframes insect-side-wing-flutter {
-  0%, 100% { transform: scaleX(1); }
-  50% { transform: scaleX(.9); }
+  0%, 100% { transform: rotateX(0deg); }
+  50% { transform: rotateX(30deg); }
 }
 .insect-motion-leftAntenna, .insect-motion-rightAntenna,
 .insect-motion-backAntenna, .insect-motion-frontAntenna {
-  animation: insect-antenna-sway 4.2s ease-in-out -.8s infinite;
+  animation: insect-antenna-sway 5.8s ease-in-out -.8s infinite;
   will-change: transform;
 }
 .insect-motion-rightAntenna, .insect-motion-frontAntenna { animation-delay: -2.9s; }
 @keyframes insect-antenna-sway {
-  0%, 100% { transform: rotate(-1.2deg); }
-  50% { transform: rotate(1.2deg); }
+  0%, 100% { transform: rotate(-.35deg); }
+  50% { transform: rotate(.35deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   .insect-motion-leftWing, .insect-motion-rightWing,
