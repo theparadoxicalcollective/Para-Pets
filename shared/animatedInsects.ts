@@ -60,7 +60,7 @@ export const birdLayerView=(layer:{part?:string;view?:BirdView}):BirdView=>layer
   layer.part==="backWingUp"||layer.part==="backWingDown"||layer.part==="frontWingUp"||layer.part==="frontWingDown"?"side":"front"
 );
 export const birdPartOptions=(view:BirdView)=>view==="front"?BIRD_FRONT_PARTS:BIRD_SIDE_PARTS;
-export const birdDisplayParts=(layers:readonly {part?:string;view?:BirdView}[],view:BirdView)=>layers.filter(layer=>birdLayerView(layer)===view);
+export const birdDisplayParts=<T extends {part?:string;view?:BirdView}>(layers:readonly T[],view:BirdView):T[]=>layers.filter(layer=>birdLayerView(layer)===view);
 export const hasBirdFlightArtwork=(layers:readonly {part?:string;view?:BirdView}[])=>{
   const side=birdDisplayParts(layers,"side");
   return side.some(layer=>layer.part==="head")&&side.some(layer=>layer.part==="body")&&
@@ -119,7 +119,7 @@ export function parseBirdPlacement(value:unknown): (PlantPlacement & {part:BirdP
   if(resolvedView!=="front"&&resolvedView!=="side")return null;
   if(resolvedView==="side"&&!BIRD_SIDE_PARTS.some(p=>p===part))return null;
   if(resolvedView==="front"&&!BIRD_FRONT_PARTS.some(p=>p===part)&&!BIRD_LEGACY_PARTS.some(p=>p===part))return null;
-  return {...placement,part,view:resolvedView};
+  return {...placement,part,view:resolvedView,pivotX,pivotY};
 }
 export function parseBirdLayers(value:unknown):SceneryLayer[]|null {
   if(!Array.isArray(value)||value.length>BIRD_FRONT_PARTS.length+BIRD_SIDE_PARTS.length+BIRD_LEGACY_PARTS.length)return null;
