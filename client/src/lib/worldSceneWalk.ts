@@ -106,9 +106,10 @@ export function worldWalkArtworkAffectsTraversal(p: WorldScenePlacement) {
   return p.kind === "building" || (p.kind === "decor" && (!decorAllowsWalking(p) || p.decorSurface === "ground"));
 }
 export function worldWalkCollision(placements: readonly WorldScenePlacement[], world: Size,
-  samplerFor: (placement: WorldScenePlacement) => WorldWalkArtworkMask | undefined) {
+  samplerFor: (placement: WorldScenePlacement) => WorldWalkArtworkMask | undefined,
+  maskRevision?: () => number) {
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
-    invSize: number; passable: boolean; small: boolean };
+    invSize: number; passable: boolean; small: boolean; revision?: number; mask?: WorldWalkArtworkMask };
   const cells = new Map<string, Entry[]>();
   for (const p of placements) {
     if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && p.effectType === "water_path")) continue;
@@ -147,7 +148,12 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       const u = .5 + (dx * cos + dy * sin) * invSize;
       const v = .5 + (-dx * sin + dy * cos) * invSize;
       if (u < 0 || u > 1 || v < 0 || v > 1) continue;
-      const mask = samplerFor(p);
+      const version = maskRevision?.();
+      if (version === undefined || entry.revision !== version) {
+        entry.mask = samplerFor(p);
+        entry.revision = version;
+      }
+      const mask = entry.mask;
       const sampleX = p.flipped ? 1 - u : u;
       if (passable) {
         if (p.decorSurface === "ground" && mask?.opaque(sampleX, v)) ground = true;
