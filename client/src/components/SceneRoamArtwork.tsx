@@ -12,7 +12,7 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
   const url=(admin?"/api/admin":"/api")+ "/scene-roam/"+scope+"/"+sceneId;
   const result=useQuery<RoamPayload>({queryKey:[url],queryFn:async()=>(await apiRequest("GET",url)).json(),enabled:!data&&!!sceneId,staleTime:30_000,refetchOnWindowFocus:false});
   const scene=data??result.data;
-  if(!scene?.areas.length)return null;
+  if(!Array.isArray(scene?.areas)||!scene.areas.length||!scene.catalog)return null;
   return <div className="pointer-events-none absolute inset-0" data-testid="scene-roam-artwork" aria-hidden="true">
     {scene.areas.map(area=><div key={area.id} data-roam-area={area.id} className="pointer-events-none absolute overflow-hidden"
       style={{left:(area.x*100)+"%",top:(area.y*100)+"%",width:(area.width*100)+"%",height:(area.height*100)+"%"}}>
