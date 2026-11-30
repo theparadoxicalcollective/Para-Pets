@@ -13,8 +13,8 @@ export function worldGaitHip(part: PlayerCharacterPart | undefined, bounds?: Alp
 }
 
 // Distance, not wall-clock time, drives the front-facing rig. A full cycle
-// contains two steps; at full world speed this is about 1.8 relaxed footfalls/second.
-export const WORLD_GAIT_CYCLE = 196;
+// contains two steps; at the slower world speed this is about 1.3 relaxed footfalls/second.
+export const WORLD_GAIT_CYCLE = 168;
 export const REST_WORLD_GAIT = {
   phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84, leftInward: 0, rightInward: 0,
 };
@@ -36,19 +36,52 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
     phase,
     leftScale: 1 - .13 * left,
     rightScale: 1 - .13 * right,
-    leftInward: 3.2 * left,
-    rightInward: right ? -3.2 * right : 0,
-    armSwing: .95 * swing,
-    // Soft contact compression, then an alternating rise. The foot
-    // anchor stays fixed and neither arm moves farther from the torso.
-    squash: .84 - .034 * Math.cos(angle) ** 4 + .020 * left + .016 * right,
+    leftInward: 2.4 * left,
+    rightInward: right ? -2.4 * right : 0,
+    armSwing: .55 * swing,
+    // Keep the upper body and neck fixed. Only the attached limbs step.
+    squash: REST_WORLD_GAIT.squash,
   };
 }
 
 
-/** Inverse scaling retains the face/hair’s original size. Compensate 88% of
- * the head translation as well, leaving just a tiny shared step response.
- * The parent pivot is 94%, and the head wrapper pivot is 45%. */
-export function worldWalkHeadShift(squash: number) {
-  return 49 * (squash - REST_WORLD_GAIT.squash) / squash * .88;
+/** Head compensation must pivot around the actual visible neck, not the
+ * center of a padded 1000px image. Apply the authored transform to the
+ * bottom-center of the head artwork in character coordinates. */
+export function worldHeadNeck(part: PlayerCharacterPart | undefined, bounds?: AlphaBounds | null, aspect = 1) {
+  if (!part) return 45;
+  const usable = bounds && !(bounds.left === 0 && bounds.top === 0 && bounds.width === 1 && bounds.height === 1);
+  const x = usable ? bounds.left + bounds.width / 2 : .5;
+  const y = usable ? bounds.top + bounds.height : part.widthPct === 100 ? .45 : 1;
+  const dx = (x - part.pivotXPct / 100) * part.widthPct;
+  const dy = (y - part.pivotYPct / 100) * part.widthPct * aspect;
+  const r = part.rotationDeg * Math.PI / 180;
+  return Math.max(0, Math.min(100, part.yPct + dx * Math.sin(r) + dy * Math.cos(r)));
+}
+
+
+type PartGeometry = { bounds: AlphaBounds; aspect: number };
+/** The collision and draw-depth point is the actual bottom of the feet,
+ * not 94% of an arbitrary padded art canvas. Wait for both authored feet to
+ * have geometry; unusual or missing full-canvas art keeps the old fallback. */
+export function worldFeetAnchor(parts: readonly PlayerCharacterPart[],
+  geometryFor: (part: PlayerCharacterPart) => PartGeometry | undefined) {
+  const feet = parts.filter(p => p.partType === "left_foot" || p.partType === "right_foot");
+  const contact = feet.length ? feet : parts.filter(p => p.partType === "left_leg" || p.partType === "right_leg");
+  if (!contact.length) return 94;
+  let bottom = -Infinity;
+  for (const part of contact) {
+    const geometry=geometryFor(part);
+    if (!geometry) return 94;
+    const {bounds,aspect}=geometry;
+    if (part.widthPct === 100 && bounds.left === 0 && bounds.top === 0 && bounds.width === 1 && bounds.height === 1) return 94;
+    const r=part.rotationDeg*Math.PI/180;
+    for(const x of [bounds.left,bounds.left+bounds.width]) for(const y of [bounds.top,bounds.top+bounds.height]){
+      const dy=(y-part.pivotYPct/100)*part.widthPct*aspect;
+      const dx=(x-part.pivotXPct/100)*part.widthPct;
+      bottom=Math.max(bottom,part.yPct+dx*Math.sin(r)+dy*Math.cos(r));
+    }
+  }
+  // Bad/unfinished uploads cannot move the actor's anchor off the canvas.
+  return bottom>=50&&bottom<=110?bottom:94;
 }

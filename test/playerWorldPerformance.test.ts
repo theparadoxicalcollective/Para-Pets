@@ -152,7 +152,7 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(controller, /capturePointer = true/);
   assert.match(controller, /if \(capturePointer\) \{/);
   assert.match(page, /className="world-scene-player-avatar absolute/);
-  assert.match(css, /\.world-scene-player-avatar \.player-character-renderer \{[\s\S]*?transform-origin: 50% 94%;[\s\S]*?transform: scaleY\(\.84\)/);
+  assert.match(css, /\.world-scene-player-avatar \.player-character-renderer \{[\s\S]*?transform-origin: 50% var\(--world-foot-anchor, 94%\);[\s\S]*?transform: scaleY\(\.84\)/);
   assert.match(page, /advanceWorldWalkGait\(gait.current, \(position.x - previous.x\) \* worldSize.width/);
   assert.match(css, /transform: scaleY\(var\(--world-left-scale, 1\)\) skewX\(var\(--world-left-inward, 0deg\)\)/);
   assert.match(css, /transform: scaleY\(var\(--world-right-scale, 1\)\) skewX\(var\(--world-right-inward, 0deg\)\)/);

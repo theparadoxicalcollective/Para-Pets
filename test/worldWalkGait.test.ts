@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldWalkHeadShift } from "../client/src/lib/worldWalkGait";
+import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldHeadNeck, worldFeetAnchor } from "../client/src/lib/worldWalkGait";
 
 function travel(distance: number, dx = 1, dy = 0, samples = 8) {
   let pose = REST_WORLD_GAIT;
@@ -25,15 +25,16 @@ test("front-facing steps alternate gentler shortening and mirrored inward foot m
   assert.equal(second.leftScale, 1);
   assert.equal(travel(quarter, 0, -1).leftScale, first.leftScale, "same gait for vertical travel");
   assert.equal(travel(quarter, -1, 0).leftScale, first.leftScale, "no mirrored gait on horizontal reversal");
-  assert.ok(first.armSwing > .9 && second.armSwing < -.9);
+  assert.ok(first.armSwing > .5 && second.armSwing < -.5);
   assert.ok(Math.abs(first.armSwing + second.armSwing) < 1e-9, "mirrored counter-swing");
-  assert.equal(first.leftInward,3.2);
-  assert.equal(second.rightInward,-3.2);
+  assert.equal(first.leftInward,2.4);
+  assert.equal(second.rightInward,-2.4);
   assert.equal(first.rightInward,0);
   assert.equal(second.leftInward,0);
-  assert.ok(first.squash > second.squash && second.squash > REST_WORLD_GAIT.squash,"alternating gently raised footfalls");
+  assert.equal(first.squash, REST_WORLD_GAIT.squash);
+  assert.equal(second.squash, REST_WORLD_GAIT.squash);
   const contact=travel(WORLD_GAIT_CYCLE/2+.1);
-  assert.ok(contact.squash < REST_WORLD_GAIT.squash - .030, "soft compression at foot contact");
+  assert.equal(contact.squash, REST_WORLD_GAIT.squash, "upper body stays grounded at foot contact");
   assert.ok(Math.abs(contact.rightScale-1)<.00001,"soft landing/lift near contact");
   let pose = REST_WORLD_GAIT;
   for (let i = 0; i < 100; i++) {
@@ -41,9 +42,9 @@ test("front-facing steps alternate gentler shortening and mirrored inward foot m
     assert.ok(pose.leftScale >= .87 && pose.leftScale <= 1);
     assert.ok(pose.rightScale >= .87 && pose.rightScale <= 1);
     assert.ok(pose.leftScale === 1 || pose.rightScale === 1, "one foot stays planted");
-    assert.ok(pose.squash >= .806 - 1e-9 && pose.squash <= .860 + 1e-9);
-    assert.ok(pose.leftInward >= 0 && pose.leftInward <= 3.2);
-    assert.ok(pose.rightInward <= 0 && pose.rightInward >= -3.2);
+    assert.equal(pose.squash, .84);
+    assert.ok(pose.leftInward >= 0 && pose.leftInward <= 2.4);
+    assert.ok(pose.rightInward <= 0 && pose.rightInward >= -2.4);
     assert.ok(pose.leftInward === 0 || pose.rightInward === 0);
     if(pose.leftScale===1)assert.equal(pose.leftInward,0);
     if(pose.rightScale===1)assert.ok(Math.abs(pose.rightInward)<1e-9);
@@ -59,11 +60,33 @@ test("full-canvas hip follows the visible leg top; cropped legacy art uses the a
 });
 
 
-test("walking preserves head size and leaves only a tiny shared translation", () => {
-  assert.equal(worldWalkHeadShift(.84), 0);
-  for (const squash of [.806, .82, .84, .85, .86]) {
-    const restShift = .49 * (1 - .84);
-    const shift = .49 * (1 - squash) + squash * worldWalkHeadShift(squash) / 100;
-    assert.ok(Math.abs(shift - restShift) < .0021, "head shifts less than a quarter percent of the rig height");
+test("full-canvas and cropped heads compensate around the authored visible neck", () => {
+  const head = { partType:"head" as const, imageUrl:"/api/media/head", xPct:50, yPct:50,
+    widthPct:100, pivotXPct:50, pivotYPct:50, rotationDeg:0, zIndex:50 };
+  for (const [part, bounds, aspect, expected] of [
+    [head, {left:.25,top:.06,width:.5,height:.35},1,41],
+    [{...head,widthPct:40,yPct:28}, {left:.1,top:.1,width:.8,height:.8},.75,40],
+    [{...head,widthPct:40,yPct:28,rotationDeg:90}, {left:.3,top:.15,width:.6,height:.7},1,32],
+  ] as const) {
+    const neck = worldHeadNeck(part,bounds,aspect);
+    assert.ok(Math.abs(neck-expected)<1e-8);
+    // Head's bottom point is fixed to the compressed torso at its neck,
+    // while its tip-to-neck distance remains at original size.
+    const squash = REST_WORLD_GAIT.squash, feet = 94;
+    const transformBody=(y:number)=>feet+(y-feet)*squash;
+    const transformHead=(y:number)=>transformBody(neck+(y-neck)/squash);
+    assert.equal(transformHead(neck),transformBody(neck));
+    assert.ok(Math.abs(transformHead(neck)-transformHead(neck-12)-12)<1e-8);
   }
+});
+
+
+test("collision and squash pivot use the actual feet on a padded canvas", () => {
+  const foot={partType:"left_foot" as const, imageUrl:"/foot",xPct:50,yPct:50,widthPct:100,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:10};
+  const right={...foot,partType:"right_foot" as const,imageUrl:"/right"};
+  const bounds={left:.2,top:.8,width:.25,height:.08};
+  assert.equal(worldFeetAnchor([foot,right],()=>({bounds,aspect:1})),88);
+  assert.equal(worldFeetAnchor([foot,right],p=>p===foot?{bounds,aspect:1}:undefined),94,"wait for both feet");
+  const cropped={...foot,yPct:75,widthPct:20};
+  assert.equal(worldFeetAnchor([cropped],()=>({bounds:{left:.1,top:.1,width:.7,height:.8},aspect:.5})),79);
 });

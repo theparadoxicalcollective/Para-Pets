@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getAlphaBounds, getAlphaBoundsSync } from "@/lib/alphaBounds";
-import { worldGaitHip } from "@/lib/worldWalkGait";
+import { worldGaitHip, worldHeadNeck, worldFeetAnchor } from "@/lib/worldWalkGait";
 import { playerCharacterCssTint } from "@/lib/playerCharacterCssTint";
 import type { PlayerCharacterPart, PlayerCharacterPartType } from "@shared/playerCharacter";
 import {
@@ -55,9 +55,11 @@ export default function PlayerCharacterRenderer({
   selectedPartType = null,
   ariaLabel = "Player character",
 }: PlayerCharacterRendererProps) {
-  // Only the two world leg images need alpha-derived hip pivots. Read once
-  // after their own image load, never in the movement loop.
+  // Read authored head and foot geometry once on image load, never in a
+  // movement frame. The same real feet anchor controls depth and contact.
   const [, refreshHip] = useState(0);
+  const rigRef = useRef<HTMLDivElement>(null);
+  const [partGeometry, setPartGeometry] = useState<Partial<Record<PlayerCharacterPartType,{url:string;aspect:number}>>>({});
   const sorted = [...parts].sort((a, b) => a.zIndex - b.zIndex);
   const layers = [
     ...clothingSegments.map(segment => ({
@@ -92,6 +94,21 @@ export default function PlayerCharacterRenderer({
       "face_open_mouth", "face_mouth");
   const oldPartLocal = layers.filter(layer => !layer.segment.canvasAligned);
   const partByType = new Map(parts.map(part => [part.partType, part]));
+  const head = partByType.get("head");
+  const geometryFor = (part: PlayerCharacterPart) => {
+    const geometry=partGeometry[part.partType],bounds=getAlphaBoundsSync(part.imageUrl);
+    return geometry?.url===part.imageUrl&&bounds?{bounds,aspect:geometry.aspect}:undefined;
+  };
+  const headGeometry=head&&geometryFor(head);
+  const neck=worldGait ? worldHeadNeck(head,headGeometry?.bounds,headGeometry?.aspect) : 45;
+  const feetAnchor=worldGait?worldFeetAnchor(parts,geometryFor):94;
+  useLayoutEffect(()=>{
+    if (!worldGait) return;
+    const actor=rigRef.current?.parentElement;
+    if (!actor?.classList.contains("world-scene-player-avatar")) return;
+    actor.style.setProperty("--world-foot-anchor",feetAnchor+"%");
+    actor.dataset.worldFootAnchor=String(feetAnchor/100);
+  },[worldGait,feetAnchor]);
   // Base parts have their own z-indices (the torso can reach 70).
   // Never compare a clothing category depth directly with those part values:
   // that incorrectly puts Bottoms (55) behind the torso. Give clothing its
@@ -137,7 +154,7 @@ export default function PlayerCharacterRenderer({
     // Keep every head-attached layer in its existing depth and coordinate
     // plane while compensating for the shared world body squash.
     if (worldGait && preserveHead) return <div key={key} className="player-character-renderer__world-head"
-      style={{ zIndex: depth }}>{child}</div>;
+      style={{ zIndex: depth, transformOrigin: `50% ${neck}%` }}>{child}</div>;
     if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
     const side = partType.startsWith("left") ? "left" : "right";
     const leg = partByType.get(side === "left" ? "left_leg" : "right_leg");
@@ -216,7 +233,7 @@ export default function PlayerCharacterRenderer({
   const renderClothingPiece = (layer: (typeof layers)[number], grouped = false) =>
     layer.segment.canvasAligned ? renderCanvas(layer, grouped) : renderLegacy(layer, grouped);
   return (
-    <div data-testid="player-character-renderer"
+    <div ref={rigRef} data-testid="player-character-renderer"
       data-coordinate-space="character-relative"
       data-character-motion={motion}
       data-world-gait={worldGait || undefined}
@@ -242,10 +259,16 @@ export default function PlayerCharacterRenderer({
             className={`player-character-renderer__motion player-character-renderer__motion--${motion}`}
             style={{ transformOrigin: `${part.pivotXPct}% ${part.pivotYPct}%` }}>
             <img src={part.imageUrl} alt="" aria-hidden="true" draggable={false}
-              onLoad={worldGait && (part.partType === "left_leg" || part.partType === "right_leg") && part.widthPct === 100
+              onLoad={worldGait && (part.partType === "head" || /^(left|right)_(leg|foot)$/.test(part.partType))
                 ? event => {
+                  const image = event.currentTarget;
+                  if (image.naturalWidth > 0) {
+                    const geometry={url:part.imageUrl,aspect:image.naturalHeight/image.naturalWidth};
+                    setPartGeometry(old=>old[part.partType]?.url===geometry.url&&old[part.partType]?.aspect===geometry.aspect
+                      ? old : {...old,[part.partType]:geometry});
+                  }
                   if (!getAlphaBoundsSync(part.imageUrl))
-                    void getAlphaBounds(part.imageUrl, event.currentTarget).then(() => refreshHip(value => value + 1));
+                    void getAlphaBounds(part.imageUrl, image).then(() => refreshHip(value => value + 1));
                 } : undefined}
               className="player-character-renderer__image"
               style={{

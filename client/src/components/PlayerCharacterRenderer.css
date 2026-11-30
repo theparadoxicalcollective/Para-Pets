@@ -176,11 +176,11 @@
    A tiny inward shear follows each lifted foot; no outward spread, detached
    foot translation, or free-running clock. */
 .world-scene-player-avatar .player-character-renderer {
-  transform-origin: 50% 94%;
+  transform-origin: 50% var(--world-foot-anchor, 94%);
   transform: scaleY(.84);
 }
-/* The rest compensation (1 / .84) preserves the head's authored size.
-   The gait supplies the inverse of each live squash while walking. */
+/* The fixed inverse body squash preserves the head's authored size.
+   All head layers use the same actual neck pivot set by the renderer. */
 .player-character-renderer__world-head {
   position: absolute;
   inset: 0;
@@ -189,12 +189,12 @@
   transform: scaleY(1.19047619);
 }
 .world-scene-player-avatar [data-character-motion="walk"] .player-character-renderer__world-head {
-  transform: translateY(var(--world-head-shift, 0%)) scaleY(var(--world-head-compensation, 1.19047619));
+  transform: scaleY(1.19047619);
 }
-/* The world rig moves every attached head layer as one. Independent idle
-   rotations around legacy/canvas-specific pivots can make the face drift. */
-.world-scene-player-avatar [data-character-motion="idle"] .player-character-renderer__world-head [data-character-motion-part] {
-  animation-name: none;
+/* Keep the resting world rig aligned too. Independent idle breathing
+   and rotations on full-canvas/cropped pieces can open attachment seams. */
+.world-scene-player-avatar [data-character-motion="idle"] [data-character-motion-part] {
+  animation: none;
 }
 .player-character-renderer__gait-layer {
   position: absolute;
@@ -203,7 +203,7 @@
 }
 .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
   animation: none;
-  transform: scaleY(var(--world-squash, .84));
+  transform: scaleY(.84);
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is([data-character-part], [data-clothing-part]) {
   animation: none;
