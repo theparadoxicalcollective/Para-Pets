@@ -41,7 +41,7 @@ export type InsectAttachment=ArtworkJoint & {part:InsectPart;view?:InsectView;pi
 export type InsectLayer=PlantLayer & InsectAttachment;
 /** Each bird retains its original still image and two independently authored
  * pose sets. Legacy front uploads remain readable as-is. */
-export const BIRD_FRONT_PARTS = ["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"] as const;
+export const BIRD_FRONT_PARTS = ["tail","leftWingUp","rightWingUp","body","leftWingDown","rightWingDown","head","openEyes"] as const;
 export const BIRD_SIDE_PARTS = ["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"] as const;
 export const BIRD_LEGACY_PARTS = ["leftWing","rightWing","eye","closedEyes"] as const;
 export const BIRD_PARTS = [...BIRD_FRONT_PARTS,...BIRD_SIDE_PARTS,...BIRD_LEGACY_PARTS] as const;
@@ -61,6 +61,18 @@ export const birdLayerView=(layer:{part?:string;view?:BirdView}):BirdView=>layer
   layer.part==="backWingUp"||layer.part==="backWingDown"||layer.part==="frontWingUp"||layer.part==="frontWingDown"?"side":"front"
 );
 export const birdPartOptions=(view:BirdView)=>view==="front"?BIRD_FRONT_PARTS:BIRD_SIDE_PARTS;
+/** Pose-specific painter order. Raising a front wing takes it behind the
+ * chest; folding it returns it in front. Side-flight, legacy wing, tail,
+ * head and eye precedence stays the same for existing artwork. */
+export function birdLayerDepth(view:BirdView,part:string):number {
+  if(part.startsWith("backWing"))return 0;
+  if(part==="tail")return 1;
+  if(view==="front"&&(part==="leftWingUp"||part==="rightWingUp"))return 2;
+  if(part==="body")return 3;
+  if(part.includes("Wing"))return 4;
+  if(part==="head")return 5;
+  return 6;
+}
 /** Modern birds blink by revealing the closed eyes painted into the head.
  * Legacy paired layers continue to blink exactly as originally authored. */
 export const birdHasBlinkFrame = (part: string, has: (part: string) => boolean) =>

@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { jointAncestors, jointOrigin, resolvedJointLayers } from "@shared/artworkJoints";
 import { canInferBirdWingHinge, getBirdWingGeometry, rememberBirdWingMask } from "@/lib/birdWingGeometry";
-import { sceneryArtworkUrl, birdDisplayParts, hasBirdFlightArtwork, birdHasBlinkFrame, type BirdView, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
+import { sceneryArtworkUrl, birdDisplayParts, birdLayerDepth, hasBirdFlightArtwork, birdHasBlinkFrame, type BirdView, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
 import { plantLayerStyle } from "./AnimatedPlantArtwork";
 import PetSleepZzz from "./PetSleepZzz";
 import "./AnimatedBirdArtwork.css";
@@ -40,7 +40,7 @@ export default function AnimatedBirdArtwork({
     ? `${(head.x-head.width/2+head.width*(head.pivotX??.5))*100}% ${(head.y-head.height/2+head.height*(head.pivotY??.5))*100}%`
     : "50% 50%";
   const explicit=active.some(layer=>layer.jointParentId);
-  const stackFor=(part:string)=>part.startsWith("backWing")?0:part==="tail"?1:part==="body"?2:part.includes("Wing")?3:part==="head"?4:5;
+  const stackFor=(part:string)=>birdLayerDepth(view,part);
   const renderLayer=(layer:SceneryLayer)=>{
     const part=layer.part??"";
     const pose=part.match(/^(.*Wing)(Up|Down)$/);
@@ -106,7 +106,7 @@ export default function AnimatedBirdArtwork({
     <div className="bird-rig absolute inset-0" data-bird-rig>
       {!active.length&&<img src={artwork()} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain"/>}
       {explicit?active.map(renderLayer):active.filter(layer=>!headPart(layer)).map(renderLayer)}
-      {!explicit&&active.some(headPart)&&<div className={"absolute inset-0 "+(animated&&head?"bird-motion-head":"")} data-bird-head-group style={{zIndex:4,transformOrigin:headPivot}}>
+      {!explicit&&active.some(headPart)&&<div className={"absolute inset-0 "+(animated&&head?"bird-motion-head":"")} data-bird-head-group style={{zIndex:stackFor("head"),transformOrigin:headPivot}}>
         {active.filter(headPart).map(renderLayer)}
       </div>}
     </div>

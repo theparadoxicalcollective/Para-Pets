@@ -1,12 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
-import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdPartOptions,birdHasBlinkFrame,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
+import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdPartOptions,birdLayerDepth,birdHasBlinkFrame,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
 import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamInsectFlightMotion,roamInsectHeading,birdPerch,birdPerchInArea,birdPerchOnScene,roamSceneExtent,roamCreatureAnchor,moveRoamCreatureAnchor,defaultBirdRoamBounds,resizeRoamAreaPreservingPerches,roamBirdViews,roamBirdMotion,roamKey,roamScope,roamScopeId,type RoamCreature} from "../shared/sceneRoam";
+
+test("front bird wing pose determines occlusion without changing the side/legacy planes",()=>{
+  for(const side of ["left","right"]){
+    assert.ok(birdLayerDepth("front",side+"WingUp")<birdLayerDepth("front","body"));
+    assert.ok(birdLayerDepth("front",side+"WingDown")>birdLayerDepth("front","body"));
+    assert.ok(birdLayerDepth("front",side+"Wing")>birdLayerDepth("front","body"),"legacy art retains its depth");
+    assert.ok(birdLayerDepth("front",side+"WingUp")>birdLayerDepth("front","tail"));
+  }
+  for(const pose of ["Up","Down"]){
+    assert.ok(birdLayerDepth("side","backWing"+pose)<birdLayerDepth("side","body"));
+    assert.ok(birdLayerDepth("side","frontWing"+pose)>birdLayerDepth("side","body"));
+  }
+  for(const view of ["front","side"] as const){
+    const wing=view==="front"?"leftWingDown":"frontWingDown";
+    assert.ok(birdLayerDepth(view,"head")>birdLayerDepth(view,wing));
+    assert.ok(birdLayerDepth(view,"openEyes")>birdLayerDepth(view,"head"));
+  }
+});
 
 const p={x:.5,y:.5,width:.4,height:.4};
 test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
-  assert.deepEqual(BIRD_FRONT_PARTS,["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"]);
+  assert.deepEqual(BIRD_FRONT_PARTS,["tail","leftWingUp","rightWingUp","body","leftWingDown","rightWingDown","head","openEyes"]);
   assert.deepEqual(BIRD_SIDE_PARTS,["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"]);
   const front=BIRD_FRONT_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"front")}));
   const side=BIRD_SIDE_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"side")}));

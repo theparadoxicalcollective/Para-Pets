@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 
 // Real admin editor surfaces, mocked catalog/settings only. No game database.
 const fixtureId="/__artwork-joints.tsx";
@@ -27,6 +28,7 @@ const server=await createServer({server:{host:"127.0.0.1",port:4206,strictPort:t
 }]});
 const artwork='<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect x="10" y="10" width="80" height="80" rx="26" fill="#857d50"/></svg>';
 const imageUrl="data:image/svg+xml;base64,"+Buffer.from(artwork).toString("base64");
+const birdBodyArtwork=artwork.replace("#857d50","#23864b");
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),
   args:["--no-sandbox","--disable-dev-shm-usage",...(process.env.CHROMIUM_SINGLE_PROCESS?["--disable-gpu","--single-process"]:[])]});
 await server.listen();
@@ -40,13 +42,20 @@ try{
         {id:bodyId,part:"body",view:"front",x:.5,y:.5,width:1,height:1,pivotX:.5,pivotY:.5},
         {id:childId,part:childPart,view:"front",x:.5,y:.5,width:1,height:1,pivotX:.5,pivotY:.5},
       ]};
+      if(kind==="bird"){
+        const pose=(part,view="front")=>({id:randomUUID(),part,view,x:.5,y:.5,width:1,height:1,pivotX:.5,pivotY:.5});
+        scenery.layers.push(pose("leftWingUp"),pose("rightWingUp"),pose("rightWingDown"),
+          pose("body","side"),pose("backWingUp","side"),pose("backWingDown","side"),
+          pose("frontWingUp","side"),pose("frontWingDown","side"));
+      }
       let fish=[{id:bodyId,fishItemId:id,partType:"body",posX:0,posY:0,width:500,height:500,zIndex:2,imageUrl},
         {id:childId,fishItemId:id,partType:childPart,posX:0,posY:0,width:500,height:500,zIndex:1,imageUrl}];
       const root="/api/admin/animated-"+(kind==="bird"?"birds":"insects"),errors=[];
       page.on("pageerror",e=>errors.push(e.message));
       await page.route("**/api/**",async route=>{
         const req=route.request(),path=new URL(req.url()).pathname;
-        if(path.includes("/artwork/"))return route.fulfill({contentType:"image/svg+xml",body:artwork});
+        if(path.includes("/artwork/"))return route.fulfill({contentType:"image/svg+xml",body:
+          kind==="bird"&&scenery.layers.some(layer=>layer.part==="body"&&path.endsWith("/"+layer.id))?birdBodyArtwork:artwork});
         if(path===root)return route.fulfill({json:[scenery]});
         if(path===root+"/"+id)return route.fulfill({json:scenery});
         if(path===root+"/"+id+"/layers"&&req.method()==="PUT"){
@@ -60,11 +69,59 @@ try{
         return route.fulfill({json:[]});
       });
       await page.goto("http://127.0.0.1:4206/?"+kind);
-      if(kind==="fish"){
-        await page.getByTestId("button-parts-"+id).tap();
+      const birdPose=async(view,pose,animated=false)=>{
+        const rig=page.getByTestId("animated-bird-artwork");
+        if(animated){
+          await rig.evaluate(async el=>{
+            const frames=el.getAnimations({subtree:true}).filter(a=>a.animationName?.startsWith("bird-idle-"));
+            for(const frame of frames)frame.pause();
+            await Promise.all(frames.map(frame=>frame.ready));
+            for(const frame of frames)frame.currentTime=frame.effect.getTiming().duration*.12;
+          });
+        }
+        const layers=await rig.evaluate(el=>{
+          const parent=el.querySelector("[data-bird-rig]");
+          return Object.fromEntries([...parent.querySelectorAll("[data-bird-part]")].map(img=>{
+            let plane=img;
+            while(plane.parentElement!==parent)plane=plane.parentElement;
+            return [img.dataset.birdPart,{depth:Number(getComputedStyle(plane).zIndex),opacity:Number(getComputedStyle(img).opacity)}];
+          }));
+        });
+        if(view==="front"){
+          for(const side of ["left","right"]){
+            if(pose==="up"||animated)assert.ok(layers[side+"WingUp"].depth<layers.body.depth);
+            if(pose==="down"||animated)assert.ok(layers[side+"WingDown"].depth>layers.body.depth);
+            if(animated)assert.ok(layers[side+"WingUp"].opacity>.99&&layers[side+"WingDown"].opacity<.01);
+          }
+          // Real rendered overlap, not just z-index: both up wings have
+          // opaque pixels over the chest, but the green body must cover them.
+          if(pose==="up"){
+            await rig.locator("[data-bird-part]").evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
+            const {data,info}=await sharp(await rig.screenshot()).removeAlpha().raw().toBuffer({resolveWithObject:true});
+            const pixel=(Math.floor(info.height/2)*info.width+Math.floor(info.width/2))*info.channels;
+            assert.ok(data[pixel+1]>data[pixel]*2&&data[pixel+1]>data[pixel+2]*1.5,"body visually occludes raised front wings");
+          }
+        }else{
+          const suffix=pose==="up"?"Up":"Down";
+          assert.ok(layers["backWing"+suffix].depth<layers.body.depth&&layers["frontWing"+suffix].depth>layers.body.depth);
+        }
+      };
+      if(kind==="fish"){        await page.getByTestId("button-parts-"+id).tap();
         await page.getByLabel("Edit saved fish part").selectOption(childId);
       }else{
         await page.getByRole("button",{name:"Add Parts",exact:true}).tap();
+        if(kind==="bird"){
+          await birdPose("front","down");
+          await page.getByRole("button",{name:"Wings Up",exact:true}).tap();
+          await birdPose("front","up");
+          await page.getByRole("button",{name:"Preview motion",exact:true}).tap();
+          await birdPose("front","up",true);
+          await page.getByRole("button",{name:"Preview motion",exact:true}).tap();
+          await page.getByRole("tab",{name:"Side Flying Parts"}).tap();
+          await birdPose("side","up");
+          await page.getByRole("tab",{name:"Front Facing Parts"}).tap();
+          await page.getByRole("button",{name:"Wings Down",exact:true}).tap();
+        }
         await page.getByTestId("saved-"+kind+"-layer").nth(1).getByRole("button",{name:"Edit",exact:true}).tap();
       }
       await page.getByRole("button",{name:"Move Joint",exact:true}).tap();
@@ -84,6 +141,15 @@ try{
       const saved=kind==="fish"?fish[1]:scenery.layers[1];
       assert.equal(saved.jointParentId,bodyId);
       assert.ok(saved.pivotX>(kind==="fish"?.15:.5)&&saved.pivotY>.5);
+      if(kind==="bird"){
+        // After an explicit joint is saved, the renderer uses a different
+        // full-canvas wrapper. Both raised planes still belong behind body.
+        await page.getByRole("button",{name:"Wings Up",exact:true}).tap();
+        await birdPose("front","up");
+        await page.getByRole("button",{name:"Preview motion",exact:true}).tap();
+        await birdPose("front","up",true);
+        console.log("bird: raised front wings occluded by body in static, animated and explicit-joint previews");
+      }
       assert.deepEqual(errors,[]);
       console.log(kind+": visible direct joint drag and saved parent connection passed");
     }finally{await context.close();}
