@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldHeadNeck, worldFeetAnchor } from "../client/src/lib/worldWalkGait";
+import { WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
+import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldHeadJoint, worldFeetAnchor } from "../client/src/lib/worldWalkGait";
 
 function travel(distance: number, dx = 1, dy = 0, samples = 8) {
   let pose = REST_WORLD_GAIT;
@@ -19,32 +20,32 @@ test("world gait follows actual distance, not rendering frames or joystick press
 test("front-facing steps alternate gentler shortening and mirrored inward foot motion", () => {
   const quarter = WORLD_GAIT_CYCLE / 4;
   const first = travel(quarter), second = travel(quarter * 3);
-  assert.equal(first.leftScale, .87);
+  assert.equal(first.leftScale, .8);
   assert.equal(first.rightScale, 1);
-  assert.equal(second.rightScale, .87);
+  assert.equal(second.rightScale, .8);
   assert.equal(second.leftScale, 1);
   assert.equal(travel(quarter, 0, -1).leftScale, first.leftScale, "same gait for vertical travel");
   assert.equal(travel(quarter, -1, 0).leftScale, first.leftScale, "no mirrored gait on horizontal reversal");
-  assert.ok(first.armSwing > .5 && second.armSwing < -.5);
+  assert.ok(first.armSwing > 1.2 && second.armSwing < -1.2);
   assert.ok(Math.abs(first.armSwing + second.armSwing) < 1e-9, "mirrored counter-swing");
-  assert.equal(first.leftInward,2.4);
-  assert.equal(second.rightInward,-2.4);
+  assert.equal(first.leftInward,3.2);
+  assert.equal(second.rightInward,-3.2);
   assert.equal(first.rightInward,0);
   assert.equal(second.leftInward,0);
-  assert.ok(Math.abs(first.squash - .856)<1e-9);
-  assert.ok(Math.abs(second.squash - .82)<1e-9);
+  assert.ok(Math.abs(first.squash - .92)<1e-9);
+  assert.ok(Math.abs(second.squash - .92)<1e-9);
   const contact=travel(WORLD_GAIT_CYCLE/2+.1);
   assert.ok(Math.abs(contact.squash - REST_WORLD_GAIT.squash)<.00001, "smooth transition at foot contact");
   assert.ok(Math.abs(contact.rightScale-1)<.00001,"soft landing/lift near contact");
   let pose = REST_WORLD_GAIT;
   for (let i = 0; i < 100; i++) {
     pose = advanceWorldWalkGait(pose, 4, 3);
-    assert.ok(pose.leftScale >= .87 && pose.leftScale <= 1);
-    assert.ok(pose.rightScale >= .87 && pose.rightScale <= 1);
+    assert.ok(pose.leftScale >= .8 && pose.leftScale <= 1);
+    assert.ok(pose.rightScale >= .8 && pose.rightScale <= 1);
     assert.ok(pose.leftScale === 1 || pose.rightScale === 1, "one foot stays planted");
-    assert.ok(pose.squash >= .82-1e-9 && pose.squash <= .856+1e-9);
-    assert.ok(pose.leftInward >= 0 && pose.leftInward <= 2.4);
-    assert.ok(pose.rightInward <= 0 && pose.rightInward >= -2.4);
+    assert.ok(pose.squash >= .84-1e-9 && pose.squash <= .92+1e-9);
+    assert.ok(pose.leftInward >= 0 && pose.leftInward <= 3.2);
+    assert.ok(pose.rightInward <= 0 && pose.rightInward >= -3.2);
     assert.ok(pose.leftInward === 0 || pose.rightInward === 0);
     if(pose.leftScale===1)assert.equal(pose.leftInward,0);
     if(pose.rightScale===1)assert.ok(Math.abs(pose.rightInward)<1e-9);
@@ -68,11 +69,13 @@ test("full-canvas and cropped heads compensate around the authored visible neck"
     [{...head,widthPct:40,yPct:28}, {left:.1,top:.1,width:.8,height:.8},.75,40],
     [{...head,widthPct:40,yPct:28,rotationDeg:90}, {left:.3,top:.15,width:.6,height:.7},1,32],
   ] as const) {
-    const neck = worldHeadNeck(part,bounds,aspect);
+    const joint = worldHeadJoint(part,bounds,aspect);
+    const neck = joint.y;
+    assert.ok(Math.abs(joint.x-(part.rotationDeg===90?36:50))<1e-8, "real horizontal neck pivot");
     assert.ok(Math.abs(neck-expected)<1e-8);
     // Head's bottom point is fixed to the compressed torso at its neck,
     // while its tip-to-neck distance remains at original size.
-    for (const squash of [.82, .84, .856]) {
+    for (const squash of [.84, .88, .92]) {
     const feet = 94;
     const transformBody=(y:number)=>feet+(y-feet)*squash;
     const transformHead=(y:number)=>transformBody(neck+(y-neck)/squash);
@@ -93,16 +96,33 @@ test("collision and squash pivot use the actual feet on a padded canvas", () => 
   assert.equal(worldFeetAnchor([cropped],()=>({bounds:{left:.1,top:.1,width:.7,height:.8},aspect:.5})),79);
 });
 
-test("face follows actual horizontal motion smoothly and neutralizes when walking vertically", () => {
+test("both steps have equal visible bounce at a brisker cadence", () => {
+  const footstepsPerSecond = WORLD_WALK_SPEED * 2 / WORLD_GAIT_CYCLE;
+  assert.ok(footstepsPerSecond >= 2.3 && footstepsPerSecond <= 2.6);
+  for (const phase of [0, .5, 1]) assert.ok(Math.abs(travel(WORLD_GAIT_CYCLE * phase).squash - .84)<1e-9);
+  for (const phase of [.25, .75]) assert.ok(Math.abs(travel(WORLD_GAIT_CYCLE * phase).squash - .92)<1e-9);
+  for (let i=0;i<=100;i++) {
+    const pose=travel(WORLD_GAIT_CYCLE*i/100);
+    const opposite=travel(WORLD_GAIT_CYCLE*(i/100+.5));
+    assert.ok(Math.abs(pose.squash-opposite.squash)<1e-9,"equal spring on both feet");
+  }
+});
+
+test("the entire head leans subtly toward travel, never a separate facial offset", () => {
   const right=travel(48), left=travel(48,-1);
-  assert.ok(right.faceLook>1 && right.faceLook<=1.2);
-  assert.equal(right.faceLook,-left.faceLook);
-  assert.ok(Math.abs(right.faceLook-travel(48,1,0,16).faceLook)<1e-9);
+  assert.ok(right.headLean>.5 && right.headLean<=.65);
+  assert.equal(right.headLean,-left.headLean);
+  assert.ok(Math.abs(right.headLean-travel(48,1,0,16).headLean)<1e-9);
   const turning=advanceWorldWalkGait(right,-1,0);
-  assert.ok(turning.faceLook>0 && turning.faceLook<right.faceLook);
+  assert.ok(turning.headLean>0 && turning.headLean<right.headLean);
   let vertical=right;
-  for(let i=0;i<12;i++) vertical=advanceWorldWalkGait(vertical,0,4);
-  assert.ok(Math.abs(vertical.faceLook)<.03);
+  for(let i=0;i<24;i++) vertical=advanceWorldWalkGait(vertical,0,4);
+  assert.ok(Math.abs(vertical.headLean)<.02);
   assert.equal(advanceWorldWalkGait(right,0,0),right);
-  assert.equal(advanceWorldWalkGait(right,500,0).faceLook,0);
+  assert.equal(advanceWorldWalkGait(right,500,0).headLean,0);
+  let jitter=REST_WORLD_GAIT;
+  for(let i=0;i<100;i++) {
+    jitter=advanceWorldWalkGait(jitter,i%2===0?2:-2,0);
+    assert.ok(Math.abs(jitter.headLean)<.06,"rapid tiny corrections do not rattle the head");
+  }
 });

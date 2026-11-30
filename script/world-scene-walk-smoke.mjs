@@ -458,7 +458,7 @@ try {
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
       return (a.x+a.width/2-w.x)/w.width<before-.001;
     },initial.x);
-    await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector('[data-world-face-look]')).translate)<0);
+    await page.waitForFunction(()=>new DOMMatrix(getComputedStyle(document.querySelector('.player-character-renderer__world-head')).transform).b<0);
     await touch("touchEnd",[]);await hiddenJoystick();
     initial=await position();
     // Two-finger translation with unchanged distance cannot drag the camera.
@@ -500,7 +500,7 @@ try {
         ]));
         const headMatrices=[...el.querySelectorAll(".player-character-renderer__world-head")].map(node=>new DOMMatrix(getComputedStyle(node).transform));
         const scale=new DOMMatrix(getComputedStyle(el).transform).d;
-        const headScales=headMatrices.map(matrix=>matrix.d);
+        const headScales=headMatrices.map(matrix=>Math.hypot(matrix.c, matrix.d*scale));
         const headLayers=[...el.querySelectorAll(".player-character-renderer__world-head")];
         // clientHeight rounds to whole CSS pixels, becoming inaccurate after
         // zooming a small avatar. Compare authored percentages and the actual
@@ -510,16 +510,18 @@ try {
         const authoredNecks=headLayers.map(node=>parseFloat(node.style.transformOrigin.split(" ")[1])/100);
         const feetOrigin=Number(el.parentElement.dataset.worldFootAnchor||.94);
         const headShifts=headMatrices.map((matrix,i)=>(feetOrigin-authoredNecks[i])*(1-scale)+scale*matrix.f/rigHeight);
-        const faceLook=parseFloat(getComputedStyle(el.querySelector("[data-world-face-look]")).translate)||0;
-        const otherTranslate=headLayers.filter(node=>!node.hasAttribute("data-world-face-look")).map(node=>getComputedStyle(node).translate);
-        frames.push({pose,scale,headScales,headShifts,headOrigins,authoredNecks,rigHeight,feetOrigin,faceLook,otherTranslate});
+        const headLean=Math.atan2(headMatrices[0].b*scale,headMatrices[0].a)*180/Math.PI;
+        const headTransforms=headLayers.map(node=>getComputedStyle(node).transform);
+        const headPivots=headLayers.map(node=>getComputedStyle(node).transformOrigin);
+        const headTranslations=headLayers.map(node=>getComputedStyle(node).translate);
+        frames.push({pose,scale,headScales,headShifts,headOrigins,authoredNecks,rigHeight,feetOrigin,headLean,headTransforms,headPivots,headTranslations});
       }
       return frames;
     });
     assert.ok(new Set(gait.map(f=>f.pose["body-left_leg"])).size>3,"a visible step changes with movement");
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
-      assert.ok(frame.headScales.length===5 && frame.headScales.every(scale=>Math.abs(frame.scale*scale-1)<.0001),"head, face, hair and headwear retain natural proportions during each step");
+      assert.ok(frame.headScales.length===5 && frame.headScales.every(scale=>Math.abs(scale-1)<.0001),"head, face, hair and headwear retain natural proportions during each step");
       assert.ok(frame.authoredNecks.every(neck=>neck>.27&&neck<.31&&neck===frame.authoredNecks[0]),
         "head and clothing share the actual cropped head neck, not the fixed 45% pivot: "+JSON.stringify(frame));
       assert.ok(frame.headOrigins.every((origin,i)=>Math.abs(origin-frame.authoredNecks[i]*frame.rigHeight)<.025
@@ -527,8 +529,11 @@ try {
         "computed neck pivots resolve to the same subpixel position: "+JSON.stringify(frame));
       assert.ok(frame.headShifts.every(shift=>Math.abs(shift-(frame.feetOrigin-frame.authoredNecks[0])*(1-frame.scale))<.0001),
         "every head-attached layer follows the compressed torso neck throughout each step");
-      assert.ok(frame.scale>=.8199&&frame.scale<=.8561,"torso gently alternates compression");
-      assert.ok(frame.otherTranslate.every(value=>value==="none"),"head and hair do not drift with the gaze");
+      assert.ok(frame.scale>=.8399&&frame.scale<=.9201,"both steps rise from the same resting height");
+      assert.ok(frame.headTransforms.every(value=>value===frame.headTransforms[0])&&frame.headPivots.every(value=>value===frame.headPivots[0]),
+        "every head attachment has the exact same transform and joint");
+      assert.ok(frame.headTranslations.every(value=>value==="none"),"face, hair and head never slide independently");
+      assert.ok(Math.abs(frame.headLean)<=.651,"lean remains below one degree");
       assert.ok(frame.feetOrigin>.83&&frame.feetOrigin<.87,"real visible foot bottom anchors the actor, not padded 94%");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
@@ -540,15 +545,15 @@ try {
           assert.equal(x,1,"no horizontal distortion");
           assert.equal(tx,0,"no legs spreading");
           assert.equal(ty,0,"no detached foot translation");
-          assert.ok(y>=.869&&y<=1,"gentle shortening only");
-          assert.ok(side==="left"?shear>=-.000001 && shear<=.043:shear<=.000001&&shear>=-.043,"lifted foot moves toward center with mirrored shear");
+          assert.ok(y>=.799&&y<=1,"gentle shortening only");
+          assert.ok(side==="left"?shear>=-.000001 && shear<=.056:shear<=.000001&&shear>=-.056,"lifted foot moves toward center with mirrored shear");
           if(y===1)assert.ok(Math.abs(shear)<.000001,"planted foot does not shear");
         }
       }
     }
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[4])>.01),"lifted left foot visibly angles inward");
-    assert.ok(Math.max(...gait.map(f=>f.scale))-Math.min(...gait.map(f=>f.scale))>.005,"body height changes with footfalls");
-    assert.ok(gait.some(f=>f.faceLook>0),"the face looks slightly right while walking right");
+    assert.ok(Math.max(...gait.map(f=>f.scale))-Math.min(...gait.map(f=>f.scale))>.04,"body height visibly changes with footfalls");
+    assert.ok(gait.some(f=>f.headLean>0),"the complete head leans slightly right while walking right");
     // Rightward walking stops at the opaque fence, not at the viewport edge.
     await page.waitForFunction(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect(), w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -719,7 +724,7 @@ try {
     assert.deepEqual(await rig.evaluate(el=>el.getAnimations({subtree:true}).map(a=>a.animationName).filter(name=>name?.startsWith("pc-"))),[]);
     assert.ok(await rig.locator('[data-character-part="left_leg"]').evaluate(el=>getComputedStyle(el).transform!=="none"));
     assert.ok(await rig.locator('[data-world-gait-side]').evaluateAll(els=>els.every(el=>getComputedStyle(el).transform==="none")),"reduced motion keeps both legs full length");
-    assert.ok(await rig.evaluate(el=>Math.abs(new DOMMatrix(getComputedStyle(el).transform).d-.84)<.0001 && getComputedStyle(el.querySelector("[data-world-face-look]")).translate==="none"),"reduced motion keeps body height and gaze stable");
+    assert.ok(await rig.evaluate(el=>Math.abs(new DOMMatrix(getComputedStyle(el).transform).d-.84)<.0001 && [...el.querySelectorAll(".player-character-renderer__world-head")].every(node=>Math.abs(new DOMMatrix(getComputedStyle(node).transform).b)<.0001 && getComputedStyle(node).translate==="none")),"reduced motion keeps body height and gaze stable");
     await touch("touchEnd",[]);
     await hiddenJoystick();
     // Saving the marker changes the initial ground contact on a NEW entry;

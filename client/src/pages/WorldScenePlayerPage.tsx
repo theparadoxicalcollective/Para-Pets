@@ -314,7 +314,7 @@ export default function WorldScenePlayerPage({
     const pose = gait.current;
     node.style.setProperty("--world-body-squash", String(pose.squash));
     node.style.setProperty("--world-head-inverse", String(1 / pose.squash));
-    node.style.setProperty("--world-face-look", pose.faceLook + "%");
+    node.style.setProperty("--world-head-lean", pose.headLean + "deg");
     node.style.setProperty("--world-left-scale", String(pose.leftScale));
     node.style.setProperty("--world-right-scale", String(pose.rightScale));
     node.style.setProperty("--world-left-inward", pose.leftInward + "deg");

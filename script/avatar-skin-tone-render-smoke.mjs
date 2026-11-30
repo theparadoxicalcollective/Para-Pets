@@ -51,6 +51,7 @@ const fixture = [
   `const fit = ${JSON.stringify(fit)};`,
   'function Fixture(){',
   ' const [motion,setMotion] = useState("static");',
+  ' const [faceVersion,setFaceVersion] = useState(1);',
   ' const [skin,setSkin] = useState(null);',
   ' const [hair,setHair] = useState(null);',
   ' const [hairVisible,setHairVisible] = useState(false);',
@@ -71,7 +72,9 @@ const fixture = [
   '  {inventoryId:"shirt",category:"top",colorTint:fabricTint,segments:topSegments},',
   '  {inventoryId:"pants",category:"bottom",colorTint:fabricTint,segments:bottomSegments},',
   ' ] : [];',
-  ' const faceLayers = motion === "idle" ? [{ inventoryId:"face-1",category:"face",segments:[',
+  ' const faceLayers = motion !== "static" ? [{ inventoryId:"face-"+faceVersion,category:"face",segments:[',
+  '   {partType:"head",slot:"face_open_eyes",imageUrl:hairArt,fit,renderPlane:"with_part",canvasAligned:true},',
+  '   {partType:"head",slot:"face_closed_eyes",imageUrl:hairArt,fit,renderPlane:"with_part",canvasAligned:true},',
   '   {partType:"head",slot:"face_mouth",imageUrl:hairArt,fit,renderPlane:"with_part"}',
   ' ] }] : [];',
   ' const clothingLayers=[...hairLayers,...fabricLayers,...faceLayers];',
@@ -85,6 +88,7 @@ const fixture = [
   '  <button data-testid="clothes-show" onClick={()=>setClothesVisible(true)}>Clothes</button>',
   '  <button data-testid="clothes-color" onClick={()=>setFabricTint("#3c5677")}>Color Clothes</button>',
   '  <button data-testid="hair-hide" onClick={()=>setHairVisible(false)}>Hide Hair</button>',
+  '  <button data-testid="face-swap" onClick={()=>setFaceVersion(v=>v+1)}>Swap face</button>',
   '  <button data-testid="idle" onClick={()=>setMotion("idle")}>Idle</button>',
   '  <button data-testid="walk" onClick={()=>setMotion(m=>m==="walk"?"static":"walk")}>Walk</button>',
   '  <div data-testid="character-swatch-frame" style={{position:"relative",width:260,height:260,background:"#152b20"}}>',
@@ -206,10 +210,10 @@ try {
     const phases=await rig.evaluate(el=>{
       const animations=el.getAnimations({subtree:true}).filter(a=>a.animationName?.startsWith("pc-walk-"));
       animations.forEach(a=>a.pause());
-      const samples=[0,210,630,840].map(t=>{
+      const samples=[0,180,540,720].map(t=>{
         animations.forEach(a=>a.currentTime=t);
         const root=el.getBoundingClientRect();
-        const offsets={};
+        const offsets={bounce:root.y};
         for(const node of el.querySelectorAll("[data-character-part],[data-clothing-part]")){
           const box=node.getBoundingClientRect();
           offsets[(node.dataset.characterPart?"body-":"clothing-")+(node.dataset.characterPart||node.dataset.clothingPart)]=
@@ -220,9 +224,11 @@ try {
       animations.forEach(a=>a.cancel());
       return samples;
     });
+    assert.ok(phases[0].bounce-phases[1].bounce>3 && Math.abs(phases[1].bounce-phases[2].bounce)<.01,
+      viewport.name+": both generic walking steps visibly bounce equally");
     for(let i=0;i<phases.length;i++){
       for(const side of ["left","right"]){
-        const lift=side==="left"&&i===1||side==="right"&&i===2?-.015:0;
+        const lift=side==="left"&&i===1||side==="right"&&i===2?-.027:0;
         for(const key of ["body-"+side+"_leg","body-"+side+"_foot","clothing-"+side+"_leg"]){
           assert.ok(Math.abs(phases[i][key].x-phases[0][key].x)<.001,viewport.name+": no lateral splay "+key);
           assert.ok(Math.abs(phases[i][key].y-phases[0][key].y-lift)<.001,viewport.name+": synchronized lift "+key);
@@ -255,11 +261,28 @@ try {
       });
       return phases;
     });
-    assert.ok(swayPhases.every(phase => phase.length===3 && phase.every(value =>
+    assert.ok(swayPhases.every(phase => phase.length===5 && phase.every(value =>
       value.transform===phase[0].transform && value.pivot===phase[0].pivot)),
       viewport.name+": head, legacy face and late-added canvas hair move together");
     assert.equal(new Set(swayPhases.map(phase=>phase[0].transform)).size,3,
       viewport.name+": shared idle angle interpolates smoothly");
+    const seekBlink = time => rig.evaluate((el,time)=>{
+      const blink=el.getAnimations().find(a=>a.animationName==="pc-eye-blink");
+      blink.pause(); blink.currentTime=time;
+      return [...el.querySelectorAll(".player-character-renderer__eyes-open,.player-character-renderer__eyes-closed")]
+        .map(node=>[node.classList.contains("player-character-renderer__eyes-open"),getComputedStyle(node).opacity]);
+    },time);
+    const eyesMatch = (frames,closed) => frames.length===2 && frames.every(([isOpen,opacity])=>opacity===(isOpen!==closed?"1":"0"));
+    assert.ok(eyesMatch(await seekBlink(1000),false),"eyes open together");
+    assert.ok(eyesMatch(await seekBlink(4760),true),"one shared blink closes the eyes");
+    await page.getByTestId("face-swap").click();
+    const currentBlink = () => rig.evaluate(el=>[...el.querySelectorAll(".player-character-renderer__eyes-open,.player-character-renderer__eyes-closed")]
+      .map(node=>[node.classList.contains("player-character-renderer__eyes-open"),getComputedStyle(node).opacity]));
+    assert.ok(eyesMatch(await currentBlink(),true),"late-equipped face inherits the current blink, without flashing both frames");
+    await page.getByTestId("walk").click();
+    assert.ok(eyesMatch(await currentBlink(),true),"switching to walk does not restart the blink clock");
+    assert.ok(eyesMatch(await seekBlink(4900),false),"blink ends cleanly");
+    await page.getByTestId("idle").click();
     await page.emulateMedia({reducedMotion:"reduce"});
     assert.ok(await rig.locator(".player-character-renderer__synced-head").evaluateAll(nodes =>
       nodes.every(node=>new DOMMatrix(getComputedStyle(node).transform).isIdentity)),

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getAlphaBounds, getAlphaBoundsSync } from "@/lib/alphaBounds";
-import { worldGaitHip, worldHeadNeck, worldFeetAnchor } from "@/lib/worldWalkGait";
+import { worldGaitHip, worldHeadJoint, worldFeetAnchor } from "@/lib/worldWalkGait";
 import { playerCharacterCssTint } from "@/lib/playerCharacterCssTint";
 import type { PlayerCharacterPart, PlayerCharacterPartType } from "@shared/playerCharacter";
 import {
@@ -36,7 +36,7 @@ export interface PlayerCharacterRendererProps {
   motion?: PlayerCharacterMotion;
   /** Front-facing outdoor locomotion; never applied to Home or editor previews. */
   worldGait?: boolean;
-  /** One shared head motion/pivot for the customizable idle preview. */
+  /** One shared head motion/pivot for animated character previews. */
   synchronizedIdleHead?: boolean;
   selectedPartType?: PlayerCharacterPartType | null;
   ariaLabel?: string;
@@ -54,33 +54,34 @@ export default function PlayerCharacterRenderer({
   topTucked = false,
   motion = "static",
   worldGait = false,
-  synchronizedIdleHead = false,
+  synchronizedIdleHead = true,
   selectedPartType = null,
   ariaLabel = "Player character",
 }: PlayerCharacterRendererProps) {
   // Read authored head and foot geometry once on image load, never in a
   // movement frame. The same real feet anchor controls depth and contact.
-  const [, refreshHip] = useState(0);
+  const [, refreshGeometry] = useState(0);
   const rigRef = useRef<HTMLDivElement>(null);
   const [partGeometry, setPartGeometry] = useState<Partial<Record<PlayerCharacterPartType,{url:string;aspect:number}>>>({});
-  const readWorldPartGeometry = useCallback((part: PlayerCharacterPart, image: HTMLImageElement) => {
+  const readPartGeometry = useCallback((part: PlayerCharacterPart, image: HTMLImageElement) => {
     if (!image.complete || image.naturalWidth <= 0) return;
     const geometry = { url: part.imageUrl, aspect: image.naturalHeight / image.naturalWidth };
     setPartGeometry(old => old[part.partType]?.url === geometry.url && old[part.partType]?.aspect === geometry.aspect
       ? old : { ...old, [part.partType]: geometry });
     if (!getAlphaBoundsSync(part.imageUrl))
-      void getAlphaBounds(part.imageUrl, image).then(() => refreshHip(value => value + 1));
+      void getAlphaBounds(part.imageUrl, image).then(() => refreshGeometry(value => value + 1));
   }, []);
+  const readIdleHead = synchronizedIdleHead && motion === "idle" && !worldGait;
   useLayoutEffect(() => {
-    if (!worldGait) return;
+    if (!worldGait && !readIdleHead) return;
     // Cached parts may be complete when the rig mounts (or is remounted
     // after entering a room). Do not rely only on a later load event.
     for (const part of parts) {
-      if (part.partType !== "head" && !/^(left|right)_(leg|foot)$/.test(part.partType)) continue;
+      if (part.partType !== "head" && !(worldGait && /^(left|right)_(leg|foot)$/.test(part.partType))) continue;
       const img = rigRef.current?.querySelector<HTMLImageElement>(`[data-character-part="${part.partType}"] .player-character-renderer__image`);
-      if (img) readWorldPartGeometry(part, img);
+      if (img) readPartGeometry(part, img);
     }
-  }, [worldGait, parts, readWorldPartGeometry]);
+  }, [worldGait, readIdleHead, parts, readPartGeometry]);
   const sorted = [...parts].sort((a, b) => a.zIndex - b.zIndex);
   const layers = [
     ...clothingSegments.map(segment => ({
@@ -109,6 +110,13 @@ export default function PlayerCharacterRenderer({
     slots.add(layer.segment.slot);
     faceSlotsByItem.set(layer.itemKey, slots);
   }
+  const eyeFrameClass = (layer: (typeof layers)[number]) => {
+    if (layer.category !== "face") return "";
+    if (layer.segment.slot === "face_closed_eyes") return " player-character-renderer__eyes-closed";
+    if (layer.segment.slot === "face_open_eyes" && faceSlotsByItem.get(layer.itemKey)?.has("face_closed_eyes"))
+      return " player-character-renderer__eyes-open";
+    return "";
+  };
   const hiddenMouthFrame = (layer: (typeof layers)[number]) =>
     layer.category === "face" && !mouthFrameVisible(layer.segment.slot,
       faceSlotsByItem.get(layer.itemKey) ?? new Set<string>(), previewMouthOpen,
@@ -116,13 +124,14 @@ export default function PlayerCharacterRenderer({
   const oldPartLocal = layers.filter(layer => !layer.segment.canvasAligned);
   const partByType = new Map(parts.map(part => [part.partType, part]));
   const head = partByType.get("head");
-  const syncIdleHead = synchronizedIdleHead && motion === "idle" && !worldGait && !!head;
+  const syncIdleHead = readIdleHead && !!head;
   const geometryFor = (part: PlayerCharacterPart) => {
     const geometry=partGeometry[part.partType],bounds=getAlphaBoundsSync(part.imageUrl);
     return geometry?.url===part.imageUrl&&bounds?{bounds,aspect:geometry.aspect}:undefined;
   };
   const headGeometry=head&&geometryFor(head);
-  const neck=worldGait ? worldHeadNeck(head,headGeometry?.bounds,headGeometry?.aspect) : 45;
+  const neck = worldHeadJoint(head, headGeometry?.bounds, headGeometry?.aspect);
+  const headPivot = `${neck.x}% ${neck.y}%`;
   const feetAnchor=worldGait?worldFeetAnchor(parts,geometryFor):94;
   useLayoutEffect(()=>{
     if (!worldGait) return;
@@ -172,18 +181,17 @@ export default function PlayerCharacterRenderer({
   // anatomical hip is below that center. Cropped legacy legs use their
   // saved joint. An identical wrapper moves the shin, foot, trousers and
   // shoes without opening seams or changing their authored layer order.
-  const gaitLayer = (partType: PlayerCharacterPartType, key: string, depth: number, child: ReactNode, preserveHead = partType === "head", faceLook = false) => {
+  const gaitLayer = (partType: PlayerCharacterPartType, key: string, depth: number, child: ReactNode, preserveHead = partType === "head") => {
     // Keep every head-attached layer in its existing depth and coordinate
     // plane while compensating for the shared world body squash.
     if (worldGait && preserveHead) return <div key={key} className="player-character-renderer__world-head"
-      data-world-face-look={faceLook || undefined}
-      style={{ zIndex: depth, transformOrigin: `50% ${neck}%` }}>{child}</div>;
+      style={{ zIndex: depth, transformOrigin: headPivot }}>{child}</div>;
     // Separate drawing planes (including back hair) share the same animated
     // angle and authored head pivot in the complete character coordinate space.
     // Newly equipped artwork inherits the current phase immediately.
     if (syncIdleHead && head && preserveHead) return <div key={key}
       className="player-character-renderer__synced-head"
-      style={{ zIndex: depth, transformOrigin: `${head.xPct}% ${head.yPct}%` }}>{child}</div>;
+      style={{ zIndex: depth, transformOrigin: headPivot }}>{child}</div>;
     if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
     const side = partType.startsWith("left") ? "left" : "right";
     const leg = partByType.get(side === "left" ? "left_leg" : "right_leg");
@@ -230,11 +238,11 @@ export default function PlayerCharacterRenderer({
               filter: grouped ? undefined : tintFilter(layer.colorTint),
             }}>
             <img src={layer.segment.imageUrl} alt="" aria-hidden="true"
-              draggable={false} className="player-character-renderer__legacy-image"
+              draggable={false} className={`player-character-renderer__legacy-image${eyeFrameClass(layer)}`}
               style={{ opacity: hiddenMouthFrame(layer) ? 0 : undefined }} />
           </div>
         </div>
-      </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face", layer.category === "face"
+      </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face"
     );
   };
   const renderCanvas = (layer: (typeof layers)[number], grouped = false) => {
@@ -255,8 +263,8 @@ export default function PlayerCharacterRenderer({
         }}>
         <img src={layer.segment.imageUrl} alt="" aria-hidden="true" draggable={false}
           style={{ opacity: hiddenMouthFrame(layer) ? 0 : undefined }}
-          className={`player-character-renderer__canvas-image${layer.segment.slot === "face_open_eyes" ? " player-character-renderer__eyes-open" : ""}${layer.segment.slot === "face_closed_eyes" ? " player-character-renderer__eyes-closed" : ""}`}/>
-      </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face", layer.category === "face"
+          className={`player-character-renderer__canvas-image${eyeFrameClass(layer)}`}/>
+      </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face"
     );
   };
   const renderClothingPiece = (layer: (typeof layers)[number], grouped = false) =>
@@ -289,8 +297,8 @@ export default function PlayerCharacterRenderer({
             className={`player-character-renderer__motion player-character-renderer__motion--${motion}`}
             style={{ transformOrigin: `${part.pivotXPct}% ${part.pivotYPct}%` }}>
             <img src={part.imageUrl} alt="" aria-hidden="true" draggable={false}
-              onLoad={worldGait && (part.partType === "head" || /^(left|right)_(leg|foot)$/.test(part.partType))
-                ? event => readWorldPartGeometry(part, event.currentTarget) : undefined}
+              onLoad={((worldGait || readIdleHead) && part.partType === "head") || (worldGait && /^(left|right)_(leg|foot)$/.test(part.partType))
+                ? event => readPartGeometry(part, event.currentTarget) : undefined}
               className="player-character-renderer__image"
               style={{
                 position: "relative", zIndex: 1,

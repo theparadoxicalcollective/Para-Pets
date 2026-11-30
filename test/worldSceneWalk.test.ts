@@ -354,11 +354,11 @@ test("solid barrier local depth follows disconnected raised opaque columns, incl
   assert.ok(Number.isFinite(worldWalkPlacementDepthAt(p,world,pointAt(p,.25,.3).x,mask)));
 });
 
-test("world walking has a relaxed speed and retains authored-distance movement", () => {
-  assert.equal(WORLD_WALK_SPEED,124);
+test("world walking has a brisker speed and retains authored-distance movement", () => {
+  assert.equal(WORLD_WALK_SPEED,156);
   const from={x:.5,y:.5};
   const to=worldWalkStep(from,{x:from.x+.05,y:from.y},world,()=>false);
-  assert.ok(Math.abs((to.x-from.x)*world.width-6.2)<1e-6);
+  assert.ok(Math.abs((to.x-from.x)*world.width-7.8)<1e-6);
 });
 
 test("one decoded alpha pixel cannot be tunneled through between world-step samples", () => {

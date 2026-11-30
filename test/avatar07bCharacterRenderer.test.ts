@@ -61,8 +61,8 @@ test("walking moves each leg, its foot and both clothing formats together withou
     assert.match(keyframes, /0%, 50%, 100% \{ translate: 0 0; \}/);
   }
   assert.match(css, /container-type: size/);
-  assert.match(css, /--walk-lift: 1\.5cqh/);
-  assert.match(css, /--walk-cycle: 0\.84s/);
+  assert.match(css, /--walk-lift: 2\.7cqh/);
+  assert.match(css, /--walk-cycle: 0\.72s/);
   assert.match(css, /animation: pc-walk-bounce var\(--walk-cycle\)/);
   assert.match(css, /\[data-character-motion="idle"\]/);
 });
