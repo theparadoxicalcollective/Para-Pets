@@ -1,5 +1,6 @@
 import { birdDisplayParts, hasBirdFlightArtwork, hasInsectSideArtwork, insectLayerView, insectVariant, type AnimatedScenery } from "./animatedInsects";
 import { plantId } from "./animatedPlants";
+export const ROAM_MIN_AREA_FRACTION=.005;
 export const ROAM_AREA_LIMIT=12;
 export const ROAM_CREATURE_LIMIT=36;
 export type RoamKind="bird"|"insect";
@@ -29,7 +30,7 @@ export function parseRoamAreas(value:unknown):RoamArea[]|null{
   const ids=new Set<string>(),creatureIds=new Set<string>();let total=0;
   const result:RoamArea[]=[];
   for(const a of value){
-    if(!a||typeof a!=="object"||!plantId(a.id)||ids.has(a.id)||!finite(a.x,0,1)||!finite(a.y,0,1)||!finite(a.width,.05,1)||!finite(a.height,.05,1)||a.x+a.width>1.000001||a.y+a.height>1.000001||!Array.isArray(a.creatures))return null;
+    if(!a||typeof a!=="object"||!plantId(a.id)||ids.has(a.id)||!finite(a.x,0,1)||!finite(a.y,0,1)||!finite(a.width,ROAM_MIN_AREA_FRACTION,1)||!finite(a.height,ROAM_MIN_AREA_FRACTION,1)||a.x+a.width>1.000001||a.y+a.height>1.000001||!Array.isArray(a.creatures))return null;
     const creatures:RoamCreature[]=[];
     for(const c of a.creatures){
       if(!c||typeof c!=="object"||!plantId(c.id)||creatureIds.has(c.id)||(c.kind!=="bird"&&c.kind!=="insect")||!plantId(c.assetId)||!finite(c.size,5,40)||!finite(c.speed,.3,3))return null;
