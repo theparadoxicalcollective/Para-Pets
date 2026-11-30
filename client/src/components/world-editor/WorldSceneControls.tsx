@@ -23,7 +23,7 @@ import type {
 import type { ParkEffectType } from "@shared/petParkEffects";
 import type { WorldEnemyCatalogEntry } from "@shared/worlds/worldEnemyPlacements";
 
-type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet" | "enemy" | "roam";
+type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet" | "enemy";
 const EFFECT_CHOICES: Array<{
   type: ParkEffectType; label: string; description: string; size: number; group: "outdoor" | "water";
 }> = [
@@ -39,7 +39,7 @@ const EFFECT_CHOICES: Array<{
 ];
 
 type Props = {
-  worldId: string; scene: WorldSceneContent; sceneAspect?:number;
+  worldId: string; scene: WorldSceneContent;
   selected: WorldScenePlacement | null;
   selectedInterior: WorldSceneInteriorItem | null;
   activeBuilding: WorldScenePlacement | null;
@@ -58,13 +58,13 @@ type Props = {
   onEnter: (id: string) => void;
   selectedPageAvailable?: boolean;
   onPaint: () => void;
+  onRoam: (mode:"bird"|"insect"|"area")=>void;
   onFish: () => void;
 };
 
 export default function WorldSceneControls(props: Props) {
   const { toast } = useToast();
   const [panel, setPanel] = useState<Panel>("library");
-  const [roamInitial,setRoamInitial]=useState<"bird"|"insect"|"area"|null>(null);
   const [busy, setBusy] = useState(false);
   const [pendingDecorRole, setPendingDecorRole] = useState<{ id: string; role: DecorRole } | null>(null);
   const [buildingNameDraft, setBuildingNameDraft] = useState("");
@@ -295,7 +295,6 @@ export default function WorldSceneControls(props: Props) {
   const disclosure = "space-y-2 rounded-lg border border-[#b99a4c]/55 bg-[#153523] p-3 [&>summary]:cursor-pointer [&>summary]:select-none [&>summary]:min-h-9 [&>summary]:flex [&>summary]:items-center [&>summary]:font-semibold [&>summary]:text-[#f5d98e] [&>summary]:text-xs";
   const heading = "text-xs font-semibold text-[#f7d783]";
 
-  const openRoam=(mode:"bird"|"insect"|"area")=>{setRoamInitial(mode);openCreator("roam");};
   const openCreator = (mode: Panel, kind: "decor" | "building" | null = null) => {
     setAssetKindFilter(kind);
     setPanel(mode);
@@ -358,9 +357,9 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={quickButton} onClick={() => openCreator("effects")}>+ Effects</button>
         <button type="button" className={quickButton} onClick={props.onFish}>+ Fish</button>
         <button type="button" className={quickButton} onClick={() => openCreator("miniPet")}>+ Mini Pet</button>
-        <button type="button" className={quickButton} onClick={()=>openRoam("bird")}>+ Bird</button>
-        <button type="button" className={quickButton} onClick={()=>openRoam("insect")}>+ Insect</button>
-        <button type="button" className={quickButton} onClick={()=>openRoam("area")}>+ Roam Area</button>
+        <button type="button" className={quickButton} onClick={()=>props.onRoam("bird")}>+ Bird</button>
+        <button type="button" className={quickButton} onClick={()=>props.onRoam("insect")}>+ Insect</button>
+        <button type="button" className={quickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
       </> : <>
         <button type="button" className={quickButton} onClick={() => openCreator("library", "building")}>+ Building</button>
         <button type="button" className={quickButton} onClick={() => openCreator("npc")}>+ NPC</button>
@@ -368,9 +367,9 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={quickButton} onClick={() => openCreator("library", "decor")}>+ Decor</button>
         <button type="button" className={quickButton} onClick={() => openCreator("effects")}>+ Effects</button>
         <button type="button" className={quickButton} onClick={props.onFish}>+ Fish</button>
-        <button type="button" className={quickButton} onClick={()=>openRoam("bird")}>+ Bird</button>
-        <button type="button" className={quickButton} onClick={()=>openRoam("insect")}>+ Insect</button>
-        <button type="button" className={quickButton} onClick={()=>openRoam("area")}>+ Roam Area</button>
+        <button type="button" className={quickButton} onClick={()=>props.onRoam("bird")}>+ Bird</button>
+        <button type="button" className={quickButton} onClick={()=>props.onRoam("insect")}>+ Insect</button>
+        <button type="button" className={quickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
         <button type="button" className={quickAccent} aria-label="Paint terrain"
           onClick={props.onPaint}>Paint terrain</button>
         <button type="button" className={quickButton} data-testid="button-world-add-enemy"
@@ -440,7 +439,7 @@ export default function WorldSceneControls(props: Props) {
     </section>}
     {expanded && <div className="absolute inset-0 z-[90] flex items-end justify-center"
       role="dialog" aria-modal="true"
-      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : panel==="roam"?"Birds and Insects":"Edit world object"}>
+      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : "Edit world object"}>
       <button type="button" aria-label="Close add object" className="absolute inset-0 bg-black/65"
         onClick={() => setExpanded(false)} />
       <section data-testid="world-scene-creator-panel"
@@ -453,7 +452,6 @@ export default function WorldSceneControls(props: Props) {
               : panel === "npc" ? "Add NPC"
               : panel === "miniPet" ? "Add Mini Pet"
               : panel === "enemy" ? "Add Enemy"
-              : panel === "roam" ? "Birds, Insects & Roam Areas"
               : panel === "selected" ? "Edit " + selectedName
               : panel === "interior" ? "Building Interior" : "World Tools"}
           </h2>
@@ -461,7 +459,6 @@ export default function WorldSceneControls(props: Props) {
             className="rounded-full border border-amber-500/35 bg-amber-500/15 px-3 py-2 text-[#f5cf64]">×</button>
         </div>
         <div ref={creatorScrollRef} data-testid="world-scene-creator-scroll" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain scroll-py-3 px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))]">
-        {panel === "roam" && <SceneRoamEditor key={props.worldId+":"+(props.activeBuilding?.id??"outdoor")+":"+(roamInitial??"")} scope="world" sceneId={props.worldId+(props.activeBuilding?"-"+props.activeBuilding.id:"")} aspect={props.sceneAspect??1} initialMode={roamInitial??undefined}/>}
         {panel === "library" && <WorldSceneCreateForm
           key={`${props.worldId}:${props.activeBuilding?.id ?? "world"}:${assetKindFilter ?? "decor"}`}
           worldId={props.worldId}
