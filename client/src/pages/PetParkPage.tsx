@@ -1,5 +1,7 @@
 import { SavedDecorSwimEditor } from "@/components/DecorSwimEditor";
 import DecorSwimFish from "@/components/DecorSwimFish";
+import SceneRoamArtwork from "@/components/SceneRoamArtwork";
+import SceneRoamEditor from "@/components/SceneRoamEditor";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import type { WorldSwimArea } from "@shared/worlds/worldSwimAreas";
 import { playerWorldArtworkVisibility } from "@/lib/playerWorldScene";
@@ -169,7 +171,7 @@ export default function PetParkPage() {
   const [moveArmed, setMoveArmed] = useState<{ kind: "building" | "item"; id: string } | null>(null);
   const lastObjectTap = useRef<{ kind: "building" | "item"; id: string; at: number; x: number; y: number } | null>(null);
   const placementPointer = useRef<{ id: number; kind: "building" | "item"; objectId: string; startX: number; startY: number; placement: ParkPlacement } | null>(null);
-  const [editorMode, setEditorMode] = useState<"scene" | "effects" | "decor" | "miniPet">("scene");
+  const [editorMode, setEditorMode] = useState<"scene" | "effects" | "decor" | "miniPet" | "bird" | "insect" | "area">("scene");
   const [slotDragGhost, setSlotDragGhost] = useState<{ petId: string; x: number; y: number } | null>(null);
   const suppressSlotClickUntil = useRef(0);
   const slotDrag = useRef<{ id: number; petId: string; x: number; y: number } | null>(null);
@@ -543,7 +545,7 @@ export default function PetParkPage() {
     setSelectedPlacement(null);
     setPlacementDraft(null);
   };
-  const beginCreate = (mode: "scene" | "effects" | "decor" | "miniPet") => {
+  const beginCreate = (mode: "scene" | "effects" | "decor" | "miniPet" | "bird" | "insect" | "area") => {
     setPaintMode(false);
     setEditorMode(mode);
     setCreationPosition({
@@ -1025,6 +1027,7 @@ export default function PetParkPage() {
         dirtPatches={dirtPatches} stonePatches={stonePatches} waterPatches={waterPatches} />}
       {scene && !activeBuilding && <div data-park-world-artwork className="absolute top-0 left-0 pointer-events-none"
         style={{ width: sceneWidth, height: sceneHeight, transform: `translate(${camera.x}px, ${camera.y}px)` }}>
+        <SceneRoamArtwork scope="park" sceneId="main" admin={Boolean(scene.canEditPark)}/>
         {(scene.buildings ?? []).map(building => <button key={building.id} type="button" data-park-draggable data-park-object-kind="building"
           data-park-object-id={building.id} aria-label={`Enter ${building.name}`} onClick={e => { e.stopPropagation(); if (!scene.canEditPark &&
           parkImageHitAt(e.currentTarget.querySelector("img")!, e.clientX, e.clientY, building.flipped)) {
@@ -1069,6 +1072,7 @@ export default function PetParkPage() {
                 position.xPct * sceneWidth + camera.x, position.yPct * sceneHeight + camera.y,
                 position.size * scale, position.size * scale, viewportSize,
               ).nearby && <DecorSwimFish scene={item.decorSwim} size={position.size * scale} />}
+              {item.kind === "decor" && <SceneRoamArtwork scope="decor-park" sceneId={item.appearanceGroupId??item.id} admin={Boolean(scene.canEditPark)} />}
               {item.kind === "decor" && <PetParkDecorEffects effects={item.decorEffects ?? []}
                 sunlightStrength={parkLighting.daylightStrength} nightStrength={parkLighting.nightStrength}
             fireflyStrength={parkLighting.fireflyStrength} lampStrength={parkLighting.lampStrength}
@@ -1419,6 +1423,7 @@ export default function PetParkPage() {
       aria-label="Park editing toolbar">
       {([
         ["scene", "+ Building"], ["decor", "+ Decor"], ["effects", "+ Effects"], ["miniPet", "+ Mini Pet"],
+        ["bird","+ Bird"],["insect","+ Insect"],["area","+ Roam Area"],
       ] as const).map(([mode, label]) => <button key={mode} type="button" onClick={() => beginCreate(mode)}
         className="min-h-12 rounded-xl border border-[#b99a4c]/65 bg-[#10291d]/95 px-2 py-2 text-xs font-semibold text-[#f5d77b] shadow-lg">
         {label}
@@ -1489,6 +1494,7 @@ export default function PetParkPage() {
         key={selectedPlacement.id + ":swim"} imageUrl={(selectedObject as ParkItem).imageUrl}
         initial={(selectedObject as ParkItem).decorSwim} disabled={decorAppearanceSave.isPending}
         onSave={async swimAreas => {await decorAppearanceSave.mutateAsync({id:selectedPlacement.id,swimAreas});return true;}} />}
+      {selectedPlacement.kind === "item" && (selectedObject as ParkItem).kind === "decor" && <SceneRoamEditor key={((selectedObject as ParkItem).appearanceGroupId??selectedPlacement.id)+":roam"} scope="decor-park" sceneId={(selectedObject as ParkItem).appearanceGroupId??selectedPlacement.id} imageUrl={(selectedObject as ParkItem).imageUrl} />}
       {selectedPlacement.kind === "item" && (selectedObject as ParkItem).kind === "decor" && <PetParkDecorEffectEditor
         key={selectedPlacement.id} imageUrl={(selectedObject as ParkItem).imageUrl}
         effects={(selectedObject as ParkItem).decorEffects ?? []}
@@ -1558,13 +1564,13 @@ export default function PetParkPage() {
         className="relative z-10 flex font-fantasy max-h-[min(78dvh,780px)] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-amber-500/45 bg-[#10291d] shadow-2xl">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-500/30 p-4">
           <h2 className="text-base font-semibold tracking-wide text-[#f5cf64]">
-            {editorMode === "effects" ? "Outdoor Effects" : editorMode === "scene" ? "Add Building" : editorMode === "miniPet" ? "Add Mini Pet" : "Decor / Objects"}
+            {editorMode === "effects" ? "Outdoor Effects" : editorMode === "scene" ? "Add Building" : editorMode === "miniPet" ? "Add Mini Pet" : editorMode==="bird"?"Add Bird":editorMode==="insect"?"Add Insect":editorMode==="area"?"Create Roam Area":"Decor / Objects"}
           </h2>
           <button type="button" aria-label="Close editor" onClick={() => setShowCreator(false)}
             className="rounded-full border border-amber-500/35 bg-amber-500/15 p-2 text-[#f5cf64]"><X size={17} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))]">
-          <PetParkAdminPanel key={editorMode} initialMode={editorMode} mode="create" creationPosition={creationPosition} onCreated={object => {
+          <PetParkAdminPanel key={editorMode} sceneAspect={sceneWidth/sceneHeight} initialMode={editorMode} mode="create" creationPosition={creationPosition} onCreated={object => {
             setShowCreator(false);
             setSelectedPlacement({ kind: object.kind, id: object.id });
             setPlacementDraft({ xPct: object.xPct, yPct: object.yPct, size: object.size, flipped: object.flipped, layer: object.layer });
