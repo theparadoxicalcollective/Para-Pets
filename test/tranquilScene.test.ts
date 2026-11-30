@@ -6,8 +6,9 @@ import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import sharp from "sharp";
 import type { db } from "../server/db";
-import { registerAnimatedPlantRoutes } from "../server/routes/animatedPlants.routes";
+import { registerAnimatedPlantRoutes, registerAnimatedInsectRoutes } from "../server/routes/animatedPlants.routes";
 import { ANIMATED_PLANT_ROOT, initialPlantPlacement, parsePlantLayers, parsePlantPlacement, ANIMATED_PLANT_LAYER_LIMIT } from "../shared/animatedPlants";
+import { ANIMATED_INSECT_ROOT, INSECT_PARTS, parseInsectPlacement, parseSceneryLayers, initialInsectAttachment } from "../shared/animatedInsects";
 import { prepareTranquilArtwork, registerTranquilRoutes, tranquilOwnerScope } from "../server/routes/tranquil.routes";
 import { parseTranquilItems, parseTranquilAreas, tranquilDecorChangesValid, validTranquilDarkness, TRANQUIL_ROOT, TRANQUIL_ITEM_LIMIT } from "../shared/tranquilScene";
 import type { WorldSwimArea } from "../shared/worlds/worldSwimAreas";
@@ -68,6 +69,23 @@ test("plant layers preserve back-to-front order, reject duplicate/invented geome
   assert.equal(parsePlantLayers(Array.from({length:ANIMATED_PLANT_LAYER_LIMIT+1},()=>({...back,id:randomUUID()}))),null);
 });
 
+test("insect parts are unique, ordered, bounded and have validated editable joint pivots",()=>{
+  const placement=initialPlantPlacement(1,1);
+  const parts=INSECT_PARTS.map(part=>({id:randomUUID(),...placement,...initialInsectAttachment(part,placement)}));
+  assert.equal(parts.length,6);
+  assert.deepEqual(parseSceneryLayers("insect",parts),parts);
+  assert.deepEqual(parseSceneryLayers("insect",parts.slice().reverse()),parts.slice().reverse());
+  assert.equal(parseSceneryLayers("insect",[parts[0],{...parts[0],id:randomUUID()}]),null);
+  assert.equal(parseSceneryLayers("insect",[parts[0],{...parts[1],id:parts[0].id}]),null);
+  assert.equal(parseInsectPlacement({...parts[0],part:"other"}),null);
+  assert.equal(parseInsectPlacement({...parts[0],pivotX:1.1}),null);
+  assert.equal(parseInsectPlacement({...parts[0],pivotY:NaN}),null);
+  assert.equal(parseInsectPlacement(placement),null);
+  assert.equal(initialInsectAttachment("leftWing",{...placement,width:.5}).pivotX,1);
+  assert.equal(initialInsectAttachment("rightWing",{...placement,width:.5}).pivotX,0);
+  assert.deepEqual(parseSceneryLayers("plant",[{id:parts[0].id,...placement}]),[{id:parts[0].id,...placement}]);
+});
+
 test("private scene API authenticates every read, image, edit and removal; saves survive reopening (Postgres)", {
   skip: !process.env.PURCHASE_TEST_DATABASE_URL,
 }, async () => {
@@ -87,6 +105,7 @@ test("private scene API authenticates every read, image, edit and removal; saves
   };
   registerTranquilRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
   registerAnimatedPlantRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
+  registerAnimatedInsectRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
   const server=app.listen(0,"127.0.0.1");
   try {
     await pool.query("CREATE TABLE game_settings (key varchar PRIMARY KEY, value text NOT NULL)");
@@ -165,6 +184,43 @@ test("private scene API authenticates every read, image, edit and removal; saves
     assert.equal(art.status,200);assert.equal(art.headers.get("cache-control"),"private, no-store");
     assert.equal((await plants(plantPath+"/layers","PUT",{revision:3,layers:[back]})).status,200);
     assert.equal((await plants(plantPath+"/artwork/"+front.id)).status,404);
+    const insects=(path="",method="GET",body?:unknown,admin:string|null="owner")=>call(path,method,body,admin,ANIMATED_INSECT_ROOT);
+    assert.equal((await insects("","GET",undefined,null)).status,401);
+    assert.equal((await insects("","POST",{name:"Moth",imageData:await artwork()},"player")).status,403);
+    assert.deepEqual(await (await insects()).json(),[]);
+    assert.equal((await insects(plantPath)).status,404);
+    const createdInsect=await insects("","POST",{name:"Moth",imageData:await artwork()});
+    assert.equal(createdInsect.status,201);
+    let insect=await createdInsect.json();
+    const insectPath="/"+insect.id;
+    const imageData=await artwork();
+    const firstPart={...placement,...initialInsectAttachment("leftWing",placement)};
+    for(const [method,suffix,body] of [
+      ["GET","",undefined],["GET","/artwork/still",undefined],
+      ["POST","/layers",{revision:0,placement:firstPart,imageData}],
+      ["PUT","/layers",{revision:0,layers:[]}],["DELETE","",undefined],
+    ] as const)assert.equal((await insects(insectPath+suffix,method,body,"player")).status,403);
+    assert.equal((await plants(insectPath)).status,404);
+    for(const part of INSECT_PARTS){
+      const partPlacement={...placement,...initialInsectAttachment(part,placement)};
+      const added=await insects(insectPath+"/layers","POST",{revision:insect.revision,placement:partPlacement,imageData});
+      assert.equal(added.status,201);insect=await added.json();
+      assert.equal((await insects(insectPath+"/layers","POST",{revision:insect.revision,placement:partPlacement,imageData})).status,409);
+    }
+    assert.deepEqual(insect.layers.map((layer:{part:string})=>layer.part),INSECT_PARTS);
+    const adjusted=insect.layers.slice().reverse();
+    adjusted[0]={...adjusted[0],pivotX:.42,pivotY:.83};
+    assert.equal((await insects(insectPath+"/layers","PUT",{revision:0,layers:adjusted})).status,409);
+    const moved=await insects(insectPath+"/layers","PUT",{revision:insect.revision,layers:adjusted});
+    assert.equal(moved.status,200);insect=await moved.json();
+    assert.deepEqual((await (await insects(insectPath)).json()).layers,adjusted);
+    const roleSwap=adjusted.map((layer:{part:string},i:number)=>i===0?{...layer,part:adjusted[1].part}:i===1?{...layer,part:adjusted[0].part}:layer);
+    assert.equal((await insects(insectPath+"/layers","PUT",{revision:insect.revision,layers:roleSwap})).status,400);
+    assert.equal((await insects(insectPath+"/artwork/"+adjusted[0].id)).headers.get("content-type"),"image/webp");
+    assert.equal((await insects(insectPath+"/layers","PUT",{revision:insect.revision,layers:adjusted.slice(1)})).status,200);
+    assert.equal((await insects(insectPath+"/artwork/"+adjusted[0].id)).status,404);
+    assert.equal((await insects(insectPath,"DELETE")).status,204);
+    assert.equal((await plants(plantPath)).status,200);
     assert.equal((await plants(plantPath,"DELETE")).status,204);
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_settings")).rows[0].n,0);
   } finally {

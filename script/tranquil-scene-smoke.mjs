@@ -4,7 +4,7 @@ import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
 import sharp from "sharp";
 
-const root="/api/admin/tranquil/scenes",plantRoot="/api/admin/animated-plants";
+const root="/api/admin/tranquil/scenes",plantRoot="/api/admin/animated-plants",insectRoot="/api/admin/animated-insects";
 const sceneId=randomUUID(),petId=randomUUID(),fishId=randomUUID();
 const artwork=await sharp({create:{width:1600,height:800,channels:3,background:"#366e64"}}).png().toBuffer();
 const replacementArt=await sharp({create:{width:800,height:1200,channels:3,background:"#294d37"}}).png().toBuffer();
@@ -22,7 +22,7 @@ import TranquilPage from "@/pages/TranquilPage";
 import AnimatedPlantAdminPanel from "@/components/AnimatedPlantAdminPanel";
 import "@/index.css";
 const client=new QueryClient({defaultOptions:{queries:{retry:false,queryFn:getQueryFn({on401:"throw"})}}});
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{location.search==="?plants"?<AnimatedPlantAdminPanel/>:<TranquilPage userId="private-admin"/>}</QueryClientProvider>);
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{location.search==="?plants"?<AnimatedPlantAdminPanel/>:location.search==="?insects"?<AnimatedPlantAdminPanel kind="insect"/>:<TranquilPage userId="private-admin"/>}</QueryClientProvider>);
 `;
 const server=await createServer({server:{host:"127.0.0.1",port:4199,strictPort:true},plugins:[{
   name:"tranquil-fixture",resolveId:id=>id===fixtureId?id:null,load:id=>id===fixtureId?fixture:null,
@@ -39,7 +39,7 @@ try{
   for(const [width,height] of [[390,844],[834,1194]]){
     const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
     const page=await context.newPage();page.setDefaultTimeout(12000);
-    let saved=null,plantSaved=null,backgroundReplaced=false;
+    let saved=null,plantSaved=null,insectSaved=null,backgroundReplaced=false;
     const errors=[],writes=[],foreignWrites=[];
     page.on("pageerror",error=>errors.push(error.message));
     await page.addInitScript(()=>{
@@ -66,6 +66,22 @@ try{
           plantSaved.revision++;
         }else throw Error("Unexpected plant write "+path);
         return route.fulfill({json:plantSaved});
+      }
+      if(path.startsWith(insectRoot)){
+        if(path.includes("/artwork/"))return route.fulfill({contentType:"image/png",body:objectArt});
+        if(method==="GET")return route.fulfill({json:path===insectRoot?(insectSaved?[insectSaved]:[]):insectSaved});
+        const data=request.postDataJSON();
+        if(path===insectRoot&&method==="POST"){insectSaved={id:randomUUID(),name:data.name,aspect:1,revision:0,layers:[]};}
+        else if(path.endsWith("/layers")){
+          assert.equal(data.revision,insectSaved.revision);
+          if(method==="POST"){
+            const {id,...placement}=data.placement;
+            assert.ok(!insectSaved.layers.some(layer=>layer.part===placement.part));
+            insectSaved.layers.push({id:randomUUID(),...placement});
+          }else insectSaved.layers=data.layers;
+          insectSaved.revision++;
+        }else throw Error("Unexpected insect write "+path);
+        return route.fulfill({json:insectSaved});
       }
       if(!path.startsWith(root)){if(method!=="GET")foreignWrites.push(path);return route.fulfill({status:404});}
       if(path.includes("/artwork/"))return route.fulfill({contentType:"image/png",body:path.endsWith("/background")?(backgroundReplaced?replacementArt:artwork):objectArt});
@@ -217,8 +233,55 @@ try{
       await tap("Done");await page.getByText("Breeze Fern",{exact:true}).waitFor();
       await tap("Add Parts");await page.getByTestId("plant-parts-editor").waitFor();
       assert.deepEqual(plantSaved.layers.map(l=>l.id),[initialOrder[1],initialOrder[0]]);
+      await page.goto("http://127.0.0.1:4199/admin/tranquil?insects");
+      await tap("+ Add Insects");
+      await page.getByRole("textbox",{name:"Insect name"}).fill("Moon Moth");
+      await page.getByLabel("Insect Still Image").setInputFiles({name:"moth.png",mimeType:"image/png",buffer:objectArt});
+      await tap("Add Parts");await page.getByTestId("insect-parts-editor").waitFor();
+      const parts=["leftWing","rightWing","body","head","leftAntenna","rightAntenna"];
+      for(let i=0;i<parts.length;i++){
+        await tap("+ Add Layer");
+        const select=page.getByLabel("Insect part");
+        assert.equal(await select.locator("option").count(),parts.length-i);
+        await select.selectOption(parts[i]);
+        await page.getByLabel("Upload Layer Image").setInputFiles({name:parts[i]+".png",mimeType:"image/png",buffer:objectArt});
+        await page.getByTestId("insect-active-layer").waitFor();
+        if(i===0){await page.getByRole("slider",{name:"Joint X (%)"}).fill("75");await page.getByRole("slider",{name:"Joint Y (%)"}).fill("60");}
+        await tap("Save Layer");await wait(()=>insectSaved.layers.length===i+1);
+        await page.getByTestId("saved-insect-layer").nth(i).waitFor();
+      }
+      assert.deepEqual(insectSaved.layers.map(l=>l.part),parts);
+      assert.equal(insectSaved.layers[0].pivotX,.75);
+      assert.equal(insectSaved.layers[0].pivotY,.60);
+      assert.equal(await page.getByTestId("add-insect-layer").isDisabled(),true);
+      const insectMotion=()=>page.getByTestId("animated-insect-artwork").evaluate(el=>Object.fromEntries(
+        Array.from(el.querySelectorAll("[data-insect-part]"),part=>{
+          const style=getComputedStyle(part),m=new DOMMatrix(style.transform==="none"?undefined:style.transform);
+          return [part.dataset.insectPart,{duration:style.animationDuration,delay:style.animationDelay,name:style.animationName,m13:m.m13,m12:m.m12,origin:style.transformOrigin}];
+        })));
+      const motion=await insectMotion();
+      assert.equal(motion.leftWing.duration,motion.rightWing.duration);
+      assert.equal(motion.leftWing.delay,motion.rightWing.delay);
+      assert.equal(motion.leftAntenna.duration,motion.rightAntenna.duration);
+      assert.equal(motion.leftAntenna.delay,motion.rightAntenna.delay);
+      assert.notEqual(motion.leftWing.delay,motion.leftAntenna.delay);
+      assert.notEqual(motion.leftWing.duration,motion.leftAntenna.duration);
+      assert.equal(motion.body.name,"none");assert.equal(motion.head.name,"none");
+      assert.ok(Math.abs(motion.leftWing.m13+motion.rightWing.m13)<.05,"wing pair mirrors");
+      assert.ok(Math.abs(motion.leftAntenna.m12+motion.rightAntenna.m12)<.03,"antenna pair mirrors");
+      await page.waitForTimeout(250);
+      const moved=await insectMotion();
+      assert.notEqual(moved.leftWing.m13,motion.leftWing.m13);
+      assert.notEqual(moved.leftAntenna.m12,motion.leftAntenna.m12);
+      await page.emulateMedia({reducedMotion:"reduce"});
+      assert.equal((await insectMotion()).leftWing.name,"none");
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      await tap("Done");await page.getByText("Moon Moth",{exact:true}).waitFor();
+      await tap("Add Parts");await page.getByTestId("insect-parts-editor").waitFor();
+      assert.deepEqual(await page.getByTestId("animated-insect-artwork").locator("[data-insect-part]").evaluateAll(els=>els.map(el=>el.dataset.insectPart)),parts);
+      assert.deepEqual(plantSaved.layers.map(l=>l.id),[initialOrder[1],initialOrder[0]]);
       assert.deepEqual(foreignWrites,[]);assert.deepEqual(errors,[]);
-      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene and grounded plant layers passed (${writes.length} scene saves)`);
+      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene, grounded plant layers and independent mirrored insect parts passed (${writes.length} scene saves)`);
     }catch(error){console.error("Tranquil browser failure",width,height,{saved,errors,events:await page.evaluate(()=>window.__tranquilEvents)});await page.screenshot({path:"/tmp/tranquil-smoke-failure.png"}).catch(()=>{});throw error;}
     finally{await context.close();}
   }
