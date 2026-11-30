@@ -71,12 +71,12 @@ try{
         if(path.includes("/artwork/"))return route.fulfill({contentType:"image/png",body:objectArt});
         if(method==="GET")return route.fulfill({json:path===insectRoot?(insectSaved?[insectSaved]:[]):insectSaved});
         const data=request.postDataJSON();
-        if(path===insectRoot&&method==="POST"){insectSaved={id:randomUUID(),name:data.name,aspect:1,revision:0,layers:[]};}
+        if(path===insectRoot&&method==="POST"){insectSaved={id:randomUUID(),name:data.name,variant:data.variant,aspect:1,revision:0,layers:[]};}
         else if(path.endsWith("/layers")){
           assert.equal(data.revision,insectSaved.revision);
           if(method==="POST"){
             const {id,...placement}=data.placement;
-            assert.ok(!insectSaved.layers.some(layer=>layer.part===placement.part));
+            assert.ok(!insectSaved.layers.some(layer=>layer.part===placement.part&&(layer.view??"front")===(placement.view??"front")));
             insectSaved.layers.push({id:randomUUID(),...placement});
           }else insectSaved.layers=data.layers;
           insectSaved.revision++;
@@ -234,10 +234,11 @@ try{
       await tap("Add Parts");await page.getByTestId("plant-parts-editor").waitFor();
       assert.deepEqual(plantSaved.layers.map(l=>l.id),[initialOrder[1],initialOrder[0]]);
       await page.goto("http://127.0.0.1:4199/admin/tranquil?insects");
-      await tap("+ Add Insects");
+      await tap("+ Add Flying Insect");
       await page.getByRole("textbox",{name:"Insect name"}).fill("Moon Moth");
       await page.getByLabel("Insect Still Image").setInputFiles({name:"moth.png",mimeType:"image/png",buffer:objectArt});
       await tap("Add Parts");await page.getByTestId("insect-parts-editor").waitFor();
+      assert.equal(insectSaved.variant,"flying");
       const parts=["leftWing","rightWing","body","head","leftAntenna","rightAntenna"];
       for(let i=0;i<parts.length;i++){
         await tap("+ Add Layer");
@@ -279,9 +280,49 @@ try{
       await tap("Done");await page.getByText("Moon Moth",{exact:true}).waitFor();
       await tap("Add Parts");await page.getByTestId("insect-parts-editor").waitFor();
       assert.deepEqual(await page.getByTestId("animated-insect-artwork").locator("[data-insect-part]").evaluateAll(els=>els.map(el=>el.dataset.insectPart)),parts);
+      await page.getByTestId("insect-view-side").tap();
+      const flyingSide=["backAntenna","backWing","head","frontAntenna","body","frontWing"];
+      for(let i=0;i<flyingSide.length;i++){
+        await tap("+ Add Layer");
+        await page.getByLabel("Insect part").selectOption(flyingSide[i]);
+        await page.getByLabel("Upload Layer Image").setInputFiles({name:flyingSide[i]+".png",mimeType:"image/png",buffer:objectArt});
+        await page.getByTestId("insect-active-layer").waitFor();
+        await tap("Save Layer");await wait(()=>insectSaved.layers.length===parts.length+i+1);
+      }
+      assert.deepEqual(insectSaved.layers.slice(parts.length).map(l=>l.part),flyingSide);
+      assert.equal(await page.getByTestId("add-insect-layer").isDisabled(),true);
+      await page.getByTestId("insect-view-front").tap();
+      assert.deepEqual(await page.getByTestId("animated-insect-artwork").locator("[data-insect-part]").evaluateAll(els=>els.map(el=>el.dataset.insectPart)),parts);
+      await tap("Done");
+      await tap("+ Add Insects");
+      await page.getByRole("textbox",{name:"Insect name"}).fill("Ground Beetle");
+      await page.getByLabel("Insect Still Image").setInputFiles({name:"beetle.png",mimeType:"image/png",buffer:objectArt});
+      await tap("Add Parts");await page.getByTestId("insect-parts-editor").waitFor();
+      assert.equal(insectSaved.variant,"ground");
+      const winglessFront=["body","head","leftAntenna","rightAntenna"];
+      for(let i=0;i<winglessFront.length;i++){
+        await tap("+ Add Layer");
+        const options=await page.getByLabel("Insect part").locator("option").evaluateAll(els=>els.map(e=>e.value));
+        assert.ok(!options.some(p=>p.includes("Wing")),"regular insect uploads never expose wings");
+        await page.getByLabel("Insect part").selectOption(winglessFront[i]);
+        await page.getByLabel("Upload Layer Image").setInputFiles({name:winglessFront[i]+".png",mimeType:"image/png",buffer:objectArt});
+        await tap("Save Layer");await wait(()=>insectSaved.layers.length===i+1);
+      }
+      await page.getByTestId("insect-view-side").tap();
+      const winglessSide=["body","head","backAntenna","frontAntenna"];
+      for(let i=0;i<winglessSide.length;i++){
+        await tap("+ Add Layer");
+        await page.getByLabel("Insect part").selectOption(winglessSide[i]);
+        await page.getByLabel("Upload Layer Image").setInputFiles({name:winglessSide[i]+".png",mimeType:"image/png",buffer:objectArt});
+        await tap("Save Layer");await wait(()=>insectSaved.layers.length===winglessFront.length+i+1);
+      }
+      assert.deepEqual(insectSaved.layers.slice(winglessFront.length).map(l=>l.part),winglessSide);
+      assert.equal(await page.getByTestId("add-insect-layer").isDisabled(),true);
+      await page.getByTestId("insect-view-front").tap();
+      assert.deepEqual(await page.getByTestId("animated-insect-artwork").locator("[data-insect-part]").evaluateAll(els=>els.map(el=>el.dataset.insectPart)),winglessFront);
       assert.deepEqual(plantSaved.layers.map(l=>l.id),[initialOrder[1],initialOrder[0]]);
       assert.deepEqual(foreignWrites,[]);assert.deepEqual(errors,[]);
-      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene, grounded plant layers and independent mirrored insect parts passed (${writes.length} scene saves)`);
+      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene, grounded plants, flying/wingless insect front/side parts and mirrored wing/antenna motion passed (${writes.length} scene saves)`);
     }catch(error){console.error("Tranquil browser failure",width,height,{saved,errors,events:await page.evaluate(()=>window.__tranquilEvents)});await page.screenshot({path:"/tmp/tranquil-smoke-failure.png"}).catch(()=>{});throw error;}
     finally{await context.close();}
   }
