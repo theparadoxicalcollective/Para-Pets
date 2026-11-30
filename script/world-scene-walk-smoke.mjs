@@ -129,6 +129,8 @@ try {
     assert.equal(await page.getByTestId("player-new-world-viewport").isVisible(), false,
       "the scene must stay hidden behind the loading cover while artwork is pending");
     assert.equal(await actor.isVisible(), false);
+    const hudBacking=page.getByTestId("world-bottom-hud-backing");
+    assert.equal(await hudBacking.count(),0,"the HUD backing waits for entry artwork");
     releaseEntryArt();
     await loader.waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
@@ -150,6 +152,21 @@ try {
     assert.ok(idleHeadScales.every(scale=>Math.abs(idleScale*scale-1)<.0001));
     assert.ok(await rig.locator(".player-character-renderer__world-head [data-character-motion-part]").evaluateAll(nodes=>
       nodes.every(node=>getComputedStyle(node).animationName==="none")), "world head attachments do not sway independently at rest");
+    await hudBacking.waitFor({state:"visible"});
+    const hud=await hudBacking.evaluate(el=>{
+      const r=el.getBoundingClientRect(), world=el.closest('[data-testid="player-new-world"]');
+      const w=world.getBoundingClientRect(), bag=world.querySelector('[aria-label="World bag"]');
+      const b=bag.getBoundingClientRect(), bagHit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);
+      const viewport=world.querySelector('[data-testid="player-new-world-viewport"]');
+      const groundHit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      const css=getComputedStyle(el);
+      return {fits:r.left===w.left&&r.right===w.right&&r.bottom===w.bottom,
+        coversBag:r.top<=b.top&&r.bottom>=b.bottom,
+        decorative:el.getAttribute("aria-hidden")==="true"&&css.pointerEvents==="none",
+        translucent:css.backgroundImage.includes("rgba"),
+        bagHit:bag===bagHit||bag.contains(bagHit),groundHit:viewport===groundHit||viewport.contains(groundHit)};
+    });
+    assert.ok(Object.values(hud).every(Boolean),"the bottom bar backs the bag and preserves world input: "+JSON.stringify(hud));
     await page.getByRole("button",{name:"World bag",exact:true}).tap();
     const bag=page.getByRole("dialog",{name:"World bag"});
     await bag.waitFor({state:"visible"});
@@ -310,6 +327,7 @@ try {
       // A browser-delivered tap still resolves a real interactive building.
       await page.getByTestId("player-new-world-object-building").tap();
       await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
+      assert.equal(await hudBacking.count(),0,"the outdoor HUD backing stays out of building interiors");
       assert.equal(await actor.count(),0);
       await page.getByRole("button",{name:"Leave building"}).tap();
       await actor.waitFor({state:"visible"});
@@ -658,6 +676,7 @@ try {
     // A simple building tap still opens the room after joystick and pinch.
     await building.tap();
     await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
+    assert.equal(await hudBacking.count(),0,"the outdoor HUD backing stays out of building interiors");
     assert.equal(await actor.count(),0,"outdoor avatar cannot overlay the interior");
     await page.getByRole("button",{name:"Leave building"}).tap();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});

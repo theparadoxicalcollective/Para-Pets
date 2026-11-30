@@ -54,6 +54,7 @@ try {
         }]}:path==="/api/quests/janson"?{quests:[]}:path==="/api/friends/requests/count"?{count:2}:{}});
       });
       const button=page.getByTestId("button-floating-nav");
+      const fanBacking=page.getByTestId("floating-nav-fan-backing");
       async function checkBook(open) {
         await page.waitForFunction(open=>{
           const button=document.querySelector('[data-testid="button-floating-nav"]');
@@ -62,6 +63,7 @@ try {
             image?.currentSrc.includes(open?"OpenedNavigationBook.png":"ClosedNavigationBook.png") &&
             image.complete && image.naturalWidth>0;
         },open);
+        if (!open) assert.equal(await fanBacking.count(),0,"the fan backing disappears when closed");
       }
       for (const route of ["/","/map"]) {
         await page.goto("http://127.0.0.1:4196"+route);
@@ -85,6 +87,7 @@ try {
           return [r.x-before.x,r.y-before.y,r.width-before.width,r.height-before.height].every(delta=>Math.abs(delta)<0.1);
         },before);
         if(route==="/") {
+          assert.equal(await fanBacking.count(),0,"Home keeps its existing menu");
           const panel=page.getByTestId("home-realm-nav-panel");
           await page.waitForFunction(()=>document.querySelector('[data-testid="home-realm-nav-panel"]')
             ?.getAnimations({subtree:true}).every(a=>a.playState==="finished"||a.playState==="idle"));
@@ -121,6 +124,34 @@ try {
           assert.equal(await page.getByTestId("nav-item-quest").getByLabel("Quest reward ready to claim").count(),1);
           assert.equal(await page.getByTestId("badge-quest-notification").count(),0);
           if(process.env.NAV_SMOKE_SCREENSHOTS)await page.screenshot({path:process.env.NAV_SMOKE_SCREENSHOTS+"/"+label.replaceAll(" ","-")+".png"});
+        } else {
+          await fanBacking.waitFor({state:"visible"});
+          await page.waitForFunction(()=>[...document.querySelectorAll('[data-testid^="nav-item-"]')]
+            .every(el=>el.getAnimations().every(a=>a.playState==="finished"||a.playState==="idle")));
+          const fan=await fanBacking.evaluate(svg=>{
+            const r=svg.getBoundingClientRect(), path=svg.querySelector("path");
+            const covers=(x,y)=>path.isPointInFill(new DOMPoint(x-r.left,y-r.top));
+            const items=[...document.querySelectorAll('[data-testid^="nav-item-"]')].map(el=>{
+              const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;
+              const label=el.querySelector("[data-nav-label]").getBoundingClientRect();
+              const hit=document.elementFromPoint(x,y);
+              const isVertical=b.y<svg.getBoundingClientRect().bottom-90;
+              return {id:el.dataset.testid,icon:covers(x,y),
+                label:covers(label.left,label.top)&&covers(label.right,label.bottom),
+                labelClear:!isVertical||label.right<b.left,
+                hit:el===hit||el.contains(hit)};
+            });
+            return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,items,
+              decorative:svg.getAttribute("aria-hidden")==="true"&&getComputedStyle(svg).pointerEvents==="none",
+              translucent:path.getAttribute("fill")==="rgba(5,17,12,0.72)",
+              emptyCorner:!covers(r.left+10,r.top+10)};
+          });
+          assert.ok(fan.x>=0&&fan.y>=0&&fan.right<=width&&fan.bottom<=height,label+": fan backing fits viewport");
+          assert.ok(fan.decorative&&fan.translucent&&fan.emptyCorner,"only the icon rails are darkened");
+          assert.equal(fan.items.length,12);
+          for(const item of fan.items)assert.ok(item.icon&&item.label&&item.labelClear&&item.hit,
+            label+": icon and label are backed without blocking taps: "+JSON.stringify(item));
+          if(process.env.NAV_SMOKE_SCREENSHOTS)await page.screenshot({path:process.env.NAV_SMOKE_SCREENSHOTS+"/"+label.replaceAll(" ","-")+"-fan.png"});
         }
         await button.tap(); await checkBook(false);
         await button.tap(); await checkBook(true);
