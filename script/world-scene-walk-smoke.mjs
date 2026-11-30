@@ -41,6 +41,13 @@ const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_fo
   partType,imageUrl:art,xPct:50+(i%3-1)*7,yPct:20+i*8,widthPct:22,
   pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:10+i,
 }));
+// Model the same authored silhouette when exported as padded 1000x1000
+// parts. A centered identical oval for every layer would put the neck and
+// both feet at the same height, unlike actual full-canvas avatar artwork.
+const fullCanvasParts=parts.map(part=>({
+  ...part,xPct:50,yPct:50,widthPct:100,
+  imageUrl:image(`<ellipse cx="${part.xPct*1.2}" cy="${part.yPct*1.2}" rx="${36*part.widthPct/100}" ry="${49*part.widthPct/100}" fill="#e3c57e"/>`),
+}));
 const fit={xPct:50,yPct:50,widthPct:100,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:5};
 const outfit={category:"bottom",inventoryId:"pants-owned",shopItemId:"pants-shop",name:"Forest Pants",
   imageUrl:art,segments:["left_leg","right_leg"].map(partType=>({partType,imageUrl:art,fit,
@@ -108,7 +115,7 @@ try {
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
       }
       if(path.endsWith("/exploration-bag")) return route.fulfill({json:malformedBag ? [{key:"coin",quantity:4}] : [{key:"coin",kind:"coin",assetId:"coin",quantity:4,name:"Coins",imageUrl:art}]});
-      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?parts.map(part=>({...part,xPct:50,yPct:50,widthPct:100})):parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?fullCanvasParts:parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
     });
