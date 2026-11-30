@@ -13,10 +13,10 @@ export function worldGaitHip(part: PlayerCharacterPart | undefined, bounds?: Alp
 }
 
 // Distance, not wall-clock time, drives the front-facing rig. A full cycle
-// contains two steps; at the slower world speed this is about 1.3 relaxed footfalls/second.
+// contains two steps; at the world speed this is about 1.5 relaxed footfalls/second.
 export const WORLD_GAIT_CYCLE = 168;
 export const REST_WORLD_GAIT = {
-  phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84, leftInward: 0, rightInward: 0,
+  phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84, leftInward: 0, rightInward: 0, faceLook: 0,
 };
 export type WorldWalkGait = typeof REST_WORLD_GAIT;
 
@@ -39,8 +39,14 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
     leftInward: 2.4 * left,
     rightInward: right ? -2.4 * right : 0,
     armSwing: .55 * swing,
-    // Keep the upper body and neck fixed. Only the attached limbs step.
-    squash: REST_WORLD_GAIT.squash,
+    // Alternate a slightly taller step and a soft compression. Both
+    // halves ease back to neutral at foot contact. The head receives
+    // the exact inverse of this scale, using its real neck pivot.
+    squash: REST_WORLD_GAIT.squash + .016 * left - .020 * right,
+    // Aim every face feature together using accepted travel direction,
+    // not joystick intent or a free-running head animation. Dampen
+    // direction changes by distance so reversing doesn't snap.
+    faceLook: previous.faceLook + (1.2 * dx / distance - previous.faceLook) * (1 - Math.exp(-distance / 12)),
   };
 }
 

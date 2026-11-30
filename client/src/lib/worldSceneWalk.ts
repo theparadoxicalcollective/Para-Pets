@@ -7,7 +7,7 @@ type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type Sampler = (x: number, y: number) => boolean;
 export const WORLD_AVATAR_SIZE = 180;
-export const WORLD_WALK_SPEED = 112; // authored units/second, independent of map tier and zoom
+export const WORLD_WALK_SPEED = 124; // authored units/second, independent of map tier and zoom
 const CELL = 240;
 const STEP = 1.5;
 const FOOT_MARGIN = 12;

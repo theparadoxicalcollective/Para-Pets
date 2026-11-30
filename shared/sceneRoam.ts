@@ -131,7 +131,12 @@ export function roamInsectFlightViews(asset: Pick<AnimatedScenery, "layers" | "v
 
 /** Stable per-creature variation. Renders, camera movement and scene saves
  * must not reset or synchronize the flight. No simulation timer is needed. */
-export function roamInsectFlightMotion(id: string, speed: number) {
+/** Always depart toward the opposite half of the area from an explicit
+ * start. Older center/default starts keep their seeded random direction. */
+export function roamInsectHeading(seedDirection: number, startX?: number): 1 | -1 {
+  return startX !== undefined && startX < .5 ? 1 : startX !== undefined && startX > .5 ? -1 : seedDirection > 0 ? 1 : -1;
+}
+export function roamInsectFlightMotion(id: string, speed: number, startX?: number) {
   let seed = 2166136261;
   for (const char of id) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0;
   const next = () => {
@@ -139,7 +144,8 @@ export function roamInsectFlightMotion(id: string, speed: number) {
     return seed / 4294967296;
   };
   const axis = () => (next() < .5 ? -1 : 1) * (.72 + next() * .28);
-  const x = axis(), y = axis();
+  const seededX = axis(), y = axis();
+  const x = Math.abs(seededX) * roamInsectHeading(seededX, startX);
   const duration = (20 + next() * 4) / speed;
   return {
     x, y, duration, phase: next() * duration,

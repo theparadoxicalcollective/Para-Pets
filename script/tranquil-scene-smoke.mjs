@@ -287,7 +287,9 @@ try{
           animation.play();
         }
         for (const animation of animations) animation.play();
-        return {samples,poses,wings,wingFlex,duration};
+        const facing=air.dataset.roamFacing;
+        const mirror=new DOMMatrix(getComputedStyle(air.querySelector(".roam-insect-direction")).transform);
+        return {samples,poses,wings,wingFlex,duration,facing,reflection:mirror.m11};
       });
       const points=track.samples;
       assert.deepEqual(track.poses,["side","front","side","front"]);
@@ -296,6 +298,11 @@ try{
       assert.ok(points.every(p=>Math.abs(p.opacity.reduce((a,b)=>a+b,0)-1)<.02),"the insect never vanishes between poses");
       assert.ok(Math.max(...points.map(p=>p.x))-Math.min(...points.map(p=>p.x))>4 && Math.max(...points.map(p=>p.y))-Math.min(...points.map(p=>p.y))>4,"wandering flight covers both axes");
       assert.ok(points.some(p=>p.angles.some(a=>Math.abs(a)>.1)) && points.every(p=>p.angles.every(a=>Math.abs(a)<Math.PI/4)),"the insect gently banks without flipping upside down");
+      const direction=track.facing==="right"?1:-1;
+      assert.equal(track.reflection,track.facing==="right"?-1:1,"left-authored side artwork mirrors only for rightward travel");
+      assert.ok(direction*(points[36].x-points[0].x)>1,"the airborne side pose faces the direction traveled");
+      assert.ok(points.slice(1,37).every((p,i)=>direction*(p.x-points[i].x)>=-.01),"outbound flight never moves backward");
+      assert.ok(points.slice(51,87).every((p,i)=>direction*(p.x-points[i+50].x)<=.01),"return flight never reverses unexpectedly");
       const sameSpot = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<1;
       assert.ok(sameSpot(points[36],points[43]) && sameSpot(points[43],points[50]),"side landing stays still");
       assert.ok(sameSpot(points[86],points[93]) && sameSpot(points[93],points[100]),"front landing stays still");
@@ -737,6 +744,17 @@ try{
       const sideOnlyId=randomUUID();
       decorRoam.catalog["bird:"+sideOnly.id]=sideOnly;
       decorRoam.areas[0].creatures.push({id:sideOnlyId,kind:"bird",assetId:sideOnly.id,size:25,speed:1,perch:{x:.2,y:.65}});
+      // Both side-only flight legs and wingless crawling respect the
+      // authored left-facing silhouette, including starts near either edge.
+      const sideMoth={...moth,id:randomUUID(),layers:moth.layers.filter(l=>l.view==="side")};
+      const crawler={...sideMoth,id:randomUUID(),variant:"ground",layers:sideMoth.layers.filter(l=>!l.part.endsWith("Wing"))};
+      const sideMothId=randomUUID(),crawlerId=randomUUID();
+      decorRoam.catalog["insect:"+sideMoth.id]=sideMoth;
+      decorRoam.catalog["insect:"+crawler.id]=crawler;
+      decorRoam.areas[0].creatures.push(
+        {id:sideMothId,kind:"insect",assetId:sideMoth.id,size:20,speed:1,start:{x:.2,y:.5}},
+        {id:crawlerId,kind:"insect",assetId:crawler.id,size:20,speed:1,start:{x:.8,y:.5}},
+      );
       await page.goto("http://127.0.0.1:4199/admin/tranquil?bird-player");
       const publicDecor=page.getByTestId("player-decor");
       await publicDecor.locator('[data-roam-kind="bird"]').nth(1).waitFor();
@@ -747,6 +765,17 @@ try{
       assert.equal(await leftFlight.getAttribute("data-bird-facing"),"left");
       assert.equal(await rightFlight.locator(".scene-bird-direction").evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).m11),-1);
       assert.equal(await leftFlight.locator(".scene-bird-direction").evaluate(el=>getComputedStyle(el).transform),"none");
+      const publicMoth=publicDecor.locator('[data-roam-creature="'+sideMothId+'"]');
+      const publicCrawler=publicDecor.locator('[data-roam-creature="'+crawlerId+'"]');
+      const insectFacing=async (root,selector,heading)=>{
+        const pose=root.locator(selector);
+        assert.equal(await pose.getAttribute("data-roam-facing"),heading);
+        assert.equal(await pose.locator(".roam-insect-direction").evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).m11),heading==="right"?-1:1);
+      };
+      await insectFacing(publicMoth,'[data-roam-pose="airborne"]',"right");
+      await insectFacing(publicMoth,'[data-roam-pose="airborne-return"]',"left");
+      await insectFacing(publicCrawler,'.roam-ground-out',"left");
+      await insectFacing(publicCrawler,'.roam-ground-return',"right");
       assert.equal(await publicBird.getAttribute("data-bird-perch-only"),"true");
       assert.equal(await publicBird.locator('[data-bird-pose="flight-out"]').count(),0);
       assert.ok((await publicBird.locator("[data-bird-part]").first().getAttribute("src")).startsWith("/api/scene-roam/artwork/bird/"));

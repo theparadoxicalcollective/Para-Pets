@@ -1,10 +1,14 @@
 /* Scene-relative roam tracks. No animation intervals, timers or pointer targets. */
+/* Ground insects keep each authored side silhouette full width. They
+ * turn while stopped at either endpoint, never scale through zero. */
 @keyframes insect-roam {
-  0%,100% {transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px))) scaleX(1);}
-  20%,31% {transform:translate(calc(-50% - var(--travel-x)),calc(-50% - var(--travel-y))) scaleX(-1);}
-  44%,57% {transform:translate(calc(-50% + var(--travel-x)),-50%) scaleX(1);}
-  69%,80% {transform:translate(-50%,calc(-50% + var(--travel-y))) scaleX(1);}
+  0%,84%,100% {transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px)));}
+  34%,48% {transform:translate(calc(-50% + var(--ground-end-x)),calc(-50% + var(--ground-end-y)));}
 }
+.roam-ground-out {animation:insect-ground-out var(--roam-duration) linear var(--roam-phase) infinite;}
+.roam-ground-return {animation:insect-ground-return var(--roam-duration) linear var(--roam-phase) infinite;}
+@keyframes insect-ground-out {0%,34%,100%{opacity:1;}48%,84%{opacity:0;}}
+@keyframes insect-ground-return {0%,34%,100%{opacity:0;}48%,84%{opacity:1;}}
 /* Independent, staggered horizontal/vertical curves create wandering
  * swoops instead of a fixed circle. Each creature has seeded variation
  * in direction, amplitude, pace, phase and banking. Both tracks stop at
@@ -15,6 +19,7 @@
   --flight-radius:max(0px, calc(44cqmin - var(--flight-width) * var(--flight-diagonal) / 2));
   --wander-x:calc(var(--flight-radius) * var(--wander-x-factor));
   --wander-y:calc(var(--flight-radius) * var(--wander-y-factor));
+  --insect-start-x:var(--roam-start-x, calc(-.30 * var(--wander-x)));
   width:var(--flight-width);
   animation:insect-flight-horizontal var(--roam-duration) ease-in-out var(--roam-phase) infinite;
 }
@@ -25,26 +30,26 @@
 .roam-insect-flight-track {
   animation:insect-flight-vertical var(--roam-duration) ease-in-out var(--roam-phase) infinite;
 }
+/* Each side-facing flight leg is monotonic horizontally. The landing
+ * intervals are the turns; staggered vertical bends still make arcs. */
 @keyframes insect-flight-horizontal {
-  0%,86%,100% {transform:translate(calc(-50% + var(--roam-start-x, calc(-.30 * var(--wander-x)))),-50%);}
-  12% {transform:translate(calc(-50% + .65 * var(--wander-x)),-50%);}
-  24% {transform:translate(calc(-50% + var(--wander-bend) * var(--wander-x)),-50%);}
+  0%,86%,100% {transform:translate(calc(-50% + var(--insect-start-x)),-50%);}
   36%,50% {transform:translate(calc(-50% + .80 * var(--wander-x)),-50%);}
-  64% {transform:translate(calc(-50% + var(--wander-return-bend) * var(--wander-x)),-50%);}
-  76% {transform:translate(calc(-50% - .82 * var(--wander-x)),-50%);}
 }
 @keyframes insect-flight-vertical {
   0%,86%,100% {transform:translateY(var(--roam-start-y, calc(.32 * var(--wander-y))));}
   8% {transform:translateY(calc(-.20 * var(--wander-y)));}
-  20% {transform:translateY(calc(-.83 * var(--wander-y)));}
+  20% {transform:translateY(calc((-.83 + .10 * var(--wander-bend)) * var(--wander-y)));}
   28% {transform:translateY(calc(-.55 * var(--wander-y)));}
   36%,50% {transform:translateY(calc(-.12 * var(--wander-y)));}
   58% {transform:translateY(calc(.70 * var(--wander-y)));}
-  70% {transform:translateY(calc(.82 * var(--wander-y)));}
+  70% {transform:translateY(calc((.82 + .08 * var(--wander-return-bend)) * var(--wander-y)));}
   80% {transform:translateY(calc(-.15 * var(--wander-y)));}
 }
-/* Side artwork banks gently; front artwork turns further. Never mirror
- * a flying insect or rotate its side-facing body upside down. */
+/* Side artwork is authored left-facing. Reflect the complete rig for
+ * rightward travel (not its individual wing joints). No flip in flight. */
+[data-roam-facing="right"] > .roam-insect-direction {transform:scaleX(-1);}
+/* Side artwork banks gently; front artwork turns a little further. */
 .roam-insect-airborne {
   --bank-angle:var(--flight-bank);
   --air-visibility:insect-flight-visible;
@@ -106,6 +111,9 @@
   .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1;visibility:visible;}
   .roam-insect-air-second {opacity:0;visibility:hidden;}
   .roam-insect-landed {animation:none!important;opacity:0;visibility:hidden;}
+  .roam-ground-out {animation:none!important;opacity:1;}
+  .roam-ground-return {animation:none!important;opacity:0;}
+  .roam-insect-direction {transform:none!important;}
 }
 
 
@@ -119,3 +127,7 @@
 [data-roam-editing="true"] .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1;visibility:visible;}
 [data-roam-editing="true"] .roam-insect-air-second,
 [data-roam-editing="true"] .roam-insect-landed {animation:none!important;opacity:0;visibility:hidden;}
+
+[data-roam-editing="true"] .roam-ground-out {animation:none!important;opacity:1;}
+[data-roam-editing="true"] .roam-ground-return {animation:none!important;opacity:0;}
+[data-roam-editing="true"] .roam-insect-direction {transform:none!important;}
