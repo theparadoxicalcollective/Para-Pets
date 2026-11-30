@@ -4,6 +4,7 @@ import { Pencil, Plus, Trash2, Upload, X } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import MiniPetPartEditor from "@/components/MiniPetPartEditor";
+import { MiniPetArtwork } from "@/components/MiniPetRenderer";
 import { MINI_PET_PART_TYPES, type MiniPetPartType } from "@shared/miniPet";
 
 interface MiniPetPart { id: string; partType: MiniPetPartType; imageUrl: string }
@@ -41,6 +42,7 @@ export default function MiniPetAdminPanel() {
   const [animationStyle, setAnimationStyle] = useState<"breath" | "float">("breath");
   const [imageData, setImageData] = useState("");
   const [editingParts, setEditingParts] = useState<string | null>(null);
+  const [previewMouthOpen, setPreviewMouthOpen] = useState(false);
   const [editingPet, setEditingPet] = useState<MiniPet | null>(null);
   const [partEditor, setPartEditor] = useState<PartEditorState | null>(null);
   const qc = useQueryClient();
@@ -137,14 +139,31 @@ export default function MiniPetAdminPanel() {
                   <button type="button" aria-label={`Delete ${pet.name}`} onClick={() => { if (window.confirm(`Delete ${pet.name}?`)) remove.mutate(pet.shopItemId); }} className="p-2 text-red-300"><Trash2 size={15} /></button>
                 </div>
               </div>
-              <button type="button" data-testid={`button-mini-pet-parts-${pet.shopItemId}`} onClick={() => setEditingParts(editingParts === pet.shopItemId ? null : pet.shopItemId)}
+              <button type="button" data-testid={`button-mini-pet-parts-${pet.shopItemId}`} onClick={() => { setPreviewMouthOpen(false); setEditingParts(editingParts === pet.shopItemId ? null : pet.shopItemId); }}
                 className="mt-3 w-full rounded-lg py-2 font-fantasy text-[10px] tracking-wider"
                 style={{ color: "#a7f3d0", border: "1px solid rgba(52,211,153,.24)", background: "rgba(5,70,48,.22)" }}>
                 {editingParts === pet.shopItemId ? "HIDE PARTS" : "ADD / EDIT PET PARTS"}
               </button>
               {editingParts === pet.shopItemId && (
                 <div className="mt-3 space-y-2" data-testid={`mini-pet-parts-${pet.shopItemId}`}>
-                  <p className="px-1 text-[9px] leading-relaxed text-stone-500">Upload a part, then position and resize it in the layered editor before saving. Existing parts can be reopened and adjusted.</p>
+                  <p className="px-1 text-[9px] leading-relaxed text-stone-500">Upload a part, then position it in the layered editor before saving. Existing parts can be reopened and adjusted.</p>
+                  <div className="rounded-lg border border-emerald-600/40 bg-emerald-950/30 p-2">
+                    <p className="text-[10px] text-amber-100">Mouth frames</p>
+                    <p className="mt-1 text-[10px] text-stone-300">Upload Closed Mouth and Open Mouth separately below. Edit either to align it, then preview the two poses.</p>
+                    {pet.parts.some(part => part.partType === "closed_mouth" || part.partType === "open_mouth") && <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <div className="h-20 w-20 shrink-0" data-testid="mini-pet-mouth-preview">
+                        <MiniPetArtwork pet={pet} animated={false} mouthOpen={previewMouthOpen}/>
+                      </div>
+                      <div role="group" aria-label="Mini Pet mouth preview" className="flex flex-wrap gap-2">
+                        {([false, true] as const).map(open => <button type="button" key={String(open)}
+                          aria-pressed={previewMouthOpen === open} data-testid={open ? "preview-mini-mouth-open" : "preview-mini-mouth-closed"}
+                          onClick={() => setPreviewMouthOpen(open)}
+                          className="rounded border border-amber-500/35 px-2 py-1.5 text-[10px] text-amber-100 aria-pressed:bg-emerald-700/60">
+                          {open ? "Open Mouth" : "Closed Mouth"}
+                        </button>)}
+                      </div>
+                    </div>}
+                  </div>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {MINI_PET_PART_TYPES.map(partType => {
                       const part = pet.parts.find(value => value.partType === partType);

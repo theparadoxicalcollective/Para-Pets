@@ -135,6 +135,7 @@ import { registerWorldGardenRoutes } from "./routes/worldGarden.routes";
 import { registerWorldGardenRefillRoutes } from "./routes/worldGardenRefill.routes";
 import { grantBundleCards, parseBundleCards } from "./cards";
 import { getEffectivePetLayer } from "@shared/petLayer";
+import { petEditorMouthVisible } from "@shared/faceFrames";
 import { sanitizeEvolutionPetEffects } from "@shared/petEvolutionEffects";
 import { startVeridianWatcherBackgroundJobs } from "./veridianWatcher/backgroundJobs";
 
@@ -3183,7 +3184,9 @@ export async function registerRoutes(
       // and player renderers.  Explicit zIndex remains the fallback for any
       // custom part key not covered by the canonical map.
       const facing = view === "back" ? "left" : "front";
-      const viewParts = parts.filter(p => p.view === view)
+      const authoredViewParts = parts.filter(p => p.view === view);
+      const viewPartTypes = new Set(authoredViewParts.map(part => part.partType));
+      const viewParts = authoredViewParts.filter(part => petEditorMouthVisible(part.partType, viewPartTypes))
         .sort((a, b) => getEffectivePetLayer(a, facing) - getEffectivePetLayer(b, facing));
 
       if (viewParts.length === 0) {

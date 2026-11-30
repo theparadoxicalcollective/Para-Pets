@@ -430,6 +430,7 @@ try{
         await tap("+ Add Layer");
         await page.getByLabel("Upload Layer Image").setInputFiles({name:"layer"+i+".png",mimeType:"image/png",buffer:objectArt});
         await page.getByTestId("plant-active-layer").waitFor();
+        assert.equal(await page.getByRole("button",{name:"Size +",exact:true}).count(),1);
         await tap("Save Layer");await wait(()=>plantSaved.layers.length===i+1);
         await page.getByTestId("saved-plant-layer").nth(i).waitFor();
       }
@@ -462,6 +463,8 @@ try{
         await select.selectOption(parts[i]);
         await page.getByLabel("Upload Layer Image").setInputFiles({name:parts[i]+".png",mimeType:"image/png",buffer:objectArt});
         await page.getByTestId("insect-active-layer").waitFor();
+        assert.equal(await page.getByRole("button",{name:"Size +",exact:true}).count(),0);
+        assert.equal(await page.getByRole("button",{name:"Size −",exact:true}).count(),0);
         if(i===0){await page.getByRole("slider",{name:"Joint X (%)"}).fill("75");await page.getByRole("slider",{name:"Joint Y (%)"}).fill("60");}
         await tap("Save Layer");await wait(()=>insectSaved.layers.length===i+1);
         await page.getByTestId("saved-insect-layer").nth(i).waitFor();
@@ -583,6 +586,8 @@ try{
       await birdPart.selectOption("openEyes");
       await page.getByLabel("Upload Layer Image").setInputFiles({name:"side-eyes.png",mimeType:"image/png",buffer:objectArt});
       await page.getByTestId("bird-active-layer").waitFor();
+      assert.equal(await page.getByRole("button",{name:"Size +",exact:true}).count(),0);
+      assert.equal(await page.getByRole("button",{name:"Size −",exact:true}).count(),0);
       await tap("Save Layer");
       await page.getByText("Side Flying Layers (8/8) · back → front",{exact:true}).waitFor();
       await tap("Show Open Eyes");

@@ -197,10 +197,10 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
       {draft.layer.id==="draft"&&<label className="block cursor-pointer rounded-lg border border-dashed border-[#c9a65e]/60 p-3 text-center text-sm">{draft.imageData?"Replace Layer Image":"Upload Layer Image"}
         <input type="file" aria-label="Upload Layer Image" accept={accept} className="sr-only" disabled={busy} onChange={e=>{void choose(e.target.files?.[0]);e.target.value="";}}/></label>}
       <p className="text-xs text-amber-100/70">Transparent PNG or WebP layers work best. Drag into place against the still image; the last saved layer appears in front.</p>
-      <div className="flex gap-2">
+      {!structured&&<div className="flex gap-2">
         <SwimEditorButton className={button+" flex-1"} disabled={busy} onClick={()=>scale(.90)}>Size −</SwimEditorButton>
         <SwimEditorButton className={button+" flex-1"} disabled={busy} onClick={()=>scale(1.10)}>Size +</SwimEditorButton>
-      </div>
+      </div>}
       <div className="grid grid-cols-2 gap-2">
         {(["x","y"] as const).map(axis=><label key={axis} className="text-xs">{axis.toUpperCase()} position<input className={field} type="number" min={0} max={100} value={Math.round(draft.layer[axis]*100)} onChange={e=>patch({[axis]:clamp(Number(e.target.value)/100,0,1)})} disabled={busy}/></label>)}
       </div>

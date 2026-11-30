@@ -86,6 +86,7 @@ try {
     assert.equal(await upload.count(),1);
     await upload.setInputFiles({name:partType+".png",mimeType:"image/png",buffer:png});
     await page.getByTestId("mini-pet-active-part").waitFor({state:"visible"});
+    assert.equal(await page.getByTestId("mini-pet-part-scale").count(),0);
     // Compare the actual preview stack rather than only checking slot labels.
     const present=new Set([...pet.parts.map(p=>p.partType),partType]);
     present.delete("closed_eyes");
@@ -178,6 +179,13 @@ try {
     assert.equal(await scope.locator('[data-mini-pet-part="closed_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"1");
     assert.equal(await scope.locator('[data-mini-pet-part="open_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"0");
   }
+  const mouthPreview=page.getByTestId("mini-pet-mouth-preview");
+  await page.getByTestId("preview-mini-mouth-open").tap();
+  assert.equal(await mouthPreview.locator('[data-mini-pet-part="open_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+  assert.equal(await mouthPreview.locator('[data-mini-pet-part="closed_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+  await page.getByTestId("preview-mini-mouth-closed").tap();
+  assert.equal(await mouthPreview.locator('[data-mini-pet-part="closed_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+  assert.equal(await mouthPreview.locator('[data-mini-pet-part="open_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"0");
   assert.deepEqual(writes,[...accessories,"closed_mouth","open_mouth"]);
   assert.deepEqual(errors,[]);
   console.log("PASS Mini Pet admin uploads and positioning, all four layer slots, reload, equipped/shop/park/world/static rendering, mirrored motion, blinking and reduced-motion isolation");

@@ -99,13 +99,15 @@ try {
     await editor.getByTestId("enemy-part-type").selectOption(type);
     await editor.getByTestId("enemy-part-upload").setInputFiles({name:type+".png",mimeType:"image/png",buffer:png});
     await editor.getByTestId("enemy-active-part").waitFor();
-    assert.equal(await editor.getByRole("spinbutton",{name:"Width",exact:true}).inputValue(),"200");
-    assert.equal(await editor.getByRole("spinbutton",{name:"Height",exact:true}).inputValue(),"100");
+    assert.equal(await editor.getByRole("spinbutton",{name:"Width",exact:true}).count(),0);
+    assert.equal(await editor.getByRole("spinbutton",{name:"Height",exact:true}).count(),0);
     await editor.getByRole("spinbutton",{name:"X position",exact:true}).fill(String(40+i*20));
     await editor.getByRole("spinbutton",{name:"Layer",exact:true}).fill(String(i+1));
     const saved=page.waitForResponse(res=>res.url().endsWith("/"+enemy.id)&&res.request().method()==="POST");
     await editor.getByTestId("enemy-part-save").tap();assert.ok((await saved).ok());
     await editor.getByText("Saved parts ("+(i+1)+"/24)",{exact:true}).waitFor();
+    assert.equal(writes.at(-1).body.width,200);
+    assert.equal(writes.at(-1).body.height,100);
   }
   const placed=page.getByTestId("placed-preview");
   const wing=placed.locator("[data-enemy-part=left_wing]");
