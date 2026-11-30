@@ -428,8 +428,14 @@ try{
       assert.equal(await perchedBird.locator('[data-bird-pose="flight-out"]').evaluate(el=>getComputedStyle(el).opacity),"0");
       assert.equal(await perchedBird.locator('[data-bird-pose="perched"] [data-bird-part="leftWingDown"]').evaluate(el=>getComputedStyle(el).opacity),"1");
       assert.equal(await perchedBird.locator('[data-bird-pose="perched"] [data-bird-rig]').evaluate(el=>getComputedStyle(el).animationName),"none");
-      assert.equal(await perchedBird.locator('[data-bird-state="sleep"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+      const sleepOverlay=perchedBird.locator('[data-bird-state="sleep"]');
+      assert.deepEqual(await sleepOverlay.evaluate(el=>{
+        const style=getComputedStyle(el);
+        return [style.opacity,style.visibility,style.display,style.animationName];
+      }),["0","hidden","none","none"],"switching to reduced motion during a nap hides and stops the Zzz overlay");
+      assert.equal(await sleepOverlay.evaluate(el=>el.getAnimations({subtree:true}).length),0,"no hidden Zzz animation clocks keep running");
       await page.emulateMedia({reducedMotion:"no-preference"});
+      assert.equal(await sleepOverlay.evaluate(el=>getComputedStyle(el).animationName),"bird-nap-zzz","restoring motion restores the nap cycle");
       await tap("Add Fish");await tap("Create Swim Area");
       await drag(width*.2,height*.25,width*.8,height*.5);
       await wait(()=>saved.swimAreas.length===1);

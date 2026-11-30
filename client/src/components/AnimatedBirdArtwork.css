@@ -136,7 +136,9 @@
   23%,37% {opacity:1;visibility:visible;}
 }
 @media (prefers-reduced-motion:reduce){
-  .bird-sleep-symbols {animation:none!important;opacity:0;visibility:hidden;}
+  /* An active or manually sought nap must disappear immediately when the
+   * motion preference changes. Hiding the wrapper also stops its Zzz children. */
+  .bird-sleep-symbols {display:none!important;animation:none!important;opacity:0!important;visibility:hidden!important;}
   .bird-animated .bird-pose-up,.bird-animated .bird-eyes-closed {animation:none!important;opacity:0;transform:none;}
   .bird-animated .bird-pose-down,.bird-animated .bird-eyes-open {animation:none!important;opacity:1;transform:none;}
   .bird-animated .bird-rig,.bird-animated .bird-legacy-wing,.bird-animated .bird-motion-tail,.bird-animated .bird-motion-head {animation:none!important;transform:none;}
