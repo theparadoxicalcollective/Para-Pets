@@ -371,7 +371,7 @@ try{
             animation.currentTime=time;
           }
           const style=getComputedStyle(part),m=new DOMMatrix(style.transform==="none"?undefined:style.transform);
-          return [part.dataset.insectPart,{duration:style.animationDuration,delay:style.animationDelay,name:style.animationName,width:m.m11,height:m.m22,rotation:m.m12,origin:style.transformOrigin}];
+          return [part.dataset.insectPart,{duration:style.animationDuration,delay:style.animationDelay,name:style.animationName,width:Math.hypot(m.m11,m.m12),height:Math.hypot(m.m21,m.m22),rotation:Math.atan2(m.m12,m.m11),origin:style.transformOrigin}];
         })),sampleMs);
       const motion=await insectMotion(230);
       assert.equal(motion.leftWing.duration,motion.rightWing.duration);
@@ -383,9 +383,10 @@ try{
       assert.equal(motion.body.name,"none");assert.equal(motion.head.name,"none");
       const open=await insectMotion(0);
       for(const wing of ["leftWing","rightWing"]) {
-        assert.ok(Math.abs(Math.abs(motion[wing].rotation)-Math.sin(4*Math.PI/180))<.001);
+        assert.ok(Math.abs(Math.abs(motion[wing].rotation)-4*Math.PI/180)<.001);
         assert.equal(open[wing].width,1);
-        assert.ok(Math.abs(motion[wing].width-motion[wing].height)<.001);
+        assert.ok(Math.abs(motion[wing].width-.78)<.001,"the wing foreshortens around its joint");
+        assert.ok(Math.abs(motion[wing].height-1)<.001,"the other axis remains full length");
         assert.ok(Math.abs(open[wing].height-1)<.005);
       }
       assert.ok(motion.leftWing.rotation*motion.rightWing.rotation<0);
@@ -413,10 +414,11 @@ try{
       await page.getByTestId("saved-insect-layer").nth(flyingSide.length-1).waitFor();
       await page.getByLabel("Preview motion").check();
       await page.locator('[data-insect-part="frontWing"].insect-motion-frontWing').waitFor();
-      const sideUp=await insectMotion(0),sideDown=await insectMotion(520);
+      const sideUp=await insectMotion(0),sideDown=await insectMotion(250);
       assert.equal(sideUp.frontWing.width,1);
-      assert.equal(sideDown.frontWing.width,1);
-      assert.ok(sideUp.frontWing.height-sideDown.frontWing.height>.07 && sideUp.frontWing.height-sideDown.frontWing.height<.1);
+      assert.ok(Math.abs(sideDown.frontWing.width-1)<.001);
+      assert.ok(Math.abs(sideDown.frontWing.height-.74)<.001,"side wing flexes along its shorter axis");
+      assert.ok(Math.abs(Math.abs(sideDown.frontWing.rotation)-4*Math.PI/180)<.001);
       assert.deepEqual(insectSaved.layers.slice(parts.length).map(l=>l.part),flyingSide);
       assert.equal(await page.getByTestId("add-insect-layer").isDisabled(),true);
       await page.getByTestId("insect-view-front").tap();
