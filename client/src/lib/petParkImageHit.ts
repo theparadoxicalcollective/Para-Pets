@@ -37,7 +37,7 @@ export function parkImageHitAt(
 /** Strict world collision/tap sampler. Unlike the Park's admin hit test,
  * unreadable artwork must NOT become a solid rectangle. Sample the actual
  * object-contain square at a fixed resolution, without measuring the DOM.
- * Nearest pixel sampling preserves openings rather than blurring alpha. */
+ * Smooth downsampling helps retain narrow painted rails when reducing artwork. */
 export function parkSquareArtworkSampler(image: HTMLImageElement, size: number): ((x: number, y: number) => boolean) | undefined {
   if (!image.complete || !image.naturalWidth || !image.naturalHeight) return;
   const canvas = document.createElement("canvas");
@@ -47,7 +47,8 @@ export function parkSquareArtworkSampler(image: HTMLImageElement, size: number):
     if (!ctx) return;
     const fit = size / Math.max(image.naturalWidth, image.naturalHeight);
     const width = image.naturalWidth * fit, height = image.naturalHeight * fit;
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
     const rgba = ctx.getImageData(0, 0, size, size).data;
     const alpha = new Uint8Array(size * size);

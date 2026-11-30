@@ -119,7 +119,11 @@ export default function PlayerCharacterRenderer({
   // anatomical hip is below that center. Cropped legacy legs use their
   // saved joint. An identical wrapper moves the shin, foot, trousers and
   // shoes without opening seams or changing their authored layer order.
-  const gaitLayer = (partType: PlayerCharacterPartType, key: string, depth: number, child: ReactNode) => {
+  const gaitLayer = (partType: PlayerCharacterPartType, key: string, depth: number, child: ReactNode, preserveHead = partType === "head") => {
+    // Keep every head-attached layer in its existing depth and coordinate
+    // plane while compensating for the shared world body squash.
+    if (worldGait && preserveHead) return <div key={key} className="player-character-renderer__world-head"
+      style={{ zIndex: depth }}>{child}</div>;
     if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
     const side = partType.startsWith("left") ? "left" : "right";
     const leg = partByType.get(side === "left" ? "left_leg" : "right_leg");
@@ -169,7 +173,7 @@ export default function PlayerCharacterRenderer({
               draggable={false} className="player-character-renderer__legacy-image" />
           </div>
         </div>
-      </div>
+      </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face"
     );
   };
   const renderCanvas = (layer: (typeof layers)[number], grouped = false) => {
@@ -190,7 +194,7 @@ export default function PlayerCharacterRenderer({
         }}>
         <img src={layer.segment.imageUrl} alt="" aria-hidden="true" draggable={false}
           className={`player-character-renderer__canvas-image${layer.segment.slot === "face_open_eyes" ? " player-character-renderer__eyes-open" : ""}${layer.segment.slot === "face_closed_eyes" ? " player-character-renderer__eyes-closed" : ""}`}/>
-      </div>
+      </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face"
     );
   };
   const renderClothingPiece = (layer: (typeof layers)[number], grouped = false) =>
