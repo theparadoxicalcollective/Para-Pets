@@ -11,8 +11,22 @@
   44%,57% {transform:translate(calc(-50% + var(--travel-x)),-50%) scaleX(1);}
   69%,80% {transform:translate(-50%,calc(-50% + var(--travel-y))) scaleX(1);}
 }
+/* A rotating radius creates a continuous circular flight, rather than
+ * mirroring the insect's wings to turn. Size and radius use the actual
+ * authored area's shorter side so even a rotating wide sprite stays inside. */
+.scene-roam-area {container-type:size;}
+.roam-flying-insect {
+  --flight-width:min(var(--flight-size), calc(66cqmin / var(--flight-diagonal)));
+  --flight-radius:max(0px, calc(44cqmin - var(--flight-width) * var(--flight-diagonal) / 2));
+  width:var(--flight-width);
+  animation:insect-flight-orbit var(--roam-duration) linear var(--roam-phase) infinite;
+}
+@keyframes insect-flight-orbit {
+  from {transform:translate(-50%,-50%) rotate(0deg) translateX(var(--flight-radius)) rotate(var(--orbit-heading));}
+  to {transform:translate(-50%,-50%) rotate(var(--orbit-turn)) translateX(var(--flight-radius)) rotate(var(--orbit-heading));}
+}
 .roam-bird {animation:bird-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
 .roam-insect {animation:insect-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
 @media (prefers-reduced-motion:reduce){
-  .roam-bird,.roam-insect{animation:none!important;transform:translate(-50%,-50%)!important;}
+  .roam-bird,.roam-insect,.roam-flying-insect{animation:none!important;transform:translate(-50%,-50%)!important;}
 }

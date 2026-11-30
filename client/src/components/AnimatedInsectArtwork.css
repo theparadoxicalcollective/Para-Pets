@@ -1,23 +1,23 @@
 /* The uploaded joint is the transform origin. Both front wings lift on
  * the same beat, with opposite angles on either side of the thorax. */
 .insect-motion-leftWing, .insect-motion-rightWing {
-  --wing-lift: 5deg;
-  animation: insect-wing-flutter .34s ease-in-out infinite;
+  --wing-lift: 4deg;
+  animation: insect-wing-flutter .46s ease-in-out infinite;
   will-change: transform;
 }
-.insect-motion-rightWing { --wing-lift: -5deg; }
+.insect-motion-rightWing { --wing-lift: -4deg; }
 @keyframes insect-wing-flutter {
   0%, 100% { transform: rotate(0deg); }
   50% { transform: rotate(var(--wing-lift)); }
 }
 .insect-motion-backWing, .insect-motion-frontWing {
-  animation: insect-side-wing-flutter .88s ease-in-out infinite;
+  animation: insect-side-wing-flutter 1.04s ease-in-out infinite;
   will-change: transform;
 }
 .insect-motion-backWing { animation-delay: -.04s; }
 @keyframes insect-side-wing-flutter {
   0%, 100% { transform: rotateX(0deg); }
-  50% { transform: rotateX(30deg); }
+  50% { transform: rotateX(24deg); }
 }
 .insect-motion-leftAntenna, .insect-motion-rightAntenna,
 .insect-motion-backAntenna, .insect-motion-frontAntenna {

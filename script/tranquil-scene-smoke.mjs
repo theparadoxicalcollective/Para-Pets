@@ -189,6 +189,40 @@ try{
       await page.touchscreen.tap(width*.5,height*.37);
       await wait(()=>roam.areas[0].creatures[1]?.assetId===bird.id);
       await tap("Done");
+      const flight = page.locator('[data-roam-kind="insect"]').first();
+      await flight.waitFor({state:"visible"});
+      const track = await flight.evaluate(async el => {
+        const style = getComputedStyle(el);
+        const animation = el.getAnimations().find(a => a.animationName === "insect-flight-orbit");
+        if (!animation) throw Error("Flying insects must use a circular track");
+        const duration = Number.parseFloat(style.animationDuration)*1000;
+        const delay = Number.parseFloat(style.animationDelay)*1000;
+        const area = el.parentElement.getBoundingClientRect();
+        const base = duration*(Math.ceil(Math.abs(delay)/duration)+1)+delay;
+        animation.pause();
+        await animation.ready;
+        const samples = [];
+        for (let i=0;i<=16;i++) {
+          animation.currentTime = base + duration*i/16;
+          const matrix = new DOMMatrix(getComputedStyle(el).transform);
+          const rect = el.getBoundingClientRect();
+          samples.push({
+            x:rect.left+rect.width/2, y:rect.top+rect.height/2,
+            a:matrix.m11, b:matrix.m12, determinant:matrix.m11*matrix.m22-matrix.m12*matrix.m21,
+            inside:rect.left>=area.left-1 && rect.right<=area.right+1 && rect.top>=area.top-1 && rect.bottom<=area.bottom+1,
+          });
+        }
+        animation.play();
+        return samples;
+      });
+      assert.ok(track.every(p=>Math.abs(p.determinant-1)<.002 && p.inside),"rotation stays full-width and inside the authored area");
+      assert.ok(Math.abs(track[0].x-track[8].x)>4 && Math.abs(track[4].y-track[12].y)>4,"the moth visits opposite sides of its orbit");
+      assert.ok(Math.abs(track[0].a-track[8].a)>1.9,"the moth turns rather than mirroring");
+      assert.ok(Math.hypot(track[0].x-track[16].x,track[0].y-track[16].y)<1,"the flight loops without jumping");
+      assert.equal(await page.locator('[data-roam-kind="bird"]').first().evaluate(el=>getComputedStyle(el).animationName),"bird-roam");
+      await page.emulateMedia({reducedMotion:"reduce"});
+      assert.equal(await flight.evaluate(el=>getComputedStyle(el).animationName),"none");
+      await page.emulateMedia({reducedMotion:"no-preference"});
       await tap("Add Fish");await tap("Create Swim Area");
       await drag(width*.2,height*.25,width*.8,height*.5);
       await wait(()=>saved.swimAreas.length===1);
@@ -293,7 +327,7 @@ try{
           const style=getComputedStyle(part),m=new DOMMatrix(style.transform==="none"?undefined:style.transform);
           return [part.dataset.insectPart,{duration:style.animationDuration,delay:style.animationDelay,name:style.animationName,width:m.m11,height:m.m22,rotation:m.m12,origin:style.transformOrigin}];
         })),sampleMs);
-      const motion=await insectMotion(170);
+      const motion=await insectMotion(230);
       assert.equal(motion.leftWing.duration,motion.rightWing.duration);
       assert.equal(motion.leftWing.delay,motion.rightWing.delay);
       assert.equal(motion.leftAntenna.duration,motion.rightAntenna.duration);
@@ -303,7 +337,7 @@ try{
       assert.equal(motion.body.name,"none");assert.equal(motion.head.name,"none");
       const open=await insectMotion(0);
       for(const wing of ["leftWing","rightWing"]) {
-        assert.ok(Math.abs(Math.abs(motion[wing].rotation)-Math.sin(5*Math.PI/180))<.001);
+        assert.ok(Math.abs(Math.abs(motion[wing].rotation)-Math.sin(4*Math.PI/180))<.001);
         assert.equal(open[wing].width,1);
         assert.ok(Math.abs(motion[wing].width-motion[wing].height)<.001);
         assert.ok(Math.abs(open[wing].height-1)<.005);
@@ -333,10 +367,10 @@ try{
       await page.getByTestId("saved-insect-layer").nth(flyingSide.length-1).waitFor();
       await page.getByLabel("Preview motion").check();
       await page.locator('[data-insect-part="frontWing"].insect-motion-frontWing').waitFor();
-      const sideUp=await insectMotion(0),sideDown=await insectMotion(440);
+      const sideUp=await insectMotion(0),sideDown=await insectMotion(520);
       assert.equal(sideUp.frontWing.width,1);
       assert.equal(sideDown.frontWing.width,1);
-      assert.ok(sideUp.frontWing.height-sideDown.frontWing.height>.12);
+      assert.ok(sideUp.frontWing.height-sideDown.frontWing.height>.07 && sideUp.frontWing.height-sideDown.frontWing.height<.1);
       assert.deepEqual(insectSaved.layers.slice(parts.length).map(l=>l.part),flyingSide);
       assert.equal(await page.getByTestId("add-insect-layer").isDisabled(),true);
       await page.getByTestId("insect-view-front").tap();
