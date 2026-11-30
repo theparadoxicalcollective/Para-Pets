@@ -14,7 +14,7 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
   const safe=(handler:RequestHandler):RequestHandler=>async(req,res,next)=>{try{await handler(req,res,next);}catch(e){console.error("[scene-roam]",e);if(!res.headersSent)res.status(500).json({message:"Roam scene could not be loaded or saved."});}};
   const nocache:RequestHandler=(_q,res,next)=>{res.setHeader("Cache-Control","private, no-store");next();};
   app.get("/api/worlds/:worldId/exploration-bag",isAuthenticated,nocache,safe(async(req,res)=>{
-    if (!isEditableWorldSceneId(req.params.worldId)) return res.status(404).end();
+    if (typeof req.params.worldId !== "string" || !isEditableWorldSceneId(req.params.worldId)) return res.status(404).end();
     res.json(await readWorldBag(db,(req.user as {id:string}).id,req.params.worldId));
   }));
   const keyFor=(scope:unknown,id:unknown)=>roamScope(scope)&&roamScopeId(id)?roamKey(scope,id):null;
