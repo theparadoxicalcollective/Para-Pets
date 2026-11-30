@@ -50,8 +50,31 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
     }
     if (max >= min) edges.push({ min: min / grid, max: (max + 1) / grid, y: (y + 1) / grid });
   }
+  // Trace a continuous ground edge sideways from the lowest row. A sloping
+  // fence has contact along its length. An abrupt jump to a raised canopy
+  // ends the trace, and transparent openings remain walkable.
+  const floor = new Int16Array(grid).fill(-1);
+  for (let x = 0; x < grid; x++) {
+    for (let y = bottom; y >= top; y--) {
+      if (opaque((x + .5) / grid, (y + .5) / grid)) { floor[x] = y; break; }
+    }
+  }
+  const grounded = new Uint8Array(grid);
+  for (const direction of [1, -1]) {
+    for (let i = 0; i < grid; i++) {
+      const x = direction === 1 ? i : grid - i - 1;
+      const previous = x - direction;
+      if (floor[x] >= 0 && ((floor[x] + 1) / grid >= start ||
+          (grounded[previous] && Math.abs(floor[previous] - floor[x]) <= 2))) grounded[x] = 1;
+    }
+  }
   return {
-    opaque, footprint: (u, v) => v >= start && v <= base && opaque(u, v),
+    opaque, footprint: (u, v) => {
+      const x = Math.min(grid - 1, Math.floor(u * grid));
+      const localBase = (floor[x] + 1) / grid;
+      return (v >= start && v <= base || grounded[x] === 1 &&
+        v <= localBase && v >= localBase - (base - start)) && opaque(u, v);
+    },
     groundContact: (rotation, flipped) => {
       if (!rotation) return base;
       if (!edges.length) return undefined;
