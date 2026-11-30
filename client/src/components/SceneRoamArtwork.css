@@ -1,0 +1,18 @@
+/* Scene-relative roam tracks. No animation intervals, timers or pointer targets. */
+@keyframes bird-roam {
+  0%,100% {transform:translate(-50%,-50%) scaleX(1);}
+  22%,32% {transform:translate(calc(-50% + var(--travel-x)),calc(-50% - var(--travel-y))) scaleX(1);}
+  50%,60% {transform:translate(-50%,calc(-50% + var(--travel-y))) scaleX(-1);}
+  76%,86% {transform:translate(calc(-50% - var(--travel-x)),-50%) scaleX(-1);}
+}
+@keyframes insect-roam {
+  0%,100% {transform:translate(-50%,-50%) scaleX(1);}
+  20%,31% {transform:translate(calc(-50% - var(--travel-x)),calc(-50% - var(--travel-y))) scaleX(-1);}
+  44%,57% {transform:translate(calc(-50% + var(--travel-x)),-50%) scaleX(1);}
+  69%,80% {transform:translate(-50%,calc(-50% + var(--travel-y))) scaleX(1);}
+}
+.roam-bird {animation:bird-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
+.roam-insect {animation:insect-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
+@media (prefers-reduced-motion:reduce){
+  .roam-bird,.roam-insect{animation:none!important;transform:translate(-50%,-50%)!important;}
+}
