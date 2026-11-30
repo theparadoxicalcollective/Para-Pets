@@ -9,7 +9,7 @@ import "./SceneRoamArtwork.css";
 type Props={scope:RoamScope;sceneId:string;data?:RoamPayload;admin?:boolean};
 /** Drop into the existing camera-transformed, scene-relative art layer. */
 export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props){
-  const url=(admin?"/api/admin":"")+ "/scene-roam/"+scope+"/"+sceneId;
+  const url=(admin?"/api/admin":"/api")+ "/scene-roam/"+scope+"/"+sceneId;
   const result=useQuery<RoamPayload>({queryKey:[url],queryFn:async()=>(await apiRequest("GET",url)).json(),enabled:!data&&!!sceneId,staleTime:30_000,refetchOnWindowFocus:false});
   const scene=data??result.data;
   if(!scene?.areas.length)return null;

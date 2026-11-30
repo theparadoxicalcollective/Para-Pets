@@ -34,7 +34,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     try{
       const updated:RoamPayload=await (await apiRequest("PUT",root,{revision:scene.data.revision,areas:next})).json();
       queryClient.setQueryData([root],updated);
-      await queryClient.invalidateQueries({queryKey:["/scene-roam/"+scope+"/"+sceneId]});
+      await queryClient.invalidateQueries({queryKey:["/api/scene-roam/"+scope+"/"+sceneId]});
       return true;
     }catch(e){setMessage(e instanceof Error?e.message:"Could not save roam areas.");await scene.refetch();return false;}
     finally{setBusy(false);}
@@ -94,7 +94,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
       {catalog.isLoading?<p className="text-xs">Loading {mode}s…</p>:catalog.isError?<button className={button} onClick={()=>void catalog.refetch()}>Retry catalog</button>:
         <div className="grid max-h-40 grid-cols-2 gap-2 overflow-y-auto">{catalog.data?.map(asset=><button type="button" key={asset.id}
           className={button+" flex flex-col items-center"} disabled={busy||!active||count>=ROAM_CREATURE_LIMIT}
-          onClick={()=>void add(mode,asset.id)}><img src={sceneryArtworkUrl(mode,asset.id)} alt="" className="h-12 w-12 object-contain"/><span className="truncate max-w-full">{asset.name}</span></button>)}
+          onClick={()=>void add(catalogKind,asset.id)}><img src={sceneryArtworkUrl(mode,asset.id)} alt="" className="h-12 w-12 object-contain"/><span className="truncate max-w-full">{asset.name}</span></button>)}
         {!catalog.data?.length&&<p className="col-span-2 text-xs">Create {mode}s in Admin Realm → Add Character first.</p>}</div>}
     </div>}
     {areas.map((area,i)=><div key={area.id} className="rounded border border-amber-300/30 p-2 text-xs">
