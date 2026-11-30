@@ -1540,12 +1540,9 @@ function BundleBgEditor({ bundle, onClose, onBgUpdated, onBundleUpdated }: { bun
         onClick={e=>{e.stopPropagation();setShowRoamEditor(v=>!v);setShowExteriorEffectsMenu(false);}}
         className="absolute right-3 rounded-full px-3 py-2 font-fantasy text-[10px]"
         style={{zIndex:34,top:"max(104px, calc(env(safe-area-inset-top, 0px) + 76px))",background:"rgba(0,0,0,.86)",border:"1px solid rgba(255,215,0,.44)",color:GOLD}}>Birds / Insects / Roam Areas</button>
-      {showRoamEditor && <section role="dialog" aria-label="Edit home bundle roam areas" className="absolute left-1/2 w-[95%] max-w-[420px] -translate-x-1/2 overflow-y-auto rounded-xl bg-[#10291d]/95 p-2"
-        style={{zIndex:35,top:"max(150px, calc(env(safe-area-inset-top, 0px) + 122px))",maxHeight:"58dvh",border:"1px solid rgba(255,215,0,.48)"}}
-        onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
-        <div className="mb-2 flex justify-end"><button type="button" onClick={()=>setShowRoamEditor(false)} className="rounded border border-amber-400/50 px-3 py-2 text-xs text-amber-100">Done</button></div>
-        <SceneRoamEditor scope="home-bundle" sceneId={bundle.id} imageUrl={bgUrl} aspect={imgWidth/Math.max(1,containerH)} />
-      </section>}
+      {showRoamEditor && <div className="absolute inset-0 z-[70]">
+        <SceneRoamEditor scope="home-bundle" sceneId={bundle.id} worldView={{width:imgWidth,height:containerH,x:panX,y:0,onClose:()=>setShowRoamEditor(false)}}/>
+      </div>}
       {showExteriorEffectsMenu && (
         <div
           data-testid="menu-outdoor-effects"
