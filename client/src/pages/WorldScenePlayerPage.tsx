@@ -3,6 +3,7 @@ import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
 import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
 import WorldSwimFish from "@/components/WorldSwimFish";
+import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -949,6 +950,7 @@ export default function WorldScenePlayerPage({
               queueArtworkMask(art, event.currentTarget, affectsTraversal, distance);
             }}
             className={`absolute inset-0 w-full h-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, visible) : ""}`} draggable={false} />}
+          {visible && p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} />}
           {visible && p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} />}
           {effectsNearby && (p.kind === "decor" || p.kind === "building") && <WorldDecorEffects effects={p.decorEffects}
             sunlightStrength={lighting.daylightStrength}
@@ -1061,6 +1063,7 @@ export default function WorldScenePlayerPage({
           width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
           panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
+        <SceneRoamArtwork scope="world" sceneId={worldId} />
         {placementArtwork}
         {avatar?.base && <div ref={actorRef} data-testid="player-world-avatar" className="world-scene-player-avatar absolute pointer-events-none"
           style={{ left: 0, top: 0,
@@ -1311,6 +1314,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
       {ready && <WorldSwimFish areas={swimAreas} fish={swimFish} buildingId={building.id} groundLevel={1}
         width={width} height={height} scale={width / 850} panX={pan.x} panY={pan.y}
         viewportWidth={viewport.width} viewportHeight={viewport.height} />}
+      {ready && <SceneRoamArtwork scope="world" sceneId={worldId+"-"+building.id} />}
       {ready && <HomeInteriorDarknessLayer darkness={building.interiorDarkness ?? 35}
         effects={lights} panX={0} imgWidth={width} sceneHeight={height}
         sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldRoomCutouts />}
@@ -1336,6 +1340,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
               <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
             </button> : <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="h-full w-full object-contain" />)}
             {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={item.id} sleeping={sleeping} />}
+            {item.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} />}
             {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} />}
             {item.kind === "effect" && item.effectType && <span className="absolute inset-0"
               style={{ opacity: item.effectType === "warm_glow" ? lighting.daylightStrength : 1 }}>

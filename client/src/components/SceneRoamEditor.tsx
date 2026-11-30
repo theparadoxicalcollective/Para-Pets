@@ -7,12 +7,12 @@ import {ROAM_AREA_LIMIT,ROAM_CREATURE_LIMIT,type RoamArea,type RoamKind,type Roa
 import SceneRoamArtwork from "./SceneRoamArtwork";
 
 const button="min-h-10 rounded-lg border border-[#c9a65e]/60 bg-[#153c2a] px-3 py-2 text-xs font-semibold text-[#f5d98e] disabled:opacity-40";
-type Props={scope:RoamScope;sceneId:string;imageUrl?:string|null;aspect?:number;disabled?:boolean};
-export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disabled=false}:Props){
+type Props={scope:RoamScope;sceneId:string;imageUrl?:string|null;aspect?:number;disabled?:boolean;initialMode?:"area"|"bird"|"insect"};
+export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disabled=false,initialMode}:Props){
   const root="/api/admin/scene-roam/"+scope+"/"+sceneId;
   const queryClient=useQueryClient();
   const scene=useQuery<RoamPayload>({queryKey:[root],queryFn:async()=>(await apiRequest("GET",root)).json(),enabled:!!sceneId,staleTime:0});
-  const [mode,setMode]=useState<"area"|"bird"|"insect"|null>(null);
+  const [mode,setMode]=useState<"area"|"bird"|"insect"|null>(initialMode??null);
   const [selected,setSelected]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");

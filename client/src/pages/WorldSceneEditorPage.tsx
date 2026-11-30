@@ -3,6 +3,7 @@ import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
 import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
 import WorldSwimFish from "@/components/WorldSwimFish";
+import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import WorldFishEditor from "@/components/world-editor/WorldFishEditor";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -812,6 +813,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={null} groundLevel={groundLevel}
             width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale} panX={actualPan.x} panY={actualPan.y}
             viewportWidth={size.width} viewportHeight={size.height} />
+          <SceneRoamArtwork scope="world" sceneId={worldId} admin />
           {content.placements.map(p => {
             const position = objectPosition(p);
             // Only mount visible sprites. Large worlds may contain thousands of
@@ -879,6 +881,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   style={selectedId === p.id && (p.kind === "building" || p.kind === "decor" || p.kind === "npc")
                     ? { filter: "drop-shadow(1px 0 0 #efca79) drop-shadow(-1px 0 0 #efca79) drop-shadow(0 0 4px #e7ba70)" }
                     : undefined} />}
+                {p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin />}
                 {p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={p.size * camera.scale} />}
                 {(p.kind === "decor" || p.kind === "building") && asset &&
                   <WorldDecorEffects effects={p.decorEffects}
@@ -942,6 +945,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={activeBuilding.id} groundLevel={groundLevel}
           width={interiorW} height={interiorH} scale={interiorW / 850} panX={roomCamera.pan.x} panY={0}
           viewportWidth={size.width} viewportHeight={size.height} />
+        <SceneRoamArtwork scope="world" sceneId={worldId+"-"+activeBuilding.id} admin />
         <HomeInteriorDarknessLayer
           darkness={interiorDarkness}
           effects={interiorLights}
@@ -981,6 +985,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   } : undefined} draggable={false} />}
                 {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={item.id} sleeping={sleeping}
                   animated={selectedInteriorId !== item.id || sleeping} />}
+                {item.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin />}
                 {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={px} />}
                 {item.kind === "effect" && item.effectType &&
                   <span className="absolute inset-0" style={{
@@ -1097,7 +1102,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       <div className="absolute z-40 inset-0 flex items-center justify-center bg-[#0d1f17]/90 p-5 text-center text-sm">
         {draft.isError || scene.isError ? "Saved world could not be loaded. Return to map and retry." : "Loading world editor…"}
       </div> : !fishMode && !paintMode && <WorldSceneControls
-        worldId={worldId} scene={content} selected={selected} selectedInterior={selectedInterior}
+        worldId={worldId} sceneAspect={activeBuilding?interiorW/interiorH:camera.sceneWidth/camera.sceneHeight} scene={content} selected={selected} selectedInterior={selectedInterior}
         activeBuilding={activeBuilding} shopItemEditing={editingShopItem} placementPoint={createPoint}
         roomToolsHidden={!!activeBuilding && roomToolsHidden}
         interiorDarkness={interiorDarkness}
