@@ -3,7 +3,7 @@ import type { Express, RequestHandler } from "express";
 import { and, eq, like } from "drizzle-orm";
 import { gameSettings } from "@shared/schema";
 import { ANIMATED_PLANT_LIMIT, ANIMATED_PLANT_LAYER_LIMIT, plantId, plantName, parsePlantPlacement } from "@shared/animatedPlants";
-import { INSECT_PARTS, parseInsectPlacement, parseSceneryLayers, sceneryRoot, type SceneryKind, type AnimatedScenery } from "@shared/animatedInsects";
+import { INSECT_PARTS, BIRD_PARTS, parseBirdPlacement, parseInsectPlacement, parseSceneryLayers, sceneryRoot, type SceneryKind, type AnimatedScenery } from "@shared/animatedInsects";
 import { prepareTranquilArtwork } from "./tranquil.routes";
 import type { db as database } from "../db";
 
@@ -15,13 +15,16 @@ export function registerAnimatedPlantRoutes(app:Express,deps:{db:Store;isAdmin:R
 export function registerAnimatedInsectRoutes(app:Express,deps:{db:Store;isAdmin:RequestHandler}){
   registerSceneryRoutes(app,deps,"insect");
 }
+export function registerAnimatedBirdRoutes(app:Express,deps:{db:Store;isAdmin:RequestHandler}){
+  registerSceneryRoutes(app,deps,"bird");
+}
 function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:RequestHandler},kind:SceneryKind){
-  const root=sceneryRoot(kind), insect=kind==="insect";
+  const root=sceneryRoot(kind), insect=kind==="insect", bird=kind==="bird", structured=insect||bird;
   const prefix="animated-"+kind+":";
   const key=(id:string)=>prefix+id;
   const artKey=(id:string,part:string)=>"animated-"+kind+"-art:"+id+":"+part;
-  const layerLimit=insect?INSECT_PARTS.length:ANIMATED_PLANT_LAYER_LIMIT;
-  const label=insect?"Insect":"Plant";
+  const layerLimit=bird?BIRD_PARTS.length:insect?INSECT_PARTS.length:ANIMATED_PLANT_LAYER_LIMIT;
+  const label=bird?"Bird":insect?"Insect":"Plant";
   const noCache:RequestHandler=(_req,res,next)=>{res.setHeader("Cache-Control","private, no-store");next();};
   const safe=(handler:RequestHandler):RequestHandler=>async(req,res,next)=>{
     try{await handler(req,res,next);}catch(error){console.error("[animated-"+kind+"s]",error);if(!res.headersSent)res.status(500).json({message:"Could not save or load animated "+kind+"."});}
@@ -65,13 +68,13 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
   }));
   app.post(root+"/:id/layers",isAdmin,noCache,safe(async(req,res)=>{
     if(!plantId(req.params.id))return res.status(404).end();
-    const placement=insect?parseInsectPlacement(req.body?.placement):parsePlantPlacement(req.body?.placement);
+    const placement=bird?parseBirdPlacement(req.body?.placement):insect?parseInsectPlacement(req.body?.placement):parsePlantPlacement(req.body?.placement);
     if(!placement)return res.status(400).json({message:"Invalid layer placement."});
     const old=await read(req.params.id);
     if(!old)return res.status(404).end();
     if(req.body?.revision!==old.plant.revision)return conflict(res);
     if(old.plant.layers.length>=layerLimit)return res.status(409).json({message:label+" layer limit reached."});
-    if(insect&&"part" in placement&&old.plant.layers.some(layer=>layer.part===placement.part))return res.status(409).json({message:"This insect part already exists."});
+    if(structured&&"part" in placement&&old.plant.layers.some(layer=>layer.part===placement.part))return res.status(409).json({message:"This "+kind+" part already exists."});
     let artwork:Awaited<ReturnType<typeof prepareTranquilArtwork>>;
     try{artwork=await prepareTranquilArtwork(req.body?.imageData,false,true);}catch{return res.status(400).json({message:"Choose a valid still PNG, JPEG or WebP layer."});}
     const layer={id:randomUUID(),...placement};
@@ -94,7 +97,7 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
     if(req.body?.revision!==old.plant.revision)return conflict(res);
     const existing=new Set(old.plant.layers.map(layer=>layer.id));
     if(layers.some(layer=>!existing.has(layer.id)))return res.status(400).json({message:"Upload the layer before placing it."});
-    if(insect&&layers.some(layer=>old.plant.layers.find(oldLayer=>oldLayer.id===layer.id)?.part!==layer.part))return res.status(400).json({message:"Insect layer roles cannot be changed. Remove and upload the new part instead."});
+    if(structured&&layers.some(layer=>old.plant.layers.find(oldLayer=>oldLayer.id===layer.id)?.part!==layer.part))return res.status(400).json({message:"Layer roles cannot be changed. Remove and upload the new part instead."});
     const next={...old.plant,revision:old.plant.revision+1,layers};
     const kept=new Set(layers.map(layer=>layer.id));
     const changed=await db.transaction(async tx=>{

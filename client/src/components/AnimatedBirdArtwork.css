@@ -1,0 +1,11 @@
+.bird-motion-leftWing,.bird-motion-rightWing {animation:bird-wing-left 1.15s ease-in-out -.17s infinite;will-change:transform;}
+.bird-motion-rightWing {animation-name:bird-wing-right;}
+.bird-motion-eye {animation:bird-blink 5.8s ease-in-out -1.7s infinite;transform-origin:center;}
+.bird-motion-head {animation:bird-head 7.1s ease-in-out -2.1s infinite;}
+.bird-motion-tail {animation:bird-tail 3.7s ease-in-out -.9s infinite;}
+@keyframes bird-wing-left {0%,100%{transform:rotate(-5deg) rotateY(8deg);}50%{transform:rotate(13deg) rotateY(52deg);}}
+@keyframes bird-wing-right {0%,100%{transform:rotate(5deg) rotateY(-8deg);}50%{transform:rotate(-13deg) rotateY(-52deg);}}
+@keyframes bird-blink {0%,42%,44%,77%,79%,100%{transform:scaleY(1);}43%,78%{transform:scaleY(.08);}}
+@keyframes bird-head {0%,20%,100%{transform:rotate(0deg);}50%{transform:rotate(2deg);}}
+@keyframes bird-tail {0%,100%{transform:rotate(-3deg);}50%{transform:rotate(4deg);}}
+@media (prefers-reduced-motion:reduce){.bird-motion-leftWing,.bird-motion-rightWing,.bird-motion-eye,.bird-motion-head,.bird-motion-tail {animation:none;transform:none;will-change:auto;}}
