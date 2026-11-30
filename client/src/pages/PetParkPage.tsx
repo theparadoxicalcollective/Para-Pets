@@ -1570,7 +1570,7 @@ export default function PetParkPage() {
             className="rounded-full border border-amber-500/35 bg-amber-500/15 p-2 text-[#f5cf64]"><X size={17} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))]">
-          <PetParkAdminPanel key={editorMode} sceneAspect={sceneWidth/sceneHeight} initialMode={editorMode} mode="create" creationPosition={creationPosition} onCreated={object => {
+          <PetParkAdminPanel key={editorMode} initialMode={editorMode} sceneAspect={sceneWidth/sceneHeight} mode="create" creationPosition={creationPosition} onCreated={object => {
             setShowCreator(false);
             setSelectedPlacement({ kind: object.kind, id: object.id });
             setPlacementDraft({ xPct: object.xPct, yPct: object.yPct, size: object.size, flipped: object.flipped, layer: object.layer });
