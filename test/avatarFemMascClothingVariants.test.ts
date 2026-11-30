@@ -46,7 +46,7 @@ test("fitted clothing needs both body versions; Hair, Face, Back, Accessories ar
     ...request, bodyVariants: { ...request.bodyVariants,
       masc: { images: [], keep: [] } },
   }).success, false);
-  const faceParts = ["face_open_eyes", "face_closed_eyes", "face_mouth"]
+  const faceParts = ["face_open_eyes", "face_closed_eyes", "face_mouth", "face_open_mouth"]
     .map(slot => ({ slot, partType: "head", imageData }));
   const face = { ...request, category: "face", bodyVariants: undefined,
     images: faceParts, keep: [] };

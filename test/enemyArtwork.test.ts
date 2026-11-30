@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { enemyPartCreateSchema, enemyPartUpdateSchema, enemyPartRect, orderedEnemyArtworkParts, enemyArtworkUrl, enemyPartArtworkUrl, type EnemyArtworkPart } from "../shared/enemyArtwork";
+import { ENEMY_PART_TYPES, enemyPartCreateSchema, enemyPartUpdateSchema, enemyPartRect, orderedEnemyArtworkParts, enemyArtworkUrl, enemyPartArtworkUrl, type EnemyArtworkPart } from "../shared/enemyArtwork";
 import { cachedEnemyArtwork, composeEnemyArtwork, effectiveEnemyArtworkSql } from "../server/enemyArtwork";
 import { registerEnemyAdminRoutes } from "../server/routes/enemyAdmin.routes";
 
@@ -37,6 +37,23 @@ test("canonical enemy artwork matches authoring layout, aspect ratio, layer orde
   assert.deepEqual(await sample(result,5,5),[0,255,0,255],"negative position is cropped instead of moving the canvas");
   assert.deepEqual(await sample(result,10,5),[0,0,0,0]);
   assert.equal(await composeEnemyArtwork([]),undefined);
+});
+
+test("new enemies accept separate mouth frames, retain legacy eye artwork, and composite only the neutral mouth", async () => {
+  const closed = await png("#0000ff"), open = await png("#00ff00");
+  assert.ok(ENEMY_PART_TYPES.includes("eyes"));
+  assert.ok(ENEMY_PART_TYPES.includes("closed_mouth"));
+  assert.ok(ENEMY_PART_TYPES.includes("open_mouth"));
+  assert.ok(!(ENEMY_PART_TYPES as readonly string[]).includes("closed_eyes"));
+  assert.equal(enemyPartCreateSchema.safeParse({ partType: "closed_eyes", imageData: closed }).success, false);
+  assert.equal(enemyPartUpdateSchema.safeParse({ partType: "closed_eyes", posX: 30 }).success, true);
+  for (const partType of ["closed_mouth", "open_mouth"]) {
+    assert.equal(enemyPartCreateSchema.safeParse({ partType, imageData: closed }).success, true);
+  }
+  const neutral = part("closed", "closed_mouth", closed, { zIndex: 1 });
+  const expression = part("open", "open_mouth", open, { zIndex: 2 });
+  assert.deepEqual(await sample((await composeEnemyArtwork([neutral, expression]))!, 150, 150), [0,0,255,255]);
+  assert.deepEqual(await sample((await composeEnemyArtwork([expression]))!, 150, 150), [0,255,0,255]);
 });
 
 test("cached enemy composition refreshes on move, image replacement or removal; SQL retains flat image fallback",async()=>{

@@ -89,7 +89,7 @@ export default function MiniPetAdminPanel() {
       reset();
       qc.invalidateQueries({ queryKey: ["/api/admin/mini-pets"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/shop-items-all"] });
-      toast({ title: wasEditing ? "Mini Pet updated" : "Mini Pet added", description: wasEditing ? "Price and details saved." : "Now add and position its animation parts. Closed Eyes and accessory parts are optional." });
+      toast({ title: wasEditing ? "Mini Pet updated" : "Mini Pet added", description: wasEditing ? "Price and details saved." : "Now add and position its animation parts. Closed Eyes, mouth frames and accessory parts are optional." });
     },
     onError: (error: any) => toast({ title: editingPet ? "Could not update Mini Pet" : "Could not add Mini Pet", description: error.message, variant: "destructive" }),
   });

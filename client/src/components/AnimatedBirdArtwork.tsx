@@ -1,4 +1,4 @@
-import { sceneryArtworkUrl, birdDisplayParts, hasBirdFlightArtwork, type BirdView, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
+import { sceneryArtworkUrl, birdDisplayParts, hasBirdFlightArtwork, birdHasBlinkFrame, type BirdView, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
 import { plantLayerStyle } from "./AnimatedPlantArtwork";
 import "./AnimatedBirdArtwork.css";
 
@@ -33,7 +33,7 @@ export default function AnimatedBirdArtwork({
       const pose=part.match(/^(.*Wing)(Up|Down)$/);
       const hasPair=!!pose&&has(pose[1]+(pose[2]==="Up"?"Down":"Up"));
       const eyes=part==="openEyes"||part==="closedEyes";
-      const hasEyePair=eyes&&has(part==="openEyes"?"closedEyes":"openEyes");
+      const hasEyePair=eyes&&birdHasBlinkFrame(part,has);
       const hiddenStatic=!animated&&(
         (hasPair&&pose![2].toLowerCase()!==previewPose)||
         (hasEyePair&&(part==="openEyes"?"open":"closed")!==previewEyes)

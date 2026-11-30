@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { mouthFrameVisible } from "./faceFrames";
 
 /** Existing enemy-parts coordinates are on a 400 × 400 authoring canvas,
  * independent of viewport, zoom, and the eventual placement size. */
 export const ENEMY_ARTWORK_SIZE = 400;
 export const ENEMY_PART_LIMIT = 24;
 export const ENEMY_PART_TYPES = [
-  "body", "head", "eyes", "closed_eyes", "left_ear", "right_ear", "tail",
+  "body", "head", "eyes", "closed_mouth", "open_mouth", "left_ear", "right_ear", "tail",
   "left_wing", "right_wing", "left_arm", "right_arm", "left_leg", "right_leg",
   "head_accessory", "left_accessory_front", "right_accessory_front",
   "left_accessory_back", "right_accessory_back", "other",
@@ -28,7 +29,9 @@ const partFields = z.object({
   imageData: z.string().regex(/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/).max(16_000_000),
   ...geometry,
 });
-export const enemyPartCreateSchema = partFields.partial({posX:true,posY:true,width:true,height:true,zIndex:true}).strict();
+export const enemyPartCreateSchema = partFields.partial({posX:true,posY:true,width:true,height:true,zIndex:true}).strict()
+  .refine(part => part.partType.toLowerCase().replace(/[ -]+/g, "_") !== "closed_eyes",
+    { path: ["partType"], message: "Closed eyes belong on the head artwork." });
 export const enemyPartUpdateSchema = partFields.partial().strict().refine(value => Object.keys(value).length > 0);
 
 export function orderedEnemyArtworkParts<T extends EnemyArtworkPart>(parts: readonly T[]): T[] {
@@ -46,7 +49,9 @@ export function enemyPartRect(part: EnemyArtworkPart) {
     width: `${part.width/size*100}%`, height: `${part.height/size*100}%` };
 }
 
-/** Alternate closed-eyes layer is only an animation frame when open eyes exist. */
+/** Legacy closed eyes and optional open mouths are alternate frames, not
+ * part of the neutral composite artwork. */
 export function enemyPartIsAlternate(part: EnemyArtworkPart, parts: readonly EnemyArtworkPart[]) {
-  return part.partType === "closed_eyes" && parts.some(p=>p.partType==="eyes");
+  return (part.partType === "closed_eyes" && parts.some(p=>p.partType==="eyes")) ||
+    !mouthFrameVisible(part.partType, new Set(parts.map(p => p.partType)));
 }

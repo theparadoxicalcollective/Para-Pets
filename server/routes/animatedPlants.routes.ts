@@ -72,6 +72,8 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
     if(!plantId(req.params.id))return res.status(404).end();
     const placement=bird?parseBirdPlacement(req.body?.placement):insect?parseInsectPlacement(req.body?.placement):parsePlantPlacement(req.body?.placement);
     if(!placement)return res.status(400).json({message:"Invalid layer placement."});
+    if(bird&&"part" in placement&&placement.part==="closedEyes")
+      return res.status(400).json({message:"Paint the closed eyes on the bird head and upload Open Eyes separately."});
     const old=await read(req.params.id);
     if(!old)return res.status(404).end();
     if(req.body?.revision!==old.plant.revision)return conflict(res);

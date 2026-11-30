@@ -65,7 +65,7 @@ try {
     if(route.request().method()==="GET")return route.fulfill({json:[pet]});
     const data=route.request().postDataJSON();
     assert.equal(new URL(route.request().url()).pathname,"/api/admin/mini-pets/"+petId+"/parts");
-    assert.ok(accessories.includes(data.partType));
+    assert.ok([...accessories,"closed_mouth","open_mouth"].includes(data.partType));
     assert.match(data.imageData,/^data:image\/png;base64,/);
     const metadata=await sharp(Buffer.from(data.imageData.split(",")[1],"base64")).metadata();
     assert.equal(metadata.width,1000);
@@ -78,7 +78,7 @@ try {
   });
   await page.goto("http://127.0.0.1:4299/");
   await page.getByTestId("button-mini-pet-parts-"+petId).tap();
-  await page.getByText("10/14 parts",{exact:false}).waitFor({state:"visible"});
+  await page.getByText("10/16 parts",{exact:false}).waitFor({state:"visible"});
   const canvas=page.getByTestId("mini-pet-part-canvas");
   const actualOrder=scope=>scope.locator("[data-mini-pet-part]").evaluateAll(els=>els.map(el=>el.dataset.miniPetPart));
   for(const partType of accessories){
@@ -104,7 +104,7 @@ try {
     await page.getByTestId("button-edit-mini-pet-part-"+petId+"-"+partType).waitFor({state:"visible"});
   }
   assert.deepEqual(writes,accessories,"each slot uses its own stored part type");
-  await page.getByText("14/14 parts",{exact:false}).waitFor({state:"visible"});
+  await page.getByText("14/16 parts",{exact:false}).waitFor({state:"visible"});
   for(const mode of ["equipped","park","world","shop","static"]){
     const scope=page.getByTestId(mode+"-preview");
     assert.deepEqual(await actualOrder(scope),canonical,mode+" shows the same full stack");
@@ -159,6 +159,26 @@ try {
   await page.getByTestId("mini-pet-active-part").waitFor({state:"visible"});
   assert.deepEqual(await actualOrder(canvas),canonical.filter(type=>type!=="closed_eyes"));
   await page.getByRole("button",{name:"Close part editor"}).tap();
+  // Independent mouth uploads replace, rather than stack with, the opposite pose.
+  for (const partType of ["closed_mouth","open_mouth"]) {
+    await page.getByTestId("input-mini-pet-part-"+petId+"-"+partType)
+      .setInputFiles({name:partType+".png",mimeType:"image/png",buffer:png});
+    await page.getByTestId("mini-pet-active-part").waitFor({state:"visible"});
+    assert.equal(await canvas.locator('[data-mini-pet-part="'+partType+'"]').count(),1);
+    assert.equal(await canvas.locator('[data-mini-pet-part="'+(partType==="closed_mouth"?"open_mouth":"closed_mouth")+'"]').count(),0);
+    const saved=page.waitForResponse(res=>res.url().endsWith("/parts")&&res.request().method()==="POST");
+    await page.getByTestId("button-save-mini-pet-part").tap();
+    assert.equal((await saved).ok(),true);
+    await canvas.waitFor({state:"hidden"});
+    await page.getByTestId("button-edit-mini-pet-part-"+petId+"-"+partType).waitFor({state:"visible"});
+  }
+  await page.getByText("16/16 parts",{exact:false}).waitFor({state:"visible"});
+  for (const mode of ["equipped","park","world","shop","static"]) {
+    const scope=page.getByTestId(mode+"-preview");
+    assert.equal(await scope.locator('[data-mini-pet-part="closed_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+    assert.equal(await scope.locator('[data-mini-pet-part="open_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+  }
+  assert.deepEqual(writes,[...accessories,"closed_mouth","open_mouth"]);
   assert.deepEqual(errors,[]);
   console.log("PASS Mini Pet admin uploads and positioning, all four layer slots, reload, equipped/shop/park/world/static rendering, mirrored motion, blinking and reduced-motion isolation");
   await context.close();

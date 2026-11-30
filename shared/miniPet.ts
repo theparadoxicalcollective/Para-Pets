@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const MINI_PET_PART_TYPES = [
-  "body", "tail", "left_wing", "right_wing", "head", "left_ear", "right_ear", "eyes", "closed_eyes", "head_accessory",
+  "body", "tail", "left_wing", "right_wing", "head", "left_ear", "right_ear", "eyes", "closed_eyes", "closed_mouth", "open_mouth", "head_accessory",
   "left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back",
 ] as const;
 export type MiniPetPartType = typeof MINI_PET_PART_TYPES[number];
@@ -18,8 +18,8 @@ export function miniPetLayerOrder(partTypes: readonly MiniPetPartType[]): readon
       : ["tail", "left_wing", "right_wing", "left_accessory_back", "right_accessory_back"] as const),
     "body", "left_ear", "right_ear", "head",
     ...(hasFront
-      ? ["head_accessory", "left_accessory_front", "right_accessory_front", "eyes", "closed_eyes"] as const
-      : ["left_accessory_front", "right_accessory_front", "eyes", "closed_eyes", "head_accessory"] as const),
+      ? ["head_accessory", "left_accessory_front", "right_accessory_front", "eyes", "closed_eyes", "closed_mouth", "open_mouth"] as const
+      : ["left_accessory_front", "right_accessory_front", "eyes", "closed_eyes", "closed_mouth", "open_mouth", "head_accessory"] as const),
   ];
 }
 

@@ -40,14 +40,14 @@ test("one universal item may contain multiple images attached to the same animat
   }).success, true);
 });
 
-test("face requires Open Eyes, Closed Eyes and Mouth following the head", () => {
+test("face requires Open Eyes, Closed Eyes, Closed Mouth and Open Mouth following the head", () => {
   const face = create("face", [
     image("face_open_eyes", "head"), image("face_closed_eyes", "head"),
-    image("face_mouth", "head"),
+    image("face_mouth", "head"), image("face_open_mouth", "head"),
   ]);
   assert.equal(saveUniversalClothingItemSchema.safeParse(face).success, true);
   assert.equal(saveUniversalClothingItemSchema.safeParse({
-    ...face, images: face.images.slice(0, 2),
+    ...face, images: face.images.slice(0, 3),
   }).success, false);
   assert.equal(saveUniversalClothingItemSchema.safeParse({
     ...face, images: [image("face_open_eyes", "top"), ...face.images.slice(1)],

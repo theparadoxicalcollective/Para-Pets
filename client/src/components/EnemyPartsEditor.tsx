@@ -8,7 +8,7 @@ import EnemyPartArtwork from "./EnemyPartArtwork";
 
 type Enemy = { id:string; name:string; imageUrl:string|null; originalImageUrl?:string|null };
 type Draft = EnemyArtworkPart & { imageData?:string };
-const label=(type:string)=>type.replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());
+const label=(type:string)=>type === "eyes" ? "Open Eyes" : type === "closed_eyes" ? "Closed Eyes (legacy)" : type.replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());
 const field="w-full min-h-10 rounded-lg border border-amber-700/50 bg-black/35 px-2 py-1 text-sm text-amber-50";
 const button="min-h-10 rounded-lg border border-amber-600/50 bg-emerald-950 px-3 py-2 text-xs font-semibold text-amber-100 disabled:opacity-40";
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,Math.round(n)));
@@ -23,6 +23,7 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
   const drag=useRef<{pointerId:number;x:number;y:number;posX:number;posY:number}|null>(null);
   const [draft,setDraft]=useState<Draft|null>(null);
   const [animate,setAnimate]=useState(true);
+  const [mouthOpen,setMouthOpen]=useState(false);
   const [guide,setGuide]=useState(true);
   const [error,setError]=useState("");
   const [reading,setReading]=useState(false);
@@ -92,12 +93,13 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs">
           <label className="flex items-center gap-2"><input type="checkbox" checked={guide} onChange={e=>setGuide(e.target.checked)}/> Original image guide</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={animate} onChange={e=>setAnimate(e.target.checked)} disabled={!!draft}/> Preview animation</label>
+          {parts.some(part=>part.partType==="open_mouth")&&<button type="button" aria-pressed={mouthOpen} className={button+(mouthOpen?" border-amber-300 bg-amber-900":"")} onClick={()=>setMouthOpen(open=>!open)} disabled={!!draft}>Preview open mouth</button>}
         </div>
         <div ref={canvas} data-testid="enemy-part-canvas" className="relative mx-auto aspect-square w-full max-w-[400px] overflow-hidden rounded-xl border border-emerald-500/45 bg-emerald-950/80" style={{touchAction:draft?"none":undefined}}
           onPointerMove={pointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
           <span className="absolute inset-x-0 top-1/2 border-t border-emerald-400/20"/><span className="absolute inset-y-0 left-1/2 border-l border-emerald-400/20"/>
           {guide&&original&&(draft||!parts.length)&&<img src={original} alt="Original alignment guide" draggable={false} className="absolute inset-0 h-full w-full object-contain opacity-25 pointer-events-none"/>}
-          <EnemyPartArtwork parts={preview} animated={!draft&&animate}/>
+          <EnemyPartArtwork parts={preview} animated={!draft&&animate} mouthOpen={draft ? draft.partType==="open_mouth" : mouthOpen}/>
           {draft?.imageUrl&&<div data-testid="enemy-active-part" className="absolute cursor-grab border-2 border-amber-300 touch-none" style={{...enemyPartRect(draft),touchAction:"none"}} onPointerDown={pointerDown}/>}
           {!preview.some(p=>p.imageUrl)&&!original&&<div className="absolute inset-0 grid place-items-center text-xs text-stone-400 pointer-events-none">Add a body or other part to begin.</div>}
         </div>
@@ -113,7 +115,7 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
             {([["posX","X position",-400,400],["posY","Y position",-400,400],["width","Width",1,800],["height","Height",1,800],["zIndex","Layer",-100,100]] as const).map(([prop,title,min,max])=>
               <label key={prop} className="text-xs">{title}<input aria-label={title} className={field} type="number" min={min} max={max} value={draft[prop]} disabled={busy} onChange={e=>update({[prop]:clamp(Number(e.target.value)||0,min,max)})}/></label>)}
           </div>
-          <p className="text-xs text-amber-100/65">Drag the outlined part, or adjust its position, size and layer. Higher layers appear in front. Use matching open and closed eyes for blinking.</p>
+          <p className="text-xs text-amber-100/65">Drag the outlined part, or adjust its position, size and layer. Higher layers appear in front. Upload open eyes over the head with closed eyes already painted on it. Closed and open mouth art are alternate frames.</p>
           <div className="flex justify-end gap-2"><button type="button" className={button} onClick={()=>setDraft(null)} disabled={busy}>Cancel</button><button type="button" className={button+" bg-amber-800"} data-testid="enemy-part-save" disabled={!draft.imageUrl||busy} onClick={()=>save.mutate(draft)}>{save.isPending?"Saving…":"Save Part"}</button></div>
         </div>}
         <div className="mt-4 flex items-center justify-between gap-2"><h4 className="font-bold text-sm">Saved parts ({parts.length}/{ENEMY_PART_LIMIT})</h4><button data-testid="enemy-add-part" className={button} onClick={add} disabled={busy||!!draft||parts.length>=ENEMY_PART_LIMIT}><Plus className="mr-1 inline" size={14}/> Add Enemy Part</button></div>

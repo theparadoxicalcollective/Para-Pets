@@ -11,6 +11,7 @@ import {
   type PlayerClothingSegment,
 } from "@shared/playerCharacterClothing";
 import type { AvatarClothingLayer } from "@/lib/playerAvatarWardrobe";
+import { mouthFrameVisible } from "@shared/faceFrames";
 import "./PlayerCharacterRenderer.css";
 
 /** Existing body motion stays intact. New clothing uses the same part-motion
@@ -27,6 +28,7 @@ export interface PlayerCharacterRendererProps {
   /** Temporary editor-only swatch; never saved onto the clothing catalog art. */
   previewClothingTint?: string | null;
   previewEyesClosed?: boolean;
+  previewMouthOpen?: boolean;
   /** Optional artist-friendly tint; null retains the original source pixels. */
   skinTone?: string | null;
   /** Player-owned tuck option: only changes Tops versus Bottoms depth. */
@@ -45,6 +47,7 @@ export default function PlayerCharacterRenderer({
   previewClothingCategory = "top",
   previewClothingTint = null,
   previewEyesClosed = false,
+  previewMouthOpen = false,
   skinTone = null,
   topTucked = false,
   motion = "static",
@@ -76,6 +79,17 @@ export default function PlayerCharacterRenderer({
       categoryOrder: PLAYER_CLOTHING_CATEGORIES.indexOf(outfit.category),
     }))),
   ];
+  const faceSlotsByItem = new Map<string, Set<string>>();
+  for (const layer of layers) {
+    if (layer.category !== "face" || !layer.segment.slot) continue;
+    const slots = faceSlotsByItem.get(layer.itemKey) ?? new Set<string>();
+    slots.add(layer.segment.slot);
+    faceSlotsByItem.set(layer.itemKey, slots);
+  }
+  const hiddenMouthFrame = (layer: (typeof layers)[number]) =>
+    layer.category === "face" && !mouthFrameVisible(layer.segment.slot,
+      faceSlotsByItem.get(layer.itemKey) ?? new Set<string>(), previewMouthOpen,
+      "face_open_mouth", "face_mouth");
   const oldPartLocal = layers.filter(layer => !layer.segment.canvasAligned);
   const partByType = new Map(parts.map(part => [part.partType, part]));
   // Base parts have their own z-indices (the torso can reach 70).
@@ -170,7 +184,8 @@ export default function PlayerCharacterRenderer({
               filter: grouped ? undefined : tintFilter(layer.colorTint),
             }}>
             <img src={layer.segment.imageUrl} alt="" aria-hidden="true"
-              draggable={false} className="player-character-renderer__legacy-image" />
+              draggable={false} className="player-character-renderer__legacy-image"
+              style={{ opacity: hiddenMouthFrame(layer) ? 0 : undefined }} />
           </div>
         </div>
       </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face"
@@ -193,6 +208,7 @@ export default function PlayerCharacterRenderer({
           filter: grouped ? undefined : tintFilter(layer.colorTint),
         }}>
         <img src={layer.segment.imageUrl} alt="" aria-hidden="true" draggable={false}
+          style={{ opacity: hiddenMouthFrame(layer) ? 0 : undefined }}
           className={`player-character-renderer__canvas-image${layer.segment.slot === "face_open_eyes" ? " player-character-renderer__eyes-open" : ""}${layer.segment.slot === "face_closed_eyes" ? " player-character-renderer__eyes-closed" : ""}`}/>
       </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face"
     );

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RotateCcw, Save, X } from "lucide-react";
 import { miniPetLayerOrder, type MiniPetPartType } from "@shared/miniPet";
+import { mouthFrameVisible } from "@shared/faceFrames";
 
 const CANVAS_SIZE = 500;
 const OUTPUT_SIZE = 1000;
@@ -81,6 +82,7 @@ export default function MiniPetPartEditor({ petName, partType, source, previewPa
       // over the open Eyes while positioning other parts. When editing Closed
       // Eyes, hide the open Eyes so the alternate frame can be aligned cleanly.
       .filter(part => partType === "closed_eyes" ? part.partType !== "eyes" : part.partType !== "closed_eyes")
+      .filter(part => mouthFrameVisible(part.partType, new Set([partType, ...previewParts.map(p => p.partType)]), partType === "open_mouth"))
       .sort((a, b) => renderOrder.indexOf(a.partType) - renderOrder.indexOf(b.partType)),
     [partType, previewParts, renderOrder],
   );

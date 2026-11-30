@@ -2,23 +2,25 @@
  * the same beat, with opposite angles on either side of the thorax. */
 .insect-motion-leftWing, .insect-motion-rightWing {
   --wing-lift: 4deg;
+  --wing-fold: .78;
   animation: insect-wing-flutter .46s ease-in-out infinite;
   will-change: transform;
 }
 .insect-motion-rightWing { --wing-lift: -4deg; }
 @keyframes insect-wing-flutter {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(var(--wing-lift)); }
+  0%, 100% { transform: rotate(0deg) scaleX(1); }
+  50% { transform: rotate(var(--wing-lift)) scaleX(var(--wing-fold)); }
 }
 .insect-motion-backWing, .insect-motion-frontWing {
-  --side-wing-lift: 24deg;
-  animation: insect-side-wing-flutter 1.04s ease-in-out infinite;
+  --side-wing-lift: 4deg;
+  --side-wing-fold: .74;
+  animation: insect-side-wing-flutter .50s ease-in-out infinite;
   will-change: transform;
 }
-.insect-motion-backWing { animation-delay: -.04s; }
+.insect-motion-backWing { --side-wing-lift: -4deg; animation-delay: -.04s; }
 @keyframes insect-side-wing-flutter {
-  0%, 100% { transform: rotateX(0deg); }
-  50% { transform: rotateX(var(--side-wing-lift)); }
+  0%, 100% { transform: rotate(0deg) scaleY(1); }
+  50% { transform: rotate(var(--side-wing-lift)) scaleY(var(--side-wing-fold)); }
 }
 .insect-motion-leftAntenna, .insect-motion-rightAntenna,
 .insect-motion-backAntenna, .insect-motion-frontAntenna {
