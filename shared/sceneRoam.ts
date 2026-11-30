@@ -1,0 +1,30 @@
+import { plantId } from "./animatedPlants";
+export const ROAM_AREA_LIMIT=12;
+export const ROAM_CREATURE_LIMIT=36;
+export type RoamKind="bird"|"insect";
+export type RoamScope="tranquil"|"world"|"park"|"home-bundle"|"decor-world"|"decor-park"|"decor-home";
+export type RoamCreature={id:string;kind:RoamKind;assetId:string;size:number;speed:number};
+export type RoamArea={id:string;x:number;y:number;width:number;height:number;creatures:RoamCreature[]};
+export type RoamScene={revision:number;areas:RoamArea[]};
+export type RoamPayload=RoamScene & {catalog:Record<string,import("./animatedInsects").AnimatedScenery>};
+export const EMPTY_ROAM_SCENE:RoamScene={revision:0,areas:[]};
+const finite=(n:unknown,min:number,max:number):n is number=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
+export const roamScope=(s:unknown):s is RoamScope=>s==="tranquil"||s==="world"||s==="park"||s==="home-bundle"||s==="decor-world"||s==="decor-park"||s==="decor-home";
+export const roamScopeId=(id:unknown):id is string=>typeof id==="string"&&/^[a-zA-Z0-9_-]{1,80}$/.test(id);
+export const roamKey=(scope:RoamScope,id:string)=>"scene-roam:"+scope+":"+id;
+export function parseRoamAreas(value:unknown):RoamArea[]|null{
+  if(!Array.isArray(value)||value.length>ROAM_AREA_LIMIT)return null;
+  const ids=new Set<string>(),creatureIds=new Set<string>();let total=0;
+  const result:RoamArea[]=[];
+  for(const a of value){
+    if(!a||typeof a!=="object"||!plantId(a.id)||ids.has(a.id)||!finite(a.x,0,1)||!finite(a.y,0,1)||!finite(a.width,.05,1)||!finite(a.height,.05,1)||a.x+a.width>1.000001||a.y+a.height>1.000001||!Array.isArray(a.creatures))return null;
+    const creatures:RoamCreature[]=[];
+    for(const c of a.creatures){
+      if(!c||typeof c!=="object"||!plantId(c.id)||creatureIds.has(c.id)||(c.kind!=="bird"&&c.kind!=="insect")||!plantId(c.assetId)||!finite(c.size,5,40)||!finite(c.speed,.3,3))return null;
+      creatureIds.add(c.id);total++;if(total>ROAM_CREATURE_LIMIT)return null;
+      creatures.push({id:c.id,kind:c.kind,assetId:c.assetId,size:c.size,speed:c.speed});
+    }
+    ids.add(a.id);result.push({id:a.id,x:a.x,y:a.y,width:a.width,height:a.height,creatures});
+  }
+  return result;
+}
