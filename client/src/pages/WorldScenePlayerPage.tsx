@@ -707,7 +707,6 @@ export default function WorldScenePlayerPage({
     }
   }
   function onEnd(event: PointerEvent, target: HTMLDivElement) {
-    if (event.type === "lostpointercapture" && event.target !== target) return;
     if (!points.current.delete(event.pointerId)) return;
     const release = local(event, target);
     const rect = gestureRect.current ?? target.getBoundingClientRect();

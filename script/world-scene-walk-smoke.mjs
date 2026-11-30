@@ -197,6 +197,14 @@ try {
     if(webkitInput){
       const initial=await position();
       assert.equal(await synthetic("pointerdown",97),true);
+      // A browser can transfer capture during a held touch. Its notification
+      // must not end the gesture; window samples still own movement.
+      await page.evaluate(point=>{
+        const surface=document.querySelector('[data-testid="player-new-world-viewport"]');
+        surface.dispatchEvent(new PointerEvent("lostpointercapture",{pointerId:97,pointerType:"touch",isPrimary:true,
+          clientX:point.x,clientY:point.y,button:0,buttons:1,bubbles:true}));
+      },openGround);
+      assert.equal(await joy.isVisible(),true,"WebKit capture-loss notification cannot hide held joystick");
       // Deflection from open ground should work without waiting for a hold.
       await synthetic("pointermove",97,{x:openGround.x-9,y:openGround.y},true);
       await page.waitForFunction(before=>{
@@ -209,6 +217,30 @@ try {
       const stopped=await position();
       await page.waitForTimeout(100);
       sameFeet(await position(),stopped,"movement stops on a window cancellation");
+      // WebKit also supports actual browser mouse capture, unlike its
+      // synthetic touch drags. Release real capture during a held drag.
+      await page.evaluate(()=>{
+        const surface=document.querySelector('[data-testid="player-new-world-viewport"]');
+        surface.addEventListener("pointerdown",event=>{window.testNativeWalkPointer=event.pointerId;},{once:true,capture:true});
+      });
+      await page.mouse.move(openGround.x,openGround.y);
+      await page.mouse.down();
+      await joy.waitFor({state:"visible"});
+      await page.mouse.move(openGround.x-8,openGround.y);
+      assert.equal(await page.evaluate(()=>{
+        const surface=document.querySelector('[data-testid="player-new-world-viewport"]');
+        const id=window.testNativeWalkPointer;
+        if(!surface.hasPointerCapture(id)) return false;
+        surface.releasePointerCapture(id);
+        return true;
+      }),true,"WebKit granted real mouse pointer capture");
+      const beforeMouse=await position();
+      await page.mouse.move(openGround.x-40,openGround.y);
+      await page.waitForTimeout(180);
+      assert.equal(await joy.isVisible(),true,"WebKit real capture loss does not end a held drag");
+      assert.ok((await position()).x<beforeMouse.x-.002,"WebKit still walks after real capture loss");
+      await page.mouse.up();
+      await hiddenJoystick();
       // A browser-delivered tap still resolves a real interactive building.
       await page.getByTestId("player-new-world-object-building").tap();
       await page.getByTestId("player-new-world-building").waitFor({state:"visible"});
@@ -222,6 +254,41 @@ try {
       await context.close();
       continue;
     }
+
+    // Native capture can be transferred or released while a finger is still
+    // physically down. A capture notification alone is not a touch release.
+    await page.evaluate(()=>{
+      const viewport=document.querySelector('[data-testid="player-new-world-viewport"]');
+      viewport.addEventListener("pointerdown",event=>{window.testNativeWalkPointer=event.pointerId;},{once:true,capture:true});
+    });
+    await showJoystick(openGround.x,openGround.y);
+    await touch("touchMove",[{x:openGround.x-8,y:openGround.y,id:1}]);
+    assert.equal(await page.evaluate(()=>{
+      const viewport=document.querySelector('[data-testid="player-new-world-viewport"]');
+      const id=window.testNativeWalkPointer;
+      if(!viewport.hasPointerCapture(id)) return false;
+      viewport.releasePointerCapture(id);
+      return true;
+    }),true,"the browser granted actual pointer capture");
+    const beforeCaptureLoss=await position();
+    await touch("touchMove",[{x:openGround.x-40,y:openGround.y,id:1}]);
+    await page.waitForTimeout(180);
+    assert.equal(await joy.isVisible(),true,"capture loss while the finger is down cannot stop the joystick");
+    assert.ok((await position()).x<beforeCaptureLoss.x-.002,"movement continues after native capture loss");
+    await touch("touchEnd",[]);
+    await hiddenJoystick();
+    const afterCaptureLoss=await position();
+    await showJoystick(openGround.x,openGround.y);
+    sameFeet(await position(),afterCaptureLoss,"the next touch starts neutral, without runaway movement");
+    await touch("touchEnd",[]);
+    await hiddenJoystick();
+    await page.reload();
+    await actor.waitFor({state:"visible"});
+    await page.waitForFunction(()=>document.querySelectorAll('[data-testid="player-world-avatar"] [data-character-part]').length===8);
+    await page.waitForFunction(()=>{
+      const images=[...document.querySelectorAll('[data-testid^="player-new-world-object-load-decor-"] img')];
+      return images.length===12&&images.every(img=>img.naturalWidth>0);
+    });
 
     // A long native pinch on a dense scene must preview on the
     // compositor, not resize every artwork / rebuild the React tree per move.
