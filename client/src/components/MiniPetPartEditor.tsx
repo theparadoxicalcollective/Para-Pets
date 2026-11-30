@@ -30,7 +30,6 @@ interface Props {
 }
 
 const titleCase = (value: string) => value.replaceAll("_", " ").replace(/\b\w/g, c => c.toUpperCase());
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 function initialPlacement(width: number, height: number): Placement {
   if (!width || !height) return { x: 0, y: 0, width: CANVAS_SIZE, height: CANVAS_SIZE };
@@ -93,28 +92,6 @@ export default function MiniPetPartEditor({ petName, partType, source, previewPa
     if (!image) return;
     setPlacement(initialPlacement(image.naturalWidth, image.naturalHeight));
   }, []);
-
-  const setScalePercent = (percent: number) => {
-    const image = imageRef.current;
-    if (!image) return;
-    const base = initialPlacement(image.naturalWidth, image.naturalHeight);
-    const scale = clamp(percent, 10, 200) / 100;
-    const width = base.width * scale;
-    const height = base.height * scale;
-    setPlacement(current => ({
-      x: current.x + (current.width - width) / 2,
-      y: current.y + (current.height - height) / 2,
-      width,
-      height,
-    }));
-  };
-
-  const currentScalePercent = useMemo(() => {
-    const image = imageRef.current;
-    if (!image) return 100;
-    const base = initialPlacement(image.naturalWidth, image.naturalHeight);
-    return Math.round((placement.width / base.width) * 100);
-  }, [placement]);
 
   const pointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -229,19 +206,6 @@ export default function MiniPetPartEditor({ petName, partType, source, previewPa
         </div>
 
         <div className="mt-4 grid gap-3 rounded-xl p-3" style={{ background: "rgba(255,255,255,.025)", border: "1px solid rgba(255,255,255,.07)" }}>
-          <label className="text-[10px] text-stone-300">
-            Size · {currentScalePercent}%
-            <input
-              type="range"
-              min={10}
-              max={200}
-              step={1}
-              value={clamp(currentScalePercent, 10, 200)}
-              onChange={event => setScalePercent(Number(event.target.value))}
-              className="mt-2 w-full"
-              data-testid="mini-pet-part-scale"
-            />
-          </label>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-[10px] text-stone-300">X position
               <input type="number" value={Math.round(placement.x)} onChange={event => setPlacement(current => ({ ...current, x: Number(event.target.value) || 0 }))} className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 p-2 text-white" />

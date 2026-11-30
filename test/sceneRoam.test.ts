@@ -7,7 +7,7 @@ import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamInsectFlightMot
 const p={x:.5,y:.5,width:.4,height:.4};
 test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
   assert.deepEqual(BIRD_FRONT_PARTS,["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"]);
-  assert.deepEqual(BIRD_SIDE_PARTS,["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head"]);
+  assert.deepEqual(BIRD_SIDE_PARTS,["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"]);
   const front=BIRD_FRONT_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"front")}));
   const side=BIRD_SIDE_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"side")}));
   const layers=[...front,...side];
@@ -22,7 +22,11 @@ test("birds validate separate front and side pose sets with adjustable pivots an
   assert.equal(parseBirdLayers([front[0],{...front[0],id:randomUUID()}]),null);
   assert.equal(parseBirdLayers([front[0],{...front[1],id:front[0].id}]),null);
   assert.equal(parseBirdLayers([front[0],{...front[0],id:randomUUID(),view:"side"}])?.length,2,"head/body/tail roles can be used in both views");
-  assert.equal(parseBirdLayers([front[0],{...front[0],id:randomUUID(),part:"openEyes",view:"side"}]),null,"flying view does not accept blinking eyes");
+  const frontEyes=front.find(layer=>layer.part==="openEyes")!,sideEyes=side.find(layer=>layer.part==="openEyes")!;
+  assert.deepEqual(parseBirdLayers([frontEyes,sideEyes]),[frontEyes,sideEyes],"open eyes use independent front and side layers");
+  assert.deepEqual(parseBirdPlacement({...p,...initialBirdAttachment("openEyes",p,"side")}),{...p,...initialBirdAttachment("openEyes",p,"side")});
+  assert.equal(parseBirdLayers([sideEyes,{...sideEyes,id:randomUUID()}]),null,"one open-eye overlay per view");
+  assert.equal(parseBirdPlacement({...sideEyes,part:"closedEyes"}),null,"closed eyes stay on the side head");
   assert.equal(parseBirdLayers([...layers,{...side[0],id:randomUUID()}]),null);
   assert.equal(parseBirdPlacement({...front[0],part:"antenna"}),null);
   assert.equal(parseBirdPlacement({...front[0],pivotX:1.01}),null);
@@ -35,6 +39,7 @@ test("birds validate separate front and side pose sets with adjustable pivots an
   assert.equal(parseBirdLayers(legacy)?.length,4);
   assert.equal(birdDisplayParts(legacy,"front").length,4);
   assert.ok(!(birdPartOptions("front") as readonly string[]).includes("closedEyes"));
+  assert.ok(!(birdPartOptions("side") as readonly string[]).includes("closedEyes"));
   assert.deepEqual(parseBirdLayers([...layers,...legacy]),[...layers,...legacy]);
   const has=(parts:string[]) => (part:string)=>parts.includes(part);
   assert.equal(birdHasBlinkFrame("openEyes",has(["head","openEyes"])),true,"head art is the new closed frame");

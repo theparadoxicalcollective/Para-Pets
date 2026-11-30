@@ -8,6 +8,7 @@ import { ADORNMENT_ANIMATIONS, ADORNMENT_ANIMATION_LABELS, ADORNMENT_MOTION_CSS,
 import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { basePetPartType } from "@/lib/petPartConfig";
+import { petEditorMouthVisible, petMouthFrame } from "@shared/faceFrames";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { readFileAsDataUrl } from "@/lib/utils";
@@ -32,7 +33,6 @@ import {
   getDraggedPetPartPosition,
   getPetPartDragOffset,
   getUnrotatedPetPartPoint,
-  resizePetPartTransform,
 } from "@/lib/petPartPlacement";
 
 interface PetTemplate {
@@ -351,13 +351,14 @@ export default function PetDatabasePanel({
     onSelectedTemplateChange?.(selectedTemplateId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTemplateId]);
-  useEffect(() => { setSelectedCostumeId(null); setSelectedCostumeInstance(1); setCostumeArtworkForm("base"); }, [selectedTemplateId]);
+  useEffect(() => { setSelectedCostumeId(null); setSelectedCostumeInstance(1); setCostumeArtworkForm("base"); setPreviewMouthOpen(false); }, [selectedTemplateId]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newPetName, setNewPetName] = useState("");
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameName, setRenameName] = useState("");
   const [uploadPartType, setUploadPartType] = useState<string | null>(null);
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+  const [previewMouthOpen, setPreviewMouthOpen] = useState(false);
   const [partDraft, setPartDraft] = useState<(Pick<PetTemplatePart, "posX" | "posY" | "width" | "height" | "pivotX" | "pivotY" | "rotation"> & { partId: string }) | null>(null);
   const [draggingPartId, setDraggingPartId] = useState<string | null>(null);
   const partDraftRef = useRef<typeof partDraft>(null);
@@ -503,6 +504,10 @@ export default function PetDatabasePanel({
     .filter(p => p.view === activeView)
     .map(part => partDraft?.partId === part.id ? { ...part, ...partDraft } : part)
     .sort((a, b) => previewEffectiveZ(a) - previewEffectiveZ(b));
+  const viewPartTypes = new Set(viewParts.map(part => part.partType));
+  const selectedMouthPartType = editorTool === "parts" ? viewParts.find(part => part.id === selectedPartId)?.partType : undefined;
+  const visibleViewParts = viewParts.filter(part => petEditorMouthVisible(part.partType, viewPartTypes,
+    editorTool === "parts" && previewMouthOpen, selectedMouthPartType));
   const viewEvolutionEffects = evolutionEffectsDraft.filter(effect => effect.view === activeView);
   const selectedEvolutionEffect = evolutionEffectsDraft.find(effect => effect.id === selectedEvolutionEffectId) ?? null;
 
@@ -717,10 +722,13 @@ export default function PetDatabasePanel({
       });
       return res.json();
     },
-    onSuccess: (_part, variables) => {
+    onSuccess: (part, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/pet-templates", variables.templateId] });
       queryClient.invalidateQueries({ queryKey: ["/api/pet-template-parts", variables.templateId] });
       setUploadPartType(null);
+      if (variables.templateId === selectedTemplateId && typeof part?.id === "string" && petMouthFrame(variables.partType)) {
+        setSelectedPartId(part.id);
+      }
       toast({ title: "Added", description: "Part added to canvas" });
     },
     onError: () => {
@@ -1121,7 +1129,7 @@ export default function PetDatabasePanel({
     const point = { x: (event.clientX - rect.left) / scale, y: (event.clientY - rect.top) / scale };
     if (point.x < 0 || point.x > CANVAS_SIZE || point.y < 0 || point.y > CANVAS_SIZE) return;
 
-    const sorted = [...viewParts].sort((a, b) => previewEffectiveZ(b) - previewEffectiveZ(a));
+    const sorted = [...visibleViewParts].sort((a, b) => previewEffectiveZ(b) - previewEffectiveZ(a));
     for (const part of sorted) {
       const unrotated = getUnrotatedPetPartPoint(point, part);
       if (unrotated.x < part.posX || unrotated.x > part.posX + part.width ||
@@ -1133,7 +1141,7 @@ export default function PetDatabasePanel({
       return;
     }
     setSelectedPartId(null);
-  }, [draggingPartId, viewParts, isOpaqueSyncAt]);
+  }, [draggingPartId, visibleViewParts, isOpaqueSyncAt]);
 
   const makePartDraft = (part: PetTemplatePart) => ({
     partId: part.id,
@@ -1497,7 +1505,7 @@ export default function PetDatabasePanel({
                 className="absolute inset-0"
                 style={{ transform: adornmentStageTransform, transformOrigin: "top left" }}
               >
-              {viewParts.filter(part => !previewHiddenWings.has(part.partType)).map(part => (
+              {viewParts.filter(part => !previewHiddenWings.has(part.partType) && petEditorMouthVisible(part.partType, viewPartTypes)).map(part => (
                 <img
                   key={part.id}
                   src={part.imageUrl}
@@ -1884,6 +1892,22 @@ export default function PetDatabasePanel({
           ))}
         </div>}
 
+        {editorTool === "parts" && <div className="space-y-1 rounded-lg border border-emerald-700/40 bg-emerald-950/30 p-2">
+          <div className="flex flex-wrap items-center gap-2 text-[10px]" role="group" aria-label="Pet mouth preview">
+            <span className="text-amber-200">Mouth preview:</span>
+            {([false, true] as const).map(open => <button type="button" key={String(open)}
+              data-testid={open ? "preview-pet-mouth-open" : "preview-pet-mouth-closed"}
+              aria-pressed={(petMouthFrame(selectedMouthPartType)?.open ?? previewMouthOpen) === open}
+              onClick={() => {
+                if (petMouthFrame(selectedMouthPartType)) setSelectedPartId(null);
+                setPreviewMouthOpen(open);
+              }}
+              className="rounded border border-amber-500/35 px-2 py-1.5 text-amber-100 aria-pressed:bg-emerald-700/60">
+              {open ? "Open Mouth" : "Closed Mouth"}
+            </button>)}
+          </div>
+          <p className="text-[10px] text-amber-100/70">Upload separate Closed Mouth and Open Mouth images in each head's parts list. Select either part to position it without the other frame covering it.</p>
+        </div>}
         {/* Direct manipulation canvas — click a visible part, then drag it into place. */}
         <div
           ref={canvasRef}
@@ -1934,7 +1958,7 @@ export default function PetDatabasePanel({
           />
           <ActivePetPlacement templateId={selectedTemplateId!} form={editorTab === "evolution" ? "evolution" : "base"} view={activeView as "front" | "back"} parts={viewParts} editor admin={!testMode} onEditingChange={setWholePetEditing} placementEditing={wholePetEditing} controlsContainer={placementControls}>
           <div style={{ pointerEvents: wholePetEditing ? "none" : undefined }}>
-            {viewParts.map(part => {
+            {visibleViewParts.map(part => {
               const isSelected = editorTool === "parts" && selectedPartId === part.id;
               return (
                 <div
@@ -2174,7 +2198,7 @@ export default function PetDatabasePanel({
               <div className="min-w-0">
                 <p className="font-fantasy text-[9px] tracking-widest" style={{ color: "#7fbfb0" }}>PART TRANSFORM</p>
                 <p className="mt-1 truncate font-fantasy text-xs capitalize" style={{ color: "#f0c040" }}>{selectedPart.partType}</p>
-                <p className="mt-1 text-[10px]" style={{ color: "#a89878" }}>Drag the highlighted artwork on the canvas. Size and rotation save when released.</p>
+                <p className="mt-1 text-[10px]" style={{ color: "#a89878" }}>Drag the highlighted artwork on the canvas. Rotation saves when released.</p>
               </div>
               <button
                 data-testid="button-delete-selected-part"
@@ -2184,41 +2208,6 @@ export default function PetDatabasePanel({
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
-            </div>
-
-            <div>
-              <div className="mb-2 flex items-center justify-between text-[10px]">
-                <span style={{ color: "#a89878" }}>Size (proportional)</span>
-                <span style={{ color: "#e7d7b5" }}>{selectedPart.width} × {selectedPart.height}</span>
-              </div>
-              <input
-                data-testid="input-part-size"
-                type="range"
-                min={4}
-                max={1000}
-                step={1}
-                value={selectedPart.width}
-                disabled={updatePartMutation.isPending}
-                onChange={(event) => {
-                  const resized = resizePetPartTransform(selectedPart, Number(event.target.value));
-                  updateSelectedPartDraft({ width: resized.width, height: resized.height });
-                }}
-                onPointerUp={commitPartDraft}
-                onKeyUp={commitPartDraft}
-                onBlur={commitPartDraft}
-                className="block w-full"
-                style={{ accentColor: "#f0c040" }}
-              />
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <button data-testid="button-size-decrease" onClick={() => {
-                  const resized = resizePetPartTransform(selectedPart, selectedPart.width - nudgeStep);
-                  saveSelectedPartTransform({ width: resized.width, height: resized.height });
-                }} disabled={updatePartMutation.isPending} className="rounded p-2 text-sm disabled:opacity-50" style={{ background: "rgba(0,0,0,.25)", border: "1px solid rgba(240,192,64,.25)", color: "#f0c040" }}>− Smaller</button>
-                <button data-testid="button-size-increase" onClick={() => {
-                  const resized = resizePetPartTransform(selectedPart, selectedPart.width + nudgeStep);
-                  saveSelectedPartTransform({ width: resized.width, height: resized.height });
-                }} disabled={updatePartMutation.isPending} className="rounded p-2 text-sm disabled:opacity-50" style={{ background: "rgba(0,0,0,.25)", border: "1px solid rgba(240,192,64,.25)", color: "#f0c040" }}>+ Larger</button>
-              </div>
             </div>
 
             <div>
@@ -2583,7 +2572,7 @@ export default function PetDatabasePanel({
             >
               <div className="flex items-center justify-between mb-4">
                 <h4 className="font-fantasy text-[#f0c040] text-sm tracking-widest capitalize">
-                  Upload {uploadPartType} ({facingMode === "front" ? "Front" : "Side"})
+                  Upload {ALL_PART_DEFS.find(part => part.key === uploadPartType)?.label ?? uploadPartType} ({facingMode === "front" ? "Front" : "Side"})
                 </h4>
                 <button
                   onClick={() => setUploadPartType(null)}

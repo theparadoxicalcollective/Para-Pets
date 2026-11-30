@@ -340,22 +340,10 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
                     <Trash2 className="w-3 h-3" />
                   </button>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="font-fantasy text-[8px] text-[#a89878] block">Width</label>
-                    <input type="number" value={selectedPart.width} onChange={(e) => updatePartMutation.mutate({ partId: selectedPart.id, width: Math.max(10, Math.min(500, parseInt(e.target.value) || 10)) })}
-                      className="w-full px-2 py-1 rounded text-xs font-mono" style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(96,165,250,0.2)", color: "#e8ddd0", outline: "none" }} />
-                  </div>
-                  <div>
-                    <label className="font-fantasy text-[8px] text-[#a89878] block">Height</label>
-                    <input type="number" value={selectedPart.height} onChange={(e) => updatePartMutation.mutate({ partId: selectedPart.id, height: Math.max(10, Math.min(500, parseInt(e.target.value) || 10)) })}
-                      className="w-full px-2 py-1 rounded text-xs font-mono" style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(96,165,250,0.2)", color: "#e8ddd0", outline: "none" }} />
-                  </div>
-                  <div>
-                    <label className="font-fantasy text-[8px] text-[#a89878] block">Layer (Z)</label>
-                    <input type="number" value={selectedPart.zIndex} onChange={(e) => updatePartMutation.mutate({ partId: selectedPart.id, zIndex: Math.max(0, Math.min(10, parseInt(e.target.value) || 0)) })}
-                      className="w-full px-2 py-1 rounded text-xs font-mono" style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(96,165,250,0.2)", color: "#e8ddd0", outline: "none" }} />
-                  </div>
+                <div>
+                  <label className="font-fantasy text-[8px] text-[#a89878] block">Layer (Z)</label>
+                  <input type="number" value={selectedPart.zIndex} onChange={(e) => updatePartMutation.mutate({ partId: selectedPart.id, zIndex: Math.max(0, Math.min(10, parseInt(e.target.value) || 0)) })}
+                    className="w-full px-2 py-1 rounded text-xs font-mono" style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(96,165,250,0.2)", color: "#e8ddd0", outline: "none" }} />
                 </div>
               </div>
             )}

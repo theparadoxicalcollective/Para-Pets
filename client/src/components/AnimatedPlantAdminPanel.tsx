@@ -4,7 +4,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { readWorldArtwork } from "@/lib/worldArtworkUpload";
 import { ANIMATED_PLANT_LIMIT, ANIMATED_PLANT_LAYER_LIMIT, initialPlantPlacement } from "@shared/animatedPlants";
-import { INSECT_PARTS, INSECT_PART_LABELS, insectVariant, insectLayerView, insectPartOptions, type InsectVariant, type InsectView, BIRD_FRONT_PARTS, BIRD_SIDE_PARTS, birdPartOptions, birdLayerView, BIRD_PART_LABELS, initialBirdAttachment, isBirdPart, type BirdView, initialInsectAttachment, sceneryRoot, sceneryArtworkUrl, isInsectPart, type SceneryKind, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
+import { INSECT_PARTS, INSECT_PART_LABELS, insectVariant, insectLayerView, insectPartOptions, type InsectVariant, type InsectView, BIRD_FRONT_PARTS, BIRD_SIDE_PARTS, birdPartOptions, birdEditorLayers, mergeBirdEditorLayers, BIRD_PART_LABELS, initialBirdAttachment, isBirdPart, type BirdView, initialInsectAttachment, sceneryRoot, sceneryArtworkUrl, isInsectPart, type SceneryKind, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
 import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
 import AnimatedBirdArtwork from "./AnimatedBirdArtwork";
 import AnimatedPlantArtwork, { plantLayerStyle } from "./AnimatedPlantArtwork";
@@ -109,11 +109,11 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   const canvas=useRef<HTMLDivElement>(null);
   const gesture=useRef<{id:number;x:number;y:number;startX:number;startY:number}|null>(null);
   const url=root+"/"+plant.id+"/layers";
-  const viewLayers=bird?plant.layers.filter(layer=>birdLayerView(layer)===birdView):insect?plant.layers.filter(layer=>insectLayerView(layer)===insectView):plant.layers;
+  const viewLayers=bird?birdEditorLayers(plant.layers,birdView):insect?plant.layers.filter(layer=>insectLayerView(layer)===insectView):plant.layers;
   const preview=draft?[...viewLayers.filter(l=>l.id!==draft.layer.id),draft.layer]:viewLayers;
   // Keep the other view and its saved artwork untouched while editing one pose set.
   const ordered=draft&&draft.layer.id!=="draft"?viewLayers.map(l=>l.id===draft.layer.id?draft.layer:l):preview;
-  const allOrdered=bird?[...plant.layers.filter(layer=>birdLayerView(layer)!==birdView),...ordered]:insect?[...plant.layers.filter(layer=>insectLayerView(layer)!==insectView),...ordered]:ordered;
+  const allOrdered=bird?mergeBirdEditorLayers(plant.layers,birdView,ordered):insect?[...plant.layers.filter(layer=>insectLayerView(layer)!==insectView),...ordered]:ordered;
   const patch=(changes:Partial<SceneryLayer>)=>setDraft(d=>d?{...d,layer:{...d.layer,...changes}}:d);
   const choose=async(file?:File)=>{
     if(!file)return;
@@ -138,7 +138,7 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   const moveLayer=(index:number,step:number)=>{
     const target=index+step;if(target<0||target>=viewLayers.length)return;
     const reordered=[...viewLayers];[reordered[index],reordered[target]]=[reordered[target],reordered[index]];
-    void save(bird?[...plant.layers.filter(layer=>birdLayerView(layer)!==birdView),...reordered]:insect?[...plant.layers.filter(layer=>insectLayerView(layer)!==insectView),...reordered]:reordered);
+    void save(bird?mergeBirdEditorLayers(plant.layers,birdView,reordered):insect?[...plant.layers.filter(layer=>insectLayerView(layer)!==insectView),...reordered]:reordered);
   };
   const start=(event:ReactPointerEvent<HTMLDivElement>)=>{
     if(!draft||busy||(draft.layer.id==="draft"&&!draft.imageData)||!event.isPrimary||event.button!==0)return;
@@ -165,7 +165,11 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   return <section data-testid={bird?"bird-parts-editor":insect?"insect-parts-editor":"plant-parts-editor"} className={panel}>
     <header className="flex items-start justify-between gap-2"><div><h2 className="font-fantasy text-lg">Add Parts</h2><p className="text-xs">{plant.name} · upload layers from back to front.{structured?" Left/right refer to the artwork as viewed.":""}</p></div><SwimEditorButton className={button} disabled={busy} onClick={()=>{if(!draft||window.confirm("Discard the unsaved layer?"))onBack();}}>Done</SwimEditorButton></header>
     {insect&&<p className="text-xs text-amber-100/80">{insectType==="flying"?"Flying insect":"Regular wingless insect"} · {insectType==="ground"?"no wing uploads required":"front and side wing/antenna parts"}</p>}
-    {bird&&<p className="text-xs text-amber-100/80">For front-facing birds, paint closed eyes directly onto the head and upload Open Eyes as an overlay. Down wings are the resting pose; up wings are used for stretches and flight. The head joint moves the eyes with the head.</p>}
+    {bird&&<p className="text-xs text-amber-100/80">For both bird views, paint closed eyes directly onto the head and upload Open Eyes as an overlay. Down wings are the resting pose; up wings are used for stretches and flight. The head joint moves the eyes with the head.</p>}
+    {bird&&plant.layers.some(layer=>layer.part==="closedEyes")&&<div className="rounded border border-amber-700/40 p-2 text-xs text-amber-100/70">
+      <p>This bird has a retired eye overlay. Existing artwork is preserved until you replace it with blinking built into the head.</p>
+      <SwimEditorButton className={button+" mt-1"} disabled={busy||!!draft} onClick={()=>{if(window.confirm("Remove the retired bird eye overlay? The head artwork will show when blinking."))void save(plant.layers.filter(layer=>layer.part!=="closedEyes"));}}>Remove retired overlay</SwimEditorButton>
+    </div>}
     {bird&&<div role="tablist" aria-label="Bird animation view" className="grid grid-cols-2 gap-2">
       {(["front","side"] as const).map(view=><SwimEditorButton key={view} role="tab" aria-selected={birdView===view} data-testid={"bird-view-"+view} className={button+(birdView===view?" border-amber-100 bg-emerald-700":"")} disabled={busy} onClick={()=>{if(draft&&!window.confirm("Discard unsaved layer changes?"))return;setDraft(null);setBirdView(view);setMessage("");}}>{view==="front"?"Front Facing Parts":"Side Flying Parts"}</SwimEditorButton>)}
     </div>}
@@ -176,11 +180,11 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
       {bird?<SwimEditorButton className={button} aria-pressed={animate} disabled={!!draft||busy} onClick={()=>setAnimate(v=>!v)}>Preview motion</SwimEditorButton>:<label className="flex items-center gap-1"><input type="checkbox" checked={animate} disabled={!!draft} onChange={e=>setAnimate(e.target.checked)}/> {structured?"Preview motion":"Preview sway"}</label>}</div>
     {bird&&!animate&&!draft&&<div className="flex flex-wrap items-center gap-2 text-xs" data-testid="bird-static-pose-controls">
       <span>Wing preview:</span>{(["up","down"] as const).map(pose=><SwimEditorButton key={pose} aria-pressed={birdPreviewPose===pose} className={button} onClick={()=>setBirdPreviewPose(pose)}>{pose==="up"?"Wings Up":"Wings Down"}</SwimEditorButton>)}
-      {birdView==="front"&&<><span>Eyes:</span>{(["open","closed"] as const).map(eyes=><SwimEditorButton key={eyes} aria-pressed={birdPreviewEyes===eyes} className={button} onClick={()=>setBirdPreviewEyes(eyes)}>{eyes==="open"?"Eyes Open":"Eyes Closed"}</SwimEditorButton>)}</>}
+      <span>Eyes:</span>{(["open","closed"] as const).map(eyes=><SwimEditorButton key={eyes} aria-pressed={birdPreviewEyes===eyes} className={button} onClick={()=>setBirdPreviewEyes(eyes)}>{eyes==="open"?"Show Open Eyes":"Blink Preview"}</SwimEditorButton>)}
     </div>}
     <div ref={canvas} data-testid={bird?"bird-layer-canvas":insect?"insect-layer-canvas":"plant-layer-canvas"} className="relative mx-auto w-full max-w-[400px] overflow-hidden rounded-lg border border-emerald-400/30 bg-[#071d14]" style={{aspectRatio:plant.aspect,maxWidth:Math.max(80,Math.min(400,plant.aspect*400)),touchAction:draft?"none":undefined}}
       onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
-      {bird?<AnimatedBirdArtwork bird={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={birdView} animated={!draft&&animate} previewPose={draft?.layer.part?.endsWith("Down")?"down":draft?.layer.part?.endsWith("Up")?"up":birdPreviewPose} previewEyes={draft?.layer.part==="closedEyes"?"closed":draft?.layer.part==="openEyes"?"open":birdPreviewEyes} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:insect?<AnimatedInsectArtwork insect={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={insectView} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:<AnimatedPlantArtwork plant={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>}
+      {bird?<AnimatedBirdArtwork bird={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={birdView} animated={!draft&&animate} previewPose={draft?.layer.part?.endsWith("Down")?"down":draft?.layer.part?.endsWith("Up")?"up":birdPreviewPose} previewEyes={draft?.layer.part==="openEyes"?"open":birdPreviewEyes} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:insect?<AnimatedInsectArtwork insect={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={insectView} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:<AnimatedPlantArtwork plant={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>}
       {!insect&&<span className="pointer-events-none absolute inset-x-0 bottom-0 border-b border-dashed border-amber-200/60"/>}
       {draft&&(draft.layer.id!=="draft"||draft.imageData)&&<div data-testid={bird?"bird-active-layer":insect?"insect-active-layer":"plant-active-layer"} className="absolute cursor-grab touch-none border-2 border-amber-200" style={plantLayerStyle(draft.layer)} onPointerDown={start}>{structured&&draft.layer.part&&draft.layer.part!=="body"&&<span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-amber-500" style={{left:(draft.layer.pivotX??.5)*100+"%",top:(draft.layer.pivotY??.5)*100+"%"}}/>}</div>}
     </div>
@@ -193,10 +197,10 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
       {draft.layer.id==="draft"&&<label className="block cursor-pointer rounded-lg border border-dashed border-[#c9a65e]/60 p-3 text-center text-sm">{draft.imageData?"Replace Layer Image":"Upload Layer Image"}
         <input type="file" aria-label="Upload Layer Image" accept={accept} className="sr-only" disabled={busy} onChange={e=>{void choose(e.target.files?.[0]);e.target.value="";}}/></label>}
       <p className="text-xs text-amber-100/70">Transparent PNG or WebP layers work best. Drag into place against the still image; the last saved layer appears in front.</p>
-      <div className="flex gap-2">
+      {!structured&&<div className="flex gap-2">
         <SwimEditorButton className={button+" flex-1"} disabled={busy} onClick={()=>scale(.90)}>Size −</SwimEditorButton>
         <SwimEditorButton className={button+" flex-1"} disabled={busy} onClick={()=>scale(1.10)}>Size +</SwimEditorButton>
-      </div>
+      </div>}
       <div className="grid grid-cols-2 gap-2">
         {(["x","y"] as const).map(axis=><label key={axis} className="text-xs">{axis.toUpperCase()} position<input className={field} type="number" min={0} max={100} value={Math.round(draft.layer[axis]*100)} onChange={e=>patch({[axis]:clamp(Number(e.target.value)/100,0,1)})} disabled={busy}/></label>)}
       </div>

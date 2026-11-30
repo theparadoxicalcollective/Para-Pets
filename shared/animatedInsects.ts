@@ -41,7 +41,7 @@ export type InsectLayer=PlantLayer & InsectAttachment;
 /** Each bird retains its original still image and two independently authored
  * pose sets. Legacy front uploads remain readable as-is. */
 export const BIRD_FRONT_PARTS = ["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"] as const;
-export const BIRD_SIDE_PARTS = ["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head"] as const;
+export const BIRD_SIDE_PARTS = ["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"] as const;
 export const BIRD_LEGACY_PARTS = ["leftWing","rightWing","eye","closedEyes"] as const;
 export const BIRD_PARTS = [...BIRD_FRONT_PARTS,...BIRD_SIDE_PARTS,...BIRD_LEGACY_PARTS] as const;
 export type BirdView = "front" | "side";
@@ -66,6 +66,17 @@ export const birdHasBlinkFrame = (part: string, has: (part: string) => boolean) 
   (part === "openEyes" || part === "eye") ? has("head") || has("closedEyes") :
     part === "closedEyes" && (has("openEyes") || has("eye"));
 export const birdDisplayParts=<T extends {part?:string;view?:BirdView}>(layers:readonly T[],view:BirdView):T[]=>layers.filter(layer=>birdLayerView(layer)===view);
+/** Retired eye overlays remain readable for saved legacy birds, but never
+ * appear as editable/uploadable parts in the modern bird editor. */
+export const birdEditorLayers=<T extends {part?:string;view?:BirdView}>(layers:readonly T[],view:BirdView):T[]=>
+  layers.filter(layer=>birdLayerView(layer)===view && layer.part!=="closedEyes");
+export function mergeBirdEditorLayers<T extends {part?:string;view?:BirdView}>(existing:readonly T[],view:BirdView,edited:readonly T[]):T[] {
+  let next=0;
+  const merged=existing.flatMap(layer=>birdLayerView(layer)===view&&layer.part!=="closedEyes"
+    ? (next<edited.length?[edited[next++]]:[]) : [layer]);
+  return [...merged,...edited.slice(next)];
+}
+
 export const hasBirdFlightArtwork=(layers:readonly {part?:string;view?:BirdView}[])=>{
   const side=birdDisplayParts(layers,"side");
   return side.some(layer=>layer.part==="head")&&side.some(layer=>layer.part==="body")&&

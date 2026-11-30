@@ -39,9 +39,3 @@ export function getPetPartDragOffset(pointer: PetPartPoint, part: PetPartTransfo
 export function getDraggedPetPartPosition(pointer: PetPartPoint, offset: PetPartPoint): Pick<PetPartTransform, "posX" | "posY"> {
   return { posX: Math.round(pointer.x - offset.x), posY: Math.round(pointer.y - offset.y) };
 }
-
-export function resizePetPartTransform<T extends PetPartTransform>(part: T, nextWidth: number): T {
-  const width = Math.max(4, Math.min(1000, Math.round(nextWidth)));
-  const ratio = part.width > 0 ? width / part.width : 1;
-  return { ...part, width, height: Math.max(4, Math.min(1000, Math.round(part.height * ratio))) };
-}

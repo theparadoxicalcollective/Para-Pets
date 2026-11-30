@@ -1,0 +1,20 @@
+.enemy-attack-visual { display:block; transform-origin:0 50%; }
+.enemy-attack-visual svg { display:block; overflow:visible; filter:drop-shadow(0 0 4px currentColor); }
+.enemy-attack-visual svg > g { transform-box:fill-box; opacity:0; }
+.enemy-attack-slash { transform-origin:30% 75%; animation: enemy-effect-slash var(--enemy-attack-duration) ease-out both; }
+.enemy-attack-charge { transform-origin:center; animation: enemy-effect-charge var(--enemy-attack-duration) ease-in-out both; }
+.enemy-attack-beam { transform-origin:left center; animation: enemy-effect-beam var(--enemy-attack-duration) ease-out both; }
+.enemy-attack-burst { transform-origin:center; animation: enemy-effect-burst var(--enemy-attack-duration) ease-out both; }
+.enemy-attack-thorns { animation: enemy-effect-volley var(--enemy-attack-duration) linear both; }
+.enemy-attack-thorn { animation: enemy-effect-thorn var(--enemy-attack-duration) ease-out both; transform-box:fill-box; transform-origin:left center; }
+.enemy-attack-lightning { animation: enemy-effect-lightning var(--enemy-attack-duration) ease-out both; }
+@keyframes enemy-effect-slash { 0%,28% { opacity:0; transform:rotate(-30deg) scale(.6); } 60% { opacity:1; transform:rotate(0) scale(1); } 84% { opacity:1; } 100% { opacity:.25; transform:rotate(10deg) scale(1.08); } }
+@keyframes enemy-effect-charge { 0% { opacity:0; transform:scale(.25); } 35%,55% { opacity:1; transform:scale(1.05); } 80%,100% { opacity:0; transform:scale(.45); } }
+@keyframes enemy-effect-beam { 0%,43% { opacity:0; transform:scaleX(.05); } 60% { opacity:1; transform:scaleX(1); } 84% { opacity:1; transform:scaleX(1); } 100% { opacity:.2; transform:scale(1,.4); } }
+@keyframes enemy-effect-burst { 0%,28% { opacity:0; transform:scale(.15); } 63% { opacity:1; transform:scale(.85); } 83% { opacity:1; transform:scale(1); } 100% { opacity:.2; transform:scale(1.18); } }
+@keyframes enemy-effect-volley { 0%,24% { opacity:0; } 40%,85% { opacity:1; } 100% { opacity:.25; } }
+@keyframes enemy-effect-thorn { 0%,25% { transform:translateX(-10%) scaleX(.22); opacity:0; } 65%,85% { transform:translateX(0) scaleX(1); opacity:1; } 100% { transform:translateX(5%); opacity:.35; } }
+@keyframes enemy-effect-lightning { 0%,40% { opacity:0; } 52%,67%,80% { opacity:1; } 60%,73% { opacity:.35; } 100% { opacity:.2; } }
+@media (prefers-reduced-motion: reduce) {
+  .enemy-attack-visual svg > g, .enemy-attack-visual .enemy-attack-thorn { animation:none!important; opacity:.9; transform:none!important; }
+}

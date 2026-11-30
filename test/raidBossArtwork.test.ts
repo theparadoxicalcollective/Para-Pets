@@ -8,6 +8,7 @@ import { resolvePetArtwork } from "../server/petArtwork";
 import { raidBossSelectionSchema, saveRaidBoss } from "../server/raidBossAdmin";
 import { petTemplateQuery } from "../client/src/lib/petTemplateQuery";
 import { QueryClient } from "@tanstack/react-query";
+import { petMouthFrame } from "../shared/faceFrames";
 
 const base = [{ view: "front", imageUrl: "/base.png", width: 300, height: 400 }];
 const evolution = [{ view: "back", imageUrl: "/evo.png", width: 500, height: 500 }];
@@ -50,14 +51,19 @@ test("adding a pet part invalidates both artwork forms for the edited template",
   const start = source.indexOf("  const addPartMutation =");
   const end = source.indexOf("  const updatePartMutation =", start);
   const invalidated: string[][] = [];
+  const selected: string[] = [];
   const js = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const mutation = runInNewContext(js + "\naddPartMutation", {
     useMutation: (options: unknown) => options,
     queryClient: { invalidateQueries: ({ queryKey }: { queryKey: string[] }) => invalidated.push(Array.from(queryKey)) },
     selectedTemplateId: "another-template", setUploadPartType: () => {}, toast: () => {},
+    petMouthFrame, setSelectedPartId: (id: string) => selected.push(id),
   });
-  mutation.onSuccess({}, { templateId: "edited-template" });
+  mutation.onSuccess({ id: "offscreen-mouth" }, { templateId: "edited-template", partType: "mouth" });
   assert.deepEqual(invalidated, [["/api/admin/pet-templates", "edited-template"], ["/api/pet-template-parts", "edited-template"]]);
+  assert.deepEqual(selected, [], "a completed upload does not select a part on another pet");
+  mutation.onSuccess({ id: "active-mouth" }, { templateId: "another-template", partType: "mouth_closed" });
+  assert.deepEqual(selected, ["active-mouth"]);
 });
 
 test("boss input accepts zero HP and rejects invalid replacements before any write", () => {

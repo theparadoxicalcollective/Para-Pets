@@ -17,11 +17,13 @@ import { usePlayerCurrencyBalances } from "@/hooks/usePlayerCurrencyBalances";
 import ClearingBlessingPicker from "@/components/clearing/ClearingBlessingPicker";
 import ClearingBossTelegraph from "@/components/clearing/ClearingBossTelegraph";
 import { CLEARING_BLESSING_DEFEATS, clearingBlessedIncomingDamage, clearingBlessedMana, type ClearingBlessingId, type ClearingHuntBlessingState } from "@shared/clearingBlessings";
-import { stepClearingBossAttack, clearingBossAttackHits, type ClearingBossAttack } from "@/lib/clearingBossAttack";
+import { CLEARING_BOSS_ATTACK, stepClearingBossAttack, clearingBossAttackHits, type ClearingBossAttack } from "@/lib/clearingBossAttack";
 import { emptyClearingHunt, recordHuntDefeat, recordHuntChest, recordHuntEgg } from "@/lib/clearingHuntSummary";
 import { clearingHealthAfterGearChange, clearingSpecialHeal, enemyFlipScale, nextEnemyFacing, resolveClearingSpecialKind } from "@shared/clearingCombat";
 import type { ClearingLoadout } from "@shared/clearingEquipment";
 import ClearingAttackEffect from "@/components/ClearingAttackEffect";
+import EnemyAttackVisual from "@/components/EnemyAttackVisual";
+import { DEFAULT_ENEMY_COMBAT_STYLE, enemyHealthBarVisible, type EnemyCombatStyle } from "@shared/enemyCombatStyle";
 import { CLEARING_SWORD_TIMING, type ClearingAttackPhase } from "@/lib/clearingWeaponVisuals";
 import { CLEARING_PET_PRESENTATION, clearingWeaponOrigin } from "@/lib/clearingPetPresentation";
 import type { ClearingRewardChest } from "@shared/clearingEquipment";
@@ -46,7 +48,7 @@ import { playGameSound } from "@/lib/sounds";
 import { scheduleClearingTimer } from "@/lib/clearingTimers";
 
 type EnemyState = "spawning" | "roaming" | "alerting" | "pursuing" | "windup" | "recovering" | "returning" | "defeated" | "respawning";
-type Enemy = { bossAttack?:ClearingBossAttack; instanceId:string; slot:number; maxHealth:number; health:number; attack:number; isBoss:boolean; engagedByPlayer:boolean; templateId?:string; name?:string; imageUrl?:string|null; x:number; y:number; homeX:number; homeY:number; targetX:number; targetY:number; velocityX:number; velocityY:number; state:EnemyState; facingLeft:boolean; nextActionAt:number; visibleHalfWidth:number };
+type Enemy = { bossAttack?:ClearingBossAttack; instanceId:string; slot:number; maxHealth:number; health:number; attack:number; isBoss:boolean; engagedByPlayer:boolean; templateId?:string; name?:string; imageUrl?:string|null; combatStyle?:EnemyCombatStyle; attackAim?:{x:number;y:number}; x:number; y:number; homeX:number; homeY:number; targetX:number; targetY:number; velocityX:number; velocityY:number; state:EnemyState; facingLeft:boolean; nextActionAt:number; visibleHalfWidth:number };
 type EnemyDeathEffect = { effectId:string; enemyInstanceId:string; x:number; y:number; exp:number };
 type EnemyHitEffect = { effectId:string; enemyInstanceId:string; x:number; y:number; damage:number; special:boolean };
 type PetMagicEffect = { effectId:string; kind:"heal"|"special"; x:number; y:number };
@@ -183,8 +185,8 @@ export default function ElysianClearingCombat({ activePetInventoryId, petPos, pe
         if(e.state==="alerting"){const look=pixelDelta(e,pet,worldPixels);if(Math.abs(look.dx)>CFG.facingDeadZonePixels)e.facingLeft=look.dx<0;if(now>=e.nextActionAt)e.state="pursuing";}
         if(!e.isBoss&&(e.state==="alerting"||e.state==="pursuing"||e.state==="windup"||e.state==="recovering")&&d>CFG.disengageRadiusPixels){e.state="returning";e.targetX=e.homeX;e.targetY=e.homeY;}
         if(e.state==="roaming"&&now>=e.nextActionAt){const ang=Math.random()*Math.PI*2,r=Math.sqrt(Math.random())*CFG.roamRadiusPixels;e.targetX=e.homeX+Math.cos(ang)*r/worldPixels.width;e.targetY=e.homeY+Math.sin(ang)*r/worldPixels.height;const target=clampPoint({x:e.targetX,y:e.targetY},CFG.worldBounds);e.targetX=target.x;e.targetY=target.y;e.nextActionAt=Infinity;}
-        if(e.state==="pursuing"&&d<=CFG.attackRangePixels){e.state="windup";e.velocityX=0;e.velocityY=0;e.nextActionAt=now+CFG.attackWindupMs;}
-        else if(e.state==="windup"&&now>=e.nextActionAt){if(d<=CFG.attackRangePixels&&now>=invulnerableUntil.current&&defeatedUntil.current<=now){const hp=Math.max(0,petHealthRef.current-clearingBlessedIncomingDamage(e.attack,petDefenseRef.current,huntBlessingRef.current?.selected??null));petHealthRef.current=hp;setPetHealth(hp);revealPetHealthBar();playGameSound("pet-damage");invulnerableUntil.current=now+CFG.petInvulnerabilityMs;if(hp===0){defeatedUntil.current=Number.POSITIVE_INFINITY;invulnerableUntil.current=Number.POSITIVE_INFINITY;}}e.state="recovering";e.nextActionAt=now+CFG.attackCooldownMs;}
+        if(e.state==="pursuing"&&d<=CFG.attackRangePixels){e.state="windup";e.velocityX=0;e.velocityY=0;e.attackAim={x:pet.x,y:pet.y};e.nextActionAt=now+CFG.attackWindupMs;}
+        else if(e.state==="windup"&&now>=e.nextActionAt){if(d<=CFG.attackRangePixels&&now>=invulnerableUntil.current&&defeatedUntil.current<=now){const hp=Math.max(0,petHealthRef.current-clearingBlessedIncomingDamage(e.attack,petDefenseRef.current,huntBlessingRef.current?.selected??null));petHealthRef.current=hp;setPetHealth(hp);revealPetHealthBar();playGameSound("pet-damage");invulnerableUntil.current=now+CFG.petInvulnerabilityMs;if(hp===0){defeatedUntil.current=Number.POSITIVE_INFINITY;invulnerableUntil.current=Number.POSITIVE_INFINITY;}}e.state="recovering";e.attackAim=undefined;e.nextActionAt=now+CFG.attackCooldownMs;}
         else if(e.state==="recovering"&&now>=e.nextActionAt)e.state="pursuing";
         let tx=e.targetX,ty=e.targetY,speed:number=CFG.roamSpeedPixels*(.92+(e.slot%5)*.035),acceleration:number=CFG.roamAccelerationPixels;
         if(e.state==="roaming"&&e.nextActionAt===Infinity){const delta=pixelDelta(e,{x:e.targetX,y:e.targetY},worldPixels),length=Math.max(1,Math.hypot(delta.dx,delta.dy)),bend=Math.sin(now/900+e.slot*1.7)*CFG.roamCurvePixels;tx+=(-delta.dy/length)*bend/worldPixels.width;ty+=(delta.dx/length)*bend/worldPixels.height;const curved=clampPoint({x:tx,y:ty},CFG.worldBounds);tx=curved.x;ty=curved.y;}
@@ -332,7 +334,16 @@ export default function ElysianClearingCombat({ activePetInventoryId, petPos, pe
               style={{width:canvasWidth,height:canvasHeight,left:-metrics.leftRatio*canvasWidth,top:-metrics.topRatio*canvasHeight,filter:e.isBoss?undefined:e.state==="windup"?"drop-shadow(0 0 5px #ff6454) brightness(1.2)":"drop-shadow(0 2px 2px rgba(0,0,0,.8)) drop-shadow(0 0 1px #e4e6b4)"}}/>
           </div>
         </div>
-        {(e.health<e.maxHealth||e.state!=="roaming"||e.isBoss)&&<div className="absolute -top-2 left-1/2 h-1.5 -translate-x-1/2 rounded border border-black/60 bg-black/70 overflow-hidden" style={{width:Math.max(32,Math.min(76,visibleWidth))}}><div className={`h-full ${e.isBoss?"bg-amber-400":"bg-red-500"}`} style={{width:`${100*e.health/e.maxHealth}%`}}/></div>}
+        {((e.state==="windup"&&e.attackAim)||(e.isBoss&&e.combatStyle&&e.bossAttack?.phase==="telegraph"))&&(()=>{
+          const bossTelegraph=e.isBoss&&e.bossAttack?.phase==="telegraph";
+          const aim=bossTelegraph?e.bossAttack!.center:e.attackAim!;
+          const dx=(aim.x-e.x)*worldPixels.width, dy=(aim.y-e.y)*worldPixels.height+visibleHeight*.48-(bossTelegraph?0:petSize*.38);
+          const distance=Math.max(28,Math.hypot(dx,dy));
+          return <EnemyAttackVisual style={e.combatStyle??DEFAULT_ENEMY_COMBAT_STYLE} durationMs={bossTelegraph?CLEARING_BOSS_ATTACK.warningMs:CFG.attackWindupMs} className="absolute z-10"
+            position={{left:"50%",top:"52%",width:distance+12,height:Math.max(32,Math.min(64,visibleHeight*.8)),
+              transform:`translateY(-50%) rotate(${Math.atan2(dy,dx)}rad)`}}/>;
+        })()}
+        {enemyHealthBarVisible(e.health,e.maxHealth)&&<div data-testid="clearing-enemy-health-bar" role="progressbar" aria-label={`${e.name||CFG.enemyName} health`} aria-valuemin={0} aria-valuemax={e.maxHealth} aria-valuenow={e.health} className="absolute -top-2 left-1/2 h-1.5 -translate-x-1/2 rounded border border-black/60 bg-black/70 overflow-hidden" style={{width:Math.max(32,Math.min(76,visibleWidth))}}><div className={`h-full ${e.isBoss?"bg-amber-400":"bg-red-500"}`} style={{width:`${100*e.health/e.maxHealth}%`}}/></div>}
       </div>;
     })}
     {hitEffects.map(effect=><div key={effect.effectId} data-testid="clearing-enemy-hit-effect" data-enemy-instance-id={effect.enemyInstanceId} className="absolute pointer-events-none font-black text-yellow-200" style={{left:`${effect.x*100}%`,top:`${effect.y*100}%`,transform:"translate(-50%,-115%)",zIndex:worldYToDepth(effect.y,CLEARING_WORLD_LAYERS.effectOffset),textShadow:"0 2px 4px #000",animation:"clearing-hit-rise 900ms ease-out forwards"}}>-{effect.damage} Hit</div>)}

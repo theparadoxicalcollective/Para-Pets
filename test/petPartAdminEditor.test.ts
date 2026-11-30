@@ -6,12 +6,10 @@ import {
   getDraggedPetPartPosition,
   getPetPartDragOffset,
   getUnrotatedPetPartPoint,
-  resizePetPartTransform,
 } from "../client/src/lib/petPartPlacement";
 
-test("pet part placement helpers preserve aspect ratio and pointer offset", () => {
+test("pet part placement helpers preserve pointer offset", () => {
   const part = { posX: 100, posY: 200, width: 400, height: 200, pivotX: 50, pivotY: 50, rotation: 0 };
-  assert.deepEqual(resizePetPartTransform(part, 200), { ...part, width: 200, height: 100 });
   const offset = getPetPartDragOffset({ x: 175, y: 250 }, part);
   assert.deepEqual(offset, { x: 75, y: 50 });
   assert.deepEqual(getDraggedPetPartPosition({ x: 300, y: 350 }, offset), { posX: 225, posY: 300 });
@@ -26,15 +24,14 @@ test("rotated pet part hit testing maps the pointer back into artwork space", ()
   assert.equal(clampPetPartRotation(-999), -180);
 });
 
-test("admin Parts and Evolution editors expose direct drag, proportional size, and rotation controls", () => {
+test("admin Parts and Evolution editors expose direct drag and rotation without part sizing controls", () => {
   const editor = fs.readFileSync("client/src/components/PetDatabasePanel.tsx", "utf8");
   assert.match(editor, /data-testid="selected-part-transform-panel"/);
   assert.match(editor, /onPointerDown=\{isSelected \? \(event\) => startPartDrag\(event, part\)/);
   assert.match(editor, /onPointerMove=\{\(event\) => \{/);
   assert.match(editor, /if \(editorTool === "effects"\) moveEvolutionEffectDrag\(event\)/);
   assert.match(editor, /else movePartDrag\(event\)/);
-  assert.match(editor, /data-testid="input-part-size"/);
-  assert.match(editor, /resizePetPartTransform/);
+  assert.doesNotMatch(editor, /data-testid="input-part-size"|button-size-(?:increase|decrease)|resizePetPartTransform/);
   assert.match(editor, /data-testid="input-part-rotation"/);
   assert.match(editor, /rotation: clampPetPartRotation/);
   assert.match(editor, /Layer order unchanged · z/);
@@ -58,4 +55,16 @@ test("authored rotation persists and is composed by every pet renderer", () => {
   assert.match(core, /rotate: `\$\{part\.rotation \?\? 0\}deg`/);
   assert.match(canvas, /authoredRot \+ rot \+ headNodRot/);
   assert.match(gif, /\(part\.rotation \?\? 0\) \+ xform\.rotate/);
+});
+
+
+test("mouth preview preserves existing upload keys and uses the same visible parts for selection and canvas", () => {
+  const editor = fs.readFileSync("client/src/components/PetDatabasePanel.tsx", "utf8");
+  assert.match(editor, /key: k\("mouth_closed"\),\s*label: "Closed Mouth"/);
+  assert.match(editor, /key: k\("mouth"\),\s*label: "Open Mouth"/);
+  assert.match(editor, /preview-pet-mouth-open/);
+  assert.match(editor, /preview-pet-mouth-closed/);
+  assert.match(editor, /const visibleViewParts = viewParts.filter\(part => petEditorMouthVisible/);
+  assert.match(editor, /const sorted = \[\.\.\.visibleViewParts\]/);
+  assert.match(editor, /visibleViewParts\.map\(part =>/);
 });

@@ -99,7 +99,7 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
           onPointerMove={pointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
           <span className="absolute inset-x-0 top-1/2 border-t border-emerald-400/20"/><span className="absolute inset-y-0 left-1/2 border-l border-emerald-400/20"/>
           {guide&&original&&(draft||!parts.length)&&<img src={original} alt="Original alignment guide" draggable={false} className="absolute inset-0 h-full w-full object-contain opacity-25 pointer-events-none"/>}
-          <EnemyPartArtwork parts={preview} animated={!draft&&animate} mouthOpen={draft ? draft.partType==="open_mouth" : mouthOpen}/>
+          <EnemyPartArtwork parts={preview} roaming animated={!draft&&animate} mouthOpen={draft ? draft.partType==="open_mouth" : mouthOpen}/>
           {draft?.imageUrl&&<div data-testid="enemy-active-part" className="absolute cursor-grab border-2 border-amber-300 touch-none" style={{...enemyPartRect(draft),touchAction:"none"}} onPointerDown={pointerDown}/>}
           {!preview.some(p=>p.imageUrl)&&!original&&<div className="absolute inset-0 grid place-items-center text-xs text-stone-400 pointer-events-none">Add a body or other part to begin.</div>}
         </div>
@@ -112,10 +112,10 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
             <label className={button+" self-end cursor-pointer flex items-center gap-1"}><Upload size={15}/>{draft.imageUrl?"Replace":"Upload"}<input data-testid="enemy-part-upload" type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={busy} onChange={e=>void upload(e.target.files?.[0])}/></label>
           </div>
           <div className="grid grid-cols-3 gap-2">
-            {([["posX","X position",-400,400],["posY","Y position",-400,400],["width","Width",1,800],["height","Height",1,800],["zIndex","Layer",-100,100]] as const).map(([prop,title,min,max])=>
+            {([["posX","X position",-400,400],["posY","Y position",-400,400],["zIndex","Layer",-100,100]] as const).map(([prop,title,min,max])=>
               <label key={prop} className="text-xs">{title}<input aria-label={title} className={field} type="number" min={min} max={max} value={draft[prop]} disabled={busy} onChange={e=>update({[prop]:clamp(Number(e.target.value)||0,min,max)})}/></label>)}
           </div>
-          <p className="text-xs text-amber-100/65">Drag the outlined part, or adjust its position, size and layer. Higher layers appear in front. Upload open eyes over the head with closed eyes already painted on it. Closed and open mouth art are alternate frames.</p>
+          <p className="text-xs text-amber-100/65">Drag the outlined part, or adjust its position and layer. Higher layers appear in front. Upload open eyes over the head with closed eyes already painted on it. Closed and open mouth art are alternate frames.</p>
           <div className="flex justify-end gap-2"><button type="button" className={button} onClick={()=>setDraft(null)} disabled={busy}>Cancel</button><button type="button" className={button+" bg-amber-800"} data-testid="enemy-part-save" disabled={!draft.imageUrl||busy} onClick={()=>save.mutate(draft)}>{save.isPending?"Saving…":"Save Part"}</button></div>
         </div>}
         <div className="mt-4 flex items-center justify-between gap-2"><h4 className="font-bold text-sm">Saved parts ({parts.length}/{ENEMY_PART_LIMIT})</h4><button data-testid="enemy-add-part" className={button} onClick={add} disabled={busy||!!draft||parts.length>=ENEMY_PART_LIMIT}><Plus className="mr-1 inline" size={14}/> Add Enemy Part</button></div>

@@ -5,7 +5,7 @@ import sharp from "sharp";
 
 const png=await sharp({create:{width:48,height:24,channels:4,background:"#ddb65c"}}).png().toBuffer();
 const imageUrl="data:image/png;base64,"+png.toString("base64");
-const enemy={id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:null,originalImageUrl:null};
+const enemy={id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:null,originalImageUrl:null,atk:12,health:80};
 const parts=[],writes=[];
 const moduleId="/__enemy-parts-fixture.tsx";
 const fixture=`
@@ -40,6 +40,11 @@ try {
   const page=await context.newPage(),errors=[];
   page.on("pageerror",error=>errors.push(error.message));
   await page.route("**/api/admin/enemies",route=>route.fulfill({json:[enemy]}));
+  await page.route("**/api/admin/enemies/"+enemy.id,async route=>{
+    assert.equal(route.request().method(),"PATCH");
+    Object.assign(enemy,route.request().postDataJSON());
+    return route.fulfill({json:enemy});
+  });
   await page.route("**/api/admin/enemy-parts/**",async route=>{
     const req=route.request(),id=new URL(req.url()).pathname.split("/").at(-1);
     if(req.method()==="GET")return route.fulfill({json:parts});
@@ -60,6 +65,29 @@ try {
     return route.fulfill({json:parts[index]});
   });
   await page.goto("http://127.0.0.1:4317/");
+  await page.getByRole("button",{name:"Edit Shadow Moth"}).tap();
+  assert.equal(await page.getByTestId("input-enemy-attack-power").inputValue(),"12");
+  const effect=page.getByTestId("select-enemy-attack-effect");
+  assert.equal(await effect.locator("option").count(),5);
+  await effect.selectOption("orb_beam");
+  await page.getByTestId("input-enemy-attack-color").fill("#52f4bd");
+  await page.getByRole("button",{name:"Replay",exact:true}).tap();
+  const visual=page.getByTestId("enemy-attack-visual");
+  assert.equal(await visual.getAttribute("data-enemy-attack-effect"),"orb_beam");
+  assert.equal(await visual.evaluate(el=>getComputedStyle(el).color),"rgb(82, 244, 189)");
+  await page.getByTestId("input-enemy-health").fill("-1");
+  assert.ok(await page.getByTestId("button-submit-enemy").isDisabled());
+  await page.getByTestId("input-enemy-health").fill("160");
+  await page.getByTestId("input-enemy-attack-power").fill("27");
+  const savedProfile=page.waitForResponse(res=>res.url().endsWith("/"+enemy.id)&&res.request().method()==="PATCH");
+  await page.getByTestId("button-submit-enemy").tap();
+  assert.ok((await savedProfile).ok());
+  await page.getByText("ATK 27 · HP 160 · Orb Beam",{exact:true}).waitFor();
+  assert.deepEqual(enemy.combatStyle,{effect:"orb_beam",color:"#52f4bd"});
+  await page.getByRole("button",{name:"Edit Shadow Moth"}).tap();
+  assert.equal(await effect.inputValue(),"orb_beam");
+  assert.equal(await page.getByTestId("input-enemy-health").inputValue(),"160");
+  await page.getByRole("button",{name:"Cancel",exact:true}).tap();
   await page.getByTestId("button-enemy-parts-"+enemy.id).tap();
   const editor=page.getByTestId("enemy-parts-editor");
   const canvas=editor.getByTestId("enemy-part-canvas");
@@ -71,13 +99,15 @@ try {
     await editor.getByTestId("enemy-part-type").selectOption(type);
     await editor.getByTestId("enemy-part-upload").setInputFiles({name:type+".png",mimeType:"image/png",buffer:png});
     await editor.getByTestId("enemy-active-part").waitFor();
-    assert.equal(await editor.getByRole("spinbutton",{name:"Width",exact:true}).inputValue(),"200");
-    assert.equal(await editor.getByRole("spinbutton",{name:"Height",exact:true}).inputValue(),"100");
+    assert.equal(await editor.getByRole("spinbutton",{name:"Width",exact:true}).count(),0);
+    assert.equal(await editor.getByRole("spinbutton",{name:"Height",exact:true}).count(),0);
     await editor.getByRole("spinbutton",{name:"X position",exact:true}).fill(String(40+i*20));
     await editor.getByRole("spinbutton",{name:"Layer",exact:true}).fill(String(i+1));
     const saved=page.waitForResponse(res=>res.url().endsWith("/"+enemy.id)&&res.request().method()==="POST");
     await editor.getByTestId("enemy-part-save").tap();assert.ok((await saved).ok());
     await editor.getByText("Saved parts ("+(i+1)+"/24)",{exact:true}).waitFor();
+    assert.equal(writes.at(-1).body.width,200);
+    assert.equal(writes.at(-1).body.height,100);
   }
   const placed=page.getByTestId("placed-preview");
   const wing=placed.locator("[data-enemy-part=left_wing]");
