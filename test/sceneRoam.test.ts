@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
 import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdPartOptions,birdHasBlinkFrame,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
-import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamInsectFlightMotion,birdPerch,birdPerchInArea,birdPerchOnScene,defaultBirdRoamBounds,resizeRoamAreaPreservingPerches,roamBirdViews,roamBirdMotion,roamKey,roamScope,roamScopeId,type RoamCreature} from "../shared/sceneRoam";
+import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamInsectFlightMotion,birdPerch,birdPerchInArea,birdPerchOnScene,roamSceneExtent,roamCreatureAnchor,moveRoamCreatureAnchor,defaultBirdRoamBounds,resizeRoamAreaPreservingPerches,roamBirdViews,roamBirdMotion,roamKey,roamScope,roamScopeId,type RoamCreature} from "../shared/sceneRoam";
 
 const p={x:.5,y:.5,width:.4,height:.4};
 test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
@@ -85,7 +85,7 @@ test("roam areas validate coordinates, duplicate creatures, limits and independe
   assert.equal(parseRoamAreas([{...area,creatures:[one,{...one}]}]),null);
   assert.equal(parseRoamAreas([{...area,creatures:[{...one,kind:"plant"}]}]),null);
   assert.equal(parseRoamAreas([{...area,creatures:[{...one,speed:0}]}]),null);
-  assert.equal(parseRoamAreas([{...area,creatures:[{...one,size:41}]}]),null);
+  assert.equal(parseRoamAreas([{...area,creatures:[{...one,size:101}]}]),null);
   assert.equal(parseRoamAreas([area,{...area}]),null);
   assert.equal(parseRoamAreas(Array.from({length:13},(_,i)=>({...area,id:randomUUID(),creatures:[]}))),null);
   assert.equal(parseRoamAreas([{...area,creatures:Array.from({length:37},()=>({...one,id:randomUUID()}))}]),null);
@@ -169,7 +169,8 @@ test("perches are optional bird-only data, validated and retained without changi
 test("a world or decor tap round-trips exactly to its perch; bounds can change without moving the bird",()=>{
   for(const decor of [false,true])for(const x of [0,.1,.5,.9,1])for(const y of [0,.1,.5,.9,1]){
     const point={x,y},bounds=defaultBirdRoamBounds(point,decor);
-    assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=1+1e-9&&bounds.y+bounds.height<=1+1e-9);
+    const {min,max}=roamSceneExtent(decor?"decor-world":"world");
+    assert.ok(bounds.x>=min&&bounds.y>=min&&bounds.x+bounds.width<=max+1e-9&&bounds.y+bounds.height<=max+1e-9);
     const bird={perch:birdPerchInArea(bounds,point)};
     const restored=birdPerchOnScene(bounds,bird);
     assert.ok(Math.abs(restored.x-x)<1e-9&&Math.abs(restored.y-y)<1e-9);
@@ -214,4 +215,35 @@ test("bird cycles start perched, are independently varied, and respect the saved
     assert.equal(faster.outboundX,b.outboundX);
     assert.equal(faster.wingDuration,b.wingDuration);
   }
+});
+
+
+test("decor airspace extends beyond the original image, without permitting out-of-world scene coordinates",()=>{
+  const creature:RoamCreature={id:randomUUID(),kind:"insect",assetId:randomUUID(),size:100,speed:1,start:{x:.2,y:.5}};
+  const area={id:randomUUID(),x:-.3,y:-.2,width:1.6,height:1.5,creatures:[creature]};
+  for(const scope of ["decor-world","decor-home","decor-park","decor-tranquil"] as const){
+    assert.deepEqual(parseRoamAreas([area],scope),[area]);
+    assert.equal(parseRoamAreas([{...area,x:-.31}],scope),null);
+    assert.equal(parseRoamAreas([{...area,width:1.61}],scope),null);
+    assert.equal(parseRoamAreas([{...area,creatures:[{...creature,start:{x:1.01,y:.5}}]}],scope),null);
+    assert.equal(parseRoamAreas([{...area,creatures:[{...creature,kind:"bird"}]}],scope),null);
+  }
+  for(const scope of ["world","park","home-bundle","tranquil"] as const)assert.equal(parseRoamAreas([area],scope),null);
+});
+
+test("drag an insect start beyond its prior area while preserving other birds and starts",()=>{
+  const bird:RoamCreature={id:randomUUID(),kind:"bird",assetId:randomUUID(),size:25,speed:1,perch:{x:.4,y:.6}};
+  const insect:RoamCreature={id:randomUUID(),kind:"insect",assetId:randomUUID(),size:25,speed:1,start:{x:.2,y:.8}};
+  const moved:RoamCreature={...insect,id:randomUUID()};
+  const area={id:randomUUID(),x:.2,y:.2,width:.6,height:.6,creatures:[bird,insect,moved]};
+  const target={x:1.2,y:-.2};
+  const result=moveRoamCreatureAnchor(area,moved.id,target,"decor-world");
+  assert.ok(parseRoamAreas([result],"decor-world"));
+  assert.ok(result.x<=area.x&&result.y<0&&result.x+result.width>1);
+  const same=(a:{x:number;y:number},b:{x:number;y:number})=>Math.hypot(a.x-b.x,a.y-b.y)<1e-9;
+  for(let i=0;i<2;i++)assert.ok(same(roamCreatureAnchor(area,area.creatures[i]),roamCreatureAnchor(result,result.creatures[i])));
+  assert.ok(same(roamCreatureAnchor(result,result.creatures[2]),target));
+  assert.equal(resizeRoamAreaPreservingPerches(result,area),null);
+  const bounded=moveRoamCreatureAnchor(area,moved.id,target,"world");
+  assert.ok(same(roamCreatureAnchor(bounded,bounded.creatures[2]),{x:1,y:0}));
 });

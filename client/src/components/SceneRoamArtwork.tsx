@@ -7,21 +7,21 @@ import SceneBirdArtwork from "./SceneBirdArtwork";
 import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
 import "./SceneRoamArtwork.css";
 
-type Props={scope:RoamScope;sceneId:string;data?:RoamPayload;admin?:boolean};
+type Props={scope:RoamScope;sceneId:string;data?:RoamPayload;admin?:boolean;editing?:boolean};
 /** Drop into the existing camera-transformed, scene-relative art layer. */
-export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props){
+export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing=false}:Props){
   const url=(admin?"/api/admin":"/api")+ "/scene-roam/"+scope+"/"+sceneId;
   const result=useQuery<RoamPayload>({queryKey:[url],queryFn:async()=>(await apiRequest("GET",url)).json(),enabled:!data&&!!sceneId,staleTime:30_000,refetchOnWindowFocus:false});
   const scene=data??result.data;
   if(!Array.isArray(scene?.areas)||!scene.areas.length||!scene.catalog)return null;
-  return <div className="pointer-events-none absolute inset-0" data-testid="scene-roam-artwork" aria-hidden="true">
+  return <div className="pointer-events-none absolute inset-0" data-testid="scene-roam-artwork" data-roam-editing={editing||undefined} aria-hidden="true">
     {scene.areas.map(area=><div key={area.id} data-roam-area={area.id} className="scene-roam-area pointer-events-none absolute"
       style={{left:(area.x*100)+"%",top:(area.y*100)+"%",width:(area.width*100)+"%",height:(area.height*100)+"%"}}>
       {area.creatures.filter(c=>c.kind==="bird").map(c=>{
         const asset=scene.catalog["bird:"+c.assetId];
         return asset?<SceneBirdArtwork key={c.id+":"+(c.perchOnly===true)+":"+(c.perch?.x??.5)+":"+(c.perch?.y??.5)} creature={c} bird={asset} admin={admin}/>:null;
       })}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      <div className={"pointer-events-none absolute inset-0 "+(area.creatures.some(c=>c.kind==="insect"&&(c.start||c.size>40))?"overflow-visible":"overflow-hidden")}>
       {area.creatures.filter(c=>c.kind==="insect").map(c=>{
         const asset=scene.catalog[c.kind+":"+c.assetId];
         if(!asset)return null;
@@ -31,10 +31,10 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
         const phase=[...c.id].reduce((a,ch)=>(a*33+ch.charCodeAt(0))%250,0);
         const motion = flying ? roamInsectFlightMotion(c.id, c.speed) : null;
         const aspect = Number.isFinite(asset.aspect) && asset.aspect > 0 ? asset.aspect : 1;
-        const travel=Math.max(0,(46-c.size/2)/c.size*100);
+        const travel=Math.max(c.size>40?10/c.size*100:0,(46-c.size/2)/c.size*100);
         // Percentages on the track are relative to the sprite itself; a capped
         // 2D travel distance keeps it within the authored clip polygon.
-        const travelY=Math.max(0,(46-c.size/2)/c.size*100);
+        const travelY=Math.max(c.size>40?10/c.size*100:0,(46-c.size/2)/c.size*100);
         const style={
           left:"50%",top:"50%",width:flying ? undefined : c.size+"%",aspectRatio:aspect,
           ...(motion ? {
@@ -49,9 +49,10 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
           } : {}),
           "--travel-x":travel+"%","--travel-y":travelY+"%",
           "--roam-duration":(motion?.duration ?? 8/c.speed)+"s",
-          "--roam-phase":"-"+(motion?.phase ?? phase/17)+"s",
+          "--roam-phase":c.start?"0s":"-"+(motion?.phase ?? phase/17)+"s",
+          ...(c.start?{"--roam-start-x":(c.start.x-.5)*100+"cqw","--roam-start-y":(c.start.y-.5)*100+"cqh"}:{}),
         } as CSSProperties;
-        return <div key={c.id} data-roam-creature={c.id} data-roam-kind={c.kind}
+        return <div key={c.id} data-roam-creature={c.id} data-roam-kind={c.kind} data-roam-large={c.size>40||undefined}
           className={"pointer-events-none absolute "+(flying?"roam-flying-insect":"roam-insect")}
           style={style}>
           {
