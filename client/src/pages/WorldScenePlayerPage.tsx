@@ -64,7 +64,7 @@ import { useWorldEntryReady } from "@/hooks/useWorldEntryReady";
 import NewWorldLoadingOverlay from "@/components/world/NewWorldLoadingOverlay";
 import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkArtworkAffectsTraversal, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, createWorldWalkResolver } from "@/lib/worldSceneWalk";
 
-import { advanceWorldWalkGait, REST_WORLD_GAIT, worldWalkHeadShift } from "@/lib/worldWalkGait";
+import { advanceWorldWalkGait, REST_WORLD_GAIT } from "@/lib/worldWalkGait";
 
 const WorldSceneSoulExchange = lazy(() => import("@/components/world/WorldSceneSoulExchange"));
 const WorldSceneFishingDialog = lazy(() => import("@/components/world/WorldSceneFishingDialog"));
@@ -293,7 +293,7 @@ export default function WorldScenePlayerPage({
     const node = actorRef.current;
     if (!node) return;
     const geometry = renderedCamera.current.geometry;
-    node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, -94%)`;
+    node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, calc(-1 * var(--world-foot-anchor, 94%)))`;
     const followers = trailNodes.current?.children;
     const followerPositions = sampleWorldRewardTrail(trail.current, position, worldSize, followers?.length ?? 0);
     for (let i = 0; followers && i < followers.length; i++) {
@@ -312,9 +312,6 @@ export default function WorldScenePlayerPage({
     node.style.setProperty("--world-left-inward", pose.leftInward + "deg");
     node.style.setProperty("--world-right-inward", pose.rightInward + "deg");
     node.style.setProperty("--world-arm-swing", pose.armSwing * WORLD_AVATAR_SIZE * geometry.scale / 100 + "px");
-    node.style.setProperty("--world-squash", String(pose.squash));
-    node.style.setProperty("--world-head-compensation", String(1 / pose.squash));
-    node.style.setProperty("--world-head-shift", worldWalkHeadShift(pose.squash) + "%");
     const depth = String(playerWorldStableActorDepth(parkDepthIndex({
       yPct: position.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
     }), sceneDepths));
@@ -347,7 +344,7 @@ export default function WorldScenePlayerPage({
       const normalDepth = placementDepths.get(p.id);
       if (contact === undefined || normalDepth === undefined) continue;
       const actorInFront = feetDepth >= contact;
-      const normalInFront = Number(depth) > normalDepth;
+      const normalInFront = Number(depth) >= normalDepth;
       if (actorInFront === normalInFront) continue;
       const value = String(Number(depth) + (actorInFront ? -1 : 1));
       if (element.style.zIndex !== value) element.style.zIndex = value;
@@ -1182,7 +1179,7 @@ export default function WorldScenePlayerPage({
         {avatar?.base && <div ref={actorRef} data-testid="player-world-avatar" className="world-scene-player-avatar absolute pointer-events-none"
           style={{ left: 0, top: 0,
             width: WORLD_AVATAR_SIZE * camera.scale, height: WORLD_AVATAR_SIZE * camera.scale,
-            transform: `translate3d(${actorPosition.current.x * camera.sceneWidth}px,${actorPosition.current.y * camera.sceneHeight}px,0) translate(-50%, -94%)`, zIndex: playerWorldStableActorDepth(parkDepthIndex({
+            transform: `translate3d(${actorPosition.current.x * camera.sceneWidth}px,${actorPosition.current.y * camera.sceneHeight}px,0) translate(-50%, calc(-1 * var(--world-foot-anchor, 94%)))`, zIndex: playerWorldStableActorDepth(parkDepthIndex({
               yPct: actorPosition.current.y, worldHeight: camera.worldHeight, kind: "pet", size: 0,
             }), sceneDepths) }}>
           <WalkingCharacter ref={movingRig} parts={avatar.base.parts} clothingLayers={equippedLayers}

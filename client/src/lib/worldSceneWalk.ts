@@ -7,7 +7,7 @@ type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type Sampler = (x: number, y: number) => boolean;
 export const WORLD_AVATAR_SIZE = 180;
-export const WORLD_WALK_SPEED = 175; // authored units/second, independent of map tier and zoom
+export const WORLD_WALK_SPEED = 112; // authored units/second, independent of map tier and zoom
 const CELL = 240;
 const STEP = 1.5;
 const FOOT_MARGIN = 12;
@@ -20,11 +20,11 @@ export const WORLD_WALK_SPAWN = { x: .5, y: .5 };
  * edge form the footprint; transparent pixels never obstruct the feet. */
 export const WORLD_WALK_MASK_SIZE = 192;
 export type WorldWalkArtworkMask = {
-  opaque: Sampler; footprint: Sampler;
+  opaque: Sampler; footprint: Sampler; wideBarrier: boolean;
   /** Lowest visible ground-contact row, including rotation and mirroring. */
-  groundContact: (rotation: number, flipped: boolean) => number | undefined;
+  groundContact: (rotation: number, flipped: boolean, solid?: boolean) => number | undefined;
   /** Ground edge at the actor’s horizontal position in the rotated square. */
-  groundContactAt: (rotation: number, flipped: boolean, x: number) => number | undefined;
+  groundContactAt: (rotation: number, flipped: boolean, x: number, solid?: boolean) => number | undefined;
 };
 
 export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
@@ -38,7 +38,7 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   let top = 0, bottom = grid - 1;
   while (top < grid && !rowHasInk(top)) top++;
   while (bottom >= top && !rowHasInk(bottom)) bottom--;
-  if (bottom < top) return { opaque, footprint: () => false, groundContact: () => undefined, groundContactAt: () => undefined };
+  if (bottom < top) return { opaque, wideBarrier:false, footprint: () => false, groundContact: () => undefined, groundContactAt: () => undefined };
   const base = (bottom + 1) / grid;
   const start = base - (bottom - top + 1) / grid * .1;
   // Trace a continuous ground edge sideways from the lowest row. A sloping
@@ -59,6 +59,18 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
           (grounded[previous] && Math.abs(floor[previous] - floor[x]) <= 2))) grounded[x] = 1;
     }
   }
+  let firstInk = grid, lastInk = -1, firstSupport = grid, lastSupport = -1;
+  for (let x = 0; x < grid; x++) {
+    if (floor[x] >= 0) { firstInk = Math.min(firstInk, x); lastInk = x; }
+    if (grounded[x]) { firstSupport = Math.min(firstSupport, x); lastSupport = x; }
+  }
+  const inkWidth = lastInk - firstInk + 1;
+  const supportSpan = lastSupport - firstSupport + 1;
+  // A broad fence/wall with ground contact across its width remains a solid
+  // barrier when uploaded at any scale. Narrow trunks and overhanging
+  // canopies keep the walk-behind ground footprint.
+  const wideBarrier = inkWidth >= (bottom - top + 1) * .85 && supportSpan >= inkWidth * .55;
+
   // Index the same ground bands used by collision, including the raised
   // ends of sloped rails. Row extrema are enough to project the footprint
   // under rotation/mirroring without scanning the artwork in the walk loop.
@@ -87,14 +99,16 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   // projected column contacts once per authored transform, outside the RAF.
   // Retain gaps and the global base fallback for overhanging tree canopies.
   const profiles = new Map<string, Float32Array>();
-  const profile = (rotation: number, flipped: boolean) => {
-    const key = rotation + ':' + Number(flipped);
+  const profile = (rotation: number, flipped: boolean, solid = false) => {
+    const key = rotation + ':' + Number(flipped) + ':' + Number(solid);
     let values = profiles.get(key);
     if (values) return values;
     values = new Float32Array(grid * 2).fill(-Infinity);
     const r = rotation * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
     const half = (Math.abs(c) + Math.abs(s)) / (2 * grid);
-    for (const pixel of contactPixels) {
+    // The full silhouette profile uses visible pixels, not the base band.
+    // Build only when a rotated solid barrier needs it.
+    const project = (pixel: number) => {
       const x = pixel % grid, y = Math.floor(pixel / grid);
       const u = ((x + .5) / grid - .5) * (flipped ? -1 : 1), v = (y + .5) / grid - .5;
       const px = u * c - v * s, py = u * s + v * c + .5 + half;
@@ -102,37 +116,54 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
         bin <= Math.min(values.length - 1, Math.floor((px + half + 1) * grid)); bin++) {
         values[bin] = Math.max(values[bin], py);
       }
-    }
+    };
+    if (solid) {
+      for (let y = top; y <= bottom; y++) {
+        for (let x = firstInk; x <= lastInk; x++) {
+          if (opaque((x+.5)/grid,(y+.5)/grid)) project(y*grid+x);
+        }
+      }
+    } else for (const pixel of contactPixels) project(pixel);
     profiles.set(key, values);
     return values;
   };
   return {
-    opaque, footprint: (u, v) => {
+    opaque, wideBarrier, footprint: (u, v) => {
       if (u < 0 || u > 1 || v < 0 || v > 1) return false;
       const x = Math.min(grid - 1, Math.floor(u * grid));
       const localBase = (floor[x] + 1) / grid;
       return ((v >= start && v <= base) || (grounded[x] === 1 &&
         v <= localBase && v >= localBase - band)) && opaque(u, v);
     },
-    groundContact: (rotation, flipped) => {
-      // Warm the projected contacts as part of the normal depth calculation.
-      if (rotation) profile(rotation, flipped);
+    groundContact: (rotation, flipped, solid = false) => {
+      // Warm projected contacts outside the walk loop.
+      if (rotation) {
+        const projected = profile(rotation, flipped, solid);
+        if (solid) return projected.reduce((max, y) => Math.max(max,y), -Infinity);
+      }
       if (!rotation) return base;
       if (!edges.length) return undefined;
       const r = rotation * Math.PI / 180, c = Math.cos(r), s = Math.sin(r) * (flipped ? -1 : 1);
       return .5 + Math.max(...edges.map(({min, max, y}) => ((s < 0 ? min : max) - .5) * s + (y - (c < 0 ? 1 / grid : 0) - .5) * c));
     },
-    groundContactAt: (rotation, flipped, x) => {
+    groundContactAt: (rotation, flipped, x, solid = false) => {
       if (!rotation) {
         const u = flipped ? 1 - x : x;
         if (u < 0 || u > 1) return undefined;
         const column = Math.min(grid - 1, Math.floor(u * grid));
-        return grounded[column] ? (floor[column] + 1) / grid : undefined;
+        return (solid ? floor[column] >= 0 : grounded[column]) ? (floor[column] + 1) / grid : undefined;
       }
-      const y = profile(rotation, flipped)[Math.floor((x + .5) * grid)];
+      const y = profile(rotation, flipped, solid)[Math.floor((x + .5) * grid)];
       return Number.isFinite(y) ? y : undefined;
     },
   };
+}
+
+/** One classification for both collision and visual depth. Resizing a broad
+ * fence no longer converts its upper rails into walkable artwork. */
+export function worldWalkSolidBarrier(placement: WorldScenePlacement, mask?: WorldWalkArtworkMask) {
+  return placement.kind === "decor" && !decorAllowsWalking(placement) &&
+    (placement.size < SMALL_BARRIER_SIZE || (!placement.isWaterSource && !!mask?.wideBarrier));
 }
 
 /** Depth must agree with the decoded visible base, not an arbitrary 90%
@@ -141,7 +172,7 @@ export function worldWalkPlacementDepth(placement: WorldScenePlacement, worldHei
   return parkDepthIndex({
     kind: placement.kind === "building" ? "building" : "item",
     yPct: placement.yPct, worldHeight, size: placement.size,
-    contact: mask?.groundContact(placement.rotation ?? 0, !!placement.flipped) ?? .9,
+    contact: mask?.groundContact(placement.rotation ?? 0, !!placement.flipped, worldWalkSolidBarrier(placement, mask)) ?? .9,
   });
 }
 
@@ -150,7 +181,8 @@ export function worldWalkPlacementDepth(placement: WorldScenePlacement, worldHei
 export function worldWalkPlacementDepthAt(placement: WorldScenePlacement, world: Size, actorX: number, mask?: WorldWalkArtworkMask) {
   if (!mask || !placement.size) return undefined;
   const contact = mask.groundContactAt(placement.rotation ?? 0, !!placement.flipped,
-    .5 + (actorX - placement.xPct) * world.width / placement.size);
+    .5 + (actorX - placement.xPct) * world.width / placement.size,
+    worldWalkSolidBarrier(placement, mask));
   return contact === undefined ? undefined : parkDepthIndex({ kind: 'item', yPct: placement.yPct,
     worldHeight: world.height, size: placement.size, contact });
 }
@@ -170,7 +202,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   samplerFor: (placement: WorldScenePlacement) => WorldWalkArtworkMask | undefined,
   maskRevision?: () => number) {
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
-    invSize: number; passable: boolean; small: boolean; revision?: number; mask?: WorldWalkArtworkMask };
+    invSize: number; passable: boolean; solid?: boolean; revision?: number; mask?: WorldWalkArtworkMask };
   const cells = new Map<string, Entry[]>();
   for (const p of placements) {
     if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && p.effectType === "water_path")) continue;
@@ -178,7 +210,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
     const r = (p.rotation ?? 0) * Math.PI / 180;
     const entry: Entry = { p, x: p.xPct * world.width, y: p.yPct * world.height,
       cos: Math.cos(r), sin: Math.sin(r), invSize: 1 / p.size,
-      passable: p.kind === "decor" && decorAllowsWalking(p), small: p.kind === "decor" && p.size < SMALL_BARRIER_SIZE };
+      passable: p.kind === "decor" && decorAllowsWalking(p) };
     for (let x = Math.floor((p.xPct * world.width - radius) / CELL); x <= Math.floor((p.xPct * world.width + radius) / CELL); x++)
       for (let y = Math.floor((p.yPct * world.height - radius) / CELL); y <= Math.floor((p.yPct * world.height + radius) / CELL); y++) {
         const k = x + ":" + y;
@@ -201,7 +233,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
     }
     const version = maskRevision?.();
     for (const entry of nearby) {
-      const { p, cos, sin, invSize, passable, small } = entry;
+      const { p, cos, sin, invSize, passable } = entry;
       const dx = x - entry.x, dy = y - entry.y;
       if (p.kind === "terrain") {
         if (Math.abs(dx * cos + dy * sin) / (p.size / 2) + Math.abs(-dx * sin + dy * cos) / (p.size / 4) <= 1) water = true;
@@ -212,6 +244,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       if (u < 0 || u > 1 || v < 0 || v > 1) continue;
       if (version === undefined || entry.revision !== version) {
         entry.mask = samplerFor(p);
+        entry.solid = worldWalkSolidBarrier(p, entry.mask);
         entry.revision = version;
       }
       const mask = entry.mask;
@@ -219,10 +252,10 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       if (passable) {
         if (p.decorSurface === "ground" && mask?.opaque(sampleX, v)) ground = true;
       } else if (mask) {
-        // Small fences, rails and water sources still block every visible
-        // pixel. Large water-source decor must obey the SAME ground-base
-        // rule as any other tall object, not wall off its elevated artwork.
-        const sample = small ? mask.opaque : mask.footprint;
+        // All short or broad, grounded barrier art blocks visible pixels,
+        // independent of a fence's authored size. Tall scenery and water
+        // sources retain the ground-contact rule.
+        const sample = entry.solid ? mask.opaque : mask.footprint;
         if (sample(sampleX, v)) return true;
       }
     }

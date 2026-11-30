@@ -217,8 +217,8 @@ try {
     const feet=()=>page.evaluate(()=>{
       const actor=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
       const world=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
-      return {x:(actor.x+actor.width/2-world.x)/world.width,y:(actor.y+actor.height*.94-world.y)/world.height,
-        visible:actor.x+actor.width/2>0&&actor.x+actor.width/2<innerWidth&&actor.y+actor.height*.94>0&&actor.y+actor.height*.94<innerHeight};
+      return {x:(actor.x+actor.width/2-world.x)/world.width,y:(actor.y+actor.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)-world.y)/world.height,
+        visible:actor.x+actor.width/2>0&&actor.x+actor.width/2<innerWidth&&actor.y+actor.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)>0&&actor.y+actor.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)<innerHeight};
     });
     const arrived=await feet();
     assert.ok(arrived.visible && Math.abs(arrived.x-.82)<.08 && Math.abs(arrived.y-.22)<.08,"avatar arrives beside Janson");

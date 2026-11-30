@@ -41,6 +41,13 @@ const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_fo
   partType,imageUrl:art,xPct:50+(i%3-1)*7,yPct:20+i*8,widthPct:22,
   pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:10+i,
 }));
+// Model the same authored silhouette when exported as padded 1000x1000
+// parts. A centered identical oval for every layer would put the neck and
+// both feet at the same height, unlike actual full-canvas avatar artwork.
+const fullCanvasParts=parts.map(part=>({
+  ...part,xPct:50,yPct:50,widthPct:100,
+  imageUrl:image(`<ellipse cx="${part.xPct*1.2}" cy="${part.yPct*1.2}" rx="${36*part.widthPct/100}" ry="${49*part.widthPct/100}" fill="#e3c57e"/>`),
+}));
 const fit={xPct:50,yPct:50,widthPct:100,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:5};
 const outfit={category:"bottom",inventoryId:"pants-owned",shopItemId:"pants-shop",name:"Forest Pants",
   imageUrl:art,segments:["left_leg","right_leg"].map(partType=>({partType,imageUrl:art,fit,
@@ -108,7 +115,7 @@ try {
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
       }
       if(path.endsWith("/exploration-bag")) return route.fulfill({json:malformedBag ? [{key:"coin",quantity:4}] : [{key:"coin",kind:"coin",assetId:"coin",quantity:4,name:"Coins",imageUrl:art}]});
-      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?parts.map(part=>({...part,xPct:50,yPct:50,widthPct:100})):parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?fullCanvasParts:parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
     });
@@ -125,6 +132,12 @@ try {
     await actor.waitFor({state:"visible"});
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="player-world-avatar"] [data-character-part]').length===8);
     assert.equal(await rig.locator("[data-clothing-part]").count(),8);
+    await page.waitForFunction(()=>{
+      const el=document.querySelector('[data-testid="player-world-avatar"]');
+      const neck=parseFloat(el?.querySelector(".player-character-renderer__world-head")?.style.transformOrigin.split(" ")[1]||"0");
+      const feet=Number(el?.dataset.worldFootAnchor||.94);
+      return neck>27&&neck<31&&feet>.83&&feet<.87;
+    });
     const idleScale=await rig.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).d);
     assert.ok(Math.abs(idleScale-.84)<.001,"world avatar is shorter even at rest");
     // The body head, front and back hair, face and legacy headwear must
@@ -151,7 +164,7 @@ try {
     const position=()=>page.evaluate(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
-      return {x:(a.x+a.width/2-w.x)/w.width,y:(a.y+a.height*.94-w.y)/w.height,panX:w.x,panY:w.y};
+      return {x:(a.x+a.width/2-w.x)/w.width,y:(a.y+a.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)-w.y)/w.height,panX:w.x,panY:w.y};
     });
     const cdp=webkitInput ? null : await context.newCDPSession(page);
     const x=Math.round(width*.20),y=Math.round(height*.72);
@@ -467,8 +480,16 @@ try {
         const headMatrices=[...el.querySelectorAll(".player-character-renderer__world-head")].map(node=>new DOMMatrix(getComputedStyle(node).transform));
         const scale=new DOMMatrix(getComputedStyle(el).transform).d;
         const headScales=headMatrices.map(matrix=>matrix.d);
-        const headShifts=headMatrices.map(matrix=>.49*(1-scale)+scale*matrix.f/el.clientHeight);
-        frames.push({pose,scale,headScales,headShifts});
+        const headLayers=[...el.querySelectorAll(".player-character-renderer__world-head")];
+        // clientHeight rounds to whole CSS pixels, becoming inaccurate after
+        // zooming a small avatar. Compare authored percentages and the actual
+        // computed subpixel origins independently.
+        const rigHeight=parseFloat(getComputedStyle(el).height);
+        const headOrigins=headLayers.map(node=>parseFloat(getComputedStyle(node).transformOrigin.split(" ")[1]));
+        const authoredNecks=headLayers.map(node=>parseFloat(node.style.transformOrigin.split(" ")[1])/100);
+        const feetOrigin=Number(el.parentElement.dataset.worldFootAnchor||.94);
+        const headShifts=headMatrices.map((matrix,i)=>(feetOrigin-authoredNecks[i])*(1-scale)+scale*matrix.f/rigHeight);
+        frames.push({pose,scale,headScales,headShifts,headOrigins,authoredNecks,rigHeight,feetOrigin});
       }
       return frames;
     });
@@ -476,9 +497,15 @@ try {
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
       assert.ok(frame.headScales.length===5 && frame.headScales.every(scale=>Math.abs(frame.scale*scale-1)<.0001),"head, face, hair and headwear retain natural proportions during each step");
-      assert.ok(frame.headShifts.every(shift=>Math.abs(shift-.49*(1-.84))<.0035),
-        "every head-attached layer shifts less than a third of a percent of the rig height");
-      assert.ok(frame.scale>=.8059&&frame.scale<=.8601,"subtle whole-body compression");
+      assert.ok(frame.authoredNecks.every(neck=>neck>.27&&neck<.31&&neck===frame.authoredNecks[0]),
+        "head and clothing share the actual cropped head neck, not the fixed 45% pivot: "+JSON.stringify(frame));
+      assert.ok(frame.headOrigins.every((origin,i)=>Math.abs(origin-frame.authoredNecks[i]*frame.rigHeight)<.025
+          &&Math.abs(origin-frame.headOrigins[0])<.025),
+        "computed neck pivots resolve to the same subpixel position: "+JSON.stringify(frame));
+      assert.ok(frame.headShifts.every(shift=>Math.abs(shift-gait[0].headShifts[0])<.0001),
+        "every head-attached layer remains fixed at the neck throughout each step");
+      assert.ok(Math.abs(frame.scale-.84)<.0001,"torso compression stays fixed");
+      assert.ok(frame.feetOrigin>.83&&frame.feetOrigin<.87,"real visible foot bottom anchors the actor, not padded 94%");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
         assert.equal(frame.pose["body-"+side+"_leg"],frame.pose["body-"+side+"_foot"],"leg and foot share a hip pivot");
@@ -490,14 +517,13 @@ try {
           assert.equal(tx,0,"no legs spreading");
           assert.equal(ty,0,"no detached foot translation");
           assert.ok(y>=.869&&y<=1,"gentle shortening only");
-          assert.ok(side==="left"?shear>=-.000001 && shear<=.057:shear<=.000001&&shear>=-.057,"lifted foot moves toward center with mirrored shear");
+          assert.ok(side==="left"?shear>=-.000001 && shear<=.043:shear<=.000001&&shear>=-.043,"lifted foot moves toward center with mirrored shear");
           if(y===1)assert.ok(Math.abs(shear)<.000001,"planted foot does not shear");
         }
       }
     }
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[4])>.01),"lifted left foot visibly angles inward");
-    assert.ok(gait.some(f=>f.scale>.843),"small body bounce appears during a step");
-    assert.ok(gait.some(f=>f.scale<.835),"soft contact compression appears during a step");
+    assert.ok(gait.every(f=>Math.abs(f.scale-gait[0].scale)<.0001),"upper body never bounces away from neck");
     // Rightward walking stops at the opaque fence, not at the viewport edge.
     await page.waitForFunction(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect(), w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
@@ -535,7 +561,7 @@ try {
     const waitFeet = (axis, direction, threshold)=>page.waitForFunction(({axis,direction,threshold})=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
-      const p=axis==="x"?(a.x+a.width/2-w.x)/w.width:(a.y+a.height*.94-w.y)/w.height;
+      const p=axis==="x"?(a.x+a.width/2-w.x)/w.width:(a.y+a.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)-w.y)/w.height;
       return direction==="above"?p>threshold:p<threshold;
     },{axis,direction,threshold});
     await start(0,-45);
@@ -672,15 +698,33 @@ try {
     // Saving the marker changes the initial ground contact on a NEW entry;
     // it is never rendered as an object in the player scene.
     scene.entryPoint = {xPct:.32,yPct:.72};
+    // Oversized fence has two visible rails and support posts; the old size
+    // rule allowed the actor through the first rail until reaching the base.
+    const wideFence=image('<g fill="#856241"><rect x="12" y="30" width="96" height="6"/><rect x="12" y="78" width="96" height="6"/><rect x="12" y="30" width="7" height="54"/><rect x="101" y="30" width="7" height="54"/></g>');
+    scene.assets.push({id:"wide-fence-art",name:"Wide fence",kind:"decor",worldId,imageUrl:wideFence});
+    scene.placements.push({...base,id:"wide-fence",assetId:"wide-fence-art",xPct:.32,yPct:.75,size:360});
     await page.reload();
+    await loader.waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
     await page.waitForFunction(point=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]')?.getBoundingClientRect();
       const w=document.querySelector('[data-testid="player-new-world-art"]')?.getBoundingClientRect();
       return a&&w&&Math.abs((a.x+a.width/2-w.x)/w.width-point.xPct)<.003
-        &&Math.abs((a.y+a.height*.94-w.y)/w.height-point.yPct)<.003;
+        &&Math.abs((a.y+a.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)-w.y)/w.height-point.yPct)<.003;
     },scene.entryPoint);
     assert.equal(await page.getByTestId("world-entry-point-marker").count(),0,"entry oval is admin-only");
+    await page.getByTestId("player-new-world-object-wide-fence").waitFor({state:"visible"});
+    const wideGround=await findEmptyPoint();
+    assert.ok(wideGround);
+    await start(0,45,wideGround.x,wideGround.y);
+    await waitFeet("y","above",.724);
+    await page.waitForTimeout(600);
+    const wideStop=await position();
+    assert.ok(wideStop.y>.724&&wideStop.y<.729,"oversized fence stops at its first visible rail, not its distant base: "+JSON.stringify(wideStop));
+    await touch("touchEnd",[]);await hiddenJoystick();
+    await start(0,-45,wideGround.x,wideGround.y);
+    await waitFeet("y","below",.722);
+    await touch("touchEnd",[]);await hiddenJoystick();
     assert.deepEqual(writes,[],"walking never writes player or authored scene data");
     assert.deepEqual(errors,[]);
     if(width===390){
@@ -691,7 +735,7 @@ try {
       await page.waitForURL("**/map");
     }
     await cdp.detach();await context.close();
-    console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, short solid and tall ground-contact barriers, camera, pinch and building",width,height,worldId);
+    console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, small and oversized solid barriers and tall ground-contact scenery, camera, pinch and building",width,height,worldId);
   }
 } finally {await browser.close();await server.close();}
 
