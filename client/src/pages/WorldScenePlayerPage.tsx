@@ -1,3 +1,6 @@
+import { worldQuestItemPlacementView } from "@shared/worlds/worldQuestItems";
+import { apiRequest } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 import DecorSwimFish from "@/components/DecorSwimFish";
 import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
@@ -85,6 +88,8 @@ export default function WorldScenePlayerPage({
   const [, navigate] = useLocation();
   const search = useSearch();
   const queryClient = useQueryClient();
+  const {toast}=useToast();
+  const questCollecting=useRef(new Set<string>());
   const viewportRef = useRef<HTMLDivElement>(null);
   const artworkRef = useRef<HTMLDivElement>(null);
   const terrainMotionRef = useRef<HTMLDivElement>(null);
@@ -176,7 +181,7 @@ export default function WorldScenePlayerPage({
   });
 
   const scene = useQuery<PlayerScene>({
-    ...playerWorldSceneQuery(worldId),
+    ...playerWorldSceneQuery(worldId,userId),
     // Refresh saved admin changes while the player stays in the scene.
     refetchOnMount: true,
     refetchOnWindowFocus: true, refetchInterval: 20_000,
@@ -384,7 +389,8 @@ export default function WorldScenePlayerPage({
   const placements = useMemo(() => [
     ...(sceneContent?.placements ?? []).filter(p => p.kind !== "npc" || !retiredNpcIds.has(p.npcId ?? "")),
     ...(sceneContent?.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
-  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, worldId, groundLevel]);
+    ...(sceneContent?.questItems ?? []).map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
+  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
   const renderPlacements = useMemo(() => placements.filter(p =>
     p.kind !== "terrain" || !isParkConnectedPath(p.effectType)), [placements]);
@@ -898,7 +904,7 @@ export default function WorldScenePlayerPage({
         const placement = placementsById.get(button.dataset.playerWorldPlacement ?? "");
         if (button.disabled || !placement) continue;
         if (placement.kind === "terrain") continue; // exact diamond below
-        const url = assetsById.get(placement.assetId ?? "")?.imageUrl ?? npcsById.get(placement.npcId ?? "")?.imageUrl;
+        const url = assetsById.get(placement.assetId ?? "")?.imageUrl ?? npcsById.get(placement.npcId ?? "")?.imageUrl ?? placement.questItem?.imageUrl;
         const image = button.querySelector("img");
         // Invisible/unloaded art is not an interactive rectangle.
         if (url && (!image?.complete || !image.naturalWidth)) continue;
@@ -914,6 +920,21 @@ export default function WorldScenePlayerPage({
     return terrain ? { placement: terrain, empty: false } : { empty: true };
   }
   function activate(item: WorldScenePlacement) {
+    if (item.questItem) {
+      if (!item.questItem.collectible || questCollecting.current.has(item.id)) return;
+      questCollecting.current.add(item.id);
+      void apiRequest("POST",`/api/worlds/${encodeURIComponent(worldId)}/quest-items/${encodeURIComponent(item.id)}/collect`,{})
+        .then(res=>res.json()).then(result=>{
+          queryClient.setQueryData<PlayerScene>(playerWorldSceneQuery(worldId,userId).queryKey,prev=>prev?{
+            ...prev,questItems:prev.questItems?.filter(item=>item.id!==result.id),
+          }:prev);
+          void queryClient.invalidateQueries({queryKey:["/api/inventory"]});
+          void queryClient.invalidateQueries({queryKey:["/api/pet-house/decor/inventory"]});
+          toast({title:"Quest item collected",description:result.name});
+        }).catch(error=>toast({title:"Could not collect quest item",description:String(error),variant:"destructive"}))
+        .finally(()=>{questCollecting.current.delete(item.id);void queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(worldId,userId).queryKey});});
+      return;
+    }
     if (item.kind === "terrain" && item.effectType === "garden_plot") {
       setSelectedWaterSourceId(null);
       setSelectedGardenPlotId(item.id);
@@ -998,12 +1019,12 @@ export default function WorldScenePlayerPage({
       const miniPet = p.kind === "mini_pet" && p.miniPetId ? miniPetsById.get(p.miniPetId) : undefined;
       const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;
       if (p.kind === "enemy" && !enemy) return null;
-      const art = asset?.imageUrl ?? npc?.imageUrl ?? null;
+      const art = asset?.imageUrl ?? npc?.imageUrl ?? p.questItem?.imageUrl ?? null;
       const action = sceneActions.get(p.id);
       const isGardenPlot = p.kind === "terrain" && p.effectType === "garden_plot";
       const savedPlot = isGardenPlot ? savedPlots.get(p.id) : undefined;
       const isWaterSource = p.kind === "decor" && p.isWaterSource;
-      const isInteractive = p.kind === "building" || p.kind === "npc" || !!action || isGardenPlot || isWaterSource;
+      const isInteractive = p.kind === "building" || p.kind === "npc" || !!p.questItem?.collectible || !!action || isGardenPlot || isWaterSource;
       const affectsTraversal = worldWalkArtworkAffectsTraversal(p);
       // Walkable grass still has visual depth. Prepare its mask in idle
       // time, without ever adding it to the traversal index.
@@ -1041,7 +1062,7 @@ export default function WorldScenePlayerPage({
             event.stopPropagation();
             if (event.detail === 0) activateLatest.current(p);
           } : undefined}
-          aria-label={!isInteractive ? undefined : isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.kind}
+          aria-label={!isInteractive ? undefined : isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : p.questItem ? "Collect "+p.questItem.name : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.kind}
           className="absolute inset-0 h-full w-full border-0 bg-transparent p-0"
           style={{ pointerEvents: isInteractive ? "auto" : "none", touchAction: "none",
             clipPath: isGardenPlot ? "polygon(50% 0%,100% 50%,50% 100%,0% 50%)" : undefined }}>
@@ -1067,6 +1088,8 @@ export default function WorldScenePlayerPage({
               queueArtworkMask(art, event.currentTarget, affectsTraversal, distance);
             }}
             className={`absolute inset-0 w-full h-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, visible) : ""}`} draggable={false} />}
+          {nearby && p.questItem && !art && <span className="absolute inset-0 grid place-items-center rounded-lg bg-[#10291d]/90 text-center text-xs text-amber-100">{p.questItem.name}</span>}
+          {nearby && p.questItem && !p.questItem.collectible && <span className="absolute bottom-0 rounded bg-[#10291d] px-1 text-[10px] text-amber-100">Admin only</span>}
           {visible && p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} />}
           {visible && p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} />}
           {effectsNearby && (p.kind === "decor" || p.kind === "building") && <WorldDecorEffects effects={p.decorEffects}

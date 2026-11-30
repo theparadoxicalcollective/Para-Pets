@@ -1,3 +1,4 @@
+import { worldQuestItemPlacementView } from "@shared/worlds/worldQuestItems";
 import DecorSwimFish from "@/components/DecorSwimFish";
 import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
@@ -193,7 +194,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const settings = edited ?? draft.data ?? initial;
   const groundLevel = settings?.groundLevel ?? 1;
   const content = useMemo(() => ({ ...rawContent, placements: [...rawContent.placements,
-    ...(rawContent.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel))] }),
+    ...(rawContent.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
+    ...(rawContent.questItems ?? []).map(p => worldQuestItemPlacementView(p, worldId, groundLevel))] }),
     [rawContent, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((content.enemies ?? []).map(enemy => [enemy.id, enemy])), [content.enemies]);
   const groundTheme = settings?.groundTheme ?? "grass";
@@ -457,7 +459,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
 
   const updatePosition = async (kind: "outdoor" | "interior", id: string, position: { xPct: number; yPct: number }) => {
     setBusyPlacement(true);
-    const endpoint = kind === "interior" ? "interior-items" : content.placements.find(p => p.id === id)?.kind === "enemy" ? "enemy-placements" : "placements";
+    const placementKind = content.placements.find(p => p.id === id)?.kind;
+    const endpoint = kind === "interior" ? "interior-items" : placementKind === "enemy" ? "enemy-placements" : placementKind === "quest_item" ? "quest-items" : "placements";
     try {
       await apiRequest("PATCH", `/api/admin/world-editor/${worldId}/${endpoint}/${id}`, position);
       await cache.invalidateQueries({ queryKey: sceneQueryKey });
@@ -833,7 +836,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             if (p.kind === "mini_pet" && !miniPet) return null;
             const sleeping = !!miniPet && worldMiniPetSleeping({ ...p, ...position }, outdoorSleepSpots, camera.worldWidth, camera.worldHeight);
             const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;
-            const artworkUrl = asset?.imageUrl ?? npc?.imageUrl;
+            const artworkUrl = asset?.imageUrl ?? npc?.imageUrl ?? p.questItem?.imageUrl;
             const connected = p.kind === "terrain" && isParkConnectedPath(p.effectType);
             // Connected paths are painted on the camera canvas. Do not create
             // thousands of transparent hit targets that block panning.
@@ -881,9 +884,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                 </WorldSceneRoamingArtwork>}
                 {artworkUrl && <img src={artworkUrl} alt="" draggable={false}
                   className={`absolute inset-0 h-full w-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, selectedId !== p.id) : ""}`}
-                  style={selectedId === p.id && (p.kind === "building" || p.kind === "decor" || p.kind === "npc")
+                  style={selectedId === p.id && (p.kind === "building" || p.kind === "decor" || p.kind === "npc" || p.kind === "quest_item")
                     ? { filter: "drop-shadow(1px 0 0 #efca79) drop-shadow(-1px 0 0 #efca79) drop-shadow(0 0 4px #e7ba70)" }
                     : undefined} />}
+                {p.questItem && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 rounded bg-[#10291d]/90 px-1 py-0.5 text-[10px] text-amber-100 whitespace-nowrap">{p.questItem.questKey ? "Quest item" : "Admin only"}{!artworkUrl ? " · "+p.questItem.name : ""}</span>}
                 {p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin />}
                 {p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={p.size * camera.scale} />}
                 {(p.kind === "decor" || p.kind === "building") && asset &&

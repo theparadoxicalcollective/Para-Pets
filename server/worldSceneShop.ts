@@ -1,9 +1,9 @@
-import { and, eq, gte, inArray } from "drizzle-orm";
-import { gameSettings, playerClothingDrafts, shopItems, worldLocations, worldSceneAssets, worldScenePlacements } from "@shared/schema";
+import { and, eq } from "drizzle-orm";
+import { gameSettings, worldLocations, worldSceneAssets, worldScenePlacements } from "@shared/schema";
 import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { validSceneId, validShopIds } from "@shared/worlds/worldSceneContent";
-import { merchandiseFilter, sceneShopImage } from "./sceneShopCatalog";
+import { readLiveCatalogItems } from "./sceneShopCatalog";
 import { withSceneShopMiniPets } from "./sceneMiniPets";
 import type { db as database } from "./db";
 
@@ -37,28 +37,14 @@ export async function resolvePlayerWorldShop(db: Store, worldId: unknown, buildi
   return { ok: true, ids: building.ids };
 }
 
-// Match the editor's allowed merchandise categories, exclude unpublished
-// clothing and non-merchandise, and never allow a negative coin price.
-const stockFilter = (ids: string[]) =>
-  and(inArray(shopItems.id, ids), merchandiseFilter("all"), gte(shopItems.price, 0));
-
+// The same catalog serves the editor, storefront and checkout, including
+// the separate home decor and bundle tables.
 export async function readPlayerWorldShopStock(db: Store, ids: string[]) {
-  if (!ids.length) return [];
-  const rows = await db.select({
-    id: shopItems.id, name: shopItems.name, type: shopItems.type,
-    imageUrl: sceneShopImage, eggImageUrl: shopItems.eggImageUrl,
-    hatchedImageUrl: shopItems.hatchedImageUrl, price: shopItems.price,
-    description: shopItems.description, specialType: shopItems.specialType,
-  }).from(shopItems).leftJoin(playerClothingDrafts, eq(playerClothingDrafts.shopItemId, shopItems.id))
-    .where(stockFilter(ids));
+  const rows = await readLiveCatalogItems(db, ids);
   const byId = new Map(rows.map(row => [row.id, row]));
   return withSceneShopMiniPets(db, ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : []));
 }
 
 export async function playerWorldShopSells(db: Store, ids: string[], itemId: string) {
-  if (!ids.includes(itemId)) return false;
-  const [item] = await db.select({ id: shopItems.id }).from(shopItems)
-    .leftJoin(playerClothingDrafts, eq(playerClothingDrafts.shopItemId, shopItems.id))
-    .where(stockFilter([itemId])).limit(1);
-  return !!item;
+  return ids.includes(itemId) && (await readLiveCatalogItems(db, [itemId])).length === 1;
 }

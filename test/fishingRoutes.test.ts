@@ -10,6 +10,7 @@ const expectedRoutes = [
   ["get", "/api/admin/fish-parts/:fishItemId"],
   ["post", "/api/admin/fish-parts/:fishItemId"],
   ["patch", "/api/admin/fish-parts/:partId"],
+  ["patch", "/api/admin/fish-parts/:partId/joint"],
   ["delete", "/api/admin/fish-parts/:partId"],
   ["get", "/api/admin/location/:locationId/pond-fish"],
   ["post", "/api/admin/location/:locationId/pond-fish"],

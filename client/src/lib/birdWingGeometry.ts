@@ -8,7 +8,7 @@ export type BirdWingGeometry = { pivot: Point; sweep: number };
  * default center. A deliberately positioned/edited joint always wins. */
 export function canInferBirdWingHinge(up: SceneryLayer, down: SceneryLayer): boolean {
   return [up, down].every(layer =>
-    layer.width >= .99 && layer.height >= .99 &&
+    !layer.jointEdited && !layer.jointParentId && layer.width >= .99 && layer.height >= .99 &&
     (layer.pivotX ?? .5) === .5 && (layer.pivotY ?? .5) === .5
   ) && Math.abs(up.x - down.x) < .005 && Math.abs(up.y - down.y) < .005 &&
     Math.abs(up.width - down.width) < .005 && Math.abs(up.height - down.height) < .005;

@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
@@ -9,6 +9,8 @@ import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
 import AnimatedBirdArtwork from "./AnimatedBirdArtwork";
 import AnimatedPlantArtwork, { plantLayerStyle } from "./AnimatedPlantArtwork";
 import SwimEditorButton from "./SwimEditorButton";
+import ArtworkJointHandle from "./ArtworkJointHandle";
+import { jointAt, jointPoint, jointParents, resolvedJointLayers } from "@shared/artworkJoints";
 
 const button="min-h-11 rounded-lg border border-[#c9a65e]/60 bg-[#173c2a] px-3 py-2 text-xs font-semibold text-[#f5d98e] disabled:opacity-40";
 const field="block w-full rounded-lg border border-[#c9a65e]/50 bg-[#0b2117] px-3 py-2 text-base text-amber-100";
@@ -102,6 +104,8 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   const [birdPreviewPose,setBirdPreviewPose]=useState<"up"|"down">("down");
   const [birdPreviewEyes,setBirdPreviewEyes]=useState<"open"|"closed">("open");
   const [draft,setDraft]=useState<Draft|null>(null);
+  const [moveJoint,setMoveJoint]=useState(false);
+  useEffect(()=>setMoveJoint(false),[draft?.layer.id,draft?.layer.part,activeView]);
   const [busy,setBusy]=useState(false);
   const [guide,setGuide]=useState(true);
   const [animate,setAnimate]=useState(!bird);
@@ -114,7 +118,19 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   // Keep the other view and its saved artwork untouched while editing one pose set.
   const ordered=draft&&draft.layer.id!=="draft"?viewLayers.map(l=>l.id===draft.layer.id?draft.layer:l):preview;
   const allOrdered=bird?mergeBirdEditorLayers(plant.layers,birdView,ordered):insect?[...plant.layers.filter(layer=>insectLayerView(layer)!==insectView),...ordered]:ordered;
-  const patch=(changes:Partial<SceneryLayer>)=>setDraft(d=>d?{...d,layer:{...d.layer,...changes}}:d);
+  const resolved=resolvedJointLayers(ordered);
+  const activeLayer=resolved.find(l=>l.id===draft?.layer.id);
+  const parentLayer=resolved.find(l=>l.id===activeLayer?.jointParentId);
+  const candidates=activeLayer?jointParents(activeLayer,resolved):[];
+  const patch=(changes:Partial<SceneryLayer>)=>setDraft(d=>{
+    if(!d)return d;
+    const next={...d.layer,...changes};
+    if(parentLayer&&activeLayer&&changes.pivotX===undefined&&(changes.x!==undefined||changes.y!==undefined)){
+      const positioned={...activeLayer,...changes};
+      return {...d,layer:{...next,x:positioned.x,y:positioned.y,...jointAt(positioned,jointPoint(positioned),parentLayer)}};
+    }
+    return {...d,layer:next};
+  });
   const choose=async(file?:File)=>{
     if(!file)return;
     setBusy(true);setMessage("");
@@ -141,8 +157,8 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
     void save(bird?mergeBirdEditorLayers(plant.layers,birdView,reordered):insect?[...plant.layers.filter(layer=>insectLayerView(layer)!==insectView),...reordered]:reordered);
   };
   const start=(event:ReactPointerEvent<HTMLDivElement>)=>{
-    if(!draft||busy||(draft.layer.id==="draft"&&!draft.imageData)||!event.isPrimary||event.button!==0)return;
-    event.preventDefault();gesture.current={id:event.pointerId,x:event.clientX,y:event.clientY,startX:draft.layer.x,startY:draft.layer.y};
+    if(moveJoint||!draft||busy||(draft.layer.id==="draft"&&!draft.imageData)||!event.isPrimary||event.button!==0)return;
+    event.preventDefault();gesture.current={id:event.pointerId,x:event.clientX,y:event.clientY,startX:activeLayer?.x??draft.layer.x,startY:activeLayer?.y??draft.layer.y};
     safeSetPointerCapture(event.currentTarget,event.pointerId);
   };
   const move=(event:ReactPointerEvent<HTMLDivElement>)=>{
@@ -182,11 +198,14 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
       <span>Wing preview:</span>{(["up","down"] as const).map(pose=><SwimEditorButton key={pose} aria-pressed={birdPreviewPose===pose} className={button} onClick={()=>setBirdPreviewPose(pose)}>{pose==="up"?"Wings Up":"Wings Down"}</SwimEditorButton>)}
       <span>Eyes:</span>{(["open","closed"] as const).map(eyes=><SwimEditorButton key={eyes} aria-pressed={birdPreviewEyes===eyes} className={button} onClick={()=>setBirdPreviewEyes(eyes)}>{eyes==="open"?"Show Open Eyes":"Blink Preview"}</SwimEditorButton>)}
     </div>}
-    <div ref={canvas} data-testid={bird?"bird-layer-canvas":insect?"insect-layer-canvas":"plant-layer-canvas"} className="relative mx-auto w-full max-w-[400px] overflow-hidden rounded-lg border border-emerald-400/30 bg-[#071d14]" style={{aspectRatio:plant.aspect,maxWidth:Math.max(80,Math.min(400,plant.aspect*400)),touchAction:draft?"none":undefined}}
+    <div ref={canvas} data-testid={bird?"bird-layer-canvas":insect?"insect-layer-canvas":"plant-layer-canvas"} className={"relative mx-auto w-full max-w-[400px] isolate rounded-lg border"+(moveJoint?" overflow-visible":" overflow-hidden")+" border-emerald-400/30 bg-[#071d14]"} style={{aspectRatio:plant.aspect,maxWidth:Math.max(80,Math.min(400,plant.aspect*400)),touchAction:draft?"none":undefined}}
       onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
       {bird?<AnimatedBirdArtwork bird={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={birdView} animated={!draft&&animate} previewPose={draft?.layer.part?.endsWith("Down")?"down":draft?.layer.part?.endsWith("Up")?"up":birdPreviewPose} previewEyes={draft?.layer.part==="openEyes"?"open":birdPreviewEyes} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:insect?<AnimatedInsectArtwork insect={plant} layers={allOrdered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} view={insectView} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:<AnimatedPlantArtwork plant={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>}
       {!insect&&<span className="pointer-events-none absolute inset-x-0 bottom-0 border-b border-dashed border-amber-200/60"/>}
-      {draft&&(draft.layer.id!=="draft"||draft.imageData)&&<div data-testid={bird?"bird-active-layer":insect?"insect-active-layer":"plant-active-layer"} className="absolute cursor-grab touch-none border-2 border-amber-200" style={plantLayerStyle(draft.layer)} onPointerDown={start}>{structured&&draft.layer.part&&draft.layer.part!=="body"&&<span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-amber-500" style={{left:(draft.layer.pivotX??.5)*100+"%",top:(draft.layer.pivotY??.5)*100+"%"}}/>}</div>}
+      {draft&&activeLayer&&(draft.layer.id!=="draft"||draft.imageData)&&<>
+        <div data-testid={bird?"bird-active-layer":insect?"insect-active-layer":"plant-active-layer"} className={"absolute z-[100] touch-none border-2 border-amber-200 "+(moveJoint?"pointer-events-none":"cursor-grab")} style={plantLayerStyle(activeLayer)} onPointerDown={start}/>
+        {structured&&moveJoint&&draft.layer.part!=="body"&&<ArtworkJointHandle layer={activeLayer} parent={parentLayer} canvas={canvas} onChange={patch} disabled={busy}/>}
+      </>}
     </div>
     {message&&<p role="alert" className="text-sm text-red-200">{message}</p>}
     {draft?<section className={panel}>
@@ -202,11 +221,19 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
         <SwimEditorButton className={button+" flex-1"} disabled={busy} onClick={()=>scale(1.10)}>Size +</SwimEditorButton>
       </div>}
       <div className="grid grid-cols-2 gap-2">
-        {(["x","y"] as const).map(axis=><label key={axis} className="text-xs">{axis.toUpperCase()} position<input className={field} type="number" min={0} max={100} value={Math.round(draft.layer[axis]*100)} onChange={e=>patch({[axis]:clamp(Number(e.target.value)/100,0,1)})} disabled={busy}/></label>)}
+        {(["x","y"] as const).map(axis=><label key={axis} className="text-xs">{axis.toUpperCase()} position<input className={field} type="number" min={0} max={100} value={Math.round((activeLayer??draft.layer)[axis]*100)} onChange={e=>patch({[axis]:clamp(Number(e.target.value)/100,0,1)})} disabled={busy}/></label>)}
       </div>
-      {structured&&draft.layer.part&&draft.layer.part!=="body"&&<div className="grid grid-cols-2 gap-2">
-        {(["pivotX","pivotY"] as const).map(axis=><label key={axis} className="text-xs">{axis==="pivotX"?"Joint X":"Joint Y"} (%)<input type="range" min={0} max={100} value={Math.round((draft.layer[axis]??.5)*100)} onChange={e=>patch({[axis]:Number(e.target.value)/100})} disabled={busy} className="block w-full accent-amber-400"/></label>)}
-        <p className="col-span-2 text-xs text-amber-100/70">Move the gold joint marker to where this part attaches to the body or head.</p>
+      {structured&&activeLayer&&draft.layer.part!=="body"&&<div className="space-y-2">
+        <SwimEditorButton className={button+" w-full "+(moveJoint?"border-amber-100 bg-emerald-700":"")} aria-pressed={moveJoint}
+          disabled={busy||(draft.layer.id==="draft"&&!draft.imageData)} onClick={()=>setMoveJoint(v=>!v)}>{moveJoint?"Done Moving Joint":"Move Joint"}</SwimEditorButton>
+        {moveJoint&&<>
+          <label className="block text-xs">Connect joint to<select aria-label="Connect joint to" className={field}
+            value={parentLayer?.id??""} onChange={e=>patch({...jointAt(activeLayer,jointPoint(activeLayer),candidates.find(l=>l.id===e.target.value)),x:activeLayer.x,y:activeLayer.y})}>
+            <option value="">Independent (no parent)</option>
+            {candidates.map(l=><option key={l.id} value={l.id}>{bird&&isBirdPart(l.part)?BIRD_PART_LABELS[l.part]:isInsectPart(l.part)?INSECT_PART_LABELS[l.part]:l.part}</option>)}
+          </select></label>
+          <p className="text-xs text-amber-100/75">Drag the gold circle directly onto the matching area of the connected layer. The part stays in place as you adjust its joint.</p>
+        </>}
       </div>}
       <div className="flex gap-2"><SwimEditorButton className={button} disabled={busy} onClick={()=>setDraft(null)}>Cancel</SwimEditorButton>
         <SwimEditorButton className={button+" flex-1"} disabled={busy||(draft.layer.id==="draft"&&!draft.imageData)} onClick={()=>void save(allOrdered,draft.layer.id==="draft"?draft:undefined)}>{busy?"Saving…":"Save Layer"}</SwimEditorButton></div>

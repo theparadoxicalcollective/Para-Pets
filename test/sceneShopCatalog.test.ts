@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { db } from "../server/db";
-import { parseSceneShopCatalogQuery, readSceneShopCatalog } from "../server/sceneShopCatalog";
+import { parseSceneShopCatalogQuery, readSceneShopCatalog, readLiveGameCatalog, readLiveCatalogItems } from "../server/sceneShopCatalog";
 import { SCENE_SHOP_CATALOG_PAGE_SIZE, SCENE_SHOP_FILTERS, sceneShopItemLabel } from "../shared/sceneShopCatalog";
 import { AVATAR_CLOTHING_UNRELEASED_WORLD } from "../shared/playerClothingAdmin";
 
@@ -44,8 +44,10 @@ export async function exerciseSceneShopCatalog(database: typeof db,
     CREATE TABLE shop_items (
       id varchar PRIMARY KEY, name text NOT NULL, type text NOT NULL, price int NOT NULL,
       world_id text NOT NULL DEFAULT 'all', fishing_type text, image_url text,
-      egg_image_url text, hatched_image_url text
+      egg_image_url text, hatched_image_url text, description text, special_type text, star_rarity int, clearing_slot text, atk_boost int, def_boost int, health_boost int
     );
+    CREATE TABLE home_decor_items (id varchar PRIMARY KEY, name text NOT NULL, price int NOT NULL, image_url text);
+    CREATE TABLE house_bundles (id varchar PRIMARY KEY, name text NOT NULL, price int NOT NULL, shop_image_url text, bg_image_url text);
     CREATE TABLE player_clothing_drafts (
       shop_item_id varchar UNIQUE, universal boolean NOT NULL DEFAULT true,
       deleted_at timestamp, published_at timestamp, published_category text,
@@ -83,6 +85,8 @@ export async function exerciseSceneShopCatalog(database: typeof db,
         JSON.stringify(id === "empty" ? [] : [{ slot: "part_1", imageUrl: "/sleeve.png" }]),
         id === "missing-art" ? " " : "/full-shirt.png", id === "deleted" ? "2026-11-28" : null]);
   }
+  await execute("INSERT INTO home_decor_items VALUES ('live-decor','Z Uploaded Decor',75,'/decor.png')");
+  await execute("INSERT INTO house_bundles VALUES ('live-home','Z Uploaded Home',200,'/home.png','/background.png')");
   const get = (type: string, page = 0, q = "") => readSceneShopCatalog(database, { type, page: String(page), q });
   const ids = (rows: Awaited<ReturnType<typeof get>>) => rows.items.map(item => item.id);
   const all = [];
@@ -93,8 +97,8 @@ export async function exerciseSceneShopCatalog(database: typeof db,
     if (!result.hasMore) break;
   }
   assert.equal(new Set(all).size, all.length, "no duplicate or lost rows between pages");
-  assert.equal(all.length, 145);
-  for (const id of ["fish","pole","bait","pet","mini","seed","tool","decor","adornment","accessory","complete","item-130"])
+  assert.equal(all.length, 147);
+  for (const id of ["fish","pole","bait","pet","mini","seed","tool","decor","adornment","accessory","complete","item-130","live-decor","live-home"])
     assert.ok(all.includes(id), id);
   for (const id of ["npc","arm","leg","shirt-piece","fruit","bad-fish","free","missing-art","unpublished","deleted","orphan","bad-category","empty"])
     assert.ok(!all.includes(id), id);
@@ -105,6 +109,14 @@ export async function exerciseSceneShopCatalog(database: typeof db,
   assert.deepEqual(ids(await get("item", 0, "A Item 130")), ["item-130"]);
   assert.deepEqual(ids(await get("item", 0, "100%_Strong")), ["literal"]);
   assert.deepEqual(ids(await get("all", 0, "npc")), []);
+  assert.deepEqual(ids(await get("home_bundle")), ["live-home"]);
+  assert.deepEqual(ids(await get("decor", 0, "Uploaded")), ["live-decor"]);
+  assert.equal((await readLiveCatalogItems(database, ["live-home"]))[0].source, "home_bundle");
+  const quest = await readLiveGameCatalog(database, {type:"all"}, "quest");
+  for (const id of ["duplicate-b","adornment","accessory","live-decor"]) assert.ok(ids(quest).includes(id));
+  for (const id of ["live-home","fish","pole","complete"]) assert.ok(!ids(quest).includes(id));
+  assert.deepEqual(ids(await readLiveGameCatalog(database, {q:"A Fruit"}, "drop")), ["fruit"]);
+  assert.equal((await readLiveCatalogItems(database, ["live-decor"], "quest"))[0].source, "home_decor");
   const clothing = await get("clothing");
   assert.deepEqual(ids(clothing), ["complete"]);
   assert.equal(clothing.items[0].imageUrl, "/full-shirt.png");

@@ -1,7 +1,7 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-const FISH_PARTS_CANVAS = 500;
+import { fishJointLayer, resolvedJointLayers, jointAncestors, jointOrigin, type ArtworkJoint } from "@shared/artworkJoints";
 
 const FISH_PART_ANIM: Record<string, { anim: string; duration: string; origin: string }> = {
   tail:           { anim: "fishTailWag",    duration: "0.55s", origin: "15% 50%" },
@@ -34,7 +34,7 @@ const fishEffectiveZ = (partType: string, fallbackZ: number, isSeaAnimal: boolea
   return table[partType] ?? fallbackZ;
 };
 
-interface FishPartData {
+interface FishPartData extends ArtworkJoint {
   id: string;
   partType: string;
   imageUrl: string;
@@ -63,26 +63,36 @@ export default memo(function FishPartsArtwork({ fishItemId, isSeaAnimal = false,
     return imageUrl ? <img src={imageUrl} className="block h-full w-full object-contain" alt="" draggable={false} decoding="async" /> : null;
   }
 
+  const layers=resolvedJointLayers(parts.map(fishJointLayer));
   return <div className="pointer-events-none absolute inset-0" data-fish-parts-artwork aria-hidden="true">
-    {parts.map(part => {
+    {layers.map(part => {
       const anim = FISH_PART_ANIM[part.partType];
-      return <img key={part.id} src={part.imageUrl} alt="" draggable={false} decoding="async"
+      const image=<img src={part.imageUrl} alt="" draggable={false} decoding="async"
         data-fish-part={part.partType}
         style={{
           position: "absolute",
-          left: `${(part.posX / FISH_PARTS_CANVAS) * 100}%`,
-          top: `${(part.posY / FISH_PARTS_CANVAS) * 100}%`,
-          width: `${(part.width / FISH_PARTS_CANVAS) * 100}%`,
-          height: `${(part.height / FISH_PARTS_CANVAS) * 100}%`,
+          left: `${(part.x-part.width/2)*100}%`,
+          top: `${(part.y-part.height/2)*100}%`,
+          width: `${part.width*100}%`,
+          height: `${part.height*100}%`,
           zIndex: fishEffectiveZ(part.partType, part.zIndex, isSeaAnimal),
           objectFit: "contain",
           userSelect: "none",
           ...(anim ? {
             animation: `${anim.anim} ${anim.duration} ease-in-out infinite${part.partType === "eyes_open" ? "" : " alternate"}`,
-            transformOrigin: anim.origin,
+            transformOrigin: `${(part.pivotX??.5)*100}% ${(part.pivotY??.5)*100}%`,
             animationPlayState: "var(--aquarium-fish-play-state, running)",
           } : {}),
         }} />;
+      const parents=jointAncestors(part,layers);
+      return <div key={part.id} className="absolute inset-0" style={{zIndex:fishEffectiveZ(part.partType,part.zIndex,isSeaAnimal)}}>
+        {parents.reduceRight<ReactNode>((child,parent)=>{
+          const motion=FISH_PART_ANIM[parent.partType];
+          return <div className="absolute inset-0" style={{transformOrigin:jointOrigin(parent),...(motion?{
+            animation:`${motion.anim} ${motion.duration} ease-in-out infinite${parent.partType==="eyes_open"?"":" alternate"}`,
+            animationPlayState:"var(--aquarium-fish-play-state, running)"}:{})}}>{child}</div>;
+        },image)}
+      </div>;
     })}
   </div>;
 });

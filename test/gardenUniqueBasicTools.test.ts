@@ -87,7 +87,8 @@ test("world shops and building shops mark already-owned tools and disable purcha
   assert.match(worldShop, /baseGardenToolKind\(item\)/);
   assert.match(worldShop, /toolOwned \? "Owned"/);
   assert.match(worldShop, /disabled=\{!canAfford \|\| isPurchasePending \|\| toolOwned\}/);
-  assert.match(parkRoutes, /specialType: shopItems\.specialType/);
+  assert.match(parkRoutes, /readLiveCatalogItems/);
+  assert.match(read("server/sceneShopCatalog.ts"), /shopItems.specialType.*AS "specialType"/);
   assert.match(park, /baseGardenToolKind\(selectedBuy\)/);
   assert.match(park, /data-testid="pet-park-garden-tool-owned"/);
   assert.match(park, /disabled=\{buy\.isPending \|\| selectedToolOwned/);

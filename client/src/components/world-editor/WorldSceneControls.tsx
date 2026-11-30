@@ -1,3 +1,6 @@
+import AdminLiveItemPicker from "@/components/AdminLiveItemPicker";
+import type { SceneShopCatalogItem } from "@shared/sceneShopCatalog";
+import type { WorldQuestOption } from "@shared/worlds/worldQuestItems";
 import { SavedDecorSwimEditor } from "@/components/DecorSwimEditor";
 import SceneRoamEditor from "@/components/SceneRoamEditor";
 import { SceneMiniPetPicker, SceneIdleAnimationSelector } from "@/components/SceneCharacterControls";
@@ -23,7 +26,7 @@ import type {
 import type { ParkEffectType } from "@shared/petParkEffects";
 import type { WorldEnemyCatalogEntry } from "@shared/worlds/worldEnemyPlacements";
 
-type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet" | "enemy";
+type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet" | "enemy" | "questItem";
 const EFFECT_CHOICES: Array<{
   type: ParkEffectType; label: string; description: string; size: number; group: "outdoor" | "water";
 }> = [
@@ -173,7 +176,16 @@ export default function WorldSceneControls(props: Props) {
     }) as {id: string} | null;
     if (result) { props.onSelect(result.id); setPanel("selected"); setExpanded(false); }
   };
-  const selectedRoute = props.selected?.kind === "enemy" ? "enemy-placements" : "placements";
+  const addQuestItem = async (item: SceneShopCatalogItem) => {
+    const result = await mutate("POST", "/quest-items", { itemId:item.id, source:item.source??"shop",
+      xPct:props.placementPoint.xPct, yPct:props.placementPoint.yPct, size:85, flipped:false }) as {id:string}|null;
+    if (result) { props.onSelect(result.id); setPanel("selected"); setExpanded(false); }
+  };
+  const questOptions = useQuery<WorldQuestOption[]>({
+    queryKey:[root,"quest-items","quests"], enabled:expanded && props.selected?.kind==="quest_item",
+    queryFn:async()=> (await apiRequest("GET",root+"/quest-items/quests")).json(),
+  });
+  const selectedRoute = props.selected?.kind === "enemy" ? "enemy-placements" : props.selected?.kind === "quest_item" ? "quest-items" : "placements";
   const addInside = async (kind: WorldSceneInteriorItem["kind"], assetId: string | null, effectType: string | null, size: number) => {
     if (!props.activeBuilding) return;
     const result = await mutate("POST", "/interior-items", {
@@ -316,7 +328,7 @@ export default function WorldSceneControls(props: Props) {
     ? (props.selectedInterior?.kind === "mini_pet" ? props.scene.miniPets?.find(p => p.shopItemId === props.selectedInterior?.assetId)?.name ?? "Missing Mini Pet" : props.scene.assets.find(asset => asset.id === props.selectedInterior?.assetId)?.name) ??
       props.selectedInterior?.effectType?.replaceAll("_", " ") ?? "Interior object"
     : props.scene.assets.find(asset => asset.id === props.selected?.assetId)?.name ??
-      selectedNpc?.name ?? selectedMiniPet?.name ?? selectedEnemy?.name ?? (props.selected?.kind === "enemy" ? "Missing enemy" : null) ?? props.selected?.effectType?.replaceAll("_", " ") ?? "World object";
+      props.selected?.questItem?.name ?? selectedNpc?.name ?? selectedMiniPet?.name ?? selectedEnemy?.name ?? (props.selected?.kind === "enemy" ? "Missing enemy" : null) ?? props.selected?.effectType?.replaceAll("_", " ") ?? "World object";
   const quickButton = "min-h-12 rounded-xl border border-[#b99a4c]/65 bg-[#10291d]/95 px-2 py-2 text-xs font-semibold text-[#f5d77b] shadow-lg disabled:opacity-40";
   const quickAccent = "min-h-12 rounded-xl border border-[#b99a4c]/65 bg-[#20442e]/95 px-2 py-2 text-xs font-semibold text-[#f5d77b] shadow-lg disabled:opacity-40";
 
@@ -372,6 +384,8 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={quickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
         <button type="button" className={quickAccent} aria-label="Paint terrain"
           onClick={props.onPaint}>Paint terrain</button>
+        <button type="button" className={quickButton} data-testid="button-world-add-quest-item" aria-label="Add Quest Item"
+          onClick={() => openCreator("questItem")}>+ Quest Item</button>
         <button type="button" className={quickButton} data-testid="button-world-add-enemy"
           aria-label="Add Enemy" onClick={() => { setEnemySearch(""); openCreator("enemy"); }}>+ Enemy</button>
       </>}
@@ -439,7 +453,7 @@ export default function WorldSceneControls(props: Props) {
     </section>}
     {expanded && <div className="absolute inset-0 z-[90] flex items-end justify-center"
       role="dialog" aria-modal="true"
-      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : "Edit world object"}>
+      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : panel === "questItem" ? "Add Quest Item" : "Edit world object"}>
       <button type="button" aria-label="Close add object" className="absolute inset-0 bg-black/65"
         onClick={() => setExpanded(false)} />
       <section data-testid="world-scene-creator-panel"
@@ -452,6 +466,7 @@ export default function WorldSceneControls(props: Props) {
               : panel === "npc" ? "Add NPC"
               : panel === "miniPet" ? "Add Mini Pet"
               : panel === "enemy" ? "Add Enemy"
+              : panel === "questItem" ? "Add Quest Item"
               : panel === "selected" ? "Edit " + selectedName
               : panel === "interior" ? "Building Interior" : "World Tools"}
           </h2>
@@ -474,6 +489,10 @@ export default function WorldSceneControls(props: Props) {
           }}/>}
         
         {panel === "miniPet" && <SceneMiniPetPicker busy={busy} onPlace={pet => void addMiniPet(pet)} />}
+        {panel === "questItem" && !props.activeBuilding && <section className="space-y-2">
+          <p className="text-xs text-amber-100/75">Choose Home Decor, Objects, Edibles, Adornments, Accessories or Gifts. New placements are Admin only until linked to an active quest.</p>
+          <AdminLiveItemPicker purpose="quest" disabled={busy} onChoose={item=>void addQuestItem(item)} />
+        </section>}
         {panel === "enemy" && !props.activeBuilding && <section data-testid="world-editor-enemy-picker" className="space-y-3">
           <p className="text-xs text-amber-100/75">Choose an enemy from the Enemy Database. Each placement roams near its saved position.</p>
           <input aria-label="Search enemies" placeholder="Search enemies" type="search" className={nameField}
@@ -565,6 +584,20 @@ export default function WorldSceneControls(props: Props) {
 
         {panel === "selected" && <div className="space-y-3" data-testid="world-scene-details-panel">
           {idleSelector}
+          {props.selected?.kind === "quest_item" && props.selected.questItem && <section className="rounded-lg border border-[#b99a4c]/55 p-3 space-y-2">
+            <h4 className="text-sm font-semibold">{props.selected.questItem.name}</h4>
+            <p className="text-xs text-amber-100/75">Visibility: {props.selected.questItem.questKey ? "Players with that active quest only" : "Admin only"}. Each player can collect this placement once.</p>
+            <label className="block text-xs">Activate in quest
+              <select aria-label="Activate in quest" className={nameField} disabled={busy||questOptions.isLoading||questOptions.isError}
+                value={props.selected.questItem.questKey??""} onChange={e=>void patchSelected({questKey:e.target.value||null})}>
+                <option value="">Admin only — no quest assigned</option>
+                {props.selected.questItem.questKey && !questOptions.data?.some(q=>q.key===props.selected?.questItem?.questKey) &&
+                  <option value={props.selected.questItem.questKey}>Unavailable quest</option>}
+                {questOptions.data?.map(q=><option key={q.key} value={q.key}>{q.title}</option>)}
+              </select>
+            </label>
+            {questOptions.isError&&<button type="button" onClick={()=>void questOptions.refetch()} className="text-xs text-red-200">Could not load quests. Retry</button>}
+          </section>}
           {props.selected?.kind === "enemy" && <p className="rounded-lg border border-[#b99a4c]/50 p-3 text-xs">
             Enemy: {selectedEnemy?.name ?? "Missing catalog enemy"} · Drag, resize or flip this placement; its artwork stays linked to the Enemy Database.
           </p>}

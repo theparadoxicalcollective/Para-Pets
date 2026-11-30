@@ -163,7 +163,8 @@ test("admin price preview and shopper coin-only wooden tags reuse the authentica
   assert.match(editor, /selectedBuy\.name/);
   assert.match(editor, /src=\{PARA_PETS_COIN_IMAGE\}/);
   assert.match(server, /validParkShopPlacements\(body\.shopItemPlacements\)/);
-  assert.match(player, /price: shopItems\.price/);
+  assert.match(player, /readLiveCatalogItems/);
+  assert.match(read("server/sceneShopCatalog.ts"), /shopItems.price.*AS price/);
   assert.doesNotMatch(editor, /priceTagMutation|\/api\/pet-park\/price-tag/);
 });
 

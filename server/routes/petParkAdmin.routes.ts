@@ -1,5 +1,5 @@
 import { DecorSwimInputError, prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "../decorSwimAreas";
-import { readSceneShopCatalog } from "../sceneShopCatalog";
+import { readSceneShopCatalog, readLiveCatalogItems } from "../sceneShopCatalog";
 import { loadSceneMiniPets } from "../sceneMiniPets";
 import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
 import { validSceneId } from "@shared/worlds/worldSceneContent";
@@ -361,11 +361,9 @@ export function registerPetParkAdminRoutes(
     if (updates.shopItemIds !== undefined && (updates.shopItemIds as string[]).length) {
       try {
         const ids = updates.shopItemIds as string[];
-        const found = await db.select({ id: shopItems.id, type: shopItems.type })
-          .from(shopItems).where(inArray(shopItems.id, ids));
-        if (found.length !== ids.length) return res.status(400).json({ message: "A selected shop item no longer exists" });
-        if (found.some(item => item.type === "garden_fruit"))
-          return res.status(400).json({ message: "Harvested fruit cannot be stocked in coin shops" });
+        const found = await readLiveCatalogItems(db, ids);
+        if (found.length !== ids.length || new Set(found.map(item => item.id)).size !== ids.length)
+          return res.status(400).json({ message: "A selected item is no longer available for shops" });
       } catch (error) {
         console.error("[pet-park] shop catalog validation failed", error);
         return res.status(500).json({ message: "Could not validate shop items" });

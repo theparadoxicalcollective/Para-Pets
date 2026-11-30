@@ -43,7 +43,7 @@ test("actual player-scene endpoint rejects a locked scene before reading its art
         get(path: string, _auth: unknown, fn: typeof handler) { if (path.endsWith("/player-scene")) handler = fn; },
         put() {},
       };
-      const db = { select: () => {
+      const db = { execute: async () => ({rows:[]}), select: () => {
         let table: unknown;
         const query = {
           from(value: unknown) { table = value; queried.push(value); return this; },

@@ -1,5 +1,8 @@
+import { registerWorldQuestItemRoutes } from "./routes/worldQuestItems.routes";
 import { isRetiredWorldNpc } from "../shared/worlds/worldNpcNames";
 import { resolvePlayerWorldShop, playerWorldShopSells } from "./worldSceneShop";
+import { readLiveGameCatalog, readLiveCatalogItems } from "./sceneShopCatalog";
+import { grantLiveCatalogItem, CatalogItemAlreadyOwnedError } from "./liveCatalogGrants";
 import { registerWorldArtworkMediaRoutes } from "./routes/worldArtworkMedia.routes";
 import { registerPetPresentationRoutes } from "./routes/petPresentation.routes";
 import { resolvePetArtwork } from "./petArtwork";
@@ -1363,6 +1366,23 @@ export async function registerRoutes(
         if (!(await playerWorldShopSells(db, shop.ids, itemId)))
           return res.status(404).json({ message: "This item is not for sale in that shop" });
       }
+      if (req.params.worldId === "pet-park" || req.params.worldId === "world-scene") {
+        const matches = await readLiveCatalogItems(db, [itemId]);
+        if (matches.length !== 1) return res.status(404).json({ message: "This item is not available in shops" });
+        const catalog = matches[0];
+        if (catalog.source !== "shop") {
+          if (catalog.source === "home_bundle" && quantity !== 1)
+            return res.status(400).json({ message: "Home bundles are purchased individually" });
+          const purchase = await db.transaction(async tx => {
+            const [updated] = await tx.update(usersTable).set({ coins: sql`${usersTable.coins} - ${catalog.price * quantity}` })
+              .where(and(eq(usersTable.id, user.id), sql`${usersTable.coins} >= ${catalog.price * quantity}`)).returning();
+            if (!updated) return null;
+            const inventory = await grantLiveCatalogItem(tx, user.id, catalog, quantity, true);
+            return { inventory, user: publicAccount(updated), quantity };
+          });
+          return purchase ? res.json(purchase) : res.status(400).json({ message: "Not enough coins" });
+        }
+      }
       const shopItem = await storage.getShopItem(itemId);
       if (!shopItem) {
         return res.status(404).json({ message: "Item not found" });
@@ -1446,6 +1466,10 @@ export async function registerRoutes(
               ...(baseTool === "watering_pail" ? { gardenWaterLeft: 100 } : {}),
             }).returning();
             invItem = saved;
+          } else if ((req.params.worldId === "pet-park" || req.params.worldId === "world-scene") && (shopItem.fishingType === "fish" || shopItem.type === "fish")) {
+            const live=(await readLiveCatalogItems(tx,[itemId])).find(item=>item.source==="shop");
+            if(!live)throw new Error("Fish is no longer available");
+            invItem=await grantLiveCatalogItem(tx as Parameters<typeof grantLiveCatalogItem>[0],userId,live,requestedQuantity);
           } else if (shopItem.fishingType === "bait") {
             const baitChargesPerPurchase = 5;
             const [existing] = await tx.select().from(userInventory)
@@ -1529,6 +1553,8 @@ export async function registerRoutes(
 
       return res.json({ inventory: purchase.inventory, user: safeUser, quantity: purchaseCount });
     } catch (err) {
+      if (err instanceof CatalogItemAlreadyOwnedError)
+        return res.status(409).json({ message: err.message });
       if (err instanceof GardenToolAlreadyOwnedError)
         return res.status(409).json({ message: err.message });
       console.error("Buy item error:", err);
@@ -1594,6 +1620,7 @@ export async function registerRoutes(
   registerWorldSceneDraftRoutes(app, { db, isAdmin });
   registerWorldSceneContentRoutes(app, { db, isAdmin, processWorldImage });
   registerWorldScenePublicationRoutes(app, { db, isAdmin, isAuthenticated });
+  registerWorldQuestItemRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldBagRoutes(app, { db, isAuthenticated });
   registerGardenAdminRoutes(app, { db, isAdmin, processWorldImage });
   registerGardenRefillRoutes(app, isAuthenticated);
@@ -3431,6 +3458,16 @@ export async function registerRoutes(
     } catch (err) {
       console.error("Delete shop item error:", err);
       return res.status(500).json({ message: "Failed to delete shop item" });
+    }
+  });
+
+  app.get("/api/admin/live-item-catalog", isAdmin, async (req, res) => {
+    try {
+      const purpose = req.query.purpose === "quest" ? "quest" : req.query.purpose === "drop" ? "drop" : "shop";
+      return res.json(await readLiveGameCatalog(db, req.query, purpose));
+    } catch (error) {
+      console.error("Live item catalog read failed", error);
+      return res.status(500).json({ message: "Could not load the item catalog" });
     }
   });
 

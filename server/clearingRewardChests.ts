@@ -1,3 +1,7 @@
+import { ENEMY_BONUS_DROP_LIMIT, enemyDropKey, readEnemyCatalogDrops, rollEnemyCatalogDrops } from "@shared/enemyDropCatalog";
+import { readLiveCatalogItems } from "./sceneShopCatalog";
+import { grantLiveCatalogItem } from "./liveCatalogGrants";
+import { sceneShopItemArt } from "@shared/sceneShopCatalog";
 import { sql } from "drizzle-orm";
 import type { ClearingRewardChest, ClearingRewardBundle } from "@shared/clearingEquipment";
 import { buildClearingLoot, type ClearingLootItem, type RandomSource } from "./clearingLoot";
@@ -29,6 +33,7 @@ const normalizeRewards = (raw: any): ClearingRewardBundle => {
     coins: Number(raw?.coins || 0),
     essence: Number(raw?.essence || 0),
     sourceWorldId: typeof raw?.sourceWorldId === "string" ? raw.sourceWorldId : undefined,
+    enemyTemplateId: typeof raw?.enemyTemplateId === "string" ? raw.enemyTemplateId : undefined,
     items,
     equipment,
     consumables,
@@ -62,6 +67,7 @@ export async function createClearingRewardChest(
     clearingId: string;
     worldId: string;
     enemyId: string;
+    enemyTemplateId?: string;
     petInventoryId: string;
     worldX: number;
     worldY: number;
@@ -77,7 +83,7 @@ export async function createClearingRewardChest(
     console.warn("Clearing loot configuration warning", { worldId: input.worldId, warning: loot.warning });
   }
 
-  const items = loot.items.map((item) => ({
+  const items: ClearingRewardBundle["items"] = loot.items.map((item) => ({
     shopItemId: item.id,
     name: item.name,
     imageUrl: item.image_url,
@@ -90,11 +96,29 @@ export async function createClearingRewardChest(
     defBonus: Number(item.def_boost || 0),
     hpBonus: Number(item.health_boost || 0),
   }));
+  // Reusable enemy-specific drops are a bonus, not a replacement for the
+  // existing world rarity/gear/currency formula. Preserve the boss Rare item.
+  if (input.enemyTemplateId) {
+    const saved = await tx.execute(sql`SELECT value FROM game_settings WHERE key=${enemyDropKey(input.enemyTemplateId)}`);
+    const drops = rollEnemyCatalogDrops(readEnemyCatalogDrops(saved.rows[0]?.value), input.random,
+      new Set(items.map(item => item.shopItemId)));
+    const catalog = await readLiveCatalogItems(tx, drops.map(drop => drop.itemId), "drop");
+    for (const drop of drops) {
+      const item = catalog.find(row => row.id === drop.itemId && row.source === drop.source);
+      if (!item || items.some(row => row.shopItemId === item.id)) continue;
+      items.push({shopItemId:item.id, catalogSource:item.source, enemyDrop:true, name:item.name,
+        type:item.type, imageUrl:sceneShopItemArt(item), quantity:1,
+        starRarity:item.starRarity??0, rarity:(item.starRarity??0)>=3?"rare":(item.starRarity??0)===2?"uncommon":"common",
+        slot:item.clearingSlot,
+        atkBonus:item.atkBoost??0, defBonus:item.defBoost??0, hpBonus:item.healthBoost??0});
+    }
+  }
   const rewards: ClearingRewardBundle = {
     exp: 0,
     coins: loot.coins,
     essence: loot.essence,
     sourceWorldId: input.worldId,
+    ...(input.enemyTemplateId ? {enemyTemplateId: input.enemyTemplateId} : {}),
     items,
     equipment: [],
     consumables: [],
@@ -145,7 +169,8 @@ export async function claimClearingRewardChest(
 
     const rewards = normalizeRewards(row.rewards);
     if (
-      rewards.items.length > CLEARING_CHEST_REWARDS.maxItems
+      rewards.items.filter(item => !item.enemyDrop).length > CLEARING_CHEST_REWARDS.maxItems
+      || rewards.items.filter(item => item.enemyDrop).length > ENEMY_BONUS_DROP_LIMIT
       || new Set(rewards.items.map((item) => item.shopItemId)).size !== rewards.items.length
     ) {
       throw new ClearingChestError("invalid_reward", "Treasure rewards are invalid");
@@ -153,8 +178,18 @@ export async function claimClearingRewardChest(
 
     // Reward snapshots are only valid while every item remains in the current
     // admin-configured pool. FOR SHARE serializes this check against removal.
+    const bonusItems = rewards.items.filter(item => item.enemyDrop);
+    const bonusCatalog = bonusItems.length ? await readLiveCatalogItems(tx, bonusItems.map(item => item.shopItemId), "drop") : [];
+    if (bonusItems.length) {
+      if (!rewards.enemyTemplateId) throw new ClearingChestError("invalid_reward", "Enemy reward is invalid");
+      const configured = await tx.execute(sql`SELECT value FROM game_settings WHERE key=${enemyDropKey(rewards.enemyTemplateId)} FOR SHARE`);
+      const drops = readEnemyCatalogDrops(configured.rows[0]?.value);
+      for (const item of bonusItems) if (!drops.some(drop => drop.itemId === item.shopItemId && drop.source === item.catalogSource) ||
+          !bonusCatalog.some(row => row.id === item.shopItemId && row.source === item.catalogSource))
+        throw new ClearingChestError("invalid_reward", "An enemy drop is no longer available");
+    }
     if (rewards.sourceWorldId) {
-      for (const item of rewards.items) {
+      for (const item of rewards.items.filter(item => !item.enemyDrop)) {
         const configured = await tx.execute(sql`SELECT 1 FROM clearing_world_drops WHERE world_id=${rewards.sourceWorldId} AND shop_item_id=${item.shopItemId} FOR SHARE`);
         if (!configured.rows.length) {
           throw new ClearingChestError("invalid_reward", "A reward was removed from this Clearing");
@@ -165,6 +200,11 @@ export async function claimClearingRewardChest(
     const balances = await tx.execute(sql`UPDATE users SET coins=coins+${rewards.coins},essence=essence+${rewards.essence},total_coins_earned=total_coins_earned+${rewards.coins} WHERE id=${input.userId} RETURNING coins,essence`);
     for (const item of rewards.items) {
       const quantity = Math.max(1, Number(item.quantity || 1));
+      if (item.enemyDrop) {
+        await grantLiveCatalogItem(tx, input.userId, bonusCatalog.find(row =>
+          row.id === item.shopItemId && row.source === item.catalogSource)!, quantity);
+        continue;
+      }
       // Fish are individual aquarium-owned records, not stackable bag items.
       // Keep the grant in the same chest-claim transaction to avoid double rewards.
       const granted = await tx.execute(sql`

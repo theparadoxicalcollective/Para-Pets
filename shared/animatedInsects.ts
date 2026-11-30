@@ -1,3 +1,4 @@
+import { parseArtworkJoint, validJointGraph, type ArtworkJoint } from "./artworkJoints";
 import { ANIMATED_PLANT_ROOT, parsePlantPlacement, parsePlantLayers, plantId, type AnimatedPlant, type PlantLayer, type PlantPlacement } from "./animatedPlants";
 
 export const ANIMATED_INSECT_ROOT = "/api/admin/animated-insects";
@@ -36,7 +37,7 @@ export const hasInsectSideArtwork=(layers:readonly {part?:string;view?:InsectVie
     variant==="flying" ? has("backWing")&&has("frontWing") : has("backAntenna")&&has("frontAntenna")
   );
 };
-export type InsectAttachment={part:InsectPart;view?:InsectView;pivotX:number;pivotY:number};
+export type InsectAttachment=ArtworkJoint & {part:InsectPart;view?:InsectView;pivotX:number;pivotY:number};
 export type InsectLayer=PlantLayer & InsectAttachment;
 /** Each bird retains its original still image and two independently authored
  * pose sets. Legacy front uploads remain readable as-is. */
@@ -82,22 +83,23 @@ export const hasBirdFlightArtwork=(layers:readonly {part?:string;view?:BirdView}
   return side.some(layer=>layer.part==="head")&&side.some(layer=>layer.part==="body")&&
     side.some(layer=>layer.part==="backWingUp"||layer.part==="backWingDown"||layer.part==="frontWingUp"||layer.part==="frontWingDown");
 };
-export type SceneryLayer = PlantLayer & {part?:InsectPart|BirdPart;view?:BirdView;pivotX?:number;pivotY?:number};
+export type SceneryLayer = PlantLayer & ArtworkJoint & {part?:InsectPart|BirdPart;view?:BirdView;pivotX?:number;pivotY?:number};
 export type AnimatedScenery = Omit<AnimatedPlant,"layers"> & {layers:SceneryLayer[];variant?:InsectVariant};
 export type SceneryKind = "plant" | "insect" | "bird";
 export const sceneryRoot=(kind:SceneryKind)=>kind==="bird"?ANIMATED_BIRD_ROOT:kind==="insect"?ANIMATED_INSECT_ROOT:ANIMATED_PLANT_ROOT;
 export const sceneryArtworkUrl=(kind:SceneryKind,id:string,layer="still")=>`${sceneryRoot(kind)}/${id}/artwork/${layer}`;
 const fraction=(value:unknown):value is number=>typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=1;
-export function parseInsectPlacement(value:unknown): (PlantPlacement & {part:InsectPart;view?:InsectView;pivotX:number;pivotY:number})|null {
+export function parseInsectPlacement(value:unknown): (PlantPlacement & ArtworkJoint & {part:InsectPart;view?:InsectView;pivotX:number;pivotY:number})|null {
   const placement=parsePlantPlacement(value);
   if(!placement||!value||typeof value!=="object")return null;
   const {part,pivotX,pivotY,view}=value as Record<string,unknown>;
+  const joint=parseArtworkJoint(value as Record<string,unknown>);if(!joint)return null;
   if(!isInsectPart(part)||!fraction(pivotX)||!fraction(pivotY))return null;
   if(view!==undefined&&view!=="front"&&view!=="side")return null;
   if(view!==undefined&&insectPartView(part)!==view&&part!=="head"&&part!=="body")return null;
   if(view==="side"&&!FLYING_INSECT_SIDE_PARTS.some(p=>p===part)&&!GROUND_INSECT_SIDE_PARTS.some(p=>p===part))return null;
   if(view==="front"&&!FLYING_INSECT_FRONT_PARTS.some(p=>p===part))return null;
-  return {...placement,part,pivotX,pivotY,...(view===undefined?{}:{view})};
+  return {...placement,...joint,part,pivotX,pivotY,...(view===undefined?{}:{view})};
 }
 export function parseInsectLayers(value:unknown,variant?:InsectVariant):InsectLayer[]|null {
   if(!Array.isArray(value)||value.length>FLYING_INSECT_FRONT_PARTS.length+FLYING_INSECT_SIDE_PARTS.length)return null;
@@ -111,7 +113,7 @@ export function parseInsectLayers(value:unknown,variant?:InsectVariant):InsectLa
     if(!permitted.some(p=>p===placement.part)||parts.has(view+":"+placement.part))return null;
     result.push({id:layer.id,...placement});ids.add(layer.id);parts.add(view+":"+placement.part);
   }
-  return result;
+  return validJointGraph(result)&&result.every(layer=>!layer.jointParentId||!result.some(p=>p.id===layer.jointParentId&&insectLayerView(p)!==insectLayerView(layer)))?result:null;
 }
 export function parseSceneryLayers(kind:SceneryKind,value:unknown,insectKind?:InsectVariant):SceneryLayer[]|null {
   if(kind==="plant")return parsePlantLayers(value);
@@ -126,16 +128,17 @@ export function initialInsectAttachment(part:InsectPart,placement:PlantPlacement
     pivotY:part.endsWith("Antenna")?(full?.25:1):.5};
 }
 
-export function parseBirdPlacement(value:unknown): (PlantPlacement & {part:BirdPart;view:BirdView;pivotX:number;pivotY:number})|null {
+export function parseBirdPlacement(value:unknown): (PlantPlacement & ArtworkJoint & {part:BirdPart;view:BirdView;pivotX:number;pivotY:number})|null {
   const placement=parsePlantPlacement(value);
   if(!placement||!value||typeof value!=="object")return null;
   const {part,pivotX,pivotY,view}=value as Record<string,unknown>;
+  const joint=parseArtworkJoint(value as Record<string,unknown>);if(!joint)return null;
   if(!isBirdPart(part)||!fraction(pivotX)||!fraction(pivotY))return null;
   const resolvedView=view??birdPartView(part);
   if(resolvedView!=="front"&&resolvedView!=="side")return null;
   if(resolvedView==="side"&&!BIRD_SIDE_PARTS.some(p=>p===part))return null;
   if(resolvedView==="front"&&!BIRD_FRONT_PARTS.some(p=>p===part)&&!BIRD_LEGACY_PARTS.some(p=>p===part))return null;
-  return {...placement,part,view:resolvedView,pivotX,pivotY};
+  return {...placement,...joint,part,view:resolvedView,pivotX,pivotY};
 }
 export function parseBirdLayers(value:unknown):SceneryLayer[]|null {
   if(!Array.isArray(value)||value.length>BIRD_FRONT_PARTS.length+BIRD_SIDE_PARTS.length+BIRD_LEGACY_PARTS.length)return null;
@@ -147,7 +150,7 @@ export function parseBirdLayers(value:unknown):SceneryLayer[]|null {
     result.push(layer.view===undefined ? {id:layer.id,...placement,view:undefined} : {id:layer.id,...placement});
     ids.add(layer.id);parts.add(placement.view+":"+placement.part);
   }
-  return result;
+  return validJointGraph(result)&&result.every(layer=>!layer.jointParentId||!result.some(p=>p.id===layer.jointParentId&&birdLayerView(p)!==birdLayerView(layer)))?result:null;
 }
 export function initialBirdAttachment(part:BirdPart,placement:PlantPlacement,view:BirdView=birdPartView(part)){
   const full=placement.width>=.99&&placement.height>=.99;

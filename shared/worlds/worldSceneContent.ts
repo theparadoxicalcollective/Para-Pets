@@ -1,3 +1,4 @@
+import type { WorldQuestItemScene, WorldQuestItemView } from "./worldQuestItems";
 import type { DecorSwimScene } from "../decorSwimAreas";
 import type { WorldEnemyScene } from "./worldEnemyPlacements";
 import type { WorldSwimScene } from "./worldSwimAreas";
@@ -10,7 +11,7 @@ import { isPaintableParkTerrainDetail } from "../petParkTerrainDetails";
 import type { DecorSurface } from "../decorSurface";
 
 export type WorldAssetKind = "decor" | "building";
-export type WorldScenePlacementKind = WorldAssetKind | "effect" | "terrain" | "npc" | "mini_pet" | "enemy";
+export type WorldScenePlacementKind = WorldAssetKind | "effect" | "terrain" | "npc" | "mini_pet" | "enemy" | "quest_item";
 export type WorldSceneInteriorKind = "decor" | "effect" | "mini_pet";
 
 export type WorldSceneAsset = {
@@ -24,6 +25,7 @@ export type WorldScenePlacement = {
   id: string; worldId: string; kind: WorldScenePlacementKind;
   npcId: string | null; // Existing shared catalog NPC; never copy its media or dialogue.
   enemyId?: string | null;
+  questItem?: WorldQuestItemView;
   miniPetId?: string | null; idleAnimation?: MiniPetAnimation | null;
   assetId: string | null; effectType: string | null; effectColor: string | null; terrainKey: string | null;
   /** Per-placed-building room dimming, unaffected by the outdoor day/night clock. */
@@ -44,7 +46,7 @@ export type WorldSceneInteriorItem = {
   xPct: number; yPct: number; size: number; flipped: boolean; rotation?: number;
 };
 
-export type WorldSceneContent = Partial<WorldSwimScene> & Partial<WorldEnemyScene> & {
+export type WorldSceneContent = Partial<WorldSwimScene> & Partial<WorldEnemyScene> & Partial<WorldQuestItemScene> & {
   miniPets?: SceneMiniPet[];
   assets: WorldSceneAsset[];
   placements: WorldScenePlacement[];
