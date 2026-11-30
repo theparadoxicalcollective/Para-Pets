@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
-import { worldGestureViewportInvalidated, worldWalkDeflected, worldJoystickDirection, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, WORLD_JOYSTICK_HOLD_MS } from "../client/src/lib/worldSceneInput";
+import { worldGestureViewportInvalidated, worldWalkDeflected, worldIntentionalWalk, worldWalkFrameSeconds, worldJoystickDirection, worldShortTap, worldTapSlop, worldPlacementLocal, worldTerrainHitIndex, WORLD_TAP_MAX_DURATION, worldJoystickCenter, WORLD_JOYSTICK_HOLD_MS } from "../client/src/lib/worldSceneInput";
 
 test("held joystick responds to a gentle deflection while quick taps tolerate jitter", () => {
   assert.ok(WORLD_JOYSTICK_HOLD_MS > 100 && WORLD_JOYSTICK_HOLD_MS < 300);
@@ -63,4 +63,16 @@ test("small iOS viewport height changes keep the active gesture; rotation cancel
   assert.equal(worldGestureViewportInvalidated(before,{width:390,height:780}),false);
   assert.equal(worldGestureViewportInvalidated(before,{width:844,height:390}),true);
   assert.equal(worldGestureViewportInvalidated(before,{width:390,height:400}),true);
+});
+
+ test("intentional world drags respond before hold while small jitter stays still", () => {
+  assert.equal(worldIntentionalWalk(8, "touch", false, false), false);
+  assert.equal(worldIntentionalWalk(9, "touch", false, false), true);
+  assert.equal(worldIntentionalWalk(0, "touch", true, true), true);
+  assert.equal(worldIntentionalWalk(6, "mouse", false, false), true);
+});
+test("world frame catch-up preserves short stalls and bounds long stalls", () => {
+  assert.equal(worldWalkFrameSeconds(120), .12);
+  assert.equal(worldWalkFrameSeconds(5000), .15);
+  assert.equal(worldWalkFrameSeconds(-1), 0);
 });

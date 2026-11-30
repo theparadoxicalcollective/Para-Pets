@@ -56,7 +56,7 @@ import { fetchPlayerAvatar, playerAvatarQueryKey, wardrobeLayers, type PlayerAva
 import { usePetWalkController } from "@/hooks/usePetWalkController";
 import { playClick } from "@/lib/sounds";
 import { showClickSparkles } from "@/lib/interactionEffects";
-import { bindWorldPointerInput, worldGestureViewportInvalidated, WORLD_JOYSTICK_HOLD_MS, worldWalkDeflected, worldJoystickCenter, worldTapSlop, worldShortTap, worldPlacementLocal, worldTerrainHitIndex } from "@/lib/worldSceneInput";
+import { bindWorldPointerInput, worldGestureViewportInvalidated, WORLD_JOYSTICK_HOLD_MS, worldWalkDeflected, worldIntentionalWalk, worldJoystickCenter, worldTapSlop, worldShortTap, worldPlacementLocal, worldTerrainHitIndex } from "@/lib/worldSceneInput";
 import { useWorldArtworkMasks } from "@/hooks/useWorldArtworkMasks";
 import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkArtworkAffectsTraversal, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkSpawn, createWorldWalkResolver } from "@/lib/worldSceneWalk";
 
@@ -697,7 +697,7 @@ export default function WorldScenePlayerPage({
       const origin = press.current;
       const distance = Math.hypot(point.x - origin.x, point.y - origin.y);
       const visible = joystickCenterRef.current !== null;
-      if (!worldWalkDeflected(distance, event.pointerType, visible, moved.current)) return;
+      if (!(origin.walk ? worldIntentionalWalk(distance, event.pointerType, visible, moved.current) : worldWalkDeflected(distance, event.pointerType, visible, moved.current))) return;
       moved.current = true;
       cancelHold();
       if (origin.walk && walkEnabled) {
