@@ -155,6 +155,7 @@ type WalkRecovery = {
   lastClear?: Point;
   failed?: { point: Point; revision: number };
   revision: () => number;
+  recordStep?: (from: Point, to: Point) => void;
 };
 
 /** One resolver per published collision index. Late masks are read live;
@@ -162,7 +163,48 @@ type WalkRecovery = {
  * every frame when a live edit places the player inside overlapping art. */
 export function createWorldWalkResolver(world: Size, blocked: (p: Point) => boolean, revision: () => number) {
   const recovery: WalkRecovery = { revision };
-  return (from: Point, attempted: Point) => worldWalkStep(from, attempted, world, blocked, recovery);
+  // Keep a short trail so a newly decoded rail can stop a crossing even
+  // when both the previous and current frame ended on transparent pixels.
+  const trail: Point[] = [];
+  const capacity = 768;
+  let oldest = 0;
+  let seenRevision = revision();
+  const remember = (point: Point) => {
+    if (trail.length < capacity) trail.push(point);
+    else { trail[oldest] = point; oldest = (oldest + 1) % capacity; }
+  };
+  recovery.recordStep = (start, end) => {
+    remember({ x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 });
+    remember(end);
+  };
+  return (from: Point, attempted: Point) => {
+    const last = trail[(oldest + trail.length - 1) % capacity];
+    if (!last || last.x !== from.x || last.y !== from.y) {
+      trail.length = 0;
+      oldest = 0;
+      recovery.lastClear = undefined;
+      recovery.failed = undefined;
+      remember(from);
+    }
+    const version = revision();
+    if (version !== seenRevision) {
+      seenRevision = version;
+      let safe: Point | undefined;
+      for (let i = 0; i < trail.length; i++) {
+        const point = trail[(oldest + i) % capacity];
+        if (blocked(point)) {
+          if (safe) {
+            trail.length = 0;
+            oldest = 0;
+            remember(safe);
+            recovery.lastClear = safe;
+            return safe;
+          }
+        } else safe = point;
+      }
+    }
+    return worldWalkStep(from, attempted, world, blocked, recovery);
+  };
 }
 
 export function worldWalkStep(from: Point, attempted: Point, world: Size, blocked: (p: Point) => boolean, recovery?: WalkRecovery) {
@@ -207,7 +249,7 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
   const tx = -fy, ty = fx;
   for (let i = 0; i < count; i++) {
     const direct = clearStep(current, sx, sy);
-    if (direct) { current = direct; continue; }
+    if (direct) { recovery?.recordStep?.(current, direct); current = direct; continue; }
     let best = clearStep(current, sx / 2, sy / 2);
     let progress = best ? stepLength * stepLength / 2 : 0;
     const consider = (x: number, y: number) => {
@@ -251,6 +293,7 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
       }
     }
     if (!best) break;
+    recovery?.recordStep?.(current, best);
     current = best;
   }
   return current;
