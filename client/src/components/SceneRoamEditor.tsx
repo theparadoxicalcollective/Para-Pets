@@ -3,7 +3,7 @@ import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {apiRequest} from "@/lib/queryClient";
 import {safeSetPointerCapture} from "@/lib/homeCrossDevice";
 import {sceneryArtworkUrl,sceneryRoot,type AnimatedScenery} from "@shared/animatedInsects";
-import {ROAM_AREA_LIMIT,ROAM_CREATURE_LIMIT,type RoamArea,type RoamKind,type RoamPayload,type RoamScope} from "@shared/sceneRoam";
+import {ROAM_MIN_AREA_FRACTION,ROAM_AREA_LIMIT,ROAM_CREATURE_LIMIT,type RoamArea,type RoamKind,type RoamPayload,type RoamScope} from "@shared/sceneRoam";
 import SwimEditorButton from "./SwimEditorButton";
 import SceneRoamArtwork from "./SceneRoamArtwork";
 
@@ -64,7 +64,11 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     if(!drawing||e.pointerId!==drawing.id)return;
     e.stopPropagation();const q=point(e),x=Math.min(drawing.startX,q.x),y=Math.min(drawing.startY,q.y),width=Math.abs(q.x-drawing.startX),height=Math.abs(q.y-drawing.startY);
     setDrawing(null);
-    if(width<.05||height<.05){setMessage("Drag across the preview to outline a roam area at least 5% wide and high.");return;}
+    const rect=surface.current?.getBoundingClientRect();
+    if(!rect||width<ROAM_MIN_AREA_FRACTION||height<ROAM_MIN_AREA_FRACTION||
+        (worldView&&(width*rect.width<24||height*rect.height<24))){
+      setMessage("Draw a larger rectangle to create a roam area.");return;
+    }
     const id=crypto.randomUUID();
     void save([...areas,{id,x,y,width,height,creatures:[]}]).then(ok=>{if(ok){setSelected(id);setMode(worldView?kind:null);setMessage("Roam area created. Add a bird or insect.");}});
   };
@@ -79,7 +83,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
   const updateGeometry=(changes:Partial<Pick<RoamArea,"x"|"y"|"width"|"height">>)=>{
     if(!active)return;
     const next={...(geometry??active),...changes};
-    next.width=Math.max(.05,Math.min(next.width,1-next.x));next.height=Math.max(.05,Math.min(next.height,1-next.y));
+    next.width=Math.max(ROAM_MIN_AREA_FRACTION,Math.min(next.width,1-next.x));next.height=Math.max(ROAM_MIN_AREA_FRACTION,Math.min(next.height,1-next.y));
     setDraftGeometry(next);
   };
   const resize=useRef<{id:number;corner:string;area:RoamArea}|null>(null);
@@ -87,10 +91,10 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     const drag=resize.current;
     if(!drag||drag.id!==e.pointerId)return;
     const q=point(e),a=drag.area,right=a.x+a.width,bottom=a.y+a.height;
-    const left=drag.corner.includes("w")?Math.min(q.x,right-.05):a.x;
-    const top=drag.corner.includes("n")?Math.min(q.y,bottom-.05):a.y;
-    return {x:left,y:top,width:(drag.corner.includes("e")?Math.max(q.x,left+.05):right)-left,
-      height:(drag.corner.includes("s")?Math.max(q.y,top+.05):bottom)-top};
+    const left=drag.corner.includes("w")?Math.min(q.x,right-ROAM_MIN_AREA_FRACTION):a.x;
+    const top=drag.corner.includes("n")?Math.min(q.y,bottom-ROAM_MIN_AREA_FRACTION):a.y;
+    return {x:left,y:top,width:(drag.corner.includes("e")?Math.max(q.x,left+ROAM_MIN_AREA_FRACTION):right)-left,
+      height:(drag.corner.includes("s")?Math.max(q.y,top+ROAM_MIN_AREA_FRACTION):bottom)-top};
   };
   const draft=drawing?{x:Math.min(drawing.startX,drawing.x),y:Math.min(drawing.startY,drawing.y),width:Math.abs(drawing.x-drawing.startX),height:Math.abs(drawing.y-drawing.startY)}:null;
   const areaSurface=(<div ref={surface} data-testid="roam-editor-surface" className={worldView?"absolute touch-none":"relative mx-auto w-full max-w-[360px] overflow-hidden rounded border border-amber-400/50 bg-[#1a3928]"}
@@ -144,7 +148,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     {(!worldView||selecting)&&active&&geometry&&<div className="space-y-2 rounded border border-amber-400/40 p-2 text-xs">
       <strong>Edit selected roam area</strong>
       <div className="grid grid-cols-2 gap-2">{(["x","y","width","height"] as const).map(axis=><label key={axis} className="space-y-1">{axis==="x"?"Left":axis==="y"?"Top":axis==="width"?"Width":"Height"} (%)
-        <input className="block w-full rounded bg-[#183b28] p-2 text-base text-amber-100" aria-label={"Roam "+axis} type="number" min={0} max={100} value={Math.round(geometry[axis]*100)} disabled={busy} onChange={e=>updateGeometry({[axis]:Math.max(axis==="x"||axis==="y"?0:.05,Math.min(1,Number(e.target.value)/100))})}/></label>)}</div>
+        <input className="block w-full rounded bg-[#183b28] p-2 text-base text-amber-100" aria-label={"Roam "+axis} type="number" min={0} max={100} step={0.1} value={Number((geometry[axis]*100).toFixed(1))} disabled={busy} onChange={e=>updateGeometry({[axis]:Math.max(axis==="x"||axis==="y"?0:ROAM_MIN_AREA_FRACTION,Math.min(1,Number(e.target.value)/100))})}/></label>)}</div>
       {draftGeometry&&<div className="flex gap-2"><SwimEditorButton className={button} onClick={()=>setDraftGeometry(null)} disabled={busy}>Discard Bounds</SwimEditorButton><SwimEditorButton className={button} disabled={busy} onClick={()=>{void save(areas.map(a=>a.id===active.id?{...a,x:geometry.x,y:geometry.y,width:geometry.width,height:geometry.height}:a)).then(ok=>{if(ok)setDraftGeometry(null);});}}>Save Bounds</SwimEditorButton></div>}
     </div>}
     {(!worldView||selecting)&&areas.map((area,i)=><div key={area.id} className="rounded border border-amber-300/30 p-2 text-xs">
