@@ -50,7 +50,7 @@ try{
     ]};
     const bird={id:randomUUID(),name:"Pond Bird",aspect:1,revision:0,layers:[
       ...mothParts(["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"],"front"),
-      ...mothParts(["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head"],"side"),
+      ...mothParts(["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"],"side"),
     ].map(l=>l.part==="head"?{...l,x:.5,y:.3,width:.38,height:.34,pivotX:.5,pivotY:.86}:l.part==="openEyes"?{...l,x:.5,y:.27,width:.32,height:.1}:l)};
     const decorRoam={revision:0,areas:[],catalog:{["bird:"+bird.id]:bird}};
     const errors=[],writes=[],foreignWrites=[];
@@ -86,6 +86,18 @@ try{
       if(path==="/api/admin/animated-birds")return route.fulfill({json:[bird]});
       if(path.includes("/artwork/")&&(path.startsWith("/api/admin/animated-birds/")||path.startsWith("/api/scene-roam/artwork/bird/")))return route.fulfill({contentType:"image/png",body:objectArt});
       if(path==="/api/admin/animated-birds/"+bird.id)return route.fulfill({json:bird});
+      if(path==="/api/admin/animated-birds/"+bird.id+"/layers"&&method==="POST"){
+        const data=request.postDataJSON();
+        assert.equal(data.revision,bird.revision);
+        const {id,...placement}=data.placement;
+        assert.equal(placement.view,"side");
+        assert.equal(placement.part,"openEyes");
+        assert.ok(!bird.layers.some(l=>l.view===placement.view&&l.part===placement.part));
+        assert.match(data.imageData,/^data:image\/png;base64,/);
+        bird.layers.push({id:randomUUID(),...placement});
+        bird.revision++;
+        return route.fulfill({status:201,json:bird});
+      }
       if(path===insectRoot&&method==="GET"&&!page.url().includes("?insects"))return route.fulfill({json:[moth]});
       if(path==="/api/admin/mini-pets")return route.fulfill({json:[pet]});
       if(path==="/api/admin/decor-swim/fish-catalog")return route.fulfill({json:{fish:[fish],more:false}});
@@ -310,6 +322,8 @@ try{
         for(let i=0;i<=200;i++){seek(delay+duration*i/200);samples.push(read());}
         // Head and eye overlay must share one transformed neck-pivot group.
         const linked=parts("head").parentElement===parts("openEyes").parentElement;
+        const sideHead=out.querySelector('[data-bird-part="head"]'),sideEyes=out.querySelector('[data-bird-part="openEyes"]');
+        const sideEyesLinked=sideEyes.parentElement===sideHead.parentElement&&opacity(sideEyes)===1;
         const tailName=getComputedStyle(parts("tail")).animationName;
         const viewNames=[rest,out,back].map(p=>p.querySelector('[data-bird-view]').dataset.birdView);
         const wingFrames=[];
@@ -326,10 +340,11 @@ try{
           for(const a of ani)a.play();
         }
         for(const a of animations)a.play();
-        return {initial,samples,linked,tailName,viewNames,wingFrames,delay,duration};
+        return {initial,samples,linked,sideEyesLinked,tailName,viewNames,wingFrames,delay,duration};
       });
       const bs=birdBehavior.samples;
       assert.deepEqual(birdBehavior.viewNames,["front","side","front"]);
+      assert.ok(birdBehavior.sideEyesLinked,"side-facing open eyes stay visible and attached to their head in flight");
       assert.ok(birdBehavior.delay>=0&&birdBehavior.duration>=32000&&birdBehavior.duration<=42000);
       assert.deepEqual(birdBehavior.initial.poses,[1,0,0]);
       assert.deepEqual(birdBehavior.initial.wings,[0,1,0,1],"bird begins with wings down");
@@ -542,6 +557,9 @@ try{
       await page.getByTestId("insect-view-front").tap();
       assert.deepEqual(await page.getByTestId("animated-insect-artwork").locator("[data-insect-part]").evaluateAll(els=>els.map(el=>el.dataset.insectPart)),winglessFront);
       assert.deepEqual(plantSaved.layers.map(l=>l.id),[initialOrder[1],initialOrder[0]]);
+      // Authoring preview starts with an older bird lacking side eyes.
+      const frontEyeId=bird.layers.find(l=>l.view==="front"&&l.part==="openEyes").id;
+      bird.layers=bird.layers.filter(l=>!(l.view==="side"&&l.part==="openEyes"));
       // Authoring preview defaults to wings down and keeps its front eye overlay attached.
       await page.goto("http://127.0.0.1:4199/admin/tranquil?birds");
       await page.getByText("Pond Bird",{exact:true}).waitFor();
@@ -558,6 +576,27 @@ try{
       await page.getByTestId("bird-view-side").tap();
       assert.equal(await birdPreview.getAttribute("data-bird-view"),"side");
       assert.equal(await birdPreview.locator('[data-bird-part="frontWingUp"]').count(),1);
+      // The missing Open Eyes option is offered, uploaded and saved only in this view.
+      await page.getByTestId("add-bird-layer").tap();
+      const birdPart=page.getByLabel("Bird part",{exact:true});
+      assert.deepEqual(await birdPart.locator("option").evaluateAll(options=>options.map(o=>o.value)),["openEyes"]);
+      await birdPart.selectOption("openEyes");
+      await page.getByLabel("Upload Layer Image").setInputFiles({name:"side-eyes.png",mimeType:"image/png",buffer:objectArt});
+      await page.getByTestId("bird-active-layer").waitFor();
+      await tap("Save Layer");
+      await page.getByText("Side Flying Layers (8/8) · back → front",{exact:true}).waitFor();
+      await tap("Show Open Eyes");
+      assert.equal(await birdPreview.locator('[data-bird-part="openEyes"]').count(),1);
+      const sideEyeId=bird.layers.find(l=>l.view==="side"&&l.part==="openEyes").id;
+      assert.notEqual(sideEyeId,frontEyeId);
+      assert.ok((await birdPreview.locator('[data-bird-part="openEyes"]').getAttribute("src")).endsWith("/"+sideEyeId));
+      await tap("Blink Preview");
+      assert.equal(await birdPreview.locator('[data-bird-part="openEyes"]').count(),0);
+      assert.equal(await birdPreview.locator('[data-bird-part="head"]').count(),1);
+      await tap("Show Open Eyes");
+      await page.getByTestId("bird-view-front").tap();
+      assert.ok((await birdPreview.locator('[data-bird-part="openEyes"]').getAttribute("src")).endsWith("/"+frontEyeId));
+      await page.getByTestId("bird-view-side").tap();
       await tap("Preview motion");
       assert.equal(await birdPreview.getAttribute("data-bird-motion"),"flight");
       assert.equal(await birdPreview.locator('[data-bird-part="frontWingDown"]').count(),1);

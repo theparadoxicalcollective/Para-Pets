@@ -41,7 +41,7 @@ export type InsectLayer=PlantLayer & InsectAttachment;
 /** Each bird retains its original still image and two independently authored
  * pose sets. Legacy front uploads remain readable as-is. */
 export const BIRD_FRONT_PARTS = ["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"] as const;
-export const BIRD_SIDE_PARTS = ["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head"] as const;
+export const BIRD_SIDE_PARTS = ["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"] as const;
 export const BIRD_LEGACY_PARTS = ["leftWing","rightWing","eye","closedEyes"] as const;
 export const BIRD_PARTS = [...BIRD_FRONT_PARTS,...BIRD_SIDE_PARTS,...BIRD_LEGACY_PARTS] as const;
 export type BirdView = "front" | "side";

@@ -280,7 +280,10 @@ test("private scene API authenticates every read, image, edit and removal; saves
       assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:partPlacement,imageData})).status,409);
     }
     assert.equal(bird.layers.length,BIRD_FRONT_PARTS.length+BIRD_SIDE_PARTS.length);
-    assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:{...placement,...initialBirdAttachment("openEyes",placement,"side")},imageData})).status,400);
+    const eyes=bird.layers.filter((l:{part:string})=>l.part==="openEyes");
+    assert.deepEqual(eyes.map((l:{view:string})=>l.view),["front","side"]);
+    assert.notEqual(eyes[0].id,eyes[1].id);
+    assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:{...placement,...initialBirdAttachment("closedEyes",placement,"side")},imageData})).status,400);
     const original=bird.layers[0];
     assert.equal((await birds("/"+bird.id+"/layers","PUT",{revision:bird.revision,layers:bird.layers.map((l:{id:string;view:string})=>l.id===original.id?{...l,view:"side"}:l)})).status,400);
     const sample={id:randomUUID(),kind:"bird",assetId:bird.id,size:21,speed:1.2,perch:{x:.23,y:.8},perchOnly:true};
