@@ -40,9 +40,12 @@ export const PLAYER_CLOTHING_CATEGORY_LABELS: Record<PlayerClothingCategory,stri
  * corresponding anatomy part name.
  */
 export const PLAYER_CLOTHING_SEGMENT_TYPES = PLAYER_CHARACTER_PART_TYPES;
+// Retain face_mouth as the closed/default frame ID for existing saved faces.
+export const PLAYER_FACE_SLOTS = [
+  "face_open_eyes", "face_closed_eyes", "face_mouth", "face_open_mouth",
+] as const;
 export const PLAYER_CLOTHING_SPECIAL_SLOTS = [
-  "hair_front", "hair_back",
-  "face_open_eyes", "face_closed_eyes", "face_mouth",
+  "hair_front", "hair_back", ...PLAYER_FACE_SLOTS,
 ] as const;
 /** Stable per-image IDs allow more than one artwork piece on the same bone. */
 export const PLAYER_CLOTHING_FREE_SLOTS = [
@@ -83,7 +86,7 @@ export const PLAYER_CLOTHING_UPLOAD_SLOTS: Record<PlayerClothingCategory, readon
   accessories: ["head", "top", "left_arm", "right_arm"],
   head: ["head"],
   hair: ["hair_front", "hair_back"],
-  face: ["face_open_eyes", "face_closed_eyes", "face_mouth"],
+  face: PLAYER_FACE_SLOTS,
   top: ["top", "left_arm", "right_arm"],
   bottom: ["left_leg", "right_leg", "top"],
   shoes: ["left_foot", "right_foot"],
@@ -128,7 +131,7 @@ export function clothingLayerDepth(category: PlayerClothingCategory, slot?: stri
   if (category === "shoes") return shoesLayer === "over" ? 65 : 35;
   if (category === "bottom") return 55;
   if (category === "top") return topTucked ? 45 : 75;
-  if (category === "face") return slot === "face_mouth" ? 102 : 100;
+  if (category === "face") return (slot === "face_mouth" || slot === "face_open_mouth") ? 102 : 100;
   if (category === "hair") return 110;
   if (category === "head") return 120;
   return 130; // Accessories, above all other artwork
@@ -187,7 +190,7 @@ export const playerClothingDefinitionSchema = z.object({
       message: "Pants layering applies only to shoes" });
   }
   // Legacy published faces may contain only one expression. Keep them
-  // readable; the new one-action Save Clothing API requires all three.
+  // readable; the one-action Save Clothing API requires four frames for new faces.
   segments.forEach((segment, index) => {
     const key = clothingSegmentKey(segment);
     if (used.has(key)) {

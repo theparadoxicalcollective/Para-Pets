@@ -16,6 +16,7 @@ import {
   PLAYER_CLOTHING_CATEGORY_LABELS,
   PLAYER_CLOTHING_DEFAULT_ATTACHMENTS,
   PLAYER_CLOTHING_FREE_SLOTS,
+  PLAYER_FACE_SLOTS,
   canvasClothingFit,
   clothingSegmentKey,
   isFreeClothingSlot,
@@ -52,9 +53,9 @@ type ClothingPart = {
   imageUrl?: string;
   imageData?: string;
 };
-const FACE_SLOTS = ["face_open_eyes", "face_closed_eyes", "face_mouth"] as const;
+const FACE_SLOTS = PLAYER_FACE_SLOTS;
 const FACE_LABELS: Record<typeof FACE_SLOTS[number], string> = {
-  face_open_eyes: "Open Eyes", face_closed_eyes: "Closed Eyes", face_mouth: "Mouth",
+  face_open_eyes: "Open Eyes", face_closed_eyes: "Closed Eyes", face_mouth: "Closed Mouth", face_open_mouth: "Open Mouth",
 };
 const BASE_KEY = ["/api/admin/player-character/bases"];
 const CLOTHING_KEY = ["/api/admin/player-character/clothing"];
@@ -126,6 +127,7 @@ export default function PlayerClothingAdminPanel({
   });
   const [previewBodyId, setPreviewBodyId] = useState<string | null>(null);
   const [closedEyes, setClosedEyes] = useState(false);
+  const [openMouth, setOpenMouth] = useState(false);
   const [shoesLayer, setShoesLayer] = useState<PlayerShoesLayer>("under");
   const [readingParts, setReadingParts] = useState(0);
   const [changed, setChanged] = useState(false);
@@ -176,9 +178,12 @@ export default function PlayerClothingAdminPanel({
         ...(category === "shoes" ? { shoesLayer } : {}),
       }] : [];
     }), [parts, category, shoesLayer]);
+  const legacyFace = activeDraft?.category === "face" &&
+    !(activeDraft.draftBodyVariants?.fem ?? activeDraft.draftSegments ?? []).some(segment => segment.slot === "face_open_mouth") &&
+    !(activeDraft.publishedBodyVariants?.fem ?? activeDraft.publishedSegments ?? []).some(segment => segment.slot === "face_open_mouth");
   const bodyReady = (kind: PlayerClothingBodyType) =>
     category === "face"
-      ? FACE_SLOTS.every(slot => partsByBody[kind].some(part =>
+      ? FACE_SLOTS.every(slot => (slot === "face_open_mouth" && legacyFace) || partsByBody[kind].some(part =>
           part.slot === slot && !!(part.imageData ?? part.imageUrl)))
       : partsByBody[kind].some(part => part.imageData || part.imageUrl);
   const canSave = name.trim().length > 0 &&
@@ -283,7 +288,7 @@ export default function PlayerClothingAdminPanel({
     setEditingId(null); setName(""); setPrice(0); setShopImageData(null);
     setCategory("top"); setColorPickerEnabled(false); setPreviewTint(null);
     setPartsByBody({ fem: [], masc: [] });
-    setShoesLayer("under"); setClosedEyes(false); setChanged(false);
+    setShoesLayer("under"); setClosedEyes(false); setOpenMouth(false); setChanged(false);
     setScreen("create");
   };
   const openExisting = (draft: ClothingDraft) => {
@@ -303,7 +308,7 @@ export default function PlayerClothingAdminPanel({
         ? [] : partsFromDraft(draft, variants?.masc ?? shared),
     });
     setShoesLayer(draft.draftSegments.find(segment => segment.shoesLayer)?.shoesLayer ?? "under");
-    setClosedEyes(false); setChanged(false); setScreen("create");
+    setClosedEyes(false); setOpenMouth(false); setChanged(false); setScreen("create");
   };
   const selectCategory = (next: PlayerClothingCategory) => {
     if (busy || category === next) return;
@@ -313,7 +318,7 @@ export default function PlayerClothingAdminPanel({
       fem: next === "face" ? faceParts() : [],
       masc: [],
     });
-    setClosedEyes(false); setChanged(true);
+    setClosedEyes(false); setOpenMouth(false); setChanged(true);
   };
   const uploadShopImage = async (file?: File) => {
     if (!file) return;
@@ -548,6 +553,7 @@ export default function PlayerClothingAdminPanel({
                   previewClothingCategory={category}
                   previewClothingTint={category === "hair" || colorPickerEnabled ? previewTint : null}
                   previewEyesClosed={closedEyes}
+                  previewMouthOpen={openMouth}
                   motion="static" ariaLabel="Universal clothing layered over chosen preview body" />
               ) : (
                 <p className="p-5 text-center text-sm">Save a complete Fem or Masc body to preview clothing.</p>
@@ -559,6 +565,10 @@ export default function PlayerClothingAdminPanel({
                   onClick={() => setClosedEyes(false)}>Open Eyes</button>
                 <button type="button" className={buttonClass} aria-pressed={closedEyes}
                   onClick={() => setClosedEyes(true)}>Closed Eyes</button>
+                <button type="button" className={buttonClass} aria-pressed={!openMouth}
+                  onClick={() => setOpenMouth(false)}>Closed Mouth</button>
+                <button type="button" className={buttonClass} aria-pressed={openMouth}
+                  onClick={() => setOpenMouth(true)}>Open Mouth</button>
               </div>
             )}
             {category === "shoes" && (
@@ -638,7 +648,8 @@ export default function PlayerClothingAdminPanel({
                 <p className="text-xs leading-relaxed text-[#d3c49a]">
                   PNG or WebP on a transparent 1000 × 1000 canvas.
                   {category === "face"
-                    ? " Open eyes, closed eyes and mouth are required once for both bodies."
+                    ? legacyFace ? " Existing faces keep their original closed mouth; upload an open mouth whenever ready."
+                      : " Open eyes, closed eyes, closed mouth and open mouth are required once for both bodies."
                     : universalArtwork
                       ? " Upload the pieces once; they will appear on both bodies."
                       : " Upload each version's pieces and choose their attachment points."}

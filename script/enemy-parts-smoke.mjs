@@ -65,6 +65,9 @@ try {
   const canvas=editor.getByTestId("enemy-part-canvas");
   for(const [i,type] of ["body","left_wing","right_wing"].entries()){
     await editor.getByTestId("enemy-add-part").tap();
+    const choices=await editor.getByTestId("enemy-part-type").locator("option").evaluateAll(options=>options.map(option=>option.value));
+    assert.ok(choices.includes("eyes")&&choices.includes("open_mouth")&&choices.includes("closed_mouth"));
+    assert.ok(!choices.includes("closed_eyes"));
     await editor.getByTestId("enemy-part-type").selectOption(type);
     await editor.getByTestId("enemy-part-upload").setInputFiles({name:type+".png",mimeType:"image/png",buffer:png});
     await editor.getByTestId("enemy-active-part").waitFor();
@@ -98,6 +101,21 @@ try {
   await page.getByTestId("button-enemy-parts-"+enemy.id).tap();
   await editor.getByText("Saved parts (2/24)",{exact:true}).waitFor();
   assert.deepEqual(writes.map(w=>w.method),["POST","POST","POST","PATCH","DELETE"]);
+  for (const [index,type] of ["closed_mouth","open_mouth"].entries()) {
+    await editor.getByTestId("enemy-add-part").tap();
+    await editor.getByTestId("enemy-part-type").selectOption(type);
+    await editor.getByTestId("enemy-part-upload").setInputFiles({name:type+".png",mimeType:"image/png",buffer:png});
+    await editor.getByTestId("enemy-active-part").waitFor();
+    const newPart=page.waitForResponse(res=>res.url().endsWith("/"+enemy.id)&&res.request().method()==="POST");
+    await editor.getByTestId("enemy-part-save").tap();
+    assert.ok((await newPart).ok());
+    await editor.getByText("Saved parts ("+(index+3)+"/24)",{exact:true}).waitFor();
+  }
+  assert.equal(await placed.locator('[data-enemy-part="closed_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+  assert.equal(await placed.locator('[data-enemy-part="open_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+  await editor.getByLabel("Preview open mouth").check();
+  assert.equal(await canvas.locator('[data-enemy-part="open_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+  assert.equal(await canvas.locator('[data-enemy-part="closed_mouth"]').evaluate(el=>getComputedStyle(el).opacity),"0");
   assert.ok(writes.every(w=>!w.body||!Object.hasOwn(w.body,"enemyId")));
   assert.deepEqual(errors,[]);
   console.log("PASS enemy part authoring, shared preview, animation, z-order, editing, deletion and reload");

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
-import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
+import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdPartOptions,birdHasBlinkFrame,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
 import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
 
 const p={x:.5,y:.5,width:.4,height:.4};
 test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
-  assert.deepEqual(BIRD_FRONT_PARTS,["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes","closedEyes"]);
+  assert.deepEqual(BIRD_FRONT_PARTS,["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"]);
   assert.deepEqual(BIRD_SIDE_PARTS,["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head"]);
   const front=BIRD_FRONT_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"front")}));
   const side=BIRD_SIDE_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"side")}));
@@ -32,8 +32,14 @@ test("birds validate separate front and side pose sets with adjustable pivots an
   assert.equal(initialBirdAttachment("leftWingUp",p).pivotX,1);
   assert.equal(initialBirdAttachment("rightWingDown",p).pivotX,0);
   const legacy=BIRD_LEGACY_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p)}));
-  assert.equal(parseBirdLayers(legacy)?.length,3);
-  assert.equal(birdDisplayParts(legacy,"front").length,3);
+  assert.equal(parseBirdLayers(legacy)?.length,4);
+  assert.equal(birdDisplayParts(legacy,"front").length,4);
+  assert.ok(!(birdPartOptions("front") as readonly string[]).includes("closedEyes"));
+  assert.deepEqual(parseBirdLayers([...layers,...legacy]),[...layers,...legacy]);
+  const has=(parts:string[]) => (part:string)=>parts.includes(part);
+  assert.equal(birdHasBlinkFrame("openEyes",has(["head","openEyes"])),true,"head art is the new closed frame");
+  assert.equal(birdHasBlinkFrame("openEyes",has(["openEyes"])),false,"never blink away the only frame");
+  assert.equal(birdHasBlinkFrame("closedEyes",has(["openEyes","closedEyes"])),true,"legacy pair remains supported");
 });
 test("regular insects have wingless front and side sections; flying insects retain independent wings and antennae",()=>{
   assert.deepEqual(GROUND_INSECT_FRONT_PARTS,["body","head","leftAntenna","rightAntenna"]);

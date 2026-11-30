@@ -16,6 +16,7 @@ import {
   type PlayerClothingCategory,
   type PlayerClothingSegment,
   PLAYER_CLOTHING_BODY_TYPES,
+  PLAYER_FACE_SLOTS,
   isUniversalClothingCategory,
 } from "./playerCharacterClothing";
 
@@ -103,7 +104,7 @@ function verifyClothingBodyUpload(
       ctx.addIssue({ code: "custom", path, message: "Each clothing image slot may only be uploaded once per body" });
     seen.add(entry.slot);
     const valid = category === "face"
-      ? ["face_open_eyes", "face_closed_eyes", "face_mouth"].includes(entry.slot) && entry.partType === "head"
+      ? (PLAYER_FACE_SLOTS as readonly string[]).includes(entry.slot) && entry.partType === "head"
       : isFreeClothingSlot(entry.slot);
     if (!valid) ctx.addIssue({ code: "custom", path,
       message: "Use Face expression slots or a numbered clothing piece" });
@@ -111,8 +112,8 @@ function verifyClothingBodyUpload(
       ctx.addIssue({ code: "custom", path, message: "Only hair may go behind the character" });
   }
   if (category === "face" &&
-      !["face_open_eyes", "face_closed_eyes", "face_mouth"].every(slot => seen.has(slot)))
-    ctx.addIssue({ code: "custom", path, message: "Each body needs open eyes, closed eyes and mouth" });
+      !PLAYER_FACE_SLOTS.every(slot => seen.has(slot)))
+    ctx.addIssue({ code: "custom", path, message: "Each body needs open eyes, closed eyes, closed mouth and open mouth" });
   if (!seen.size)
     ctx.addIssue({ code: "custom", path, message: "Upload at least one clothing piece for each body" });
 }
@@ -170,13 +171,13 @@ export const saveUniversalClothingItemSchema = z.object({
       message: "Each part needs a unique upload slot" });
     seen.add(entry.slot);
     const isFace = value.category === "face";
-    if (isFace ? !["face_open_eyes", "face_closed_eyes", "face_mouth"].includes(entry.slot)
+    if (isFace ? !(PLAYER_FACE_SLOTS as readonly string[]).includes(entry.slot)
       || entry.partType !== "head" : !isFreeClothingSlot(entry.slot))
       ctx.addIssue({ code: "custom", message: "Use Face expression slots or a numbered clothing piece" });
   }
   if (!value.bodyVariants && value.category === "face" &&
-      !["face_open_eyes", "face_closed_eyes", "face_mouth"].every(slot => seen.has(slot))) {
-    ctx.addIssue({ code: "custom", path: ["images"], message: "Face needs open eyes, closed eyes and mouth" });
+      !PLAYER_FACE_SLOTS.every(slot => seen.has(slot) || (slot === "face_open_mouth" && !!value.id))) {
+    ctx.addIssue({ code: "custom", path: ["images"], message: "Face needs open eyes, closed eyes, closed mouth and open mouth" });
   }
   if (value.category !== "hair" && [...value.images, ...value.keep]
       .some(entry => entry.renderPlane === "behind_character"))
@@ -185,7 +186,7 @@ export const saveUniversalClothingItemSchema = z.object({
     ctx.addIssue({ code: "custom", message: "A clothing item supports up to 13 pieces" });
   if (value.category !== "shoes" && value.shoesLayer)
     ctx.addIssue({ code: "custom", message: "Only shoes can choose pants layering" });
-  if (!value.bodyVariants && value.images.length + value.keep.length < (value.category === "face" ? 3 : 1))
+  if (!value.bodyVariants && value.images.length + value.keep.length < (value.category === "face" ? (value.id ? 3 : 4) : 1))
     ctx.addIssue({ code: "custom", message: "Upload all required clothing artwork" });
   if (value.images.reduce((n, entry) => n + entry.imageData.length, 0) > 40_000_000)
     ctx.addIssue({ code: "custom", message: "Clothing images together exceed 40 MB" });

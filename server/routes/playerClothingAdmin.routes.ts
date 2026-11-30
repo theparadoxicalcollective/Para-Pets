@@ -96,6 +96,15 @@ export function registerPlayerClothingAdminRoutes(
         if (input.data.id && !existing) return { status: 404 as const, message: notFound.message };
         if (existing && existing.revision !== input.data.expectedRevision)
           return { status: 409 as const, message: conflict.message };
+        // Allow older three-frame faces to retain their original mouth when
+        // edited. A newly authored four-frame face must keep all four.
+        if (input.data.category === "face" &&
+            ![...input.data.images, ...input.data.keep].some(item => item.slot === "face_open_mouth") &&
+            (!existing || existing.category !== "face" ||
+              (existing.draftBodyVariants?.fem ?? existing.draftSegments ?? []).some(segment => segment.slot === "face_open_mouth") ||
+              (existing.publishedBodyVariants?.fem ?? existing.publishedSegments ?? []).some(segment => segment.slot === "face_open_mouth"))) {
+          return { status: 422 as const, message: "Upload an open mouth for this face." };
+        }
 
         // The stored base is not a compatibility restriction for new items.
         // One saved body is enough to anchor the legacy non-null FK.

@@ -40,15 +40,15 @@ export type InsectAttachment={part:InsectPart;view?:InsectView;pivotX:number;piv
 export type InsectLayer=PlantLayer & InsectAttachment;
 /** Each bird retains its original still image and two independently authored
  * pose sets. Legacy front uploads remain readable as-is. */
-export const BIRD_FRONT_PARTS = ["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes","closedEyes"] as const;
+export const BIRD_FRONT_PARTS = ["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"] as const;
 export const BIRD_SIDE_PARTS = ["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head"] as const;
-export const BIRD_LEGACY_PARTS = ["leftWing","rightWing","eye"] as const;
+export const BIRD_LEGACY_PARTS = ["leftWing","rightWing","eye","closedEyes"] as const;
 export const BIRD_PARTS = [...BIRD_FRONT_PARTS,...BIRD_SIDE_PARTS,...BIRD_LEGACY_PARTS] as const;
 export type BirdView = "front" | "side";
 export type BirdPart = typeof BIRD_PARTS[number];
 export const BIRD_PART_LABELS: Record<BirdPart,string> = {
   tail:"Tail",body:"Body",head:"Head",leftWingUp:"Left Wing Up",rightWingUp:"Right Wing Up",
-  leftWingDown:"Left Wing Down",rightWingDown:"Right Wing Down",openEyes:"Open Eyes",closedEyes:"Closed Eyes",
+  leftWingDown:"Left Wing Down",rightWingDown:"Right Wing Down",openEyes:"Open Eyes",closedEyes:"Closed Eyes (Legacy)",
   backWingUp:"Back Wing Up",backWingDown:"Back Wing Down",frontWingUp:"Front Wing Up",frontWingDown:"Front Wing Down",
   leftWing:"Left Wing (Legacy)",rightWing:"Right Wing (Legacy)",eye:"Eyes (Legacy)",
 };
@@ -60,6 +60,11 @@ export const birdLayerView=(layer:{part?:string;view?:BirdView}):BirdView=>layer
   layer.part==="backWingUp"||layer.part==="backWingDown"||layer.part==="frontWingUp"||layer.part==="frontWingDown"?"side":"front"
 );
 export const birdPartOptions=(view:BirdView)=>view==="front"?BIRD_FRONT_PARTS:BIRD_SIDE_PARTS;
+/** Modern birds blink by revealing the closed eyes painted into the head.
+ * Legacy paired layers continue to blink exactly as originally authored. */
+export const birdHasBlinkFrame = (part: string, has: (part: string) => boolean) =>
+  part === "openEyes" ? has("head") || has("closedEyes") :
+    part === "closedEyes" && has("openEyes");
 export const birdDisplayParts=<T extends {part?:string;view?:BirdView}>(layers:readonly T[],view:BirdView):T[]=>layers.filter(layer=>birdLayerView(layer)===view);
 export const hasBirdFlightArtwork=(layers:readonly {part?:string;view?:BirdView}[])=>{
   const side=birdDisplayParts(layers,"side");

@@ -265,6 +265,7 @@ test("private scene API authenticates every read, image, edit and removal; saves
     const createdBird=await birds("","POST",{name:"Heron",imageData:await artwork()});
     assert.equal(createdBird.status,201);
     let bird=await createdBird.json();
+    assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:{...placement,...initialBirdAttachment("closedEyes",placement,"front")},imageData})).status,400);
     for(const part of BIRD_FRONT_PARTS){
       const partPlacement={...placement,...initialBirdAttachment(part,placement,"front")};
       const added=await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:partPlacement,imageData});

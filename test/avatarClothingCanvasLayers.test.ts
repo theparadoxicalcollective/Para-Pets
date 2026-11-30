@@ -57,10 +57,13 @@ test("hair and face can contain multiple same-head images without collapsing the
     image("head","face_mouth",5),
   ];
   assert.equal(playerClothingDefinitionSchema.safeParse({
-    name:"Face",category:"face",segments:face,
+    name:"Legacy Face",category:"face",segments:face,
+  }).success,true);
+  assert.equal(playerClothingDefinitionSchema.safeParse({
+    name:"Four Frame Face",category:"face",segments:[...face, image("head","face_open_mouth",6)],
   }).success,true);
   assert.deepEqual(PLAYER_CLOTHING_UPLOAD_SLOTS.face,
-    ["face_open_eyes","face_closed_eyes","face_mouth"]);
+    ["face_open_eyes","face_closed_eyes","face_mouth","face_open_mouth"]);
   assert.equal(playerClothingDefinitionSchema.safeParse({
     name:"Duplicate Eye",category:"face",segments:[face[0],face[0]],
   }).success,false);

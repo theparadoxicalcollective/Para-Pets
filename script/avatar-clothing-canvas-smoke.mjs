@@ -113,7 +113,7 @@ try {
           assert.ok(segments.length > 0 && segments.length <= 13);
           if (body.category === "face")
             assert.deepEqual(segments.map(item => item.slot).sort(),
-              ["face_open_eyes", "face_closed_eyes", "face_mouth"].sort());
+              ["face_open_eyes", "face_closed_eyes", "face_mouth", "face_open_mouth"].sort());
           return segments;
         };
         const variants = body.bodyVariants ? {
@@ -232,12 +232,12 @@ try {
     assert.equal(await page.getByTestId("avatar-clothing-color-picker-enabled").count(),0,
       size.name+": Face has no color checkbox");
     assert.equal(await page.getByTestId("avatar-save-clothing-item").isDisabled(), true);
-    for (const [index, slot] of ["face_open_eyes", "face_closed_eyes", "face_mouth"].entries()) {
+    for (const [index, slot] of ["face_open_eyes", "face_closed_eyes", "face_mouth", "face_open_mouth"].entries()) {
       await page.getByTestId("avatar-clothing-upload-" + slot).setInputFiles({
         name: slot + ".png", mimeType: "image/png", buffer: png,
       });
       await page.getByTestId("clothing-part-" + slot).waitFor({ state: "visible" });
-      if (index < 2) assert.equal(await page.getByTestId("avatar-save-clothing-item").isDisabled(), true);
+      if (index < 3) assert.equal(await page.getByTestId("avatar-save-clothing-item").isDisabled(), true);
     }
     assert.equal(await page.getByTestId("avatar-save-clothing-item").isEnabled(), true,
       size.name + ": one complete Face expression set is enough");
@@ -256,6 +256,17 @@ try {
     assert.deepEqual(await eyes(), { open: "0", closed: "1" });
     await page.getByRole("group", { name: "Face expression preview" })
       .getByRole("button", { name: "Open Eyes", exact: true }).click();
+    const mouths = () => page.evaluate(() => ({
+      closed: getComputedStyle(document.querySelector('[data-clothing-slot="face_mouth"] img')).opacity,
+      open: getComputedStyle(document.querySelector('[data-clothing-slot="face_open_mouth"] img')).opacity,
+    }));
+    assert.deepEqual(await mouths(), { closed: "1", open: "0" });
+    await page.getByRole("group", { name: "Face expression preview" })
+      .getByRole("button", { name: "Open Mouth", exact: true }).click();
+    assert.deepEqual(await mouths(), { closed: "0", open: "1" });
+    await page.getByRole("group", { name: "Face expression preview" })
+      .getByRole("button", { name: "Closed Mouth", exact: true }).click();
+    assert.deepEqual(await mouths(), { closed: "1", open: "0" });
     await saveItem();
 
     await newItem("Two Hair Pieces", "hair");

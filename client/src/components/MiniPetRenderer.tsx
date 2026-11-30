@@ -5,6 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { miniPetLayerOrder, sceneIdleAnimation, type SceneMiniPet, type MiniPetAnimation, type MiniPetPartType } from "@shared/miniPet";
 
+import { mouthFrameVisible } from "@shared/faceFrames";
+
 export interface EquippedMiniPet {
   inventoryId: string;
   shopItemId: string;
@@ -138,9 +140,9 @@ function shopMotionClassForPart(partType: MiniPetPartType, hasBlinkPair: boolean
 }
 
 /** Shared layer ordering for equipped, scenery and shop Mini Pets. */
-export function MiniPetArtwork({ pet, animated = true, className = "", style, scene = false, shopDisplay = false, worldRoam = false, idleAnimation, placementId = "", sleeping = false }: {
+export function MiniPetArtwork({ pet, animated = true, className = "", style, scene = false, shopDisplay = false, worldRoam = false, idleAnimation, placementId = "", sleeping = false, mouthOpen = false }: {
   pet: SceneMiniPet; animated?: boolean; className?: string; style?: React.CSSProperties;
-  scene?: boolean; shopDisplay?: boolean; worldRoam?: boolean; sleeping?: boolean; idleAnimation?: MiniPetAnimation | null; placementId?: string;
+  scene?: boolean; shopDisplay?: boolean; worldRoam?: boolean; sleeping?: boolean; mouthOpen?: boolean; idleAnimation?: MiniPetAnimation | null; placementId?: string;
 }) {
   // Stable phase variation without timers or per-frame React state.
   const phase = `-${[...placementId].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 100, 0) / 10}s`;
@@ -152,6 +154,7 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
   // Closed Eyes is optional. It only renders when an open Eyes layer exists too;
   // otherwise the existing eyes-only blink remains the safe fallback.
   const renderParts = parts.filter(part => part.partType !== "closed_eyes" || hasBlinkPair);
+  const partTypes = new Set(renderParts.map(part => part.partType));
   // Mini Pets are not required to use every supported layer. Some designs may
   // only need a head/body/eyes while others use ears, tail and wings too. As
   // soon as an admin authors at least one usable layered part, render the
@@ -193,6 +196,7 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
               filter: scenery ? undefined : "drop-shadow(0 4px 7px rgba(0,0,0,.5))",
               animationDelay: scenery && animated ? phase : undefined,
               opacity: !animated && part.partType === "closed_eyes" ? 0 : undefined,
+              ...(!mouthFrameVisible(part.partType, partTypes, mouthOpen) ? { opacity: 0 } : {}),
               ...(sleeping ? { opacity: part.partType === "closed_eyes" ? 1 : part.partType === "eyes" ? (hasBlinkPair ? 0 : .04) : undefined } : {}),
             }}
           />

@@ -5,7 +5,7 @@ import { MINI_PET_PART_TYPES, miniPetLayerOrder, type MiniPetPartType, miniPetCr
 
 test("Mini Pets expose the supported animation part types including optional face and head layers", () => {
   assert.deepEqual(MINI_PET_PART_TYPES, [
-    "body", "tail", "left_wing", "right_wing", "head", "left_ear", "right_ear", "eyes", "closed_eyes", "head_accessory",
+    "body", "tail", "left_wing", "right_wing", "head", "left_ear", "right_ear", "eyes", "closed_eyes", "closed_mouth", "open_mouth", "head_accessory",
     "left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back",
   ]);
   assert.equal(miniPetPartSchema.safeParse({
@@ -16,7 +16,7 @@ test("Mini Pets expose the supported animation part types including optional fac
     partType: "head_accessory",
     imageData: "data:image/png;base64,AA==",
   }).success, true);
-  for (const partType of ["left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back"]) {
+  for (const partType of ["left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back", "closed_mouth", "open_mouth"]) {
     assert.equal(miniPetPartSchema.safeParse({ partType, imageData: "data:image/png;base64,AA==" }).success, true);
   }
   assert.equal(miniPetPartSchema.safeParse({ partType: "middle_accessory", imageData: "data:image/png;base64,AA==" }).success, false);
@@ -29,7 +29,7 @@ test("accessory layer order is identical in authoring, shop, world and equipped 
     "old pets retain their established layer relationships");
   const all = miniPetLayerOrder(MINI_PET_PART_TYPES);
   assert.deepEqual(all, ["left_wing", "right_wing", "left_accessory_back", "right_accessory_back", "tail", "body",
-    "left_ear", "right_ear", "head", "head_accessory", "left_accessory_front", "right_accessory_front", "eyes", "closed_eyes"]);
+    "left_ear", "right_ear", "head", "head_accessory", "left_accessory_front", "right_accessory_front", "eyes", "closed_eyes", "closed_mouth", "open_mouth"]);
   assert.equal(new Set(all).size, MINI_PET_PART_TYPES.length);
   for (const front of ["left_accessory_front", "right_accessory_front"] as const) {
     const order = miniPetLayerOrder([...legacy, front]).filter(type => legacy.includes(type) || type === front);
@@ -57,7 +57,7 @@ test("Mini Pet boot permits every supported part on new and existing databases",
   }
   assert.match(boot, /pg_get_constraintdef\(oid\) NOT LIKE '%closed_eyes%'/);
   assert.match(boot, /pg_get_constraintdef\(oid\) NOT LIKE '%head_accessory%'/);
-  for (const partType of ["left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back"]) {
+  for (const partType of ["left_accessory_front", "right_accessory_front", "left_accessory_back", "right_accessory_back", "closed_mouth", "open_mouth"]) {
     assert.ok(boot.includes("pg_get_constraintdef(oid) NOT LIKE '%" + partType + "%'"), "existing check expands for " + partType);
   }
   assert.match(boot, /ALTER TABLE mini_pet_parts DROP CONSTRAINT mini_pet_parts_part_type_check/);
