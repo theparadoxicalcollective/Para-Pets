@@ -24,9 +24,21 @@
   0%, 100% { transform: rotate(5deg); }
   50% { transform: rotate(-5deg); }
 }
+.insect-motion-backWing, .insect-motion-frontWing {
+  animation: insect-wing-left .72s ease-in-out -.12s infinite;
+  will-change: transform;
+}
+.insect-motion-frontWing { animation-name: insect-wing-right; }
+.insect-motion-backAntenna, .insect-motion-frontAntenna {
+  animation: insect-antenna-left 3.1s ease-in-out -.81s infinite;
+  will-change: transform;
+}
+.insect-motion-frontAntenna { animation-name: insect-antenna-right; }
 @media (prefers-reduced-motion: reduce) {
   .insect-motion-leftWing, .insect-motion-rightWing,
-  .insect-motion-leftAntenna, .insect-motion-rightAntenna {
+  .insect-motion-backWing, .insect-motion-frontWing,
+  .insect-motion-leftAntenna, .insect-motion-rightAntenna,
+  .insect-motion-backAntenna, .insect-motion-frontAntenna {
     animation: none; transform: none; will-change: auto;
   }
 }
