@@ -85,7 +85,7 @@ export function parseBirdLayers(value:unknown):SceneryLayer[]|null {
     const placement=parseBirdPlacement(layer);
     if(!placement||!plantId(layer.id)||ids.has(layer.id)||parts.has(placement.view+":"+placement.part))return null;
     // Preserve legacy layer shapes; newly created layers have an explicit view.
-    result.push({id:layer.id,...placement,...(layer.view===undefined?{view:undefined}:{})});
+    result.push(layer.view===undefined ? {id:layer.id,...placement,view:undefined} : {id:layer.id,...placement});
     ids.add(layer.id);parts.add(placement.view+":"+placement.part);
   }
   return result;
