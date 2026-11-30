@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { enemyConfiguredStats, readEnemyCombatStyle, type EnemyCombatStyle } from "@shared/enemyCombatStyle";
 import { CLEARING_BLESSING_DEFEATS, clearingBlessedBasicDamage, isClearingBlessing, type ClearingHuntBlessingState } from "@shared/clearingBlessings";
 import { CLEARING_BALANCE, CLEARING_BOSS_ENCOUNTER } from "@shared/clearingConfig";
 import { selectClearingSpecialMob, type ClearingSpecialMobTemplate } from "./clearingSpecialMobs";
@@ -27,7 +28,7 @@ export interface ClearingEnemyRecord {
   x: number; y: number; positionUpdatedAt: number;
   isBoss: boolean;
   engagedByPlayer: boolean;
-  templateId?: string; name?: string; imageUrl?: string | null;
+  templateId?: string; name?: string; imageUrl?: string | null; combatStyle?: EnemyCombatStyle;
   specialPetShopItemId?:string; specialRarity?:number;
 }
 export type ClearingBossPhase = "regular" | "preparing" | "active";
@@ -36,7 +37,18 @@ export interface ClearingSession { huntBlessing:ClearingHuntBlessingState; id: s
 type ClearingHitResult={status:"invalid"|"target_locked"|"defeated"|"direction"|"desync"|"range"|"hit"|"killed";enemy?:ClearingEnemyRecord;damage?:number;lockedTargetInstanceId?:string|null;diagnostic?:ClearingAttackDiagnostic};
 export type ClearingAttackDiagnostic={enemyInstanceId:string;playerPosition:ClearingPoint;clientTargetPosition:ClearingPoint;serverEnemyPosition:ClearingPoint;edgeDistance:number;allowedRange:number;rejectionReason:string};
 
-type ClearingEnemyTemplate = {enemy_id:string;is_boss:boolean;name:string;image_url:string|null};
+type ClearingEnemyTemplate = {enemy_id:string;is_boss:boolean;name:string;image_url:string|null;atk?:number;health?:number;combat_style?:unknown};
+/** Explicit admin values apply to the selected template only. Legacy
+ * templates and special pets retain the existing encounter scaling. */
+function templateCombat(template:ClearingEnemyTemplate|undefined, scaled:{maxHealth:number;attack:number}, boss=false, special=false) {
+  const combatStyle=special?undefined:readEnemyCombatStyle(template?.combat_style);
+  const configured=enemyConfiguredStats(template?.atk,template?.health,combatStyle);
+  return {
+    maxHealth: configured?.maxHealth ?? Math.round(scaled.maxHealth*(boss?CLEARING_BALANCE.bossHealthMultiplier:special?CLEARING_BALANCE.specialPetMobHealthMultiplier:1)),
+    attack: configured?.attack ?? Math.round(scaled.attack*(boss?CLEARING_BALANCE.bossDamageMultiplier:1)),
+    ...(combatStyle?{combatStyle}:{}),
+  };
+}
 export const ELYSIAN_CLEARING_FALLBACK_BOSS:ClearingEnemyTemplate={enemy_id:"elysian-bayou-wraith-boss",is_boss:true,name:"Bayou Wraith",image_url:"/world-assets/generated_images/enemy_bayou_wraith.png"};
 export function resolveClearingBossTemplate(templates:ClearingEnemyTemplate[]){
   const configured=templates.find(template=>template.is_boss);
@@ -81,9 +93,9 @@ export function createClearingSession(userId: string, petId: string, stats: Clea
     bossTemplate,regularTemplates,scaledEnemy:scaled,
     // A rolled special replaces the final regular slot. The boss is created only
     // after the server-owned regular-defeat threshold is reached.
-    position:{x:.5,y:.7,updatedAt:now}, lockedTargetInstanceId:null,processedAttacks:new Map(), enemies: encounterTemplates.map((template,slot) => {const isBoss=Boolean(template?.is_boss),specialPetShopItemId=slot===encounterTemplates.length-1?special?.pet_shop_item_id:undefined,isSpecial=Boolean(specialPetShopItemId),healthMultiplier=isBoss?CLEARING_BALANCE.bossHealthMultiplier:isSpecial?CLEARING_BALANCE.specialPetMobHealthMultiplier:1,maxHealth=Math.round(scaled.maxHealth*healthMultiplier),spawn=encounterPositions[slot];return{
-      instanceId: crypto.randomUUID(), slot, maxHealth, health:maxHealth,
-      attack:Math.round(scaled.attack*(isBoss?CLEARING_BALANCE.bossDamageMultiplier:1)),isBoss,engagedByPlayer:false,templateId:template?.enemy_id,name:slot===encounterTemplates.length-1&&special?special.name:template?.name,imageUrl:slot===encounterTemplates.length-1&&special?(special.hatched_image_url||special.image_url):template?.image_url,specialPetShopItemId,specialRarity:slot===encounterTemplates.length-1?Number(special?.rarity||1):undefined, defeated: false, lastHitAt: 0, x:spawn?.x??.5, y:spawn?.y??.6, positionUpdatedAt:now,
+    position:{x:.5,y:.7,updatedAt:now}, lockedTargetInstanceId:null,processedAttacks:new Map(), enemies: encounterTemplates.map((template,slot) => {const isBoss=Boolean(template?.is_boss),specialPetShopItemId=slot===encounterTemplates.length-1?special?.pet_shop_item_id:undefined,isSpecial=Boolean(specialPetShopItemId),combat=templateCombat(template,scaled,isBoss,isSpecial),maxHealth=combat.maxHealth,spawn=encounterPositions[slot];return{
+      instanceId: crypto.randomUUID(), slot, ...combat, health:maxHealth,
+      isBoss,engagedByPlayer:false,templateId:template?.enemy_id,name:slot===encounterTemplates.length-1&&special?special.name:template?.name,imageUrl:slot===encounterTemplates.length-1&&special?(special.hatched_image_url||special.image_url):template?.image_url,specialPetShopItemId,specialRarity:slot===encounterTemplates.length-1?Number(special?.rarity||1):undefined, defeated: false, lastHitAt: 0, x:spawn?.x??.5, y:spawn?.y??.6, positionUpdatedAt:now,
     }}),
   };
   sessions.set(session.id, session);
@@ -112,8 +124,8 @@ export function recordClearingRegularDefeat(sessionId:string,instanceId:string,n
 export function advanceClearingBossEncounter(input:{sessionId:string;userId:string;now?:number}){
   const now=input.now??Date.now(),session=sessions.get(input.sessionId);
   if(!session||session.userId!==input.userId||session.clearingBossProgress.bossPhase!=="preparing"||!session.bossTemplate||now<(session.clearingBossProgress.bossReadyAt??Infinity))return null;
-  const template=session.bossTemplate,maxHealth=Math.round(session.scaledEnemy.maxHealth*CLEARING_BALANCE.bossHealthMultiplier);
-  const boss:ClearingEnemyRecord={instanceId:crypto.randomUUID(),slot:0,maxHealth,health:maxHealth,attack:Math.round(session.scaledEnemy.attack*CLEARING_BALANCE.bossDamageMultiplier),defeated:false,lastHitAt:0,x:.5,y:.42,positionUpdatedAt:now,isBoss:true,engagedByPlayer:false,templateId:template.enemy_id,name:template.name,imageUrl:template.image_url};
+  const template=session.bossTemplate,combat=templateCombat(template,session.scaledEnemy,true),maxHealth=combat.maxHealth;
+  const boss:ClearingEnemyRecord={instanceId:crypto.randomUUID(),slot:0,...combat,health:maxHealth,defeated:false,lastHitAt:0,x:.5,y:.42,positionUpdatedAt:now,isBoss:true,engagedByPlayer:false,templateId:template.enemy_id,name:template.name,imageUrl:template.image_url};
   session.enemies=[boss];session.clearingBossProgress={...session.clearingBossProgress,bossPhase:"active",bossReadyAt:null};return boss;
 }
 
@@ -121,7 +133,7 @@ export function completeClearingBossEncounter(sessionId:string,instanceId:string
   const session=sessions.get(sessionId),boss=session?.enemies.find(enemy=>enemy.instanceId===instanceId);
   if(!session||!boss?.isBoss||!boss.defeated||session.clearingBossProgress.bossPhase!=="active")return null;
   const templates=selectClearingEncounterTemplates(ELYSIAN_CLEARING_COMBAT.enemyCount,session.regularTemplates,random),positions=layoutClearingEncounter(templates,random);
-  session.enemies=templates.map((template,slot)=>{const spawn=positions[slot],maxHealth=session.scaledEnemy.maxHealth;return{instanceId:crypto.randomUUID(),slot,maxHealth,health:maxHealth,attack:session.scaledEnemy.attack,defeated:false,lastHitAt:0,x:spawn?.x??.5,y:spawn?.y??.6,positionUpdatedAt:now,isBoss:false,engagedByPlayer:false,templateId:template?.enemy_id,name:template?.name,imageUrl:template?.image_url};});
+  session.enemies=templates.map((template,slot)=>{const spawn=positions[slot],combat=templateCombat(template,session.scaledEnemy);return{instanceId:crypto.randomUUID(),slot,...combat,health:combat.maxHealth,defeated:false,lastHitAt:0,x:spawn?.x??.5,y:spawn?.y??.6,positionUpdatedAt:now,isBoss:false,engagedByPlayer:false,templateId:template?.enemy_id,name:template?.name,imageUrl:template?.image_url};});
   session.huntBlessing={huntId:crypto.randomUUID(),selected:null};
   session.clearingBossProgress={regularDefeats:0,bossPhase:"regular",bossReadyAt:null};session.lockedTargetInstanceId=null;return session.enemies;
 }

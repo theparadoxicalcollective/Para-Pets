@@ -7,15 +7,21 @@ import { enemyPartArtworkUrl, orderedEnemyArtworkParts, type EnemyArtworkPart } 
 import { isEditableWorldSceneId, defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { WORLD_ENEMY_LIMIT, worldEnemyKey, readWorldEnemyPlacements, parseWorldEnemyPlacements, validWorldEnemyPlacement,
   reprojectWorldEnemy, type WorldEnemyScene, type WorldEnemyPlacement, type WorldEnemyCatalogEntry } from "@shared/worlds/worldEnemyPlacements";
+import { ENEMY_COMBAT_STYLE_PREFIX, readEnemyCombatStyle } from "@shared/enemyCombatStyle";
 import type { db as database } from "../db";
 
 type Store = typeof database;
 const fields = { id: enemies.id, name: enemies.name, imageUrl: effectiveEnemyArtworkSql(enemies.id, enemies.imageUrl),
-  atk: enemies.atk, health: enemies.health, isBoss: enemies.isBoss };
+  atk: enemies.atk, health: enemies.health, isBoss: enemies.isBoss,
+  combatStyleRaw: sql<string | null>`(SELECT value FROM game_settings WHERE key = ${ENEMY_COMBAT_STYLE_PREFIX} || ${enemies.id})` };
 async function referencedEnemies(db: Pick<Store, "select">, ids: string[]): Promise<WorldEnemyCatalogEntry[]> {
   if (!ids.length) return [];
   const rows = await db.select(fields).from(enemies).where(inArray(enemies.id, ids));
-  return rows.filter((row): row is WorldEnemyCatalogEntry => !!row.imageUrl);
+  return rows.flatMap(({combatStyleRaw,...row}) => {
+    if (!row.imageUrl) return [];
+    const combatStyle=readEnemyCombatStyle(combatStyleRaw);
+    return [{...row,imageUrl:row.imageUrl,...(combatStyle?{combatStyle}:{})}];
+  });
 }
 export async function loadWorldEnemyScene(db: Pick<Store, "select">, worldId: string): Promise<WorldEnemyScene> {
   const [row] = await db.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, worldEnemyKey(worldId))).limit(1);

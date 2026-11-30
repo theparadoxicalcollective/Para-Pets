@@ -1040,11 +1040,11 @@ export default function WorldScenePlayerPage({
         }}>
           {nearby && (miniPet || enemy) && <WorldSceneRoamingArtwork id={p.id}
             xPct={p.xPct} yPct={p.yPct} size={p.size} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
-            flipped={p.flipped} animated={visible && !sleeping}>
+            flipped={p.flipped} enemy={!!enemy} animated={visible && !sleeping}>
             {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam sleeping={sleeping} placementId={p.id} idleAnimation={p.idleAnimation} animated={visible} />
-              : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} animated={visible} className={sceneNpcIdleClass("breath", visible)} />
+              : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} animated={visible} roaming />
               : enemy && <WorldSceneArtwork imageUrl={enemy.imageUrl} cssSize={size} alt="" loading="eager" queue={artworkQueue} loadPriority={loadPriority}
-                className={`absolute inset-0 h-full w-full object-contain ${sceneNpcIdleClass("breath", visible)}`} draggable={false} />}
+                className="absolute inset-0 h-full w-full object-contain enemy-roam-fallback" draggable={false} />}
           </WorldSceneRoamingArtwork>}
           {nearby && art && <WorldSceneArtwork imageUrl={art} cssSize={size} alt=""
             loading="eager" fetchPriority={visible ? (needsMask ? "high" : "auto") : "low"} queue={artworkQueue} loadPriority={loadPriority}

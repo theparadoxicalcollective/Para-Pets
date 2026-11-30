@@ -1,5 +1,6 @@
 import type { Express, RequestHandler } from "express";
 import sharp from "sharp";
+import { enemyCombatStyleSchema, enemyStatSchema } from "@shared/enemyCombatStyle";
 import { enemyPartCreateSchema, enemyPartUpdateSchema, ENEMY_PART_LIMIT } from "@shared/enemyArtwork";
 import { cachedEnemyArtwork, enemyImageBytes } from "../enemyArtwork";
 
@@ -29,8 +30,12 @@ export function registerEnemyAdminRoutes(
 
   app.post("/api/admin/enemies", isAdmin, async (req, res) => {
     try {
-      const { name, atk, health, isBoss, special1, special2, special3, imageData } = req.body;
-      if (!name) return res.status(400).json({ message: "Name is required" });
+      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle } = req.body ?? {};
+      if ((atk !== undefined && !enemyStatSchema.safeParse(atk).success) || (health !== undefined && !enemyStatSchema.safeParse(health).success))
+        return res.status(400).json({ message: "Attack power and health must be whole numbers from 1 to 1,000,000" });
+      const style = combatStyle === undefined ? undefined : enemyCombatStyleSchema.safeParse(combatStyle);
+      if (style && !style.success) return res.status(400).json({ message: "Invalid attack effect or color" });
+      if (typeof name !== "string" || !name.trim()) return res.status(400).json({ message: "Name is required" });
       let imageUrl: string | undefined = undefined;
       if (imageData) {
         const base64Data = imageData.replace(/^data:image\/\w+;base64,/, "");
@@ -42,7 +47,7 @@ export function registerEnemyAdminRoutes(
         imageUrl = `data:image/png;base64,${resized.toString("base64")}`;
       }
       const enemy = await storage.createEnemy({
-        name,
+        name: name.trim(),
         imageUrl: imageUrl ?? null,
         atk: atk ?? 10,
         health: health ?? 100,
@@ -50,7 +55,7 @@ export function registerEnemyAdminRoutes(
         special1: special1 ?? null,
         special2: special2 ?? null,
         special3: special3 ?? null,
-      });
+      }, style?.data);
       return res.json(enemy);
     } catch (err: any) {
       return res.status(500).json({ message: err.message });
@@ -59,9 +64,16 @@ export function registerEnemyAdminRoutes(
 
   app.patch("/api/admin/enemies/:id", isAdmin, async (req, res) => {
     try {
-      const { name, atk, health, isBoss, special1, special2, special3, imageData } = req.body;
+      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle } = req.body ?? {};
+      if ((atk !== undefined && !enemyStatSchema.safeParse(atk).success) || (health !== undefined && !enemyStatSchema.safeParse(health).success))
+        return res.status(400).json({ message: "Attack power and health must be whole numbers from 1 to 1,000,000" });
+      const style = combatStyle === undefined ? undefined : enemyCombatStyleSchema.safeParse(combatStyle);
+      if (style && !style.success) return res.status(400).json({ message: "Invalid attack effect or color" });
       const updates: any = {};
-      if (name !== undefined) updates.name = name;
+      if (name !== undefined) {
+        if (typeof name !== "string" || !name.trim()) return res.status(400).json({ message: "Name is required" });
+        updates.name = name.trim();
+      }
       if (atk !== undefined) updates.atk = atk;
       if (health !== undefined) updates.health = health;
       if (isBoss !== undefined) updates.isBoss = isBoss;
@@ -77,7 +89,8 @@ export function registerEnemyAdminRoutes(
           .toBuffer();
         updates.imageUrl = `data:image/png;base64,${resized.toString("base64")}`;
       }
-      const enemy = await storage.updateEnemy((req.params.id as string), updates);
+      const enemy = await storage.updateEnemy((req.params.id as string), updates, style?.data);
+      if (!enemy) return res.status(404).json({message:"Enemy not found"});
       return res.json(enemy);
     } catch (err: any) {
       return res.status(500).json({ message: err.message });

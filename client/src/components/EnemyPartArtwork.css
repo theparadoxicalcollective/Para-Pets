@@ -26,3 +26,50 @@
 @media (prefers-reduced-motion: reduce) {
   .enemy-part-artwork [data-enemy-part-motion] { animation: none !important; }
 }
+
+
+/* The layered enemy patrol shares the translation's phase and duration.
+   One planted leg remains unchanged while its counterpart lifts, and both
+   settle at every pause. No independent torso stretching or foot sliding. */
+.enemy-roam-gait [data-enemy-part-motion="leg-left"],
+.enemy-roam-gait [data-enemy-part-motion="leg-right"] {
+  animation-duration:12s; animation-delay:var(--enemy-roam-delay,0s);
+  animation-timing-function:ease-in-out; animation-iteration-count:infinite;
+}
+.enemy-roam-gait [data-enemy-part-motion="leg-left"] { animation-name:enemy-roam-step-left; }
+.enemy-roam-gait [data-enemy-part-motion="leg-right"] { animation-name:enemy-roam-step-right; }
+@keyframes enemy-roam-step-left {
+  0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100%, 17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:scaleY(1); }
+  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:scaleY(.86) skewX(2deg); }
+}
+@keyframes enemy-roam-step-right {
+  0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100%, 11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:scaleY(1); }
+  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:scaleY(.86) skewX(-2deg); }
+}
+
+.enemy-roam-gait [data-enemy-part-motion="arm-left"] { animation:enemy-roam-arm-left 12s ease-in-out var(--enemy-roam-delay,0s) infinite; }
+.enemy-roam-gait [data-enemy-part-motion="arm-right"] { animation:enemy-roam-arm-right 12s ease-in-out var(--enemy-roam-delay,0s) infinite; }
+@keyframes enemy-roam-arm-left {
+  0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100% { transform:rotate(0); }
+  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:rotate(3deg); }
+  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:rotate(-3deg); }
+}
+@keyframes enemy-roam-arm-right {
+  0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100% { transform:rotate(0); }
+  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:rotate(-3deg); }
+  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:rotate(3deg); }
+}
+/* Single-image/legless enemies have a subtle grounded shuffle during
+   the same moving intervals, and hold perfectly still during rests. */
+.world-scene-roaming-enemy .enemy-roam-fallback,
+.enemy-roam-gait:not(:has([data-enemy-part-motion="leg-left"],[data-enemy-part-motion="leg-right"])) {
+  transform-origin:50% 88%;
+  animation:enemy-roam-shuffle 12s ease-in-out var(--enemy-roam-delay,0s) infinite;
+}
+@keyframes enemy-roam-shuffle {
+  0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100% { transform:translateY(0) scaleY(1); }
+  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625%, 17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:translateY(-1.8%) scaleY(.985); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .enemy-roam-gait, .world-scene-roaming-enemy .enemy-roam-fallback { animation:none!important; }
+}

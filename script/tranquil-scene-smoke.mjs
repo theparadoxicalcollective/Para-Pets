@@ -553,7 +553,7 @@ try{
       assert.equal(await birdPreview.locator('[data-bird-part="leftWingDown"]').count(),1);
       assert.equal(await birdPreview.locator('[data-bird-part="leftWingUp"]').count(),0);
       await tap("Wings Up");assert.equal(await birdPreview.locator('[data-bird-part="leftWingUp"]').count(),1);
-      await tap("Eyes Closed");assert.equal(await birdPreview.locator('[data-bird-part="openEyes"]').count(),0);
+      await tap("Blink Preview");assert.equal(await birdPreview.locator('[data-bird-part="openEyes"]').count(),0);
       assert.equal(await birdPreview.locator('[data-bird-part="head"]').count(),1);
       await page.getByTestId("bird-view-side").tap();
       assert.equal(await birdPreview.getAttribute("data-bird-view"),"side");

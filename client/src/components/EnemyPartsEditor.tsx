@@ -99,7 +99,7 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
           onPointerMove={pointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
           <span className="absolute inset-x-0 top-1/2 border-t border-emerald-400/20"/><span className="absolute inset-y-0 left-1/2 border-l border-emerald-400/20"/>
           {guide&&original&&(draft||!parts.length)&&<img src={original} alt="Original alignment guide" draggable={false} className="absolute inset-0 h-full w-full object-contain opacity-25 pointer-events-none"/>}
-          <EnemyPartArtwork parts={preview} animated={!draft&&animate} mouthOpen={draft ? draft.partType==="open_mouth" : mouthOpen}/>
+          <EnemyPartArtwork parts={preview} roaming animated={!draft&&animate} mouthOpen={draft ? draft.partType==="open_mouth" : mouthOpen}/>
           {draft?.imageUrl&&<div data-testid="enemy-active-part" className="absolute cursor-grab border-2 border-amber-300 touch-none" style={{...enemyPartRect(draft),touchAction:"none"}} onPointerDown={pointerDown}/>}
           {!preview.some(p=>p.imageUrl)&&!original&&<div className="absolute inset-0 grid place-items-center text-xs text-stone-400 pointer-events-none">Add a body or other part to begin.</div>}
         </div>

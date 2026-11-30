@@ -1416,8 +1416,8 @@ try {
     await page.waitForFunction(()=>document.querySelector('[data-testid="world-scene-selected-controls"]')?.textContent.includes("Size 150"));
     assert.equal(enemy.size,150);
     await page.getByRole("button",{name:"Deselect world object"}).click();
-    await enemySprite.locator(".world-scene-roaming").waitFor({state:"visible"});
-    assert.equal(await enemySprite.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"worldSceneRoam");
+    await enemySprite.locator(".world-scene-roaming-enemy").waitFor({state:"visible"});
+    assert.equal(await enemySprite.locator(".world-scene-roaming-enemy").evaluate(el=>getComputedStyle(el).animationName),"worldEnemyPatrol");
     assert.equal(await enemySprite.locator("[data-enemy-part=left_wing]").evaluate(el=>getComputedStyle(el).animationName),"enemy-wing-left");
     assert.equal(worlds.swamp.scene.enemyPlacements,undefined);
     // No duplicate enemy image or inventory data in the placement payload.

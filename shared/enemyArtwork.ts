@@ -55,3 +55,18 @@ export function enemyPartIsAlternate(part: EnemyArtworkPart, parts: readonly Ene
   return (part.partType === "closed_eyes" && parts.some(p=>p.partType==="eyes")) ||
     !mouthFrameVisible(part.partType, new Set(parts.map(p => p.partType)));
 }
+
+/** Image elements use object-contain inside authored part rectangles. Map the
+ * visible hip or shoulder to that letterboxed rectangle, preserving full-frame and
+ * cropped uploads. No layout reads or image scans during a walking frame. */
+export function enemyLimbPivot(part: EnemyArtworkPart, bounds?: {left:number;top:number;width:number;height:number}|null, imageAspect?:number) {
+  const arm = part.partType.endsWith("_arm");
+  const xAnchor = arm ? part.partType.startsWith("left_") ? .75 : .25 : .5;
+  const yAnchor = arm ? .12 : 0;
+  if(!bounds || !imageAspect || !Number.isFinite(imageAspect) || imageAspect<=0)return `${xAnchor*100}% ${yAnchor*100}%`;
+  const rectAspect=part.width/part.height;
+  const w=Math.min(1,imageAspect/rectAspect), h=Math.min(1,rectAspect/imageAspect);
+  const x=(1-w)/2+(bounds.left+bounds.width*xAnchor)*w;
+  const y=(1-h)/2+(bounds.top+bounds.height*yAnchor)*h;
+  return `${x*100}% ${y*100}%`;
+}

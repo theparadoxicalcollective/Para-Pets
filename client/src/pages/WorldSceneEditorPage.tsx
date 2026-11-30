@@ -869,13 +869,13 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               <span className="absolute inset-0 pointer-events-none" style={{ transform: p.flipped ? "scaleX(-1)" : undefined }}>
                 {(miniPet || p.kind === "enemy") && <WorldSceneRoamingArtwork id={p.id}
                   xPct={position.xPct} yPct={position.yPct} size={p.size} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
-                  flipped={p.flipped} animated={selectedId !== p.id && !sleeping}>
+                  flipped={p.flipped} enemy={p.kind === "enemy"} animated={selectedId !== p.id && !sleeping}>
                   {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam sleeping={sleeping} placementId={p.id} idleAnimation={p.idleAnimation}
                     animated={selectedId !== p.id || sleeping} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
-                    : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} animated={selectedId !== p.id}
-                        className={sceneNpcIdleClass("breath", selectedId !== p.id)} style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
+                    : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} roaming animated={selectedId !== p.id}
+                        style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
                     : enemy ? <img src={enemy.imageUrl} alt="" draggable={false} loading="lazy"
-                        className={`absolute inset-0 h-full w-full object-contain ${sceneNpcIdleClass("breath", selectedId !== p.id)}`}
+                        className="absolute inset-0 h-full w-full object-contain enemy-roam-fallback"
                         style={selectedId === p.id ? { filter: "drop-shadow(0 0 4px #e7ba70)" } : undefined} />
                       : <span className="absolute inset-0 flex items-center justify-center rounded border border-amber-200/60 bg-black/50 text-xs">Missing enemy</span>}
                 </WorldSceneRoamingArtwork>}

@@ -10,3 +10,17 @@
 @media (prefers-reduced-motion: reduce) {
   .world-scene-roaming { animation: none !important; }
 }
+
+/* Enemy-only patrol: 1-second rests separate three 3-second walks.
+   Every walking segment contains four alternating footfalls. The same
+   12-second timeline and placement-specific phase drive the leg layers. */
+@keyframes worldEnemyPatrol {
+  0%, 8.333% { transform: translate(0,0); }
+  33.333%, 41.667% { transform: translate(var(--roam-right),calc(-1 * var(--roam-up))); }
+  66.667%, 75% { transform: translate(calc(-1 * var(--roam-left)),var(--roam-down)); }
+  100% { transform: translate(0,0); }
+}
+.world-scene-roaming-enemy { animation: worldEnemyPatrol 12s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .world-scene-roaming-enemy { animation: none !important; }
+}
