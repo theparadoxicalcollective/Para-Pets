@@ -261,3 +261,19 @@ test("large late-loading overlaps recover without repeatedly searching on every 
   assert.ok(!blocks(escaped), "a changed mask can free a player even beyond the former 600-unit limit");
   assert.equal(WORLD_AVATAR_SIZE, 180);
 });
+
+test("a delayed rail mask rolls a completed crossing back to its approach side", () => {
+  const size = { width: 1000, height: 1000 };
+  let revision = 0;
+  const blocked = (p: { x: number }) => revision > 0 && p.x >= .502 && p.x <= .504;
+  const resolve = createWorldWalkResolver(size, blocked, () => revision);
+  let feet = { x: .5, y: .5 };
+  const step = () => { feet = resolve(feet, { x: feet.x + .025, y: feet.y }); };
+  step();
+  assert.ok(feet.x > .504);
+  revision++;
+  step();
+  assert.ok(feet.x >= .5 && feet.x < .502);
+  step();
+  assert.ok(feet.x < .502);
+});
