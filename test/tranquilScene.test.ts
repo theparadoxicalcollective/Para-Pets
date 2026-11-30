@@ -6,6 +6,8 @@ import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import sharp from "sharp";
 import type { db } from "../server/db";
+import { registerAnimatedPlantRoutes } from "../server/routes/animatedPlants.routes";
+import { ANIMATED_PLANT_ROOT, initialPlantPlacement, parsePlantLayers, parsePlantPlacement, ANIMATED_PLANT_LAYER_LIMIT } from "../shared/animatedPlants";
 import { prepareTranquilArtwork, registerTranquilRoutes, tranquilOwnerScope } from "../server/routes/tranquil.routes";
 import { parseTranquilItems, parseTranquilAreas, tranquilDecorChangesValid, validTranquilDarkness, TRANQUIL_ROOT, TRANQUIL_ITEM_LIMIT } from "../shared/tranquilScene";
 import type { WorldSwimArea } from "../shared/worlds/worldSwimAreas";
@@ -52,6 +54,18 @@ test("artwork is decoded and privately re-encoded with alpha and aspect; fake im
   assert.equal((await sharp(Buffer.from(image.data.split(",")[1],"base64")).metadata()).hasAlpha,true);
   await assert.rejects(prepareTranquilArtwork("data:image/png;base64,aGVsbG8=",true));
   await assert.rejects(prepareTranquilArtwork("data:image/svg+xml;base64,PHN2Zy8+",true));
+  await assert.rejects(prepareTranquilArtwork("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",false,true));
+});
+
+test("plant layers preserve back-to-front order, reject duplicate/invented geometry, and keep source aspect",()=>{
+  const back={id:randomUUID(),...initialPlantPlacement(2,1)},front={id:randomUUID(),...initialPlantPlacement(2,2)};
+  assert.deepEqual(back,{id:back.id,x:.5,y:.5,width:.5,height:1});
+  assert.deepEqual(parsePlantLayers([back,front]),[back,front]);
+  assert.deepEqual(parsePlantLayers([front,back]),[front,back]);
+  assert.equal(parsePlantLayers([back,back]),null);
+  assert.equal(parsePlantPlacement({...back,width:NaN}),null);
+  assert.equal(parsePlantPlacement({...back,x:-1}),null);
+  assert.equal(parsePlantLayers(Array.from({length:ANIMATED_PLANT_LAYER_LIMIT+1},()=>({...back,id:randomUUID()}))),null);
 });
 
 test("private scene API authenticates every read, image, edit and removal; saves survive reopening (Postgres)", {
@@ -72,6 +86,7 @@ test("private scene API authenticates every read, image, edit and removal; saves
     Object.assign(req,{user:{id:admin}});next();
   };
   registerTranquilRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
+  registerAnimatedPlantRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
   const server=app.listen(0,"127.0.0.1");
   try {
     await pool.query("CREATE TABLE game_settings (key varchar PRIMARY KEY, value text NOT NULL)");
@@ -81,7 +96,7 @@ test("private scene API authenticates every read, image, edit and removal; saves
     await new Promise<void>(resolve=>server.listening?resolve():server.once("listening",resolve));
     const address=server.address();
     assert.ok(address && typeof address!=="string");
-    const call=(path="",method="GET",body?:unknown,admin:string|null="owner")=>fetch(`http://127.0.0.1:${address.port}${TRANQUIL_ROOT}${path}`,{
+    const call=(path="",method="GET",body?:unknown,admin:string|null="owner",root=TRANQUIL_ROOT)=>fetch(`http://127.0.0.1:${address.port}${root}${path}`,{
       method,headers:{...(admin?{"x-test-admin":admin}:{}),...(body?{"content-type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,
     });
     assert.equal((await call("","GET",undefined,null)).status,401);
@@ -115,10 +130,42 @@ test("private scene API authenticates every read, image, edit and removal; saves
     assert.equal(reopened.items.length,2);
     assert.deepEqual(reopened.swimAreas,swimAreas);
     assert.equal(reopened.swimFish[0].id,fishId);
-    assert.equal((await call(path+"/layout","PUT",{revision:3,items:[effect],darkness:70})).status,200);
+    assert.equal((await call(path+"/background","PUT",{revision:2,imageData:await artwork()})).status,409);
+    assert.equal((await call(path+"/background","PUT",{revision:3,imageData:"bad"})).status,400);
+    assert.equal((await call(path+"/background","PUT",{revision:3,imageData:await artwork()},"other")).status,404);
+    assert.equal((await call(path+"/background","PUT",{revision:3,imageData:await artwork()},"player")).status,403);
+    assert.deepEqual((await (await call(path)).json()).swimAreas,swimAreas);
+    const reset=await call(path+"/background","PUT",{revision:3,imageData:await artwork()});
+    assert.equal(reset.status,200);
+    const cleared=await reset.json();
+    assert.deepEqual([cleared.items,cleared.swimAreas,cleared.swimFish,cleared.miniPets,cleared.darkness],[[],[],[],[],0]);
     assert.equal((await call(path+"/artwork/"+decorId)).status,404);
+    assert.equal((await call(path+"/artwork/background")).status,200);
     assert.equal((await call(path,"DELETE")).status,204);
     assert.equal((await call(path+"/artwork/background")).status,404);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_settings")).rows[0].n,0);
+    const plants=(path="",method="GET",body?:unknown,admin:string|null="owner")=>call(path,method,body,admin,ANIMATED_PLANT_ROOT);
+    assert.equal((await plants("","GET",undefined,"player")).status,403);
+    assert.equal((await plants("","GET",undefined,null)).status,401);
+    const plant=await plants("","POST",{name:"Willow",imageData:await artwork()});assert.equal(plant.status,201);
+    const p=await plant.json(),plantPath="/"+p.id;
+    const placement=initialPlantPlacement(2,2);
+    assert.equal((await plants(plantPath+"/artwork/still","GET",undefined,"player")).status,403);
+    assert.equal((await plants(plantPath+"/layers","POST",{revision:0,placement,imageData:await artwork()},"player")).status,403);
+    const l1=await plants(plantPath+"/layers","POST",{revision:0,placement,imageData:await artwork()});assert.equal(l1.status,201);
+    const firstPlant=await l1.json(),back=firstPlant.layers[0];
+    const l2=await plants(plantPath+"/layers","POST",{revision:1,placement,imageData:await artwork()});assert.equal(l2.status,201);
+    const secondPlant=await l2.json(),front=secondPlant.layers[1];
+    assert.deepEqual(secondPlant.layers,[back,front]);
+    assert.equal((await plants(plantPath+"/layers","PUT",{revision:2,layers:[{...front,id:randomUUID()}]})).status,400);
+    assert.equal((await plants(plantPath+"/layers","PUT",{revision:1,layers:[front,back]})).status,409);
+    assert.equal((await plants(plantPath+"/layers","PUT",{revision:2,layers:[front,back]})).status,200);
+    assert.deepEqual((await (await plants(plantPath)).json()).layers,[front,back]);
+    const art=await plants(plantPath+"/artwork/"+front.id);
+    assert.equal(art.status,200);assert.equal(art.headers.get("cache-control"),"private, no-store");
+    assert.equal((await plants(plantPath+"/layers","PUT",{revision:3,layers:[back]})).status,200);
+    assert.equal((await plants(plantPath+"/artwork/"+front.id)).status,404);
+    assert.equal((await plants(plantPath,"DELETE")).status,204);
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_settings")).rows[0].n,0);
   } finally {
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));

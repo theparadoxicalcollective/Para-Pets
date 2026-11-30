@@ -114,11 +114,13 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
   const [selected,setSelected]=useState<string|null>(null);
   const [draft,setDraft]=useState<TranquilItem|null>(null);
   const [selectionDock,setSelectionDock]=useState<"top"|"bottom">("bottom");
-  const [tool,setTool]=useState<"effects"|"mini"|"decor"|"fish"|"lighting"|null>(null);
+  const [tool,setTool]=useState<"effects"|"mini"|"decor"|"fish"|"lighting"|"clear"|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [lampColor,setLampColor]=useState(DEFAULT_PARK_LIGHT_COLOR);
   const [darkness,setDarkness]=useState(initial.darkness);
+  const [replacement,setReplacement]=useState<string|null>(null);
+  const [backgroundRevision,setBackgroundRevision]=useState(initial.revision);
   const [artworkReady,setArtworkReady]=useState(false);
   const [artworkError,setArtworkError]=useState(false);
   const [decorData,setDecorData]=useState<string|null>(null);
@@ -195,7 +197,24 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
     if(!selectedItem||!window.confirm("Remove this item from your private scene?"))return;
     if(await saveLayout(sceneRef.current.items.filter(i=>i.id!==selectedItem.id)))setSelected(null);
   };
-  const closeTool=()=>{setDarkness(sceneRef.current.darkness);setTool(null);};
+  const closeTool=()=>{setDarkness(sceneRef.current.darkness);setReplacement(null);setTool(null);};
+  const chooseReplacement=async(file?:File)=>{
+    if(!file)return;
+    setReading(true);setMessage("");
+    try{setReplacement(await readWorldArtwork(file,2400));}
+    catch(error){setMessage(errorMessage(error));}
+    finally{setReading(false);}
+  };
+  const clearScene=async()=>{
+    if(!replacement||reading||saving.current)return;
+    saving.current=true;setBusy(true);setMessage("");
+    try{
+      const updated:TranquilScene=await (await apiRequest("PUT",root+"/background",{imageData:replacement,revision:sceneRef.current.revision})).json();
+      sceneRef.current=updated;setScene(updated);setDarkness(0);setCenter(.5);setSelected(null);setDraft(null);
+      setArtworkReady(false);setArtworkError(false);setBackgroundRevision(updated.revision);setReplacement(null);setTool(null);
+    }catch(error){setMessage(errorMessage(error));}
+    finally{saving.current=false;setBusy(false);}
+  };
   const cancelGesture=()=>{gesture.current=null;lastTap.current=null;setDraft(null);};
   const panTo=(x:number)=>setCenter(interiorCameraCenterX(size.width,camera.width,x));
   function pointerDown(event:PointerEvent,target:HTMLDivElement){
@@ -266,7 +285,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
       className="absolute inset-0 isolate overflow-hidden touch-none" style={HOME_TOUCH_SURFACE_STYLE}
       onContextMenu={e=>e.preventDefault()}>
       <div data-testid="tranquil-artwork" className="absolute top-0 isolate overflow-hidden" style={{left:camera.pan.x,width:camera.width,height:camera.height}}>
-        <img src={tranquilArtworkUrl(scene.id)} alt={scene.name} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
+        <img src={tranquilArtworkUrl(scene.id)+"?background="+backgroundRevision} alt={scene.name} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
           onLoad={()=>{setArtworkReady(true);setArtworkError(false);}} onError={()=>{setArtworkReady(false);setArtworkError(true);}}/>
         {artworkReady&&<>
           <WorldSwimFish areas={scene.swimAreas} fish={scene.swimFish} buildingId={null} groundLevel={TRANQUIL_GROUND_LEVEL}
@@ -308,7 +327,9 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
         <div className="pointer-events-auto flex flex-wrap gap-1 rounded-xl bg-[#10291d]/90 p-1">
           {([["effects","Add Effects"],["mini","Add Mini Pet"],["fish","Add Fish"],["decor","Add Decor"],["lighting","Lighting"]] as const).map(([key,label])=>
             <SwimEditorButton key={key} type="button" className={button+" flex-1 text-xs"} disabled={busy||reading||!artworkReady} aria-pressed={tool===key}
-              onClick={()=>{setSelected(null);setDarkness(sceneRef.current.darkness);setTool(tool===key?null:key);setMessage("");}}>{label}</SwimEditorButton>)}
+              onClick={()=>{setSelected(null);setReplacement(null);setDarkness(sceneRef.current.darkness);setTool(tool===key?null:key);setMessage("");}}>{label}</SwimEditorButton>)}
+          <SwimEditorButton type="button" className={button+" flex-1 border-red-400/60 text-xs text-red-200"} disabled={busy||reading}
+            aria-pressed={tool==="clear"} onClick={()=>{setSelected(null);setDarkness(sceneRef.current.darkness);setReplacement(null);setTool(tool==="clear"?null:"clear");setMessage("");}}>Clear Scene</SwimEditorButton>
         </div>
         {message&&<p role="alert" className="pointer-events-auto rounded-xl border border-amber-500/70 bg-[#10291d] p-2 text-xs">{message}</p>}
         {!tool&&!selected&&<p className="w-fit rounded-lg bg-black/55 px-2 py-1 text-xs text-amber-100">Swipe to explore · Tap an item, then drag to move it. Double-tap the live view to edit again.</p>}
@@ -330,6 +351,14 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
             </label>
             <label className="mt-2 block text-xs">Decoration name<input aria-label="Decoration name" value={decorName} maxLength={80} onChange={e=>setDecorName(e.target.value)} className="mt-1 w-full rounded-lg border border-[#c9a65e]/60 bg-[#0c2217] p-2 text-base"/></label>
             <SwimEditorButton type="button" className={button+" mt-2 w-full"} disabled={busy||reading||!decorData||scene.items.length>=TRANQUIL_ITEM_LIMIT} onClick={()=>void addDecor()}>{reading?"Preparing…":"Place Decoration"}</SwimEditorButton>
+          </>)}
+          {tool==="clear"&&panelTitle("Clear Scene",<>
+            <p className="mb-3 text-sm text-red-200">Start from scratch in this private scene. Your current artwork, placements, effects and fish will be removed only when you continue with a new background.</p>
+            <label className="block cursor-pointer rounded-xl border border-dashed border-[#c9a65e]/70 p-3 text-center text-sm">Add New Scene Background
+              <input type="file" aria-label="Add New Scene Background" accept={WORLD_ARTWORK_ACCEPT} className="sr-only" disabled={busy||reading} onChange={e=>{void chooseReplacement(e.target.files?.[0]);e.target.value="";}}/>
+              {replacement&&<img src={replacement} alt="Replacement background preview" className="mx-auto mt-2 max-h-36 w-full object-contain"/>}
+            </label>
+            <SwimEditorButton type="button" className={button+" mt-3 w-full border-red-400/70 text-red-100"} disabled={busy||reading||!replacement} onClick={()=>{if(window.confirm("Clear this scene and replace it with the new background?"))void clearScene();}}>{busy?"Clearing scene…":"Clear & Continue to Design"}</SwimEditorButton>
           </>)}
           {tool==="lighting"&&panelTitle("Scene Lighting",<label className="block text-sm">Darkness · {darkness}% <span className="text-xs text-amber-100/70">(Save to keep changes)</span>
             <input aria-label="Scene darkness" type="range" min="0" max="90" step="1" disabled={busy} value={darkness} className="mt-2 block w-full accent-[#d6b66e]"

@@ -24,13 +24,14 @@ const artKey = (owner: string, id: string, artwork: string) => `tranquil-art:${t
 const summary = ({id,name,aspect,updatedAt}: TranquilSceneRecord): TranquilSummary => ({id,name,aspect,updatedAt});
 const decode = (value: string) => JSON.parse(value) as TranquilSceneRecord;
 
-export async function prepareTranquilArtwork(value: unknown, background: boolean): Promise<Artwork> {
+export async function prepareTranquilArtwork(value: unknown, background: boolean, stillOnly = false): Promise<Artwork> {
   if (worldArtworkError(value)) throw new Error("Choose a valid PNG, JPEG, WebP or GIF image within the upload limit.");
   const bytes = Buffer.from((value as string).split(",")[1], "base64");
   const image = sharp(bytes, { animated:true, limitInputPixels:40_000_000 });
   const meta = await image.metadata();
   if (!meta.width || !meta.height || !meta.format || !["png","jpeg","webp","gif"].includes(meta.format) ||
       meta.width * (meta.pageHeight ?? meta.height) * (meta.pages ?? 1) > 40_000_000) throw new Error("Unsupported or oversized artwork.");
+  if (stillOnly && ((meta.pages ?? 1) > 1 || meta.format === "gif")) throw new Error("Upload a still PNG, JPEG or WebP image.");
   const input = image.resize(background ? 4096 : 2000, background ? 4096 : 2000, {fit:"inside", withoutEnlargement:true});
   const animated = (meta.pages ?? 1) > 1;
   const output = meta.format === "gif" ? await input.gif().toBuffer()
@@ -128,6 +129,28 @@ export function registerTranquilRoutes(app: Express, {db,isAdmin}: {db: Store; i
     if (!match) return res.status(404).end();
     res.setHeader("Content-Type",match[1]); res.setHeader("X-Content-Type-Options","nosniff");
     res.send(Buffer.from(match[2],"base64"));
+  }));
+  app.put(TRANQUIL_ROOT+"/:id/background",isAdmin,privateResponse,safe(async(req,res)=>{
+    if (!tranquilId(req.params.id)) return res.status(404).end();
+    const ownerId=owner(req),id=req.params.id,old=await read(ownerId,id);
+    if (!old) return res.status(404).json({message:"Scene not found."});
+    if (req.body?.revision!==old.scene.revision) return conflict(res);
+    let artwork: Artwork;
+    try { artwork=await prepareTranquilArtwork(req.body?.imageData,true); }
+    catch { return res.status(400).json({message:"Choose a valid replacement background."}); }
+    const next=revised(old.scene,{aspect:artwork.aspect,items:[],swimAreas:[],darkness:0});
+    const replaced=await db.transaction(async tx=>{
+      const rows=await tx.update(gameSettings).set({value:JSON.stringify(next)})
+        .where(and(eq(gameSettings.key,sceneKey(ownerId,id)),eq(gameSettings.value,old.raw))).returning({key:gameSettings.key});
+      if (!rows.length) return false;
+      // Replace only this scene's artwork. A failed upload or stale edit
+      // must leave the previous scene and every other scene intact.
+      await tx.delete(gameSettings).where(like(gameSettings.key,artKey(ownerId,id,"")+"%"));
+      await tx.insert(gameSettings).values({key:artKey(ownerId,id,"background"),value:artwork.data});
+      return true;
+    });
+    if (!replaced) return conflict(res);
+    res.json({...next,miniPets:[],swimFish:[]});
   }));
   app.put(TRANQUIL_ROOT+"/:id/layout",isAdmin,privateResponse,safe(async(req,res)=>{
     if (!tranquilId(req.params.id)) return res.status(404).end();

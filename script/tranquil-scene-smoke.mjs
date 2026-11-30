@@ -4,9 +4,10 @@ import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
 import sharp from "sharp";
 
-const root="/api/admin/tranquil/scenes";
+const root="/api/admin/tranquil/scenes",plantRoot="/api/admin/animated-plants";
 const sceneId=randomUUID(),petId=randomUUID(),fishId=randomUUID();
 const artwork=await sharp({create:{width:1600,height:800,channels:3,background:"#366e64"}}).png().toBuffer();
+const replacementArt=await sharp({create:{width:800,height:1200,channels:3,background:"#294d37"}}).png().toBuffer();
 const objectArt=await sharp({create:{width:80,height:80,channels:4,background:"#e5b957"}}).png().toBuffer();
 const imageUrl="data:image/png;base64,"+objectArt.toString("base64");
 const pet={shopItemId:petId,name:"Tiny Owl",imageUrl,parts:[],animationStyle:"float"};
@@ -18,16 +19,17 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getQueryFn } from "@/lib/queryClient";
 import TranquilPage from "@/pages/TranquilPage";
+import AnimatedPlantAdminPanel from "@/components/AnimatedPlantAdminPanel";
 import "@/index.css";
 const client=new QueryClient({defaultOptions:{queries:{retry:false,queryFn:getQueryFn({on401:"throw"})}}});
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><TranquilPage userId="private-admin"/></QueryClientProvider>);
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{location.search==="?plants"?<AnimatedPlantAdminPanel/>:<TranquilPage userId="private-admin"/>}</QueryClientProvider>);
 `;
 const server=await createServer({server:{host:"127.0.0.1",port:4199,strictPort:true},plugins:[{
   name:"tranquil-fixture",resolveId:id=>id===fixtureId?id:null,load:id=>id===fixtureId?fixture:null,
   configureServer(s){s.middlewares.use(async(req,res,next)=>{
     if(!req.headers.accept?.includes("text/html"))return next();
     res.setHeader("Content-Type","text/html");
-    res.end(await s.transformIndexHtml(req.url,'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root" style="position:fixed;inset:0"></div><script type="module" src="'+fixtureId+'"></script></body></html>'));
+    res.end(await s.transformIndexHtml(req.url,'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root" style="position:fixed;inset:0;overflow:auto"></div><script type="module" src="'+fixtureId+'"></script></body></html>'));
   });}
 }]});
 await server.listen();
@@ -37,7 +39,7 @@ try{
   for(const [width,height] of [[390,844],[834,1194]]){
     const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
     const page=await context.newPage();page.setDefaultTimeout(12000);
-    let saved=null;
+    let saved=null,plantSaved=null,backgroundReplaced=false;
     const errors=[],writes=[],foreignWrites=[];
     page.on("pageerror",error=>errors.push(error.message));
     await page.addInitScript(()=>{
@@ -52,8 +54,21 @@ try{
       const request=route.request(),path=new URL(request.url()).pathname,method=request.method();
       if(path==="/api/admin/mini-pets")return route.fulfill({json:[pet]});
       if(path==="/api/admin/decor-swim/fish-catalog")return route.fulfill({json:{fish:[fish],more:false}});
+      if(path.startsWith(plantRoot)){
+        if(path.includes("/artwork/"))return route.fulfill({contentType:"image/png",body:objectArt});
+        if(method==="GET")return route.fulfill({json:path===plantRoot?(plantSaved?[plantSaved]:[]):plantSaved});
+        const data=request.postDataJSON();
+        if(path===plantRoot&&method==="POST"){plantSaved={id:randomUUID(),name:data.name,aspect:1,revision:0,layers:[]};}
+        else if(path.endsWith("/layers")){
+          assert.equal(data.revision,plantSaved.revision);
+          if(method==="POST"){const {x,y,width,height}=data.placement;plantSaved.layers.push({id:randomUUID(),x,y,width,height});}
+          else plantSaved.layers=data.layers;
+          plantSaved.revision++;
+        }else throw Error("Unexpected plant write "+path);
+        return route.fulfill({json:plantSaved});
+      }
       if(!path.startsWith(root)){if(method!=="GET")foreignWrites.push(path);return route.fulfill({status:404});}
-      if(path.includes("/artwork/"))return route.fulfill({contentType:"image/png",body:path.endsWith("/background")?artwork:objectArt});
+      if(path.includes("/artwork/"))return route.fulfill({contentType:"image/png",body:path.endsWith("/background")?(backgroundReplaced?replacementArt:artwork):objectArt});
       if(method==="GET")return route.fulfill({json:path===root?(saved?[{id:saved.id,name:saved.name,aspect:saved.aspect,updatedAt:saved.updatedAt}]:[]):saved});
       const data=request.postDataJSON();writes.push({method,path,data});
       if(path===root&&method==="POST"){
@@ -63,6 +78,7 @@ try{
         assert.equal(data.revision,saved.revision);
         if(path.endsWith("/layout")){saved.items=data.items;saved.darkness=data.darkness;saved.miniPets=saved.items.some(i=>i.kind==="mini_pet")?[pet]:[];}
         else if(path.endsWith("/decor"))saved.items.push({id:randomUUID(),name:data.name,kind:"decor",assetId:null,effectType:null,effectColor:null,xPct:data.xPct,yPct:data.yPct,size:100,rotation:0,flipped:false});
+        else if(path.endsWith("/background")){backgroundReplaced=true;saved.aspect=2/3;saved.darkness=0;saved.items=[];saved.miniPets=[];saved.swimAreas=[];saved.swimFish=[];}
         else if(path.endsWith("/swim-areas")){saved.swimAreas=data.areas;saved.swimFish=[fish];}
         else throw Error("Unexpected private write "+path);
         saved.revision++;
@@ -90,7 +106,7 @@ try{
       await page.getByRole("textbox",{name:"Scene name"}).fill("My quiet lake");
       await page.getByLabel("Add Scene Background").setInputFiles({name:"lake.png",mimeType:"image/png",buffer:artwork});
       await tap("Continue to Design");await page.getByTestId("tranquil-view").waitFor();
-      await page.getByTestId("tranquil-view").isEnabled();
+      await page.waitForFunction(()=>!document.querySelector('[data-testid="tranquil-view"]')?.disabled);
       const art=page.getByTestId("tranquil-artwork");
       await page.waitForFunction(()=>document.querySelector('[data-testid=tranquil-artwork] img')?.complete && document.querySelector('[data-testid=tranquil-artwork] img')?.naturalWidth>0);
       const box=await art.boundingBox();assert.ok(Math.abs(box.height-height)<2);assert.ok(Math.abs(box.width-height*2)<3);
@@ -106,6 +122,12 @@ try{
       await tap("Add Decor");await page.getByLabel("Upload Decor Artwork").setInputFiles({name:"plant.png",mimeType:"image/png",buffer:objectArt});
       await tap("Place Decoration");await wait(()=>saved.items.length===3);
       const decorId=saved.items[2].id;
+      // The mocked API records a write before React receives the response.
+      // Wait for the newly selected decoration to be rendered/enabled, not
+      // merely for the backend write; slower hosted runners need this too.
+      await page.locator('[data-tranquil-item="'+decorId+'"]').waitFor();
+      await page.getByTestId("tranquil-selection").getByRole("button",{name:"Increase size"}).waitFor();
+      await page.waitForFunction(()=>!document.querySelector('[aria-label="Increase size"]')?.disabled);
       const originalX=saved.items[2].xPct;
       await drag(width*.5,height*.5,width*.7,height*.52);
       await wait(()=>Math.abs(saved.items[2].xPct-originalX)>.02);
@@ -153,8 +175,50 @@ try{
       assert.equal(saved.items.length,5);
       assert.equal(saved.items.find(i=>i.id===decorId).size,110);
       assert.equal(saved.items.find(i=>i.id===decorId).xPct,movedX);
+      // Canceling a reset leaves the entire saved scene untouched.
+      await tap("Clear Scene");await tap("Done");assert.equal(saved.items.length,5);
+      await tap("Clear Scene");
+      await page.getByLabel("Add New Scene Background").setInputFiles({name:"forest.png",mimeType:"image/png",buffer:replacementArt});
+      page.once("dialog",dialog=>dialog.accept());
+      await tap("Clear & Continue to Design");await wait(()=>backgroundReplaced&&saved.items.length===0);
+      await page.waitForFunction(()=>document.querySelector('[data-testid=tranquil-artwork] img')?.naturalWidth===800);
+      assert.deepEqual([saved.items,saved.swimAreas,saved.swimFish,saved.miniPets,saved.darkness],[[],[],[],[],0]);
+      assert.ok(Math.abs((await art.boundingBox()).height-height)<2);
+      assert.equal(await page.locator("[data-world-fish]").count(),0);
+      assert.equal(await page.getByTestId("scene-mini-pet").count(),0);
+
+      // Admin catalog: upload still, add layers in authoring order, check the
+      // shared grounded sway transform, adjust, reorder, and reopen.
+      await page.goto("http://127.0.0.1:4199/admin/tranquil?plants");
+      await tap("+ Create Plant");
+      await page.getByRole("textbox",{name:"Plant name"}).fill("Breeze Fern");
+      await page.getByLabel("Plant Still Image").setInputFiles({name:"fern.png",mimeType:"image/png",buffer:objectArt});
+      await tap("Add Parts");
+      await page.getByTestId("plant-parts-editor").waitFor();
+      for(let i=0;i<2;i++){
+        await tap("+ Add Layer");
+        await page.getByLabel("Upload Layer Image").setInputFiles({name:"layer"+i+".png",mimeType:"image/png",buffer:objectArt});
+        await page.getByTestId("plant-active-layer").waitFor();
+        await tap("Save Layer");await wait(()=>plantSaved.layers.length===i+1);
+        await page.getByTestId("saved-plant-layer").nth(i).waitFor();
+      }
+      const initialOrder=plantSaved.layers.map(l=>l.id);
+      const sway=page.getByTestId("animated-plant-sway");
+      assert.deepEqual(await sway.locator("[data-plant-layer]").evaluateAll(els=>els.map(e=>e.dataset.plantLayer)),initialOrder);
+      const anchored=await sway.evaluate(el=>{
+        const style=getComputedStyle(el),m=new DOMMatrix(style.transform),origin=style.transformOrigin.split(" ").map(parseFloat);
+        return {fixed:Math.abs(origin[1]-el.clientHeight)<2&&m.a===1&&m.b===0&&m.d===1&&m.e===0&&m.f===0,motion:m.c};
+      });
+      assert.ok(anchored.fixed,"plant sway is horizontally sheared around the fixed base");
+      await page.waitForTimeout(750);
+      assert.notEqual(await sway.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).c),anchored.motion,"plant sways");
+      await tap("Move layer 2 back");await wait(()=>plantSaved.layers[0].id===initialOrder[1]);
+      await page.waitForFunction(id=>document.querySelector('[data-testid=animated-plant-sway] [data-plant-layer]')?.getAttribute("data-plant-layer")===id,initialOrder[1]);
+      await tap("Done");await page.getByText("Breeze Fern",{exact:true}).waitFor();
+      await tap("Add Parts");await page.getByTestId("plant-parts-editor").waitFor();
+      assert.deepEqual(plantSaved.layers.map(l=>l.id),[initialOrder[1],initialOrder[0]]);
       assert.deepEqual(foreignWrites,[]);assert.deepEqual(errors,[]);
-      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decoration, lamps, fish, live preview and reopen passed (${writes.length} scene saves)`);
+      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene and grounded plant layers passed (${writes.length} scene saves)`);
     }catch(error){console.error("Tranquil browser failure",width,height,{saved,errors,events:await page.evaluate(()=>window.__tranquilEvents)});await page.screenshot({path:"/tmp/tranquil-smoke-failure.png"}).catch(()=>{});throw error;}
     finally{await context.close();}
   }
