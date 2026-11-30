@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getAlphaBounds, getAlphaBoundsSync } from "@/lib/alphaBounds";
 import { worldGaitHip, worldHeadNeck, worldFeetAnchor } from "@/lib/worldWalkGait";
 import { playerCharacterCssTint } from "@/lib/playerCharacterCssTint";
@@ -60,6 +60,24 @@ export default function PlayerCharacterRenderer({
   const [, refreshHip] = useState(0);
   const rigRef = useRef<HTMLDivElement>(null);
   const [partGeometry, setPartGeometry] = useState<Partial<Record<PlayerCharacterPartType,{url:string;aspect:number}>>>({});
+  const readWorldPartGeometry = useCallback((part: PlayerCharacterPart, image: HTMLImageElement) => {
+    if (!image.complete || image.naturalWidth <= 0) return;
+    const geometry = { url: part.imageUrl, aspect: image.naturalHeight / image.naturalWidth };
+    setPartGeometry(old => old[part.partType]?.url === geometry.url && old[part.partType]?.aspect === geometry.aspect
+      ? old : { ...old, [part.partType]: geometry });
+    if (!getAlphaBoundsSync(part.imageUrl))
+      void getAlphaBounds(part.imageUrl, image).then(() => refreshHip(value => value + 1));
+  }, []);
+  useLayoutEffect(() => {
+    if (!worldGait) return;
+    // Cached parts may be complete when the rig mounts (or is remounted
+    // after entering a room). Do not rely only on a later load event.
+    for (const part of parts) {
+      if (part.partType !== "head" && !/^(left|right)_(leg|foot)$/.test(part.partType)) continue;
+      const img = rigRef.current?.querySelector<HTMLImageElement>(`[data-character-part="${part.partType}"] .player-character-renderer__image`);
+      if (img) readWorldPartGeometry(part, img);
+    }
+  }, [worldGait, parts, readWorldPartGeometry]);
   const sorted = [...parts].sort((a, b) => a.zIndex - b.zIndex);
   const layers = [
     ...clothingSegments.map(segment => ({
@@ -260,16 +278,7 @@ export default function PlayerCharacterRenderer({
             style={{ transformOrigin: `${part.pivotXPct}% ${part.pivotYPct}%` }}>
             <img src={part.imageUrl} alt="" aria-hidden="true" draggable={false}
               onLoad={worldGait && (part.partType === "head" || /^(left|right)_(leg|foot)$/.test(part.partType))
-                ? event => {
-                  const image = event.currentTarget;
-                  if (image.naturalWidth > 0) {
-                    const geometry={url:part.imageUrl,aspect:image.naturalHeight/image.naturalWidth};
-                    setPartGeometry(old=>old[part.partType]?.url===geometry.url&&old[part.partType]?.aspect===geometry.aspect
-                      ? old : {...old,[part.partType]:geometry});
-                  }
-                  if (!getAlphaBoundsSync(part.imageUrl))
-                    void getAlphaBounds(part.imageUrl, image).then(() => refreshHip(value => value + 1));
-                } : undefined}
+                ? event => readWorldPartGeometry(part, event.currentTarget) : undefined}
               className="player-character-renderer__image"
               style={{
                 position: "relative", zIndex: 1,

@@ -125,6 +125,12 @@ try {
     await actor.waitFor({state:"visible"});
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="player-world-avatar"] [data-character-part]').length===8);
     assert.equal(await rig.locator("[data-clothing-part]").count(),8);
+    await page.waitForFunction(()=>{
+      const el=document.querySelector('[data-testid="player-world-avatar"]');
+      const neck=parseFloat(el?.querySelector(".player-character-renderer__world-head")?.style.transformOrigin.split(" ")[1]||"0");
+      const feet=Number(el?.dataset.worldFootAnchor||.94);
+      return neck>27&&neck<31&&feet>.83&&feet<.87;
+    });
     const idleScale=await rig.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).d);
     assert.ok(Math.abs(idleScale-.84)<.001,"world avatar is shorter even at rest");
     // The body head, front and back hair, face and legacy headwear must
@@ -467,10 +473,16 @@ try {
         const headMatrices=[...el.querySelectorAll(".player-character-renderer__world-head")].map(node=>new DOMMatrix(getComputedStyle(node).transform));
         const scale=new DOMMatrix(getComputedStyle(el).transform).d;
         const headScales=headMatrices.map(matrix=>matrix.d);
-        const headOrigins=[...el.querySelectorAll(".player-character-renderer__world-head")].map(node=>parseFloat(getComputedStyle(node).transformOrigin.split(" ")[1])/el.clientHeight);
+        const headLayers=[...el.querySelectorAll(".player-character-renderer__world-head")];
+        // clientHeight rounds to whole CSS pixels, becoming inaccurate after
+        // zooming a small avatar. Compare authored percentages and the actual
+        // computed subpixel origins independently.
+        const rigHeight=parseFloat(getComputedStyle(el).height);
+        const headOrigins=headLayers.map(node=>parseFloat(getComputedStyle(node).transformOrigin.split(" ")[1]));
+        const authoredNecks=headLayers.map(node=>parseFloat(node.style.transformOrigin.split(" ")[1])/100);
         const feetOrigin=Number(el.parentElement.dataset.worldFootAnchor||.94);
-        const headShifts=headMatrices.map((matrix,i)=>(feetOrigin-headOrigins[i])*(1-scale)+scale*matrix.f/el.clientHeight);
-        frames.push({pose,scale,headScales,headShifts,headOrigins,feetOrigin});
+        const headShifts=headMatrices.map((matrix,i)=>(feetOrigin-authoredNecks[i])*(1-scale)+scale*matrix.f/rigHeight);
+        frames.push({pose,scale,headScales,headShifts,headOrigins,authoredNecks,rigHeight,feetOrigin});
       }
       return frames;
     });
@@ -478,8 +490,11 @@ try {
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
       assert.ok(frame.headScales.length===5 && frame.headScales.every(scale=>Math.abs(frame.scale*scale-1)<.0001),"head, face, hair and headwear retain natural proportions during each step");
-      assert.ok(frame.headOrigins.every(origin=>origin>.27&&origin<.31&&Math.abs(origin-frame.headOrigins[0])<.0001),
-        "head and clothing share the actual cropped head neck, not the fixed 45% pivot");
+      assert.ok(frame.authoredNecks.every(neck=>neck>.27&&neck<.31&&neck===frame.authoredNecks[0]),
+        "head and clothing share the actual cropped head neck, not the fixed 45% pivot: "+JSON.stringify(frame));
+      assert.ok(frame.headOrigins.every((origin,i)=>Math.abs(origin-frame.authoredNecks[i]*frame.rigHeight)<.025
+          &&Math.abs(origin-frame.headOrigins[0])<.025),
+        "computed neck pivots resolve to the same subpixel position: "+JSON.stringify(frame));
       assert.ok(frame.headShifts.every(shift=>Math.abs(shift-gait[0].headShifts[0])<.0001),
         "every head-attached layer remains fixed at the neck throughout each step");
       assert.ok(Math.abs(frame.scale-.84)<.0001,"torso compression stays fixed");
