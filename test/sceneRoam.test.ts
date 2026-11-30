@@ -1,26 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
-import {BIRD_PARTS,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
+import {BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
 import {parseRoamAreas,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
 
 const p={x:.5,y:.5,width:.4,height:.4};
-test("birds have six named unique parts, adjustable pivots and back-to-front layer ordering",()=>{
-  assert.deepEqual(BIRD_PARTS,["tail","body","leftWing","rightWing","head","eye"]);
-  const layers=BIRD_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p)}));
+test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
+  assert.deepEqual(BIRD_FRONT_PARTS,["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes","closedEyes"]);
+  assert.deepEqual(BIRD_SIDE_PARTS,["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head"]);
+  const front=BIRD_FRONT_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"front")}));
+  const side=BIRD_SIDE_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"side")}));
+  const layers=[...front,...side];
   assert.deepEqual(parseBirdLayers(layers),layers);
   assert.deepEqual(parseSceneryLayers("bird",layers),layers);
-  assert.deepEqual(parseBirdLayers(layers.slice().reverse()),layers.slice().reverse());
-  assert.equal(parseBirdLayers([layers[0],{...layers[0],id:randomUUID()}]),null);
-  assert.equal(parseBirdLayers([layers[0],{...layers[1],id:layers[0].id}]),null);
-  assert.equal(parseBirdLayers([...layers,layers[0]]),null);
-  assert.equal(parseBirdPlacement({...layers[0],part:"antenna"}),null);
-  assert.equal(parseBirdPlacement({...layers[0],pivotX:1.01}),null);
-  assert.equal(parseBirdPlacement({...layers[0],pivotY:-.1}),null);
-  assert.equal(parseBirdPlacement({...layers[0],pivotY:NaN}),null);
+  assert.deepEqual(birdDisplayParts(layers,"front"),front);
+  assert.deepEqual(birdDisplayParts(layers,"side"),side);
+  assert.equal(hasBirdFlightArtwork(layers),true);
+  assert.equal(hasBirdFlightArtwork(front),false);
+  assert.equal(birdLayerView(side[0]),"side");
+  assert.equal(parseBirdLayers(layers.slice().reverse())?.length,layers.length);
+  assert.equal(parseBirdLayers([front[0],{...front[0],id:randomUUID()}]),null);
+  assert.equal(parseBirdLayers([front[0],{...front[1],id:front[0].id}]),null);
+  assert.equal(parseBirdLayers([front[0],{...front[0],id:randomUUID(),view:"side"}])?.length,2,"head/body/tail roles can be used in both views");
+  assert.equal(parseBirdLayers([front[0],{...front[0],id:randomUUID(),part:"openEyes",view:"side"}]),null,"flying view does not accept blinking eyes");
+  assert.equal(parseBirdLayers([...layers,{...side[0],id:randomUUID()}]),null);
+  assert.equal(parseBirdPlacement({...front[0],part:"antenna"}),null);
+  assert.equal(parseBirdPlacement({...front[0],pivotX:1.01}),null);
+  assert.equal(parseBirdPlacement({...front[0],pivotY:-.1}),null);
+  assert.equal(parseBirdPlacement({...front[0],pivotY:NaN}),null);
   assert.equal(parseBirdPlacement(p),null);
-  assert.equal(initialBirdAttachment("leftWing",p).pivotX,1);
-  assert.equal(initialBirdAttachment("rightWing",p).pivotX,0);
+  assert.equal(initialBirdAttachment("leftWingUp",p).pivotX,1);
+  assert.equal(initialBirdAttachment("rightWingDown",p).pivotX,0);
+  const legacy=BIRD_LEGACY_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p)}));
+  assert.equal(parseBirdLayers(legacy)?.length,3);
+  assert.equal(birdDisplayParts(legacy,"front").length,3);
 });
 test("roam areas validate coordinates, duplicate creatures, limits and independently assigned types",()=>{
   const one={id:randomUUID(),kind:"bird" as const,assetId:randomUUID(),size:22,speed:1};
