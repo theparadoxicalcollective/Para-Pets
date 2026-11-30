@@ -11,8 +11,62 @@
   44%,57% {transform:translate(calc(-50% + var(--travel-x)),-50%) scaleX(1);}
   69%,80% {transform:translate(-50%,calc(-50% + var(--travel-y))) scaleX(1);}
 }
+/* A rotating radius makes curved flight between two stationary landings.
+ * Counter-rotate the track so the landed art is upright; only the airborne
+ * view turns into the flight direction. All layers share one CSS clock.
+ * The radius uses the actual area's shorter side and the artwork diagonal. */
+.scene-roam-area {container-type:size;}
+.roam-flying-insect {
+  --flight-width:min(var(--flight-size), calc(66cqmin / var(--flight-diagonal)));
+  --flight-radius:max(0px, calc(44cqmin - var(--flight-width) * var(--flight-diagonal) / 2));
+  width:var(--flight-width);
+  animation:insect-flight-orbit var(--roam-duration) linear var(--roam-phase) infinite;
+}
+@keyframes insect-flight-orbit {
+  0% {transform:translate(-50%,-50%) rotate(0deg) translateX(var(--flight-radius)) rotate(0deg);}
+  33.3333%,50% {transform:translate(-50%,-50%) rotate(var(--orbit-half)) translateX(var(--flight-radius)) rotate(calc(-1 * var(--orbit-half)));}
+  83.3333%,100% {transform:translate(-50%,-50%) rotate(var(--orbit-turn)) translateX(var(--flight-radius)) rotate(calc(-1 * var(--orbit-turn)));}
+}
+.roam-insect-airborne {
+  animation:insect-flight-facing var(--roam-duration) linear var(--roam-phase) infinite,
+    insect-flight-visible var(--roam-duration) linear var(--roam-phase) infinite;
+}
+@keyframes insect-flight-facing {
+  0% {transform:rotate(var(--orbit-heading));}
+  33.3333%,50% {transform:rotate(calc(var(--orbit-heading) + var(--orbit-half)));}
+  83.3333%,100% {transform:rotate(calc(var(--orbit-heading) + var(--orbit-turn)));}
+}
+@keyframes insect-flight-visible {
+  0%,32%,50%,82%,100% {opacity:1;visibility:visible;}
+  33.3333%,48.6667%,83.3333%,98.6667% {opacity:0;visibility:hidden;}
+}
+.roam-insect-landed {opacity:0;visibility:hidden;}
+.roam-insect-land-first {animation:insect-land-first var(--roam-duration) linear var(--roam-phase) infinite;}
+.roam-insect-land-second {animation:insect-land-second var(--roam-duration) linear var(--roam-phase) infinite;}
+.roam-insect-land-both {animation:insect-land-both var(--roam-duration) linear var(--roam-phase) infinite;}
+@keyframes insect-land-first {
+  0%,32%,50%,100% {opacity:0;visibility:hidden;}
+  33.3333%,48.6667% {opacity:1;visibility:visible;}
+}
+@keyframes insect-land-second {
+  0%,82%,100% {opacity:0;visibility:hidden;}
+  83.3333%,98.6667% {opacity:1;visibility:visible;}
+}
+@keyframes insect-land-both {
+  0%,32%,50%,82%,100% {opacity:0;visibility:hidden;}
+  33.3333%,48.6667%,83.3333%,98.6667% {opacity:1;visibility:visible;}
+}
+/* A resting insect flexes its wings gently, rather than beating them at
+ * flight speed. The original joint pivots and other parts are untouched. */
+.roam-insect-landed .insect-motion-leftWing,
+.roam-insect-landed .insect-motion-rightWing {animation-duration:1.3s;--wing-lift:2.5deg;}
+.roam-insect-landed .insect-motion-rightWing {--wing-lift:-2.5deg;}
+.roam-insect-landed .insect-motion-backWing,
+.roam-insect-landed .insect-motion-frontWing {animation-duration:1.6s;--side-wing-lift:14deg;}
 .roam-bird {animation:bird-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
 .roam-insect {animation:insect-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
 @media (prefers-reduced-motion:reduce){
-  .roam-bird,.roam-insect{animation:none!important;transform:translate(-50%,-50%)!important;}
+  .roam-bird,.roam-insect,.roam-flying-insect{animation:none!important;transform:translate(-50%,-50%)!important;}
+  .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1;visibility:visible;}
+  .roam-insect-landed {animation:none!important;opacity:0;visibility:hidden;}
 }
