@@ -123,7 +123,7 @@ try{
     await page.getByTestId("avatar-clothing-hat-account-B").waitFor({state:"visible"});
     assert.equal(await page.getByTestId("avatar-clothing-hat-account-A").count(),0,
       name+": account A inventory must not leak into B");
-    assert.equal(await page.locator(".player-avatar-page__equipped-dot").count(),0,
+    assert.equal(await page.locator(".player-avatar-page__equipped-check").count(),0,
       name+": A's equipped hat must not be displayed on B");
 
     releaseASave();
@@ -131,7 +131,7 @@ try{
     await page.waitForFunction(()=>
       window.__avatar12aCache.getQueryData(["/api/player-avatar","account-A"])?.revision===3);
     assert.deepEqual(writes,["account-A"]);
-    assert.equal(await page.locator(".player-avatar-page__equipped-dot").count(),0,
+    assert.equal(await page.locator(".player-avatar-page__equipped-check").count(),0,
       name+": late A save must not set B's equipped state");
 
     const keys=await page.evaluate(()=>{

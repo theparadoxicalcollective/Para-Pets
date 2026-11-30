@@ -23,9 +23,10 @@ test("all body, tone, tuck, and clothing edits stay in preview until one Save Ch
   assert.doesNotMatch(source, /data-testid="avatar-save-body-choice"/);
   assert.doesNotMatch(source, /data-testid="avatar-save-color-button"/);
   assert.doesNotMatch(source, /saveEquipment\(item\.inventoryId\)/);
-  assert.match(source, /className="player-avatar-page__save-footer"/);
+  assert.match(source, /className="player-avatar-page__save"/);
   assert.match(source, /"avatar-save-character-button"/);
-  assert.match(source, /"Save Character"/);
+  assert.match(source, /aria-label="Save Character"/);
+  assert.doesNotMatch(source, /player-avatar-page__save-footer/);
 });
 
 test("Save Character serializes all eight explicit equipment slots with one revision", () => {
@@ -74,13 +75,14 @@ test("editor centers the entire character stage on entry, then reveals only the 
   assert.match(source, /data-testid="avatar-editor-stage"/);
   assert.match(source, /data-testid="avatar-editor-layout"/);
   assert.match(source, /player-avatar-page__editor-layout--panel-open/);
-  assert.match(css, /player-avatar-page__content--editor \{\s*display: grid;\s*grid-template-rows: auto minmax\(0, 1fr\) auto/);
+  assert.match(css, /player-avatar-page__content--editor \{\s*display: grid;\s*grid-template-rows: auto minmax\(0, 1fr\);/);
   assert.match(source, /avatar \? "player-avatar-page__content--editor" : ""/);
   assert.match(css, /player-avatar-page__editor-stage \{[\s\S]*?justify-content: center/);
   assert.match(css, /player-avatar-page__editor-layout:not\(\.player-avatar-page__editor-layout--panel-open\)/);
   assert.match(css, /player-avatar-page__editor-layout--panel-open > \.player-avatar-page__details/);
   assert.match(css, /player-avatar-page__editor-layout--panel-open \.player-avatar-page__showcase/);
-  assert.match(css, /player-avatar-page__save-footer/);
+  assert.match(css, /player-avatar-page__save \{/);
+  assert.doesNotMatch(css, /player-avatar-page__save-footer/);
 });
 
 test("choices show a short gold tap sparkle; reduced motion removes animations and click targets remain clear", () => {
@@ -98,7 +100,7 @@ test("choices show a short gold tap sparkle; reduced motion removes animations a
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /\.player-avatar-page__sparkle-burst \{ display: none; \}/);
   assert.doesNotMatch(source, /setInterval\(/);
-  // One timeout closes the short reward card; it is cleaned on unmount or
+  // One timeout ends the short in-place success effect; it is cleaned on unmount or
   // account switch, not used as a recurring character animation.
   assert.match(source, /setTimeout\(\(\) => navigate/);
   assert.match(source, /clearTimeout\(timeout\)/);

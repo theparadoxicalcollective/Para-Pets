@@ -116,6 +116,32 @@
   animation-name: pc-idle-feet;
 }
 
+/* The designer's head, face and hair stay on separate drawing planes but
+   inherit one angle from the rig, so a newly selected piece never restarts
+   its own sway. A full-canvas wrapper also gives legacy art the exact same
+   character-space pivot as the head. */
+@property --pc-designer-head-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+.player-character-renderer[data-synchronized-idle-head="true"] {
+  animation: pc-designer-head-sway 3.6s ease-in-out infinite;
+}
+.player-character-renderer__synced-head {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: rotate(var(--pc-designer-head-angle, 0deg));
+}
+[data-synchronized-idle-head="true"] .player-character-renderer__synced-head [data-character-motion-part] {
+  animation: none;
+}
+@keyframes pc-designer-head-sway {
+  0%, 100% { --pc-designer-head-angle: -0.4deg; }
+  50% { --pc-designer-head-angle: 0.4deg; }
+}
+
 /* Walk: keep the front-facing artwork aligned instead of rotating each
    limb around its own (often full-canvas) pivot. Step on the OUTER anchors
    so the base, legacy overlays and canvas-aligned clothing all move by

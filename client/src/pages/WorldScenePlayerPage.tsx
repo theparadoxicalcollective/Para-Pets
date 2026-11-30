@@ -1207,6 +1207,15 @@ export default function WorldScenePlayerPage({
             imgWidth={camera.sceneWidth} sceneHeight={camera.sceneHeight}
             transitionMs={lighting.transitionMs} zIndex={2} />
         </div>
+        {/* Shared contrast strip behind the world bag and the portaled navigation
+            book, above scenery but below the joystick. Never intercept world input. */}
+        {entryReady && userId && <div data-testid="world-bottom-hud-backing" aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 z-[19] pointer-events-none"
+          style={{
+            height: "max(82px, calc(env(safe-area-inset-bottom, 0px) + 60px))",
+            background: "linear-gradient(180deg, rgba(5,17,12,0.36), rgba(5,17,12,0.65))",
+            borderTop: "1px solid rgba(197,166,95,0.20)",
+          }} />}
         {walkEnabled && <WorldJoystick ref={joystickVisual} worldId={worldId} />}
       </>}
     </div>

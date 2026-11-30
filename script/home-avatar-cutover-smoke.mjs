@@ -956,10 +956,10 @@ try {
       await firstSave;
       assert.equal(avatar.skinTone,"#d39a71",sc.name+": first save stores player-selected skin");
       assert.equal(writes.length,1,sc.name+": only the explicit wardrobe Save creates");
-      // Server-confirmed save shows a forest-green/gold reward celebration,
+      // Server-confirmed save shows a brief in-place reward effect,
       // then returns to the live Home actor without another save step.
       await page.getByTestId("avatar-save-celebration").waitFor({state:"visible"});
-      await page.getByRole("dialog",{name:"Character Saved!"}).waitFor({state:"visible"});
+      assert.equal(await page.getByRole("dialog",{name:"Character Saved!"}).count(),0);
       await page.getByTestId("home-avatar-character").waitFor({state:"visible",timeout:9000});
       assert.equal(await page.getByTestId("player-avatar-page").count(),0,
         sc.name+": successful first save closes editor after the celebration");

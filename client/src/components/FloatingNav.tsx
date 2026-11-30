@@ -144,6 +144,38 @@ function calcSpacing(hudWidth: number): number {
   return Math.min(62, Math.max(34, Math.floor(available / LEFT_ITEMS.length)));
 }
 
+/** One translucent L follows the measured fan spacing, including its labels,
+ * without stacking two dark fills at the book or dimming the rest of the scene. */
+function NavFanBacking({ spacing }: { spacing: number }) {
+  const padding = 6;
+  const labelHeight = 14;
+  // The upward rail leaves space for its labels beside the icons, so
+  // compact-phone spacing never puts text beneath a neighboring icon.
+  const columnWidth = ICON_SIZE + 72 + padding * 2;
+  const rowHeight = ICON_SIZE + labelHeight + padding * 2;
+  const width = spacing * LEFT_ITEMS.length + ICON_SIZE + padding * 2;
+  const height = spacing * RIGHT_ITEMS.length + ICON_SIZE + padding * 2;
+  const x = width - columnWidth;
+  const y = height - rowHeight;
+  const r = 10;
+  const path = `M ${x + r} 0 H ${width - r} Q ${width} 0 ${width} ${r}
+    V ${height - r} Q ${width} ${height} ${width - r} ${height}
+    H ${r} Q 0 ${height} 0 ${height - r}
+    V ${y + r} Q 0 ${y} ${r} ${y}
+    H ${x - r} Q ${x} ${y} ${x} ${y - r}
+    V ${r} Q ${x} 0 ${x + r} 0 Z`;
+  return (
+    <svg
+      data-testid="floating-nav-fan-backing"
+      aria-hidden="true" focusable="false"
+      width={width} height={height} viewBox={`0 0 ${width} ${height}`}
+      className="absolute pointer-events-none"
+      style={{ right: -padding, bottom: -padding, zIndex: 95, overflow: "visible" }}
+    >
+      <path d={path} fill="rgba(5,17,12,0.72)" stroke="rgba(197,166,95,0.22)" />
+    </svg>
+  );
+}
 
 function QuestRewardBadge({ style, testId }: { style?: CSSProperties; testId?: string }) {
   return (
@@ -451,7 +483,8 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
         )}
 
         {/* Non-Home pages retain the original left/up fan and its existing
-            positioning, labels, badges and route actions unchanged. */}
+            icon positioning, badges and route actions unchanged. */}
+        {!isHome && isOpen && <NavFanBacking spacing={spacing} />}
         {!isHome && LEFT_ITEMS.map((item, i) => (
           <NavButton
             key={item.id}
@@ -479,6 +512,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
               delay={i * 45}
               translateX={0}
               translateY={-(spacing * (i + 1))}
+              labelSide="left"
               locked={isLocked}
               onClick={() => handleRight(item.id)}
               testId={`nav-item-${item.id}`}
@@ -855,7 +889,7 @@ const SPARK_COLORS = ["#f0c040", "#ffd966", "#ffe599", "#f0c040", "#ffcc00", "#f
 
 // ── Individual nav icon button ────────────────────────────────────────────────
 function NavButton({
-  icon, label, isOpen, delay, translateX, translateY, fillIcon = false, badge = null, locked = false, onClick, testId,
+  icon, label, isOpen, delay, translateX, translateY, labelSide = "top", fillIcon = false, badge = null, locked = false, onClick, testId,
 }: {
   icon: string;
   label: string;
@@ -863,6 +897,7 @@ function NavButton({
   delay: number;
   translateX: number;
   translateY: number;
+  labelSide?: "top" | "left";
   fillIcon?: boolean;
   badge?: "green" | "gold" | "quest" | null;
   locked?: boolean;
@@ -946,11 +981,12 @@ function NavButton({
       ) : null}
 
       {/* Icon label */}
-      <span style={{
+      <span data-nav-label style={{
         position: "absolute",
-        top: -14,
-        left: "50%",
-        transform: "translateX(-50%)",
+        top: labelSide === "left" ? "50%" : -14,
+        left: labelSide === "top" ? "50%" : undefined,
+        right: labelSide === "left" ? "calc(100% + 5px)" : undefined,
+        transform: labelSide === "left" ? "translateY(-50%)" : "translateX(-50%)",
         fontSize: 10,
         fontFamily: "'Cinzel', 'Palatino Linotype', serif",
         fontWeight: 600,

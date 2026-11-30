@@ -80,6 +80,19 @@ test("full-canvas face follows the head's world pivot, not canvas center", () =>
   assert.match(renderer, /data-character-motion-part=\{layer\.segment\.partType\}/);
 });
 
+test("designer uses a single inherited idle angle for head and overlays without touching world motion", () => {
+  const page = read("client/src/pages/PlayerAvatarPage.tsx");
+  const renderer = read("client/src/components/PlayerCharacterRenderer.tsx");
+  const css = read("client/src/components/PlayerCharacterRenderer.css");
+  assert.match(page, /motion="idle"\s+synchronizedIdleHead/);
+  assert.match(renderer, /synchronizedIdleHead && motion === "idle" && !worldGait && !!head/);
+  assert.match(renderer, /className="player-character-renderer__synced-head"/);
+  assert.match(renderer, /transformOrigin: `\$\{head\.xPct\}% \$\{head\.yPct\}%`/);
+  assert.match(css, /@property --pc-designer-head-angle \{[^}]*inherits: true/s);
+  assert.match(css, /transform: rotate\(var\(--pc-designer-head-angle, 0deg\)\)/);
+  assert.match(css, /__synced-head \[data-character-motion-part\] \{\s*animation: none/);
+});
+
 test("deleting clothing retires rather than destroying ownership", () => {
   const admin = read("server/routes/playerClothingAdmin.routes.ts");
   const player = read("server/routes/playerAvatar.routes.ts");

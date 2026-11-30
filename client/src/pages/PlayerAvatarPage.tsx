@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowLeft, Check, RefreshCw } from "lucide-react";
 import { PLAYER_CLOTHING_CATEGORIES, PLAYER_CLOTHING_CATEGORY_LABELS, clothingSegmentsForBody, playerClothingCanRecolor, type PlayerClothingCategory } from "@shared/playerCharacterClothing";
 import PlayerCharacterRenderer from "@/components/PlayerCharacterRenderer";
-import ViewportModalPortal from "@/components/ViewportModalPortal";
 import { PLAYER_SKIN_TONE_SWATCHES } from "@shared/playerSkinTone";
 import { requiredAvatarCreationCategoriesForBody, type AvatarCreationOutfit,
   type AvatarCharacterOutfit } from "@shared/playerAvatarEquipment";
@@ -66,9 +65,9 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
   const celebratingSave = savedCelebration?.accountId === userId;
   useEffect(() => {
     if (!celebratingSave) return;
-    // Players can tap Continue immediately; otherwise return automatically.
+    // Brief in-place success effect, then return to the originating page.
     // Cleanup also prevents a late redirect after logout/account switch.
-    const timeout = window.setTimeout(() => navigate(fromHome ? "/" : "/bag"), 2800);
+    const timeout = window.setTimeout(() => navigate(fromHome ? "/" : "/bag"), 1100);
     return () => window.clearTimeout(timeout);
   }, [celebratingSave, fromHome, navigate]);
   // Each tap remounts one short, CSS-only burst. No timers, audio or costly
@@ -149,6 +148,8 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
       setSkinPickerOpen(false);
       // Let the player see their saved look celebrated before leaving.
       // No extra confirmation or wardrobe write is required.
+      setClothingPickerOpen(false);
+      showSparkle("save");
       setSavedCelebration({ accountId: input.accountId });
     },
     onError: (error: Error, input) => {
@@ -181,6 +182,8 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
       setSkinChoice(undefined);
       setSkinPickerOpen(false);
       setWardrobeOpen(false);
+      setClothingPickerOpen(false);
+      showSparkle("save");
       setSavedCelebration({ accountId: input.accountId });
     },
     onError: (error: Error, input) => {
@@ -190,7 +193,7 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
       void qc.invalidateQueries({ queryKey: playerAvatarQueryKey(input.accountId) });
     },
   });
-  const busy = creation.isPending || saveCharacter.isPending;
+  const busy = creation.isPending || saveCharacter.isPending || celebratingSave;
   const availableBodies = avatar?.availableBases ?? [];
   const selectedBody = availableBodies.find(base => base.id === bodyChoiceId)
     ?? (avatar?.created ? avatar.base :
@@ -338,7 +341,36 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
             onClick={() => navigate(fromHome ? "/" : "/bag")}>
             <ArrowLeft size={22} aria-hidden="true" />
           </button>
-          <span aria-hidden="true" />
+          <div className="player-avatar-page__header-status" role="status">
+            {celebratingSave && (
+              <span className="player-avatar-page__saved-feedback" data-testid="avatar-save-celebration">
+                <Check size={15} strokeWidth={3} aria-hidden="true" /> Character Saved!
+              </span>
+            )}
+          </div>
+          {avatar ? (
+              <button type="button" className="player-avatar-page__save"
+                aria-label="Save Character"
+                data-testid={avatar.created ? "avatar-save-character-button" : "avatar-create-button"}
+                disabled={!selectedBody || busy || (!avatar.created && missingFirstOutfit.length > 0)}
+                onClick={() => {
+                  if (!selectedBody) return;
+                  if (avatar.created && avatar.revision !== null) {
+                    saveCharacter.mutate({
+                      baseId: selectedBody.id, skinTone, topTucked,
+                      expectedRevision: avatar.revision, outfit: draftOutfit,
+                      accountId: userId,
+                    });
+                  } else if (missingFirstOutfit.length === 0) {
+                    creation.mutate({
+                      baseId: selectedBody.id, skinTone, topTucked,
+                      outfit: firstOutfit as AvatarCreationOutfit, accountId: userId,
+                    });
+                  }
+                }}>
+                {celebratingSave ? "Saved!" : busy ? "Saving…" : "Save"}
+              </button>
+          ) : <span aria-hidden="true" />}
           <button type="button" className="player-avatar-page__refresh"
             aria-label="Reset character to empty base"
             title="Preview empty character, then Save Character"
@@ -379,6 +411,7 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                     topTucked={topTucked}
                     clothingLayers={clothingLayers}
                     motion="idle"
+                    synchronizedIdleHead
                     ariaLabel={avatar.created ? "Your saved player character" : "Preview of your character before saving"}
                   />
                 ) : (
@@ -394,6 +427,8 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                   className={`player-avatar-page__category player-avatar-page__category--${slot}`}
                   data-testid={`avatar-category-${slot}`}
                   aria-label={PLAYER_CLOTHING_CATEGORY_LABELS[slot]}
+                  aria-description={(avatar.created ? draftOutfit[slot] : firstOutfit[slot]) ? "Equipped" : undefined}
+                  disabled={busy}
                   aria-pressed={wardrobeOpen && category === slot}
                   aria-expanded={wardrobeOpen && category === slot}
                   aria-controls="player-avatar-clothing-panel"
@@ -410,7 +445,7 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                   />
                   <span className="sr-only">{PLAYER_CLOTHING_CATEGORY_LABELS[slot]}</span>
                   {(avatar.created ? draftOutfit[slot] : firstOutfit[slot]) &&
-                    <span className="player-avatar-page__equipped-dot" aria-hidden="true" />}
+                    <span className="player-avatar-page__equipped-check" aria-hidden="true"><Check size={13} strokeWidth={3.5} /></span>}
                   {!avatar.created && requiredFirstOutfit.some(required => required === slot) &&
                     !firstOutfit[slot] && <span className="player-avatar-page__required-dot" aria-hidden="true">!</span>}
                 </button>
@@ -448,6 +483,14 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                 )}
               </div>
             )}
+              {!avatar.created && (
+                <p className="player-avatar-page__required-hint" role="status"
+                  data-testid="avatar-required-clothing-status">
+                  {missingFirstOutfit.length
+                    ? `Choose ${missingFirstOutfit.map(slot => PLAYER_CLOTHING_CATEGORY_LABELS[slot]).join(", ")} before saving.`
+                    : `${requiredFirstOutfit.map(slot => PLAYER_CLOTHING_CATEGORY_LABELS[slot]).join(", ")} selected. All other clothing is optional.`}
+                </p>
+              )}
             <div className="player-avatar-page__body-divider" aria-hidden="true" />
             </div>
              <div className="player-avatar-page__details" data-testid="avatar-scrollable-details">
@@ -606,65 +649,9 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
             </p>}
             </div>
             </div>
-            <footer className="player-avatar-page__save-footer"
-              data-testid={avatar.created ? "avatar-edit-footer" : "avatar-first-save"}>
-              {!avatar.created && (
-                <p className="player-avatar-page__required-hint" role="status"
-                  data-testid="avatar-required-clothing-status">
-                  {missingFirstOutfit.length
-                    ? `Choose ${missingFirstOutfit.map(slot => PLAYER_CLOTHING_CATEGORY_LABELS[slot]).join(", ")} before saving.`
-                    : `${requiredFirstOutfit.map(slot => PLAYER_CLOTHING_CATEGORY_LABELS[slot]).join(", ")} selected. All other clothing is optional.`}
-                </p>
-              )}
-              <button type="button"
-                data-testid={avatar.created ? "avatar-save-character-button" : "avatar-create-button"}
-                disabled={!selectedBody || busy || (!avatar.created && missingFirstOutfit.length > 0)}
-                onClick={() => {
-                  if (!selectedBody) return;
-                  if (avatar.created && avatar.revision !== null) {
-                    saveCharacter.mutate({
-                      baseId: selectedBody.id, skinTone, topTucked,
-                      expectedRevision: avatar.revision, outfit: draftOutfit,
-                      accountId: userId,
-                    });
-                  } else if (missingFirstOutfit.length === 0) {
-                    creation.mutate({
-                      baseId: selectedBody.id, skinTone, topTucked,
-                      outfit: firstOutfit as AvatarCreationOutfit, accountId: userId,
-                    });
-                  }
-                }}>
-                {busy ? "Saving Character…" : "Save Character"}
-              </button>
-            </footer>
           </>
         ) : null}
       </div>
-      {celebratingSave && (
-        <ViewportModalPortal>
-          <div className="player-avatar-page__saved-overlay"
-            data-testid="avatar-save-celebration-overlay">
-            <section className="player-avatar-page__saved-celebration"
-              role="dialog" aria-modal="true"
-              aria-labelledby="avatar-saved-title"
-              aria-describedby="avatar-saved-description"
-              data-testid="avatar-save-celebration">
-              <span className="player-avatar-page__saved-star player-avatar-page__saved-star--left" aria-hidden="true">✦</span>
-              <span className="player-avatar-page__saved-star player-avatar-page__saved-star--right" aria-hidden="true">✦</span>
-              <div className="player-avatar-page__saved-emblem" aria-hidden="true">
-                <Sparkles size={23} className="player-avatar-page__saved-emblem-sparkle" />
-                <Check size={42} strokeWidth={2.5} />
-              </div>
-              <h2 id="avatar-saved-title">Character Saved!</h2>
-              <p id="avatar-saved-description">Your new look is ready for the realm.</p>
-              <button type="button" autoFocus
-                data-testid="avatar-save-celebration-continue"
-                onClick={() => navigate(fromHome ? "/" : "/bag")}>Continue</button>
-              <div className="player-avatar-page__saved-timer" aria-hidden="true"><span /></div>
-            </section>
-          </div>
-        </ViewportModalPortal>
-      )}
     </main>
   );
 }

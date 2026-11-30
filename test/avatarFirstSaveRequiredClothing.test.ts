@@ -64,9 +64,10 @@ test("first-save validates all selected clothing inside one atomic transaction",
   assert.match(creator, /setSavedCelebration\(\{ accountId: input\.accountId \}\)/);
   assert.match(creator, /data-testid="avatar-save-celebration"/);
   assert.match(creator, /Character Saved!/);
-  assert.match(creator, /setTimeout\(\(\) => navigate\(fromHome \? "\/" : "\/bag"\), 2800\)/);
+  assert.match(creator, /setTimeout\(\(\) => navigate\(fromHome \? "\/" : "\/bag"\), 1100\)/);
   assert.match(creator, /clearTimeout\(timeout\)/);
-  assert.match(creator, /data-testid="avatar-save-celebration-continue"/);
+  assert.doesNotMatch(creator, /avatar-save-celebration-continue|saved-timer|saved-overlay|aria-modal/);
+  assert.match(creator, /showSparkle\("save"\)/);
   assert.doesNotMatch(creator, /toast\(\{ title: "Character saved"/);
 });
 

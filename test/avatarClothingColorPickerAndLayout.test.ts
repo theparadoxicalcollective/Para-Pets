@@ -76,8 +76,8 @@ test("mobile wardrobe removes duplicate original skin button and uses a compact 
   assert.doesNotMatch(creator, /aria-label="Original body color"/);
   assert.match(creator, /player-avatar-page__body-divider/);
   assert.match(style, /player-avatar-page__body-divider/);
-  assert.match(style, /grid-template-columns: auto minmax\(0, 1fr\) 38px/);
-  assert.match(style, /clamp\(60px, 17vw, 78px\)/);
+  assert.match(style, /grid-template-columns: auto minmax\(0, 1fr\) 34px/);
+  assert.match(style, /clamp\(54px, 16vw, 68px\)/);
   assert.match(style, /player-avatar-page__create \{ margin-top: auto/);
 });
 

@@ -36,6 +36,8 @@ export interface PlayerCharacterRendererProps {
   motion?: PlayerCharacterMotion;
   /** Front-facing outdoor locomotion; never applied to Home or editor previews. */
   worldGait?: boolean;
+  /** One shared head motion/pivot for the customizable idle preview. */
+  synchronizedIdleHead?: boolean;
   selectedPartType?: PlayerCharacterPartType | null;
   ariaLabel?: string;
 }
@@ -52,6 +54,7 @@ export default function PlayerCharacterRenderer({
   topTucked = false,
   motion = "static",
   worldGait = false,
+  synchronizedIdleHead = false,
   selectedPartType = null,
   ariaLabel = "Player character",
 }: PlayerCharacterRendererProps) {
@@ -113,6 +116,7 @@ export default function PlayerCharacterRenderer({
   const oldPartLocal = layers.filter(layer => !layer.segment.canvasAligned);
   const partByType = new Map(parts.map(part => [part.partType, part]));
   const head = partByType.get("head");
+  const syncIdleHead = synchronizedIdleHead && motion === "idle" && !worldGait && !!head;
   const geometryFor = (part: PlayerCharacterPart) => {
     const geometry=partGeometry[part.partType],bounds=getAlphaBoundsSync(part.imageUrl);
     return geometry?.url===part.imageUrl&&bounds?{bounds,aspect:geometry.aspect}:undefined;
@@ -174,6 +178,12 @@ export default function PlayerCharacterRenderer({
     if (worldGait && preserveHead) return <div key={key} className="player-character-renderer__world-head"
       data-world-face-look={faceLook || undefined}
       style={{ zIndex: depth, transformOrigin: `50% ${neck}%` }}>{child}</div>;
+    // Separate drawing planes (including back hair) share the same animated
+    // angle and authored head pivot in the complete character coordinate space.
+    // Newly equipped artwork inherits the current phase immediately.
+    if (syncIdleHead && head && preserveHead) return <div key={key}
+      className="player-character-renderer__synced-head"
+      style={{ zIndex: depth, transformOrigin: `${head.xPct}% ${head.yPct}%` }}>{child}</div>;
     if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
     const side = partType.startsWith("left") ? "left" : "right";
     const leg = partByType.get(side === "left" ? "left_leg" : "right_leg");
@@ -256,6 +266,7 @@ export default function PlayerCharacterRenderer({
       data-coordinate-space="character-relative"
       data-character-motion={motion}
       data-world-gait={worldGait || undefined}
+      data-synchronized-idle-head={syncIdleHead || undefined}
       data-preview-eyes-closed={previewEyesClosed}
       role="img" aria-label={ariaLabel}
       className="player-character-renderer">
