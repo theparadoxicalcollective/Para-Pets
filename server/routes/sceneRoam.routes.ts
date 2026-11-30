@@ -40,7 +40,7 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
   const readHandler:RequestHandler=safe(async(req,res)=>{
     const key=keyFor(req.params.scope,req.params.id);if(!key)return res.status(404).end();
     if((req.params.scope==="tranquil"||req.params.scope==="decor-tranquil")&&!req.path.startsWith("/api/admin/"))return res.status(404).end();
-    if(!await ownedTranquil(req,req.params.scope,req.params.id))return res.status(404).end();
+    if(!await ownedTranquil(req,String(req.params.scope),String(req.params.id)))return res.status(404).end();
     const existing=await find(key);
     res.json(await decorate(existing?.scene??EMPTY_ROAM_SCENE));
   });
@@ -49,7 +49,7 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
   app.get("/api/scene-roam/:scope/:id",isAuthenticated,nocache,readHandler);
   app.put("/api/admin/scene-roam/:scope/:id",isAdmin,nocache,safe(async(req,res)=>{
     const key=keyFor(req.params.scope,req.params.id);if(!key)return res.status(404).end();
-    if(!await ownedTranquil(req,req.params.scope,req.params.id))return res.status(404).end();
+    if(!await ownedTranquil(req,String(req.params.scope),String(req.params.id)))return res.status(404).end();
     const areas=parseRoamAreas(req.body?.areas);
     if(!areas)return res.status(400).json({message:"Invalid roam areas, creature size or artwork reference."});
     const old=await find(key);
