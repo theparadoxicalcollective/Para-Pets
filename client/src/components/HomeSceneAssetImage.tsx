@@ -1,4 +1,5 @@
 import DecorSwimFish from "./DecorSwimFish";
+import SceneRoamArtwork from "./SceneRoamArtwork";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import { useEffect, useMemo, useState, type PointerEventHandler, type ReactNode } from "react";
 import { getVisibleImageAnalysis, type AnalyzedVisibleImage } from "@/lib/visibleImageBounds";
@@ -6,6 +7,7 @@ import { getVisibleImageAnalysis, type AnalyzedVisibleImage } from "@/lib/visibl
 type HomeSceneAssetImageProps = {
   src: string;
   decorSwim?: DecorSwimScene;
+  decorItemId?: string;
   alt: string;
   size: number;
   selected?: boolean;
@@ -50,6 +52,7 @@ function visibleRectInSquare(analysis: AnalyzedVisibleImage, size: number, flipp
 export function HomeSceneAssetImage({
   src,
   decorSwim,
+  decorItemId,
   alt,
   size,
   selected = false,
@@ -105,6 +108,7 @@ export function HomeSceneAssetImage({
         }}
       />
       {decorSwim && <DecorSwimFish scene={decorSwim} size={size} flipped={flipped} brightness={brightness} />}
+      {decorItemId && <SceneRoamArtwork scope="decor-home" sceneId={decorItemId} />}
       {selected && controls && (
         <div
           data-testid="home-scene-visible-controls"

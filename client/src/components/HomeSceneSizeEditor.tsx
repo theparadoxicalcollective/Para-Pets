@@ -1,4 +1,5 @@
 import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
+import SceneRoamEditor from "@/components/SceneRoamEditor";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import type { WorldSwimArea } from "@shared/worlds/worldSwimAreas";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -536,6 +537,7 @@ export function HomeSceneSizeEditor({
           )}
         </div>
 
+        {itemLabel === "Decor" && <SceneRoamEditor scope="decor-home" sceneId={item.id} imageUrl={item.imageUrl} disabled={saving} />}
         {itemLabel === "Decor" && <DecorSwimEditor imageUrl={item.imageUrl}
           value={decorSwimDraft ?? item.decorSwim ?? EMPTY_DECOR_SWIM} onChange={setDecorSwimDraft} disabled={saving} />}
         <button

@@ -100,7 +100,7 @@ export default function AdminPage({ user }: AdminPageProps) {
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [activeSection, setActiveSection] = useState<"members" | "rewards" | "items" | "pets" | "messages" | "badges" | "cards" | "emblems" | "maintenance" | "home_bundle" | "pet_park" | "garden" | "purchases" | "veridian_watcher" | "quest" | "molten_blocks" | "metrics" | "recipe_items" | "forums" | "clearing" | "worlds" | null>(null);
   const [orphanResult, setOrphanResult] = useState<{ summary: string; cleaned: number } | null>(null);
-  const [characterTab, setCharacterTab] = useState<"pet" | "mini_pet" | "enemy" | "npc" | "fish" | "avatar" | "animated_plant" | "insect">("pet");
+  const [characterTab, setCharacterTab] = useState<"pet" | "mini_pet" | "enemy" | "npc" | "fish" | "avatar" | "animated_plant" | "insect" | "bird">("pet");
   const [itemsTab, setItemsTab] = useState<"items" | "fishing">("items");
   const [rewardsTab, setRewardsTab] = useState<"rewards" | "daily" | "welcome" | "code">("rewards");
   const [watcherTab, setWatcherTab] = useState<"watcher" | "chat_filter">("watcher");
@@ -747,6 +747,7 @@ export default function AdminPage({ user }: AdminPageProps) {
                       { key: "avatar", label: "Avatar" },
                       { key: "animated_plant", label: "Animated Plants" },
                       { key: "insect", label: "Insects" },
+                      { key: "bird", label: "Birds" },
                     ] as const).map(t => {
                       const active = characterTab === t.key;
                       return (
@@ -787,6 +788,7 @@ export default function AdminPage({ user }: AdminPageProps) {
                   {characterTab === "mini_pet" && <MiniPetAdminPanel />}
                   {characterTab === "animated_plant" && <AdminEditorLoader label="Loading Animated Plants…"><AnimatedPlantAdminPanel /></AdminEditorLoader>}
                   {characterTab === "insect" && <AdminEditorLoader label="Loading Insects…"><AnimatedPlantAdminPanel key="insect" kind="insect" /></AdminEditorLoader>}
+                  {characterTab === "bird" && <AdminEditorLoader label="Loading Birds…"><AnimatedPlantAdminPanel key="bird" kind="bird" /></AdminEditorLoader>}
                   {characterTab === "enemy" && <EnemyDatabasePanel />}
                   {characterTab === "npc" && (
                     <div

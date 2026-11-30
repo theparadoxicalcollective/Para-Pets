@@ -6,9 +6,10 @@ import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import sharp from "sharp";
 import type { db } from "../server/db";
-import { registerAnimatedPlantRoutes, registerAnimatedInsectRoutes } from "../server/routes/animatedPlants.routes";
+import { registerAnimatedPlantRoutes, registerAnimatedInsectRoutes, registerAnimatedBirdRoutes } from "../server/routes/animatedPlants.routes";
 import { ANIMATED_PLANT_ROOT, initialPlantPlacement, parsePlantLayers, parsePlantPlacement, ANIMATED_PLANT_LAYER_LIMIT } from "../shared/animatedPlants";
-import { ANIMATED_INSECT_ROOT, INSECT_PARTS, parseInsectPlacement, parseSceneryLayers, initialInsectAttachment } from "../shared/animatedInsects";
+import { ANIMATED_BIRD_ROOT, BIRD_PARTS, initialBirdAttachment, ANIMATED_INSECT_ROOT, INSECT_PARTS, parseInsectPlacement, parseSceneryLayers, initialInsectAttachment } from "../shared/animatedInsects";
+import { registerSceneRoamRoutes } from "../server/routes/sceneRoam.routes";
 import { prepareTranquilArtwork, registerTranquilRoutes, tranquilOwnerScope } from "../server/routes/tranquil.routes";
 import { parseTranquilItems, parseTranquilAreas, tranquilDecorChangesValid, validTranquilDarkness, TRANQUIL_ROOT, TRANQUIL_ITEM_LIMIT } from "../shared/tranquilScene";
 import type { WorldSwimArea } from "../shared/worlds/worldSwimAreas";
@@ -106,6 +107,8 @@ test("private scene API authenticates every read, image, edit and removal; saves
   registerTranquilRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
   registerAnimatedPlantRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
   registerAnimatedInsectRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
+  registerAnimatedBirdRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard});
+  registerSceneRoamRoutes(app,{db:drizzle(pool) as unknown as typeof db,isAdmin:guard,isAuthenticated:guard});
   const server=app.listen(0,"127.0.0.1");
   try {
     await pool.query("CREATE TABLE game_settings (key varchar PRIMARY KEY, value text NOT NULL)");
@@ -222,6 +225,58 @@ test("private scene API authenticates every read, image, edit and removal; saves
     assert.equal((await insects(insectPath,"DELETE")).status,204);
     assert.equal((await plants(plantPath)).status,200);
     assert.equal((await plants(plantPath,"DELETE")).status,204);
+    const birds=(suffix="",method="GET",body?:unknown,admin:string|null="owner")=>call(suffix,method,body,admin,ANIMATED_BIRD_ROOT);
+    assert.equal((await birds("","GET",undefined,null)).status,401);
+    assert.equal((await birds("","POST",{name:"Heron",imageData:await artwork()},"player")).status,403);
+    const createdBird=await birds("","POST",{name:"Heron",imageData:await artwork()});
+    assert.equal(createdBird.status,201);
+    let bird=await createdBird.json();
+    for(const part of BIRD_PARTS){
+      const partPlacement={...placement,...initialBirdAttachment(part,placement)};
+      const added=await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:partPlacement,imageData});
+      assert.equal(added.status,201);bird=await added.json();
+      assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:partPlacement,imageData})).status,409);
+    }
+    assert.deepEqual(bird.layers.map((l:{part:string})=>l.part),BIRD_PARTS);
+    const sample={id:randomUUID(),kind:"bird",assetId:bird.id,size:21,speed:1.2};
+    const roamArea={id:randomUUID(),x:.1,y:.2,width:.7,height:.6,creatures:[sample]};
+    const roaming=(scope:string,id:string,method="GET",body?:unknown,admin:string|null="owner",publicView=false)=>
+      call("/"+scope+"/"+id,method,body,admin,publicView?"/api/scene-roam":"/api/admin/scene-roam");
+    assert.equal((await roaming("world","elysian","PUT",{revision:0,areas:[roamArea]},null)).status,401);
+    assert.equal((await roaming("world","elysian","PUT",{revision:0,areas:[roamArea]},"player")).status,403);
+    assert.equal((await roaming("world","elysian","PUT",{revision:1,areas:[roamArea]})).status,409);
+    assert.equal((await roaming("world","elysian","PUT",{revision:0,areas:[{...roamArea,width:1}]})).status,400);
+    const savedRoam=await roaming("world","elysian","PUT",{revision:0,areas:[roamArea]});
+    assert.equal(savedRoam.status,200);
+    assert.deepEqual((await savedRoam.json()).areas,[roamArea]);
+    const fromPlayer=await roaming("world","elysian","GET",undefined,"owner",true);
+    assert.equal(fromPlayer.status,200);
+    assert.equal((await fromPlayer.json()).catalog["bird:"+bird.id].name,"Heron");
+    const publicImage=await fetch("http://127.0.0.1:"+address.port+"/api/scene-roam/artwork/bird/"+bird.id+"/still",{
+      headers:{"x-test-admin":"owner"}
+    });
+    assert.equal(publicImage.status,200);
+    assert.equal(publicImage.headers.get("content-type"),"image/webp");
+    assert.equal((await roaming("world","elysian","PUT",{revision:1,areas:[{...roamArea,creatures:[{...sample,assetId:randomUUID()}]}]})).status,400);
+    assert.equal((await roaming("world","elysian","PUT",{revision:0,areas:[]})).status,409);
+    assert.equal((await roaming("world","elysian","PUT",{revision:1,areas:[]})).status,200);
+    assert.equal((await roaming("world","elysian")).status,200);
+    const privateSceneResponse=await call("","POST",{name:"Bird sanctuary",imageData:await artwork()});
+    assert.equal(privateSceneResponse.status,201);
+    const privateScene=await privateSceneResponse.json();
+    const privateDecorResponse=await call("/"+privateScene.id+"/decor","POST",{revision:0,name:"Hollow",imageData:await artwork(),xPct:.5,yPct:.5});
+    assert.equal(privateDecorResponse.status,201);
+    const privateDecor=await privateDecorResponse.json();
+    const privateId=privateScene.id+"_"+privateDecor.items[0].id;
+    assert.equal((await roaming("decor-tranquil",privateId,"PUT",{revision:0,areas:[roamArea]},"other")).status,404);
+    assert.equal((await roaming("decor-tranquil",privateId,"PUT",{revision:0,areas:[roamArea]})).status,200);
+    assert.equal((await roaming("decor-tranquil",privateId,"GET",undefined,"other")).status,404);
+    assert.equal((await roaming("decor-tranquil",privateId,"GET",undefined,"owner",true)).status,404);
+    assert.equal((await call("/"+privateScene.id+"/background","PUT",{revision:1,imageData:await artwork()})).status,200);
+    assert.equal((await roaming("decor-tranquil",privateId)).status,404);
+    assert.equal((await call("/"+privateScene.id,"DELETE")).status,204);
+    assert.equal((await birds("/"+bird.id,"DELETE")).status,204);
+    await pool.query("DELETE FROM game_settings WHERE key=$1",["scene-roam:world:elysian"]);
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM game_settings")).rows[0].n,0);
   } finally {
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));

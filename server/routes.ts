@@ -121,7 +121,8 @@ import { registerPetParkSlotRoutes } from "./routes/petParkSlots.routes";
 import { registerPetParkPlayerRoutes } from "./routes/petParkPlayer.routes";
 import { registerPetParkAdminRoutes } from "./routes/petParkAdmin.routes";
 import { registerTranquilRoutes } from "./routes/tranquil.routes";
-import { registerAnimatedPlantRoutes, registerAnimatedInsectRoutes } from "./routes/animatedPlants.routes";
+import { registerSceneRoamRoutes } from "./routes/sceneRoam.routes";
+import { registerAnimatedPlantRoutes, registerAnimatedInsectRoutes, registerAnimatedBirdRoutes } from "./routes/animatedPlants.routes";
 import { registerWorldSwimAreasRoutes } from "./routes/worldSwimAreas.routes";
 import { registerWorldSceneDraftRoutes } from "./routes/worldSceneDraft.routes";
 import { registerWorldSceneContentRoutes } from "./routes/worldSceneContent.routes";
@@ -1586,6 +1587,8 @@ export async function registerRoutes(
   registerTranquilRoutes(app, { db, isAdmin });
   registerAnimatedPlantRoutes(app, { db, isAdmin });
   registerAnimatedInsectRoutes(app, { db, isAdmin });
+  registerAnimatedBirdRoutes(app, { db, isAdmin });
+  registerSceneRoamRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldSceneDraftRoutes(app, { db, isAdmin });
   registerWorldSceneContentRoutes(app, { db, isAdmin, processWorldImage });
   registerWorldScenePublicationRoutes(app, { db, isAdmin, isAuthenticated });

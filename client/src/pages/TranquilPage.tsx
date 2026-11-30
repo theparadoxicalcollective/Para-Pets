@@ -11,6 +11,9 @@ import { ParkEffectVisual } from "@/components/ParkEffectVisual";
 import { MiniPetArtwork, SceneCharacterMotionStyles } from "@/components/MiniPetRenderer";
 import { SceneMiniPetPicker } from "@/components/SceneCharacterControls";
 import WorldSwimFish from "@/components/WorldSwimFish";
+import SceneRoamEditor from "@/components/SceneRoamEditor";
+import SceneRoamArtwork from "@/components/SceneRoamArtwork";
+import {useQueryClient} from "@tanstack/react-query";
 import SwimEditorButton from "@/components/SwimEditorButton";
 import WorldFishEditor from "@/components/world-editor/WorldFishEditor";
 import { worldInteriorLights } from "@/lib/worldInteriorLighting";
@@ -107,6 +110,7 @@ export default function TranquilPage({userId}:{userId:string}) {
 
 type Gesture = {id:number; startX:number; startY:number; panX:number; item:TranquilItem|null; tapped:string|null; moved:boolean};
 function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}) {
+  const roamCache=useQueryClient();
   const [scene,setScene]=useState(initial);
   const [size,setSize]=useState({width:1,height:1});
   const [center,setCenter]=useState(.5);
@@ -114,7 +118,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
   const [selected,setSelected]=useState<string|null>(null);
   const [draft,setDraft]=useState<TranquilItem|null>(null);
   const [selectionDock,setSelectionDock]=useState<"top"|"bottom">("bottom");
-  const [tool,setTool]=useState<"effects"|"mini"|"decor"|"fish"|"lighting"|"clear"|null>(null);
+  const [tool,setTool]=useState<"effects"|"mini"|"decor"|"fish"|"lighting"|"clear"|"roam"|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [lampColor,setLampColor]=useState(DEFAULT_PARK_LIGHT_COLOR);
@@ -211,6 +215,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
     try{
       const updated:TranquilScene=await (await apiRequest("PUT",root+"/background",{imageData:replacement,revision:sceneRef.current.revision})).json();
       sceneRef.current=updated;setScene(updated);setDarkness(0);setCenter(.5);setSelected(null);setDraft(null);
+      await roamCache.invalidateQueries({queryKey:["/api/admin/scene-roam/tranquil/"+scene.id]});
       setArtworkReady(false);setArtworkError(false);setBackgroundRevision(updated.revision);setReplacement(null);setTool(null);
     }catch(error){setMessage(errorMessage(error));}
     finally{saving.current=false;setBusy(false);}
@@ -290,6 +295,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
         {artworkReady&&<>
           <WorldSwimFish areas={scene.swimAreas} fish={scene.swimFish} buildingId={null} groundLevel={TRANQUIL_GROUND_LEVEL}
             width={camera.width} height={camera.height} scale={scale} panX={camera.pan.x} panY={0} viewportWidth={size.width} viewportHeight={size.height}/>
+          <SceneRoamArtwork scope="tranquil" sceneId={scene.id} admin />
           <HomeInteriorDarknessLayer darkness={darkness} effects={lights} panX={0} imgWidth={camera.width} sceneHeight={camera.height} keepMaskMounted worldRoomCutouts zIndex={3}/>
           {(["objects","effects"] as const).map(group=><div key={group} className="pointer-events-none absolute inset-0" style={{zIndex:group==="objects"?2:4}}>
             {items.filter(i=>group==="objects"?i.kind!=="effect"||i.effectType==="sleep":i.kind==="effect"&&i.effectType!=="sleep").map(item=>{
@@ -303,7 +309,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
                 zIndex:sleeping?20001:item.effectType==="sleep"?20000:Math.round(item.yPct*10000),
                 outline:!viewing&&selected===item.id?"2px dashed #e6c572":undefined};
               const visual=<span className="pointer-events-none absolute inset-0" style={{transform:item.flipped?"scaleX(-1)":undefined}}>
-                {item.kind==="decor"&&<img src={tranquilArtworkUrl(scene.id,item.id)} alt="" draggable={false} className="h-full w-full object-contain"/>}
+                {item.kind==="decor"&&<><img src={tranquilArtworkUrl(scene.id,item.id)} alt="" draggable={false} className="h-full w-full object-contain"/><SceneRoamArtwork scope="decor-tranquil" sceneId={scene.id+"_"+item.id} admin /></>}
                 {pet&&<MiniPetArtwork pet={pet} scene placementId={item.id} sleeping={sleeping} animated={viewing||selected!==item.id||sleeping}/>}
                 {item.kind==="effect"&&<ParkEffectVisual type={item.effectType} color={item.effectColor??undefined} adminPreview={!viewing} interior reducedMotion={false}/>}
               </span>;
@@ -325,7 +331,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
           <strong className="min-w-0 flex-1 truncate rounded-xl bg-[#0e281ee0] px-2 py-2 text-center">{scene.name}</strong>
           <SwimEditorButton type="button" data-testid="tranquil-view" className={button} disabled={busy||reading||!artworkReady} onClick={view}>View Scene</SwimEditorButton></div>
         <div className="pointer-events-auto flex flex-wrap gap-1 rounded-xl bg-[#10291d]/90 p-1">
-          {([["effects","Add Effects"],["mini","Add Mini Pet"],["fish","Add Fish"],["decor","Add Decor"],["lighting","Lighting"]] as const).map(([key,label])=>
+          {([["effects","Add Effects"],["mini","Add Mini Pet"],["fish","Add Fish"],["decor","Add Decor"],["roam","Birds & Insects"],["lighting","Lighting"]] as const).map(([key,label])=>
             <SwimEditorButton key={key} type="button" className={button+" flex-1 text-xs"} disabled={busy||reading||!artworkReady} aria-pressed={tool===key}
               onClick={()=>{setSelected(null);setReplacement(null);setDarkness(sceneRef.current.darkness);setTool(tool===key?null:key);setMessage("");}}>{label}</SwimEditorButton>)}
           <SwimEditorButton type="button" className={button+" flex-1 border-red-400/60 text-xs text-red-200"} disabled={busy||reading}
@@ -352,6 +358,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
             <label className="mt-2 block text-xs">Decoration name<input aria-label="Decoration name" value={decorName} maxLength={80} onChange={e=>setDecorName(e.target.value)} className="mt-1 w-full rounded-lg border border-[#c9a65e]/60 bg-[#0c2217] p-2 text-base"/></label>
             <SwimEditorButton type="button" className={button+" mt-2 w-full"} disabled={busy||reading||!decorData||scene.items.length>=TRANQUIL_ITEM_LIMIT} onClick={()=>void addDecor()}>{reading?"Preparing…":"Place Decoration"}</SwimEditorButton>
           </>)}
+          {tool==="roam"&&panelTitle("Birds, Insects & Roam Areas",<SceneRoamEditor scope="tranquil" sceneId={scene.id} imageUrl={tranquilArtworkUrl(scene.id)+"?background="+backgroundRevision} aspect={scene.aspect} disabled={busy||reading}/>)}
           {tool==="clear"&&panelTitle("Clear Scene",<>
             <p className="mb-3 text-sm text-red-200">Start from scratch in this private scene. Your current artwork, placements, effects and fish will be removed only when you continue with a new background.</p>
             <label className="block cursor-pointer rounded-xl border border-dashed border-[#c9a65e]/70 p-3 text-center text-sm">Add New Scene Background
@@ -381,6 +388,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
             {selectedItem.kind==="effect"&&(selectedItem.effectType==="lamp_light"||selectedItem.effectType==="colored_light")&&<label className="col-span-2 flex items-center gap-2 text-xs">Light color<input aria-label="Selected light color" type="color" disabled={busy} value={selectedItem.effectColor??DEFAULT_PARK_LIGHT_COLOR} onChange={e=>patch({effectColor:e.target.value})}/></label>}
             <SwimEditorButton type="button" className={button+" border-red-400/60 text-red-200"} disabled={busy} onClick={()=>void remove()}>Remove</SwimEditorButton>
           </div>
+          {selectedItem.kind==="decor"&&<SceneRoamEditor scope="decor-tranquil" sceneId={scene.id+"_"+selectedItem.id} imageUrl={tranquilArtworkUrl(scene.id,selectedItem.id)} disabled={busy}/>}
         </section></div>}
     </>}
   </main>;

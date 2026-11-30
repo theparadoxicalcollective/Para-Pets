@@ -4,8 +4,9 @@ import { apiRequest } from "@/lib/queryClient";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { readWorldArtwork } from "@/lib/worldArtworkUpload";
 import { ANIMATED_PLANT_LIMIT, ANIMATED_PLANT_LAYER_LIMIT, initialPlantPlacement } from "@shared/animatedPlants";
-import { INSECT_PARTS, INSECT_PART_LABELS, initialInsectAttachment, sceneryRoot, sceneryArtworkUrl, isInsectPart, type SceneryKind, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
+import { INSECT_PARTS, INSECT_PART_LABELS, BIRD_PARTS, BIRD_PART_LABELS, initialBirdAttachment, isBirdPart, initialInsectAttachment, sceneryRoot, sceneryArtworkUrl, isInsectPart, type SceneryKind, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
 import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
+import AnimatedBirdArtwork from "./AnimatedBirdArtwork";
 import AnimatedPlantArtwork, { plantLayerStyle } from "./AnimatedPlantArtwork";
 import SwimEditorButton from "./SwimEditorButton";
 
@@ -20,7 +21,7 @@ const imageAspect=async(data:string)=>{
 };
 
 export default function AnimatedPlantAdminPanel({kind="plant"}:{kind?:SceneryKind}){
-  const insect=kind==="insect",root=sceneryRoot(kind),label=insect?"Insect":"Plant";
+  const insect=kind==="insect",bird=kind==="bird",root=sceneryRoot(kind),label=bird?"Bird":insect?"Insect":"Plant";
   const artworkUrl=(id:string,layer?:string)=>sceneryArtworkUrl(kind,id,layer);
   const list=useQuery<AnimatedScenery[]>({queryKey:[root],queryFn:async()=>(await apiRequest("GET",root)).json()});
   const [plant,setPlant]=useState<AnimatedScenery|null>(null);
@@ -55,11 +56,11 @@ export default function AnimatedPlantAdminPanel({kind="plant"}:{kind?:SceneryKin
     catch(e){setMessage(errorText(e));}finally{setBusy(false);}
   };
   if(plant)return <PlantPartsEditor key={plant.id} kind={kind} initial={plant} onBack={()=>{setPlant(null);void list.refetch();}}/>;
-  return <section data-testid={insect?"insects-admin":"animated-plants-admin"} className="space-y-3 text-amber-100">
-    <header><h2 className="font-fantasy text-lg text-[#f5d98e]">{insect?"Insects":"Animated Plants"}</h2><p className="text-xs text-amber-100/70">{insect?"Create six-part insects with mirrored wing and antenna animations.":"Create layered scenery plants with a gentle, grounded breeze animation."}</p></header>
+  return <section data-testid={bird?"birds-admin":insect?"insects-admin":"animated-plants-admin"} className="space-y-3 text-amber-100">
+    <header><h2 className="font-fantasy text-lg text-[#f5d98e]">{bird?"Birds":insect?"Insects":"Animated Plants"}</h2><p className="text-xs text-amber-100/70">{bird?"Create six-part birds with flapping wings, blinking eyes and a subtle tail sway.":insect?"Create six-part insects with mirrored wing and antenna animations.":"Create layered scenery plants with a gentle, grounded breeze animation."}</p></header>
     {message&&<p role="alert" className="text-sm text-red-200">{message}</p>}
-    {creating?<section className={panel} data-testid={insect?"create-animated-insect":"create-animated-plant"}>
-      <h3 className="font-fantasy text-base">{insect?"Add Insect":"Create Plant"}</h3>
+    {creating?<section className={panel} data-testid={bird?"create-animated-bird":insect?"create-animated-insect":"create-animated-plant"}>
+      <h3 className="font-fantasy text-base">{bird?"Add Bird":insect?"Add Insect":"Create Plant"}</h3>
       <label className="block text-xs">{label} name<input aria-label={label+" name"} className={field} value={name} maxLength={80} disabled={busy} onChange={e=>setName(e.target.value)}/></label>
       <label className="block cursor-pointer rounded-lg border border-dashed border-[#c9a65e]/60 p-3 text-center text-sm">{label} Still Image
         <input type="file" aria-label={label+" Still Image"} accept={accept} className="sr-only" disabled={busy} onChange={e=>{void choose(e.target.files?.[0]);e.target.value="";}}/>
@@ -72,11 +73,11 @@ export default function AnimatedPlantAdminPanel({kind="plant"}:{kind?:SceneryKin
         <SwimEditorButton className={button+" flex-1"} disabled={busy||!still||!name.trim()} onClick={()=>void create(true)}>{busy?"Preparing…":"Add Parts"}</SwimEditorButton>
       </div>
     </section>:<>
-      <SwimEditorButton data-testid={insect?"add-insects-button":"create-plant-button"} className={button} disabled={busy||(list.data?.length??0)>=ANIMATED_PLANT_LIMIT} onClick={()=>{setCreating(true);setMessage("");}}>{insect?"+ Add Insects":"+ Create Plant"}</SwimEditorButton>
+      <SwimEditorButton data-testid={bird?"add-birds-button":insect?"add-insects-button":"create-plant-button"} className={button} disabled={busy||(list.data?.length??0)>=ANIMATED_PLANT_LIMIT} onClick={()=>{setCreating(true);setMessage("");}}>{bird?"+ Add Bird":insect?"+ Add Insects":"+ Create Plant"}</SwimEditorButton>
       {list.isLoading?<p className="text-xs">Loading {kind}s…</p>:list.isError?<SwimEditorButton className={button} onClick={()=>void list.refetch()}>Retry {kind}s</SwimEditorButton>:
         !list.data?.length?<p className={panel+" text-center text-xs"}>No animated {kind}s yet.</p>:<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {list.data.map(p=><article key={p.id} className={panel}>
-            <div className="flex items-center gap-2"><img src={artworkUrl(p.id)} alt="" loading="lazy" className="h-20 w-20 object-contain"/><div className="min-w-0 flex-1"><strong className="block truncate">{p.name}</strong><span className="text-xs text-amber-100/70">{p.layers.length} layers · {p.layers.length?(insect?"Wing / antenna motion":"Sway animation"):"Still"}</span></div></div>
+            <div className="flex items-center gap-2"><img src={artworkUrl(p.id)} alt="" loading="lazy" className="h-20 w-20 object-contain"/><div className="min-w-0 flex-1"><strong className="block truncate">{p.name}</strong><span className="text-xs text-amber-100/70">{p.layers.length} layers · {p.layers.length?(bird?"Wing / tail / eye motion":insect?"Wing / antenna motion":"Sway animation"):"Still"}</span></div></div>
             <div className="flex gap-2"><SwimEditorButton className={button+" flex-1"} disabled={busy} onClick={()=>void open(p.id)}>Add Parts</SwimEditorButton>
               <SwimEditorButton className={button+" border-red-400/60 text-red-200"} disabled={busy} onClick={()=>void remove(p)}>Delete</SwimEditorButton></div>
           </article>)}
@@ -87,7 +88,7 @@ export default function AnimatedPlantAdminPanel({kind="plant"}:{kind?:SceneryKin
 
 type Draft={layer:SceneryLayer;imageData?:string};
 function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:()=>void;kind:SceneryKind}){
-  const insect=kind==="insect",root=sceneryRoot(kind),limit=insect?INSECT_PARTS.length:ANIMATED_PLANT_LAYER_LIMIT;
+  const insect=kind==="insect",bird=kind==="bird",structured=insect||bird,root=sceneryRoot(kind),limit=bird?BIRD_PARTS.length:insect?INSECT_PARTS.length:ANIMATED_PLANT_LAYER_LIMIT;
   const artworkUrl=(id:string,layer?:string)=>sceneryArtworkUrl(kind,id,layer);
   const [plant,setPlant]=useState(initial);
   const [draft,setDraft]=useState<Draft|null>(null);
@@ -109,7 +110,7 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
       const imageData=await readWorldArtwork(file);
       const aspect=await imageAspect(imageData);
       const placement=initialPlantPlacement(plant.aspect,aspect);
-      setDraft(d=>d?{imageData,layer:{id:"draft",...placement,...(insect&&d.layer.part?initialInsectAttachment(d.layer.part,placement):{})}}:d);
+      setDraft(d=>d?{imageData,layer:{id:"draft",...placement,...(bird&&isBirdPart(d.layer.part)?initialBirdAttachment(d.layer.part,placement):insect&&d.layer.part?initialInsectAttachment(d.layer.part as typeof INSECT_PARTS[number],placement):{})}}:d);
     }catch(e){setMessage(errorText(e));}finally{setBusy(false);}
   };
   const save=async(layers:SceneryLayer[],newLayer?:Draft)=>{
@@ -142,26 +143,27 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
     const factor=clamp(multiplier,Math.max(.01/width,.01/height),Math.min(2/width,2/height));patch({width:width*factor,height:height*factor});
   };
   const missingParts=INSECT_PARTS.filter(part=>!plant.layers.some(layer=>layer.part===part));
+  const missingBirdParts=BIRD_PARTS.filter(part=>!plant.layers.some(layer=>layer.part===part));
   const uploadLayer=()=>{
     const placement={x:.5,y:.5,width:1,height:1};
-    setDraft({layer:{id:"draft",...placement,...(insect&&missingParts.length?initialInsectAttachment(missingParts[0],placement):{})}});
+    setDraft({layer:{id:"draft",...placement,...(bird&&missingBirdParts.length?initialBirdAttachment(missingBirdParts[0],placement):insect&&missingParts.length?initialInsectAttachment(missingParts[0],placement):{})}});
     setMessage("");
   };
-  return <section data-testid={insect?"insect-parts-editor":"plant-parts-editor"} className={panel}>
-    <header className="flex items-start justify-between gap-2"><div><h2 className="font-fantasy text-lg">Add Parts</h2><p className="text-xs">{plant.name} · upload layers from back to front.{insect?" Left/right refer to the artwork as viewed.":""}</p></div><SwimEditorButton className={button} disabled={busy} onClick={()=>{if(!draft||window.confirm("Discard the unsaved layer?"))onBack();}}>Done</SwimEditorButton></header>
+  return <section data-testid={bird?"bird-parts-editor":insect?"insect-parts-editor":"plant-parts-editor"} className={panel}>
+    <header className="flex items-start justify-between gap-2"><div><h2 className="font-fantasy text-lg">Add Parts</h2><p className="text-xs">{plant.name} · upload layers from back to front.{structured?" Left/right refer to the artwork as viewed.":""}</p></div><SwimEditorButton className={button} disabled={busy} onClick={()=>{if(!draft||window.confirm("Discard the unsaved layer?"))onBack();}}>Done</SwimEditorButton></header>
     <div className="flex flex-wrap gap-3 text-xs"><label className="flex items-center gap-1"><input type="checkbox" checked={guide} onChange={e=>setGuide(e.target.checked)}/> Still image guide</label>
-      <label className="flex items-center gap-1"><input type="checkbox" checked={animate} disabled={!!draft} onChange={e=>setAnimate(e.target.checked)}/> {insect?"Preview motion":"Preview sway"}</label></div>
-    <div ref={canvas} data-testid={insect?"insect-layer-canvas":"plant-layer-canvas"} className="relative mx-auto w-full max-w-[400px] overflow-hidden rounded-lg border border-emerald-400/30 bg-[#071d14]" style={{aspectRatio:plant.aspect,maxWidth:Math.max(80,Math.min(400,plant.aspect*400)),touchAction:draft?"none":undefined}}
+      <label className="flex items-center gap-1"><input type="checkbox" checked={animate} disabled={!!draft} onChange={e=>setAnimate(e.target.checked)}/> {structured?"Preview motion":"Preview sway"}</label></div>
+    <div ref={canvas} data-testid={bird?"bird-layer-canvas":insect?"insect-layer-canvas":"plant-layer-canvas"} className="relative mx-auto w-full max-w-[400px] overflow-hidden rounded-lg border border-emerald-400/30 bg-[#071d14]" style={{aspectRatio:plant.aspect,maxWidth:Math.max(80,Math.min(400,plant.aspect*400)),touchAction:draft?"none":undefined}}
       onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
-      {insect?<AnimatedInsectArtwork insect={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:<AnimatedPlantArtwork plant={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>}
+      {bird?<AnimatedBirdArtwork bird={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:insect?<AnimatedInsectArtwork insect={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>:<AnimatedPlantArtwork plant={plant} layers={ordered.filter(layer=>layer.id!=="draft"||!!draft?.imageData)} animated={!draft&&animate} draftUrl={draft?.imageData} guide={!!draft&&guide}/>}
       {!insect&&<span className="pointer-events-none absolute inset-x-0 bottom-0 border-b border-dashed border-amber-200/60"/>}
-      {draft&&(draft.layer.id!=="draft"||draft.imageData)&&<div data-testid={insect?"insect-active-layer":"plant-active-layer"} className="absolute cursor-grab touch-none border-2 border-amber-200" style={plantLayerStyle(draft.layer)} onPointerDown={start}>{insect&&draft.layer.part&&draft.layer.part!=="head"&&draft.layer.part!=="body"&&<span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-amber-500" style={{left:(draft.layer.pivotX??.5)*100+"%",top:(draft.layer.pivotY??.5)*100+"%"}}/>}</div>}
+      {draft&&(draft.layer.id!=="draft"||draft.imageData)&&<div data-testid={bird?"bird-active-layer":insect?"insect-active-layer":"plant-active-layer"} className="absolute cursor-grab touch-none border-2 border-amber-200" style={plantLayerStyle(draft.layer)} onPointerDown={start}>{structured&&draft.layer.part&&draft.layer.part!=="body"&&<span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white bg-amber-500" style={{left:(draft.layer.pivotX??.5)*100+"%",top:(draft.layer.pivotY??.5)*100+"%"}}/>}</div>}
     </div>
     {message&&<p role="alert" className="text-sm text-red-200">{message}</p>}
     {draft?<section className={panel}>
       <h3 className="font-semibold">{draft.layer.id==="draft"?"Add Layer":"Adjust Layer"}</h3>
-      {insect&&draft.layer.id==="draft"&&<label className="block text-xs">Insect part<select aria-label="Insect part" className={field} value={draft.layer.part} disabled={busy} onChange={e=>{if(isInsectPart(e.target.value))patch(initialInsectAttachment(e.target.value,draft.layer));}}>
-        {missingParts.map(part=><option key={part} value={part}>{INSECT_PART_LABELS[part]}</option>)}
+      {structured&&draft.layer.id==="draft"&&<label className="block text-xs">{bird?"Bird part":"Insect part"}<select aria-label={bird?"Bird part":"Insect part"} className={field} value={draft.layer.part} disabled={busy} onChange={e=>{if(bird&&isBirdPart(e.target.value))patch(initialBirdAttachment(e.target.value,draft.layer));else if(insect&&isInsectPart(e.target.value))patch(initialInsectAttachment(e.target.value,draft.layer));}}>
+        {bird?missingBirdParts.map(part=><option key={part} value={part}>{BIRD_PART_LABELS[part]}</option>):missingParts.map(part=><option key={part} value={part}>{INSECT_PART_LABELS[part]}</option>)}
       </select></label>}
       {draft.layer.id==="draft"&&<label className="block cursor-pointer rounded-lg border border-dashed border-[#c9a65e]/60 p-3 text-center text-sm">{draft.imageData?"Replace Layer Image":"Upload Layer Image"}
         <input type="file" aria-label="Upload Layer Image" accept={accept} className="sr-only" disabled={busy} onChange={e=>{void choose(e.target.files?.[0]);e.target.value="";}}/></label>}
@@ -173,17 +175,17 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
       <div className="grid grid-cols-2 gap-2">
         {(["x","y"] as const).map(axis=><label key={axis} className="text-xs">{axis.toUpperCase()} position<input className={field} type="number" min={0} max={100} value={Math.round(draft.layer[axis]*100)} onChange={e=>patch({[axis]:clamp(Number(e.target.value)/100,0,1)})} disabled={busy}/></label>)}
       </div>
-      {insect&&draft.layer.part&&draft.layer.part!=="head"&&draft.layer.part!=="body"&&<div className="grid grid-cols-2 gap-2">
+      {structured&&draft.layer.part&&draft.layer.part!=="body"&&<div className="grid grid-cols-2 gap-2">
         {(["pivotX","pivotY"] as const).map(axis=><label key={axis} className="text-xs">{axis==="pivotX"?"Joint X":"Joint Y"} (%)<input type="range" min={0} max={100} value={Math.round((draft.layer[axis]??.5)*100)} onChange={e=>patch({[axis]:Number(e.target.value)/100})} disabled={busy} className="block w-full accent-amber-400"/></label>)}
         <p className="col-span-2 text-xs text-amber-100/70">Move the gold joint marker to where this part attaches to the body or head.</p>
       </div>}
       <div className="flex gap-2"><SwimEditorButton className={button} disabled={busy} onClick={()=>setDraft(null)}>Cancel</SwimEditorButton>
         <SwimEditorButton className={button+" flex-1"} disabled={busy||(draft.layer.id==="draft"&&!draft.imageData)} onClick={()=>void save(ordered,draft.layer.id==="draft"?draft:undefined)}>{busy?"Saving…":"Save Layer"}</SwimEditorButton></div>
-    </section>:<SwimEditorButton data-testid={insect?"add-insect-layer":"add-plant-layer"} className={button+" w-full"} disabled={busy||plant.layers.length>=limit} onClick={uploadLayer}>+ Add Layer</SwimEditorButton>}
+    </section>:<SwimEditorButton data-testid={bird?"add-bird-layer":insect?"add-insect-layer":"add-plant-layer"} className={button+" w-full"} disabled={busy||plant.layers.length>=limit} onClick={uploadLayer}>+ Add Layer</SwimEditorButton>}
     <h3 className="font-semibold text-sm">Layers ({plant.layers.length}/{limit}) · back → front</h3>
-    {insect&&missingParts.length>0&&<p className="text-xs text-amber-100/70">Parts remaining: {missingParts.map(part=>INSECT_PART_LABELS[part]).join(", ")}</p>}
-    {plant.layers.map((layer,i)=><article key={layer.id} data-testid={insect?"saved-insect-layer":"saved-plant-layer"} className="rounded-lg border border-[#c9a65e]/35 p-2">
-      <div className="flex items-center gap-2"><img src={artworkUrl(plant.id,layer.id)} alt="" className="h-12 w-12 object-contain"/><strong className="flex-1 text-sm">{insect&&layer.part?INSECT_PART_LABELS[layer.part]:"Layer "+(i+1)} {i===0?"· Back":i===plant.layers.length-1?"· Front":""}</strong>
+    {structured&&(bird?missingBirdParts:missingParts).length>0&&<p className="text-xs text-amber-100/70">Parts remaining: {bird?missingBirdParts.map(part=>BIRD_PART_LABELS[part]).join(", "):missingParts.map(part=>INSECT_PART_LABELS[part]).join(", ")}</p>}
+    {plant.layers.map((layer,i)=><article key={layer.id} data-testid={bird?"saved-bird-layer":insect?"saved-insect-layer":"saved-plant-layer"} className="rounded-lg border border-[#c9a65e]/35 p-2">
+      <div className="flex items-center gap-2"><img src={artworkUrl(plant.id,layer.id)} alt="" className="h-12 w-12 object-contain"/><strong className="flex-1 text-sm">{bird&&isBirdPart(layer.part)?BIRD_PART_LABELS[layer.part]:insect&&layer.part?INSECT_PART_LABELS[layer.part as typeof INSECT_PARTS[number]]:"Layer "+(i+1)} {i===0?"· Back":i===plant.layers.length-1?"· Front":""}</strong>
         <SwimEditorButton className={button} disabled={busy||!!draft} onClick={()=>setDraft({layer})}>Edit</SwimEditorButton></div>
       <div className="mt-1 flex gap-1"><SwimEditorButton aria-label={"Move layer "+(i+1)+" back"} className={button+" flex-1"} disabled={busy||!!draft||i===0} onClick={()=>moveLayer(i,-1)}>← Back</SwimEditorButton>
         <SwimEditorButton aria-label={"Move layer "+(i+1)+" forward"} className={button+" flex-1"} disabled={busy||!!draft||i===plant.layers.length-1} onClick={()=>moveLayer(i,1)}>Front →</SwimEditorButton>

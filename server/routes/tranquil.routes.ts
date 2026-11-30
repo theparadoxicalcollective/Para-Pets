@@ -3,6 +3,7 @@ import type { Express, Request, RequestHandler } from "express";
 import { and, eq, like } from "drizzle-orm";
 import sharp from "sharp";
 import { gameSettings } from "@shared/schema";
+import {roamKey} from "@shared/sceneRoam";
 import { worldArtworkError, WORLD_ARTWORK_MAX_BASE64 } from "@shared/worlds/worldSceneContent";
 import { fishIds, referencedFish } from "./worldSwimAreas.routes";
 import { loadSceneMiniPets } from "../sceneMiniPets";
@@ -68,8 +69,10 @@ export function registerTranquilRoutes(app: Express, {db,isAdmin}: {db: Store; i
       if (!updated.length) return false; // stale edit must never overwrite another device
       if (artwork) await tx.insert(gameSettings).values({key:artKey(ownerId,next.id,artwork.id),value:artwork.data});
       const kept = new Set(next.items.map(i=>i.id));
-      for (const i of old.scene.items) if (i.kind==="decor" && !kept.has(i.id))
+      for (const i of old.scene.items) if (i.kind==="decor" && !kept.has(i.id)){
         await tx.delete(gameSettings).where(eq(gameSettings.key,artKey(ownerId,next.id,i.id)));
+        await tx.delete(gameSettings).where(eq(gameSettings.key,roamKey("decor-tranquil",next.id+"_"+i.id)));
+      }
       return true;
     });
   };
@@ -114,6 +117,8 @@ export function registerTranquilRoutes(app: Express, {db,isAdmin}: {db: Store; i
       const rows=await tx.delete(gameSettings).where(and(eq(gameSettings.key,sceneKey(ownerId,id)),eq(gameSettings.value,old.raw))).returning({key:gameSettings.key});
       if (!rows.length) return false;
       await tx.delete(gameSettings).where(like(gameSettings.key,artKey(ownerId,id,"")+"%"));
+      await tx.delete(gameSettings).where(eq(gameSettings.key,roamKey("tranquil",id)));
+      await tx.delete(gameSettings).where(like(gameSettings.key,"scene-roam:decor-tranquil:"+id+"_%"));
       return true;
     });
     if (!removed) return conflict(res);
@@ -147,6 +152,8 @@ export function registerTranquilRoutes(app: Express, {db,isAdmin}: {db: Store; i
       // must leave the previous scene and every other scene intact.
       await tx.delete(gameSettings).where(like(gameSettings.key,artKey(ownerId,id,"")+"%"));
       await tx.insert(gameSettings).values({key:artKey(ownerId,id,"background"),value:artwork.data});
+      await tx.delete(gameSettings).where(eq(gameSettings.key,roamKey("tranquil",id)));
+      await tx.delete(gameSettings).where(like(gameSettings.key,"scene-roam:decor-tranquil:"+id+"_%"));
       return true;
     });
     if (!replaced) return conflict(res);

@@ -1,4 +1,5 @@
 import DecorSwimFish from "@/components/DecorSwimFish";
+import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useParams } from "wouter";
@@ -872,6 +873,7 @@ export default function VisitPetHousePage() {
         <div className="absolute inset-0" style={{ zIndex: 1, background: "linear-gradient(180deg, rgba(0,0,0,0.18) 0%, transparent 18%, transparent 72%, rgba(0,0,0,0.45) 100%)" }} />
       </div>
 
+      {!openInterior && activeBundle?.id && imgWidth>0 && <div className="absolute pointer-events-none" style={{left:panX,top:0,width:imgWidth,height:containerH,zIndex:2}}><SceneRoamArtwork scope="home-bundle" sceneId={activeBundle.id}/></div>}
       {/* Read-only bundle-authored soil, below buildings and decor for visitors. */}
       {!openInterior && imgWidth > 0 && homeBundleGardenPlots.length > 0 && (
         <div data-testid="visitor-home-garden-plot-layer"
@@ -1018,6 +1020,7 @@ export default function VisitPetHousePage() {
               style={{ width: displaySize, height: displaySize, objectFit: "contain", transform: item.flipped ? "scaleX(-1)" : undefined, filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.45))", userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}
             />
             {item.item.decorSwim && <DecorSwimFish scene={item.item.decorSwim} size={displaySize} flipped={item.flipped} />}
+            <div className="pointer-events-none absolute inset-0" style={{width:displaySize,height:displaySize}}><SceneRoamArtwork scope="decor-home" sceneId={item.item.id}/></div>
           </div>
         );
       })}
