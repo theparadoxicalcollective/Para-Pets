@@ -73,7 +73,7 @@ try{
         const rig=page.getByTestId("animated-bird-artwork");
         if(animated){
           await rig.evaluate(async el=>{
-            const frames=el.getAnimations({subtree:true}).filter(a=>a.animationName?.startsWith("bird-idle-"));
+            const frames=el.getAnimations({subtree:true}).filter(a=>a.animationName?.startsWith("bird-idle-")||a.animationName==="bird-front-stretch");
             for(const frame of frames)frame.pause();
             await Promise.all(frames.map(frame=>frame.ready));
             for(const frame of frames)frame.currentTime=frame.effect.getTiming().duration*.12;
@@ -106,21 +106,58 @@ try{
           assert.ok(layers["backWing"+suffix].depth<layers.body.depth&&layers["frontWing"+suffix].depth>layers.body.depth);
         }
       };
+      const flightFrames=async(view,expectSymmetry=true)=>{
+        const rig=page.getByTestId("animated-bird-artwork");
+        assert.equal(await rig.getAttribute("data-bird-motion"),"flight");
+        const frames=await rig.evaluate(async(el,view)=>{
+          const names=view==="front"?["leftWing","rightWing"]:["backWing","frontWing"];
+          const wings=names.map(name=>[el.querySelector(`[data-bird-part="${name}Up"]`),el.querySelector(`[data-bird-part="${name}Down"]`)]);
+          const animations=wings.flat().flatMap(img=>img.getAnimations());
+          animations.forEach(a=>a.pause());await Promise.all(animations.map(a=>a.ready));
+          return [0,.03,.06,.12,.24,.36,.48,.60,.72,.82,1].map(phase=>{
+            for(const a of animations)a.currentTime=a.effect.getTiming().duration*phase;
+            return wings.map(([up,down])=>{
+              const u=getComputedStyle(up),d=getComputedStyle(down);
+              const matrix=new DOMMatrix(u.transform);
+              return {open:Number(u.opacity),folded:Number(d.opacity),hidden:d.display==="none",foldedAnimation:down.getAnimations().length,angle:Math.atan2(matrix.m12,matrix.m11)};
+            });
+          });
+        },view);
+        if(view==="front"){
+          assert.ok(frames.flat().every(f=>f.open===1&&f.folded===0&&f.hidden&&f.foldedAnimation===0),"folded front art never appears in flight");
+          for(let side=0;side<2;side++)assert.ok(frames.some(f=>f[side].angle>.05)&&frames.some(f=>f[side].angle<-.05),"open art rotates through up and down strokes");
+          assert.ok(frames.every(f=>f[0].angle*f[1].angle<=.001),"front wings flap in opposite directions");
+          if(expectSymmetry)assert.ok(frames.every(f=>Math.abs(f[0].angle+f[1].angle)<.001),"default joints flap symmetrically");
+        }else{
+          assert.ok(frames.flat().every(f=>!f.hidden&&Math.abs(f.open+f.folded-1)<.002));
+          assert.ok(frames[0].every(f=>f.open===0&&f.folded===1)&&frames[3].every(f=>f.open===1&&f.folded===0));
+        }
+      };
       if(kind==="fish"){        await page.getByTestId("button-parts-"+id).tap();
         await page.getByLabel("Edit saved fish part").selectOption(childId);
       }else{
         await page.getByRole("button",{name:"Add Parts",exact:true}).tap();
         if(kind==="bird"){
           await birdPose("front","down");
-          await page.getByRole("button",{name:"Wings Up",exact:true}).tap();
+          await page.getByRole("button",{name:"Open Wings",exact:true}).tap();
           await birdPose("front","up");
           await page.getByRole("button",{name:"Preview motion",exact:true}).tap();
           await birdPose("front","up",true);
+          await page.getByRole("button",{name:"Flying",exact:true}).tap();
+          await flightFrames("front");
+          await page.emulateMedia({reducedMotion:"reduce"});
+          const reduced=await page.getByTestId("animated-bird-artwork").locator('[data-bird-part="leftWingUp"],[data-bird-part="leftWingDown"]').evaluateAll(imgs=>imgs.map(img=>[img.dataset.birdPart,getComputedStyle(img).opacity,getComputedStyle(img).animationName]));
+          assert.deepEqual(Object.fromEntries(reduced.map(([name,opacity,animation])=>[name,[opacity,animation]])),{leftWingDown:["0","none"],leftWingUp:["1","none"]});
+          await page.emulateMedia({reducedMotion:"no-preference"});
+          await page.getByRole("button",{name:"Perched & Stretch",exact:true}).tap();
           await page.getByRole("button",{name:"Preview motion",exact:true}).tap();
           await page.getByRole("tab",{name:"Side Flying Parts"}).tap();
           await birdPose("side","up");
+          await page.getByRole("button",{name:"Preview motion",exact:true}).tap();
+          await flightFrames("side");
+          await page.getByRole("button",{name:"Preview motion",exact:true}).tap();
           await page.getByRole("tab",{name:"Front Facing Parts"}).tap();
-          await page.getByRole("button",{name:"Wings Down",exact:true}).tap();
+          await page.getByRole("button",{name:"Perched Wings",exact:true}).tap();
         }
         await page.getByTestId("saved-"+kind+"-layer").nth(1).getByRole("button",{name:"Edit",exact:true}).tap();
       }
@@ -161,11 +198,13 @@ try{
       if(kind==="bird"){
         // After an explicit joint is saved, the renderer uses a different
         // full-canvas wrapper. Both raised planes still belong behind body.
-        await page.getByRole("button",{name:"Wings Up",exact:true}).tap();
+        await page.getByRole("button",{name:"Open Wings",exact:true}).tap();
         await birdPose("front","up");
         await page.getByRole("button",{name:"Preview motion",exact:true}).tap();
         await birdPose("front","up",true);
-        console.log("bird: raised front wings occluded by body in static, animated and explicit-joint previews");
+        await page.getByRole("button",{name:"Flying",exact:true}).tap();
+        await flightFrames("front",false);
+        console.log("bird: front open-only flight, perched stretch, side pose cycle, reduced motion and explicit-joint layering passed");
       }
       assert.deepEqual(errors,[]);
       console.log(kind+": visible direct joint drag and saved parent connection passed");

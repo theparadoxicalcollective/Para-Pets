@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { birdPerch, roamBirdMotion, roamBirdViews, type RoamCreature } from "@shared/sceneRoam";
-import type { AnimatedScenery } from "@shared/animatedInsects";
+import { hasBirdFrontFlightArtwork, type AnimatedScenery } from "@shared/animatedInsects";
 import AnimatedBirdArtwork from "./AnimatedBirdArtwork";
 import "./SceneBirdArtwork.css";
 
@@ -13,6 +13,7 @@ export default function SceneBirdArtwork({creature,bird,admin=false}:{creature:R
   const perchOnly=creature.perchOnly===true;
   // A front-only bird can reuse its flight art. A side-only bird needs
   // separate outward/return poses so it can turn without flying backward.
+  const frontFlightLayered=hasBirdFrontFlightArtwork(bird.layers);
   const sameFlight=views.outbound==="front"&&views.returning==="front";
   const facing=(view:"front"|"side",direction:number)=>view==="front"?"front":direction>0?"right":"left";
   const style={
@@ -39,10 +40,10 @@ export default function SceneBirdArtwork({creature,bird,admin=false}:{creature:R
     </div>
     {!perchOnly&&<>
       <div className={"scene-bird-flight absolute inset-0 "+(sameFlight?"scene-bird-flight-both":"scene-bird-flight-out")} data-bird-pose="flight-out" data-bird-facing={facing(views.outbound,motion.direction)}>
-        <div className="scene-bird-direction absolute inset-0"><AnimatedBirdArtwork bird={bird} view={views.outbound} motion="flight" stillOnly={views.outbound==="front"&&!views.frontLayered} publicArtwork={!admin} scene/></div>
+        <div className="scene-bird-direction absolute inset-0"><AnimatedBirdArtwork bird={bird} view={views.outbound} motion="flight" stillOnly={views.outbound==="front"&&!frontFlightLayered} publicArtwork={!admin} scene/></div>
       </div>
       {!sameFlight&&<div className="scene-bird-flight scene-bird-flight-return absolute inset-0" data-bird-pose="flight-return" data-bird-facing={facing(views.returning,-motion.direction)}>
-        <div className="scene-bird-direction absolute inset-0"><AnimatedBirdArtwork bird={bird} view={views.returning} motion="flight" stillOnly={views.returning==="front"&&!views.frontLayered} publicArtwork={!admin} scene/></div>
+        <div className="scene-bird-direction absolute inset-0"><AnimatedBirdArtwork bird={bird} view={views.returning} motion="flight" stillOnly={views.returning==="front"&&!frontFlightLayered} publicArtwork={!admin} scene/></div>
       </div>}
     </>}
     </div>

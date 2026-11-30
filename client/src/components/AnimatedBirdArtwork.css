@@ -1,6 +1,5 @@
-/* Resting and flight choreography. The two authored wing photographs stay
- * intact at the stroke extremes; each travels around its own saved hinge
- * toward the other frame, with a short complementary blend mid-stroke. */
+/* Front-facing open artwork flaps continuously around its shoulder. Folded
+ * artwork is reserved for perching. Side flight still blends its two poses. */
 .bird-artwork {
   --bird-art-cycle:var(--bird-cycle,32s);
   --bird-art-delay:var(--bird-delay,0s);
@@ -18,6 +17,26 @@
 .bird-animated.bird-motion-idle .bird-pose-down {
   animation:bird-idle-down var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards,
     bird-idle-down-frame var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
+}
+/* Front-facing perch: keep folded art still. Only the open wing rotates
+ * during a stretch; complementary visibility blends the resting transition. */
+.bird-animated.bird-motion-idle .bird-front-open {
+  animation:bird-front-stretch var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards,
+    bird-idle-up-frame var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
+}
+.bird-animated.bird-motion-idle .bird-front-open-only {
+  animation:bird-front-stretch var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
+}
+.bird-animated.bird-motion-idle .bird-front-folded {
+  animation:bird-idle-down-frame var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
+}
+/* Front-facing flight never paints the folded layer, even mid-stroke.
+ * It may still be decoded to infer an old full-canvas shoulder joint. */
+.bird-animated.bird-motion-flight :is(.bird-front-open,.bird-front-open-only) {
+  animation:bird-front-flap var(--bird-art-flight) ease-in-out infinite;
+}
+.bird-animated.bird-motion-flight :is(.bird-front-folded,.bird-front-folded-only) {
+  display:none;opacity:0;
 }
 .bird-animated.bird-motion-idle .bird-eyes-open {animation:bird-idle-eye-open var(--bird-art-cycle) steps(1,end) var(--bird-art-delay) infinite backwards;}
 .bird-animated.bird-motion-idle .bird-eyes-closed {animation:bird-idle-eye-closed var(--bird-art-cycle) steps(1,end) var(--bird-art-delay) infinite backwards;}
@@ -41,6 +60,19 @@
  * No wing movement during the 22–38% sleep window. The transform and
  * opacity are synchronized but separately eased so the stroke doesn't
  * stop in the middle of its frame handoff. */
+@keyframes bird-front-stretch {
+  0%,8%,16%,38%,46%,87%,94%,100% {transform:rotate(0deg);}
+  10.4%,40.4%,89.1% {transform:rotate(calc(-.65 * var(--bird-wing-sweep)));}
+  12%,42%,90.5% {transform:rotate(0deg);}
+  13.6%,43.6%,91.9% {transform:rotate(calc(.65 * var(--bird-wing-sweep)));}
+}
+/* The same open image travels through three up/down strokes, then glides.
+ * No folded artwork is substituted at the bottom of the stroke. */
+@keyframes bird-front-flap {
+  0%,24%,48%,100% {transform:rotate(calc(-.8 * var(--bird-wing-sweep)));}
+  12%,36%,60% {transform:rotate(calc(.8 * var(--bird-wing-sweep)));}
+  72%,82% {transform:rotate(0deg);}
+}
 @keyframes bird-idle-up {
   0%,8%,16%,38%,46%,87%,94%,100% {transform:rotate(calc(-2 * var(--bird-wing-sweep)));}
   11.5%,12.5%,41.5%,42.5%,90%,91% {transform:rotate(0deg);}
@@ -90,7 +122,7 @@
 }
 
 /* Three measured strokes, a held glide, then a smooth recovery. The
- * authored side/front wings remain attached; banking, lift and head
+ * authored side wings remain attached; banking, lift and head
  * follow the same slow beats rather than independently snapping. */
 @keyframes bird-flight-up {
   0%,24%,48%,100% {transform:rotate(calc(-2 * var(--bird-wing-sweep))) scaleY(.94);}
@@ -141,5 +173,9 @@
   .bird-sleep-symbols {display:none!important;animation:none!important;opacity:0!important;visibility:hidden!important;}
   .bird-animated .bird-pose-up,.bird-animated .bird-eyes-closed {animation:none!important;opacity:0;transform:none;}
   .bird-animated .bird-pose-down,.bird-animated .bird-eyes-open {animation:none!important;opacity:1;transform:none;}
+  .bird-animated :is(.bird-front-open,.bird-front-folded,.bird-front-open-only,.bird-front-folded-only) {animation:none!important;transform:none;}
+  .bird-animated.bird-motion-idle .bird-front-open {opacity:0;}
+  .bird-animated.bird-motion-idle :is(.bird-front-folded,.bird-front-folded-only,.bird-front-open-only) {opacity:1;}
+  .bird-animated.bird-motion-flight :is(.bird-front-open,.bird-front-open-only) {opacity:1;}
   .bird-animated .bird-rig,.bird-animated .bird-legacy-wing,.bird-animated .bird-motion-tail,.bird-animated .bird-motion-head {animation:none!important;transform:none;}
 }

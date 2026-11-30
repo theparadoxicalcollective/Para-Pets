@@ -1,4 +1,4 @@
-import { birdDisplayParts, hasBirdFlightArtwork, hasInsectSideArtwork, insectLayerView, insectVariant, type AnimatedScenery, type BirdView, type InsectView } from "./animatedInsects";
+import { birdDisplayParts, hasBirdFlightArtwork, hasBirdFrontFlightArtwork, hasInsectSideArtwork, insectLayerView, insectVariant, type AnimatedScenery, type BirdView, type InsectView } from "./animatedInsects";
 import { plantId } from "./animatedPlants";
 export const ROAM_MIN_AREA_FRACTION=.005;
 export const ROAM_AREA_LIMIT=12;
@@ -78,7 +78,7 @@ export function roamBirdViews(asset:Pick<AnimatedScenery,"layers">):{
 }{
   const front=birdDisplayParts(asset.layers,"front");
   const frontLayered=front.some(l=>l.part==="head")&&front.some(l=>l.part==="body");
-  const frontFlight=frontLayered&&front.some(l=>l.part?.includes("Wing"));
+  const frontFlight=hasBirdFrontFlightArtwork(asset.layers);
   const sideFlight=hasBirdFlightArtwork(asset.layers);
   const outbound=sideFlight?"side":"front";
   return {perched:"front",outbound,returning:sideFlight&&!frontFlight?"side":"front",frontLayered};
