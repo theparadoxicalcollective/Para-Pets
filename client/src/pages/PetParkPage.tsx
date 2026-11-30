@@ -1566,7 +1566,7 @@ export default function PetParkPage() {
         className="relative z-10 flex font-fantasy max-h-[min(78dvh,780px)] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-amber-500/45 bg-[#10291d] shadow-2xl">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-amber-500/30 p-4">
           <h2 className="text-base font-semibold tracking-wide text-[#f5cf64]">
-            {editorMode === "effects" ? "Outdoor Effects" : editorMode === "scene" ? "Add Building" : editorMode === "miniPet" ? "Add Mini Pet" : editorMode==="bird"?"Add Bird":editorMode==="insect"?"Add Insect":editorMode==="area"?"Create Roam Area":"Decor / Objects"}
+            {editorMode === "effects" ? "Outdoor Effects" : editorMode === "scene" ? "Add Building" : editorMode === "miniPet" ? "Add Mini Pet" : "Decor / Objects"}
           </h2>
           <button type="button" aria-label="Close editor" onClick={() => setShowCreator(false)}
             className="rounded-full border border-amber-500/35 bg-amber-500/15 p-2 text-[#f5cf64]"><X size={17} /></button>
