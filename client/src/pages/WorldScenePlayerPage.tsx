@@ -411,7 +411,7 @@ export default function WorldScenePlayerPage({
   const blocked = useMemo(() => worldWalkCollision(placements, worldSize, p => {
     const url = assetsById.get(p.assetId ?? "")?.imageUrl;
     return url ? artworkMasks.current.get(url) : undefined;
-  }), [placements, worldSize, assetsById]);
+  }, () => collisionRevision.current), [placements, worldSize, assetsById, collisionRevision]);
   const resolveWorldStep = useMemo(() => createWorldWalkResolver(worldSize, blocked, () => collisionRevision.current), [worldId, userId, worldSize, blocked, collisionRevision]);
   const walkEnabled = !!(!bagOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
     !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction && !fishMarketOpen &&
