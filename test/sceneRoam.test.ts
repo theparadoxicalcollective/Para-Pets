@@ -1,12 +1,49 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
-import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdPartOptions,birdHasBlinkFrame,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
+import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdPartOptions,birdLayerDepth,birdWingMotion,hasBirdFrontFlightArtwork,BIRD_PART_LABELS,birdHasBlinkFrame,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
 import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamInsectFlightMotion,roamInsectHeading,birdPerch,birdPerchInArea,birdPerchOnScene,roamSceneExtent,roamCreatureAnchor,moveRoamCreatureAnchor,defaultBirdRoamBounds,resizeRoamAreaPreservingPerches,roamBirdViews,roamBirdMotion,roamKey,roamScope,roamScopeId,type RoamCreature} from "../shared/sceneRoam";
+
+test("front bird wing pose determines occlusion without changing the side/legacy planes",()=>{
+  for(const side of ["left","right"]){
+    assert.ok(birdLayerDepth("front",side+"WingUp")<birdLayerDepth("front","body"));
+    assert.ok(birdLayerDepth("front",side+"WingDown")>birdLayerDepth("front","body"));
+    assert.ok(birdLayerDepth("front",side+"Wing")>birdLayerDepth("front","body"),"legacy art retains its depth");
+    assert.ok(birdLayerDepth("front",side+"WingUp")>birdLayerDepth("front","tail"));
+  }
+  for(const pose of ["Up","Down"]){
+    assert.ok(birdLayerDepth("side","backWing"+pose)<birdLayerDepth("side","body"));
+    assert.ok(birdLayerDepth("side","frontWing"+pose)>birdLayerDepth("side","body"));
+  }
+  for(const view of ["front","side"] as const){
+    const wing=view==="front"?"leftWingDown":"frontWingDown";
+    assert.ok(birdLayerDepth(view,"head")>birdLayerDepth(view,wing));
+    assert.ok(birdLayerDepth(view,"openEyes")>birdLayerDepth(view,"head"));
+  }
+});
+
+test("front open artwork and side stroke artwork have independent motion roles",()=>{
+  const both=(part:string)=>["leftWingUp","leftWingDown","rightWingUp","rightWingDown","backWingUp","backWingDown","frontWingUp","frontWingDown"].includes(part);
+  for(const wing of ["leftWing","rightWing"]){
+    assert.equal(birdWingMotion("front",wing+"Up",both),"bird-front-open");
+    assert.equal(birdWingMotion("front",wing+"Down",both),"bird-front-folded");
+    assert.equal(birdWingMotion("front",wing+"Up",()=>false),"bird-front-open-only");
+    assert.equal(birdWingMotion("front",wing+"Down",()=>false),"bird-front-folded-only");
+    assert.equal(birdWingMotion("front",wing,()=>false),"bird-legacy-wing");
+  }
+  for(const wing of ["backWing","frontWing"]){
+    assert.equal(birdWingMotion("side",wing+"Up",both),"bird-pose-up");
+    assert.equal(birdWingMotion("side",wing+"Down",both),"bird-pose-down");
+    assert.equal(birdWingMotion("side",wing+"Down",()=>false),"bird-legacy-wing");
+  }
+  assert.equal(birdWingMotion("front","head",both),"");
+  assert.match(BIRD_PART_LABELS.leftWingUp,/Open.*Flight/);
+  assert.match(BIRD_PART_LABELS.leftWingDown,/Down.*Perched/);
+});
 
 const p={x:.5,y:.5,width:.4,height:.4};
 test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
-  assert.deepEqual(BIRD_FRONT_PARTS,["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"]);
+  assert.deepEqual(BIRD_FRONT_PARTS,["tail","leftWingUp","rightWingUp","body","leftWingDown","rightWingDown","head","openEyes"]);
   assert.deepEqual(BIRD_SIDE_PARTS,["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"]);
   const front=BIRD_FRONT_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"front")}));
   const side=BIRD_SIDE_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"side")}));
@@ -202,6 +239,11 @@ test("bird behavior prefers the front perch and side flight, safely falls back f
   assert.deepEqual(roamBirdViews({layers:[]}),{perched:"front",outbound:"front",returning:"front",frontLayered:false});
   const oneSide=side.filter(l=>l.part==="head"||l.part==="body"||l.part==="frontWingDown");
   assert.equal(roamBirdViews({layers:[...front,...oneSide]}).outbound,"side");
+  const folded=front.filter(l=>!l.part.endsWith("Up"));
+  assert.equal(hasBirdFrontFlightArtwork(folded),false);
+  assert.equal(roamBirdViews({layers:[...folded,...side]}).returning,"side","folded-only front uploads must never be used as flight frames");
+  assert.equal(hasBirdFrontFlightArtwork(front),true);
+  assert.equal(hasBirdFrontFlightArtwork([...folded,{...folded[0],part:"leftWing"}]),true,"legacy open wings continue to fly");
 });
 
 test("bird cycles start perched, are independently varied, and respect the saved speed",()=>{

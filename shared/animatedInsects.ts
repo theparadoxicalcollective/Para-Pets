@@ -41,15 +41,15 @@ export type InsectAttachment=ArtworkJoint & {part:InsectPart;view?:InsectView;pi
 export type InsectLayer=PlantLayer & InsectAttachment;
 /** Each bird retains its original still image and two independently authored
  * pose sets. Legacy front uploads remain readable as-is. */
-export const BIRD_FRONT_PARTS = ["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"] as const;
+export const BIRD_FRONT_PARTS = ["tail","leftWingUp","rightWingUp","body","leftWingDown","rightWingDown","head","openEyes"] as const;
 export const BIRD_SIDE_PARTS = ["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head","openEyes"] as const;
 export const BIRD_LEGACY_PARTS = ["leftWing","rightWing","eye","closedEyes"] as const;
 export const BIRD_PARTS = [...BIRD_FRONT_PARTS,...BIRD_SIDE_PARTS,...BIRD_LEGACY_PARTS] as const;
 export type BirdView = "front" | "side";
 export type BirdPart = typeof BIRD_PARTS[number];
 export const BIRD_PART_LABELS: Record<BirdPart,string> = {
-  tail:"Tail",body:"Body",head:"Head",leftWingUp:"Left Wing Up",rightWingUp:"Right Wing Up",
-  leftWingDown:"Left Wing Down",rightWingDown:"Right Wing Down",openEyes:"Open Eyes",closedEyes:"Closed Eyes (Legacy)",
+  tail:"Tail",body:"Body",head:"Head",leftWingUp:"Left Wing Open (Flight)",rightWingUp:"Right Wing Open (Flight)",
+  leftWingDown:"Left Wing Down (Perched)",rightWingDown:"Right Wing Down (Perched)",openEyes:"Open Eyes",closedEyes:"Closed Eyes (Legacy)",
   backWingUp:"Back Wing Up",backWingDown:"Back Wing Down",frontWingUp:"Front Wing Up",frontWingDown:"Front Wing Down",
   leftWing:"Left Wing (Legacy)",rightWing:"Right Wing (Legacy)",eye:"Eyes (Legacy)",
 };
@@ -61,6 +61,34 @@ export const birdLayerView=(layer:{part?:string;view?:BirdView}):BirdView=>layer
   layer.part==="backWingUp"||layer.part==="backWingDown"||layer.part==="frontWingUp"||layer.part==="frontWingDown"?"side":"front"
 );
 export const birdPartOptions=(view:BirdView)=>view==="front"?BIRD_FRONT_PARTS:BIRD_SIDE_PARTS;
+/** The existing front Up IDs are open flight artwork behind the chest;
+ * Down IDs are folded perch artwork in front. Keep stored IDs unchanged. */
+export function birdLayerDepth(view:BirdView,part:string):number {
+  if(part.startsWith("backWing"))return 0;
+  if(part==="tail")return 1;
+  if(view==="front"&&(part==="leftWingUp"||part==="rightWingUp"))return 2;
+  if(part==="body")return 3;
+  if(part.includes("Wing"))return 4;
+  if(part==="head")return 5;
+  return 6;
+}
+/** Front flight is a continuous flap of open artwork, never an alternation
+ * with the folded perch frame. Side flight retains its own two-frame stroke.
+ * Single/legacy wings remain usable while artwork is being uploaded. */
+export function birdWingMotion(view:BirdView,part:string,has:(part:string)=>boolean):string {
+  const pose=part.match(/^(.*Wing)(Up|Down)$/);
+  if(!pose)return part==="leftWing"||part==="rightWing"?"bird-legacy-wing":"";
+  const paired=has(pose[1]+(pose[2]==="Up"?"Down":"Up"));
+  if(view==="front")return (pose[2]==="Up"?"bird-front-open":"bird-front-folded")+(paired?"":"-only");
+  return paired?(pose[2]==="Up"?"bird-pose-up":"bird-pose-down"):"bird-legacy-wing";
+}
+/** A folded front wing alone is not flight artwork. Old undivided wings
+ * can still flap until a dedicated open frame is uploaded. */
+export const hasBirdFrontFlightArtwork=(layers:readonly {part?:string;view?:BirdView}[])=>{
+  const front=birdDisplayParts(layers,"front");
+  return front.some(layer=>layer.part==="head")&&front.some(layer=>layer.part==="body")&&
+    front.some(layer=>["leftWingUp","rightWingUp","leftWing","rightWing"].includes(layer.part??""));
+};
 /** Modern birds blink by revealing the closed eyes painted into the head.
  * Legacy paired layers continue to blink exactly as originally authored. */
 export const birdHasBlinkFrame = (part: string, has: (part: string) => boolean) =>

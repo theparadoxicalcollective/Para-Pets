@@ -343,7 +343,7 @@ try{
         const mirrorTransform=getComputedStyle(out.querySelector(".scene-bird-direction")).transform;
         const mirrored=mirrorTransform==="none"?1:new DOMMatrix(mirrorTransform).m11;
         const wingFrames=[];
-        for(const [wrapper,part] of [[out,"frontWing"],[back,"leftWing"]]){
+        for(const [wrapper,part] of [[out,"frontWing"]]){
           const up=wrapper.querySelector('[data-bird-part="'+part+'Up"]'),down=wrapper.querySelector('[data-bird-part="'+part+'Down"]');
           const ani=[...up.getAnimations(),...down.getAnimations()];
           for(const a of ani)a.pause();
@@ -361,6 +361,18 @@ try{
           wingFrames.push({closed,before,middle,open,second,glide,end,cycle:ani[0].effect.getTiming().duration});
           for(const a of ani)a.play();
         }
+        // The front return flaps the same open art on every beat; the
+        // folded frame is never painted, including at the stroke bottom.
+        const frontOpen=back.querySelector('[data-bird-part="leftWingUp"]'),frontFolded=back.querySelector('[data-bird-part="leftWingDown"]');
+        const frontFlap=frontOpen.getAnimations().find(a=>a.animationName==="bird-front-flap");
+        frontFlap.pause();await frontFlap.ready;
+        const frontFrames=[0,.03,.06,.12,.24,.36,.48,.60,.72,.82,1].map(phase=>{
+          frontFlap.currentTime=frontFlap.effect.getTiming().duration*phase;
+          const m=new DOMMatrix(getComputedStyle(frontOpen).transform);
+          return {open:opacity(frontOpen),folded:opacity(frontFolded),foldedDisplay:getComputedStyle(frontFolded).display,
+            foldedAnimations:frontFolded.getAnimations().length,angle:Math.atan2(m.m12,m.m11),det:m.m11*m.m22-m.m12*m.m21};
+        });
+        frontFlap.play();
         // Breathing is an independent continuous clock during both rest
         // and a nap. Its transform must never move the bottom-center anchor.
         const rig=rest.querySelector("[data-bird-rig]"),breath=rig.getAnimations().find(a=>a.animationName==="bird-breathe");
@@ -376,7 +388,7 @@ try{
         seek(delay+duration*.30);const sleepBreath=breatheAt();
         breath.play();
         for(const a of animations)a.play();
-        return {initial,samples,linked,sideEyesLinked,tailName,viewNames,wingFrames,awakeBreath,sleepBreath,facing,mirrored,delay,duration};
+        return {initial,samples,linked,sideEyesLinked,tailName,viewNames,wingFrames,frontFrames,awakeBreath,sleepBreath,facing,mirrored,delay,duration};
       });
       const bs=birdBehavior.samples;
       assert.deepEqual(birdBehavior.viewNames,["front","side","front"]);
@@ -415,6 +427,8 @@ try{
         assert.ok(Math.abs(frames.middle.matrix[0].angle)>.2&&Math.abs(frames.middle.matrix[1].angle)>.2,"both authored wings travel through the intermediate stroke");
         assert.ok([frames.before,frames.middle,frames.open,frames.second,frames.glide,frames.end].every(f=>f.matrix.every(m=>m.determinant>.9)),"wing sweeps never mirror or collapse the artwork");
       }
+      assert.ok(birdBehavior.frontFrames.every(f=>f.open===1&&f.folded===0&&f.foldedDisplay==="none"&&f.foldedAnimations===0&&Math.abs(f.det-1)<.001),"front flight never paints or animates folded wings");
+      assert.ok(birdBehavior.frontFrames.some(f=>f.angle>.05)&&birdBehavior.frontFrames.some(f=>f.angle<-.05),"the open front artwork flaps in both directions");
       for(const breath of [birdBehavior.awakeBreath,birdBehavior.sleepBreath]){
         assert.ok(breath.scale>1.01&&breath.scale<1.025&&breath.anchor<.5,"subtle breathing keeps the perch stable throughout the nap");
       }
@@ -653,7 +667,7 @@ try{
       assert.equal(await birdPreview.getAttribute("data-bird-view"),"front");
       assert.equal(await birdPreview.locator('[data-bird-part="leftWingDown"]').count(),1);
       assert.equal(await birdPreview.locator('[data-bird-part="leftWingUp"]').count(),0);
-      await tap("Wings Up");assert.equal(await birdPreview.locator('[data-bird-part="leftWingUp"]').count(),1);
+      await tap("Open Wings");assert.equal(await birdPreview.locator('[data-bird-part="leftWingUp"]').count(),1);
       await tap("Blink Preview");assert.equal(await birdPreview.locator('[data-bird-part="openEyes"]').count(),0);
       assert.equal(await birdPreview.locator('[data-bird-part="head"]').count(),1);
       await page.getByTestId("bird-view-side").tap();
