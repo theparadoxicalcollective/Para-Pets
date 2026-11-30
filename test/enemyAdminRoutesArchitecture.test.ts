@@ -7,6 +7,7 @@ const enemyRoutes = readFileSync("server/routes/enemyAdmin.routes.ts", "utf8");
 
 const expected = [
   "GET /api/admin/enemies",
+  "GET /api/admin/enemies/:id/drop-items",
   "POST /api/admin/enemies",
   "PATCH /api/admin/enemies/:id",
   "DELETE /api/admin/enemies/:id",

@@ -10,7 +10,9 @@ test("bird and insect layer editors omit size controls but keep plant sizing, pl
   assert.match(editor, /\{!structured&&<div className="flex gap-2">\s*<SwimEditorButton[^\n]*>Size −[\s\S]*?>Size \+<\/SwimEditorButton>\s*<\/div>\}/);
   assert.match(editor, /initialPlantPlacement\(plant.aspect,aspect\)/);
   assert.match(editor, /\["x","y"\]/);
-  assert.match(editor, /\["pivotX","pivotY"\]/);
+  assert.match(editor, /<ArtworkJointHandle/);
+  assert.match(editor, /Move Joint/);
+  assert.doesNotMatch(editor, /Joint X|Joint Y/);
 });
 
 test("enemy parts retain saved dimensions, upload fit, placement and layer order without width/height inputs", () => {

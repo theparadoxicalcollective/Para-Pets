@@ -1,3 +1,5 @@
+import { ENEMY_DROP_PREFIX, enemyDropKey, readEnemyCatalogDrops, type EnemyCatalogDrop } from "@shared/enemyDropCatalog";
+import { readLiveCatalogItems } from "./sceneShopCatalog";
 import { ENEMY_COMBAT_STYLE_PREFIX, enemyCombatStyleKey, readEnemyCombatStyle, type EnemyCombatStyle } from "@shared/enemyCombatStyle";
 import { prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "./decorSwimAreas";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
@@ -381,11 +383,12 @@ export interface IStorage {
   upsertBattleGroup(userId: string, petInventoryIds: string[]): Promise<any>;
   getAllBattleGroupsWithUsers(): Promise<any[]>;
   // Enemy Database
-  getAllEnemies(): Promise<(Enemy & { originalImageUrl?: string | null; combatStyle?: EnemyCombatStyle })[]>;
+  getAllEnemies(): Promise<(Enemy & { originalImageUrl?: string | null; combatStyle?: EnemyCombatStyle; drops?: EnemyCatalogDrop[] })[]>;
   getEnemy(id: string): Promise<Enemy | undefined>;
+  getEnemyDropItems(id:string): Promise<{id:string;source:string;name:string}[]|null>;
   getEnemyPart(enemyId: string, partId: string): Promise<EnemyPart | undefined>;
-  createEnemy(data: InsertEnemy, combatStyle?: EnemyCombatStyle): Promise<Enemy & { combatStyle?: EnemyCombatStyle }>;
-  updateEnemy(id: string, data: Partial<InsertEnemy>, combatStyle?: EnemyCombatStyle): Promise<(Enemy & { combatStyle?: EnemyCombatStyle }) | undefined>;
+  createEnemy(data: InsertEnemy, combatStyle?: EnemyCombatStyle, drops?: EnemyCatalogDrop[]): Promise<Enemy & { combatStyle?: EnemyCombatStyle; drops?: EnemyCatalogDrop[] }>;
+  updateEnemy(id: string, data: Partial<InsertEnemy>, combatStyle?: EnemyCombatStyle, drops?: EnemyCatalogDrop[]): Promise<(Enemy & { combatStyle?: EnemyCombatStyle; drops?: EnemyCatalogDrop[] }) | undefined>;
   deleteEnemy(id: string): Promise<void>;
   getEnemyParts(enemyId: string): Promise<EnemyPart[]>;
   createEnemyPart(data: { enemyId: string; partType: string; imageUrl: string; posX?: number; posY?: number; width?: number; height?: number; zIndex?: number }): Promise<EnemyPart>;
@@ -3160,14 +3163,15 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false)));
   }
 
-  async getAllEnemies(): Promise<(Enemy & { originalImageUrl?: string | null; combatStyle?: EnemyCombatStyle })[]> {
+  async getAllEnemies(): Promise<(Enemy & { originalImageUrl?: string | null; combatStyle?: EnemyCombatStyle; drops?: EnemyCatalogDrop[] })[]> {
     const rows = await db.select({ ...getTableColumns(enemies), originalImageUrl: enemies.imageUrl,
       imageUrl: effectiveEnemyArtworkSql(enemies.id, enemies.imageUrl),
       combatStyleRaw: sql<string | null>`(SELECT value FROM game_settings WHERE key = ${ENEMY_COMBAT_STYLE_PREFIX} || ${enemies.id})`,
+      dropsRaw: sql<string | null>`(SELECT value FROM game_settings WHERE key = ${ENEMY_DROP_PREFIX} || ${enemies.id})`,
     }).from(enemies).orderBy(asc(enemies.createdAt));
-    return rows.map(({originalImageUrl,combatStyleRaw,...enemy})=>{
+    return rows.map(({originalImageUrl,combatStyleRaw,dropsRaw,...enemy})=>{
       const combatStyle = readEnemyCombatStyle(combatStyleRaw);
-      return {...enemy,...(enemy.imageUrl===originalImageUrl?{}:{originalImageUrl}),...(combatStyle?{combatStyle}:{})};
+      return {...enemy,...(enemy.imageUrl===originalImageUrl?{}:{originalImageUrl}),...(combatStyle?{combatStyle}:{}), drops: readEnemyCatalogDrops(dropsRaw)};
     });
   }
 
@@ -3176,20 +3180,38 @@ export class DatabaseStorage implements IStorage {
     return enemy;
   }
 
+  async getEnemyDropItems(id:string) {
+    if(!await this.getEnemy(id))return null;
+    const [saved]=await db.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,enemyDropKey(id)));
+    const drops=readEnemyCatalogDrops(saved?.value);
+    return (await readLiveCatalogItems(db,drops.map(drop=>drop.itemId),"drop"))
+      .filter(item=>drops.some(drop=>drop.itemId===item.id&&drop.source===item.source))
+      .map(({id,source,name})=>({id,source,name}));
+  }
+
   async getEnemyPart(enemyId: string, partId: string): Promise<EnemyPart | undefined> {
     const [part] = await db.select().from(enemyParts).where(and(eq(enemyParts.enemyId,enemyId),eq(enemyParts.id,partId)));
     return part;
   }
 
-  async createEnemy(data: InsertEnemy, combatStyle?: EnemyCombatStyle): Promise<Enemy & { combatStyle?: EnemyCombatStyle }> {
+  private async saveEnemyCatalogDrops(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], id: string, drops: EnemyCatalogDrop[]) {
+    const catalog = await readLiveCatalogItems(tx, drops.map(drop => drop.itemId), "drop");
+    if (drops.some(drop => !catalog.some(item => item.id === drop.itemId && item.source === drop.source)))
+      throw Object.assign(new Error("A selected drop item is no longer available"), {code: "INVALID_ENEMY_DROPS"});
+    const key = enemyDropKey(id), value = JSON.stringify(drops);
+    await tx.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
+  }
+
+  async createEnemy(data: InsertEnemy, combatStyle?: EnemyCombatStyle, drops?: EnemyCatalogDrop[]): Promise<Enemy & { combatStyle?: EnemyCombatStyle; drops?: EnemyCatalogDrop[] }> {
     return db.transaction(async tx => {
       const [enemy] = await tx.insert(enemies).values(data).returning();
       if (combatStyle) await tx.insert(gameSettings).values({ key: enemyCombatStyleKey(enemy.id), value: JSON.stringify(combatStyle) });
-      return {...enemy,...(combatStyle?{combatStyle}:{})};
+      if (drops !== undefined) await this.saveEnemyCatalogDrops(tx, enemy.id, drops);
+      return {...enemy,...(combatStyle?{combatStyle}:{}), ...(drops !== undefined ? { drops } : {})};
     });
   }
 
-  async updateEnemy(id: string, data: Partial<InsertEnemy>, combatStyle?: EnemyCombatStyle): Promise<(Enemy & { combatStyle?: EnemyCombatStyle }) | undefined> {
+  async updateEnemy(id: string, data: Partial<InsertEnemy>, combatStyle?: EnemyCombatStyle, drops?: EnemyCatalogDrop[]): Promise<(Enemy & { combatStyle?: EnemyCombatStyle; drops?: EnemyCatalogDrop[] }) | undefined> {
     return db.transaction(async tx => {
       const [enemy] = Object.keys(data).length
         ? await tx.update(enemies).set(data).where(eq(enemies.id, id)).returning()
@@ -3202,7 +3224,8 @@ export class DatabaseStorage implements IStorage {
         const [saved]=await tx.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,enemyCombatStyleKey(id)));
         combatStyle=readEnemyCombatStyle(saved?.value);
       }
-      return {...enemy,...(combatStyle?{combatStyle}:{})};
+      if (drops !== undefined) await this.saveEnemyCatalogDrops(tx, enemy.id, drops);
+      return {...enemy,...(combatStyle?{combatStyle}:{}), ...(drops !== undefined ? { drops } : {})};
     });
   }
 
@@ -3211,7 +3234,7 @@ export class DatabaseStorage implements IStorage {
     await db.delete(keepersCentralEnemies).where(eq(keepersCentralEnemies.enemyId, id));
     await db.delete(enemyDrops).where(eq(enemyDrops.enemyId, id));
     await db.delete(enemies).where(eq(enemies.id, id));
-    await db.delete(gameSettings).where(eq(gameSettings.key, enemyCombatStyleKey(id)));
+    await db.delete(gameSettings).where(inArray(gameSettings.key, [enemyCombatStyleKey(id), enemyDropKey(id)]));
   }
 
   async getEnemyParts(enemyId: string): Promise<EnemyPart[]> {

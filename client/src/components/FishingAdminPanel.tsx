@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -6,6 +6,8 @@ import { readFileAsDataUrl } from "@/lib/utils";
 import fishCommonIcon from "@assets/generated_images/icon_fish_common.png";
 import fishRodIcon from "@assets/generated_images/icon_fish_rod.png";
 import baitIconImg from "@assets/icon_fishing_bait.png";
+import ArtworkJointHandle from "./ArtworkJointHandle";
+import { fishJointLayer, jointAt, jointParents, jointPoint, resolvedJointLayers, type ArtworkJoint } from "@shared/artworkJoints";
 import { Trash2, ArrowLeft, Save } from "lucide-react";
 
 interface FishingItem {
@@ -32,7 +34,7 @@ interface FishingItem {
   createdAt: string;
 }
 
-interface FishPart {
+interface FishPart extends ArtworkJoint {
   id: string;
   fishItemId: string;
   partType: string;
@@ -88,6 +90,9 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
   const defaultFilter: "all" | "pole" | "bait" | "fish" = restrict === "fish" ? "fish" : "all";
   const [filterType, setFilterType] = useState<"all" | "pole" | "bait" | "fish">(defaultFilter);
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+  const [moveJoint,setMoveJoint]=useState(false);
+  const [jointDraft,setJointDraft]=useState<ArtworkJoint|null>(null);
+  useEffect(()=>{setMoveJoint(false);setJointDraft(null);},[selectedFishId,selectedPartId]);
   const [uploadPartType, setUploadPartType] = useState<string | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ partId: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
@@ -161,6 +166,28 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
     },
   });
 
+  const jointMutation=useMutation({
+    mutationFn:async({partId,joint,posX,posY}:{partId:string;joint:ArtworkJoint;posX?:number;posY?:number})=>
+      (await apiRequest("PATCH",`/api/admin/fish-parts/${partId}/joint`,{...joint,posX,posY})).json(),
+    onSuccess:(part:FishPart)=>{
+      queryClient.setQueryData<FishPart[]>(["/api/admin/fish-parts",selectedFishId],old=>old?.map(row=>row.id===part.id?part:row));
+      void queryClient.invalidateQueries({queryKey:["/api/fish-parts",selectedFishId]});
+      setJointDraft(null);
+    },
+    onError:()=>{setJointDraft(null);toast({title:"Could not save joint",variant:"destructive"});},
+  });
+  const layers=resolvedJointLayers(fishParts.map(part=>fishJointLayer(part.id===selectedPartId&&jointDraft?{...part,...jointDraft}:part)));
+  const selectedJointLayer=layers.find(part=>part.id===selectedPartId);
+  const parentJointLayer=layers.find(part=>part.id===selectedJointLayer?.jointParentId);
+  const parentOptions=selectedJointLayer?jointParents(selectedJointLayer,layers):[];
+  const saveJoint=(joint:ArtworkJoint)=>{
+    if(!selectedJointLayer)return;
+    setJointDraft(joint);
+    jointMutation.mutate({partId:selectedJointLayer.id,joint,
+      posX:Math.round((selectedJointLayer.x-selectedJointLayer.width/2)*CANVAS_SIZE),
+      posY:Math.round((selectedJointLayer.y-selectedJointLayer.height/2)*CANVAS_SIZE)});
+  };
+
   const deletePartMutation = useMutation({
     mutationFn: async (partId: string) => {
       await apiRequest("DELETE", `/api/admin/fish-parts/${partId}`);
@@ -174,13 +201,14 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
   });
 
   const handlePointerDown = useCallback((e: React.PointerEvent, part: FishPart) => {
+    if(moveJoint)return;
     e.preventDefault();
     e.stopPropagation();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     didDrag.current = false;
-    dragRef.current = { partId: part.id, startX: e.clientX, startY: e.clientY, origX: part.posX, origY: part.posY };
+    dragRef.current = { partId: part.id, startX: e.clientX, startY: e.clientY, origX: Math.round(((layers.find(l=>l.id===part.id)?.x??((part.posX+part.width/2)/CANVAS_SIZE))-part.width/2/CANVAS_SIZE)*CANVAS_SIZE), origY: Math.round(((layers.find(l=>l.id===part.id)?.y??((part.posY+part.height/2)/CANVAS_SIZE))-part.height/2/CANVAS_SIZE)*CANVAS_SIZE) };
     setSelectedPartId(part.id);
-  }, []);
+  }, [moveJoint,layers]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
     if (!dragRef.current || !canvasRef.current) return;
@@ -199,10 +227,15 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
     const d = dragRef.current;
     dragRef.current = null;
     if (didDrag.current && dragPos) {
-      updatePartMutation.mutate({ partId: d.partId, posX: dragPos.x, posY: dragPos.y });
+      const layer=layers.find(l=>l.id===d.partId);
+      const parent=layers.find(l=>l.id===layer?.jointParentId);
+      if(parent&&layer){
+        const positioned={...layer,x:dragPos.x/CANVAS_SIZE+layer.width/2,y:dragPos.y/CANVAS_SIZE+layer.height/2};
+        jointMutation.mutate({partId:d.partId,joint:jointAt(positioned,jointPoint(positioned),parent),posX:dragPos.x,posY:dragPos.y});
+      }else updatePartMutation.mutate({ partId: d.partId, posX: dragPos.x, posY: dragPos.y });
     }
     setDragPos(null);
-  }, [dragPos, updatePartMutation]);
+  }, [dragPos, updatePartMutation,layers,jointMutation]);
 
   const restrictedItems = restrict === "fish"
     ? allItems.filter(i => i.fishingType === "fish")
@@ -254,7 +287,7 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
           <>
             <div
               ref={canvasRef}
-              className="relative mx-auto rounded-lg overflow-hidden"
+              className={"relative mx-auto isolate rounded-lg "+(moveJoint?"overflow-visible":"overflow-hidden")}
               style={{
                 width: "100%",
                 maxWidth: "400px",
@@ -274,7 +307,8 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
                 </div>
               )}
               {[...fishParts].sort((a, b) => a.zIndex - b.zIndex).map(part => {
-                const pos = dragPos?.id === part.id ? { x: dragPos.x, y: dragPos.y } : { x: part.posX, y: part.posY };
+                const layer=layers.find(l=>l.id===part.id);
+                const pos = dragPos?.id === part.id ? { x: dragPos.x, y: dragPos.y } : layer?{x:(layer.x-layer.width/2)*CANVAS_SIZE,y:(layer.y-layer.height/2)*CANVAS_SIZE}:{ x: part.posX, y: part.posY };
                 const isSelected = selectedPartId === part.id;
                 return (
                   <div
@@ -303,6 +337,8 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
                   </div>
                 );
               })}
+              {moveJoint&&selectedJointLayer&&<ArtworkJointHandle layer={selectedJointLayer} parent={parentJointLayer} canvas={canvasRef}
+                onChange={setJointDraft} onCommit={saveJoint} disabled={jointMutation.isPending}/>}
             </div>
 
             <div className="flex flex-wrap gap-1.5 justify-center">
@@ -327,6 +363,14 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
               })}
             </div>
 
+            {fishParts.length>0&&<label className="block text-xs text-[#d7bd83]">Edit saved part
+              <select aria-label="Edit saved fish part" value={selectedPartId??""} disabled={jointMutation.isPending}
+                onChange={e=>setSelectedPartId(e.target.value||null)}
+                className="mt-1 w-full rounded-lg border border-[#c9a65e]/50 bg-[#0b2117] p-2 text-base text-amber-100">
+                <option value="">Choose part…</option>
+                {fishParts.map(part=><option key={part.id} value={part.id}>{FISH_PART_TYPES_ALL.find(p=>p.key===part.partType)?.label??part.partType} · Layer {part.zIndex}</option>)}
+              </select>
+            </label>}
             {selectedPart && (
               <div className="rounded-lg p-3" style={{ background: "rgba(96,165,250,0.08)", border: "1px solid rgba(96,165,250,0.2)" }}>
                 <div className="flex items-center justify-between mb-2">
@@ -339,6 +383,18 @@ export default function FishingAdminPanel({ restrict }: { restrict?: "fish" | "s
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
+                </div>
+                <div className="mb-3 space-y-2">
+                  <button type="button" aria-pressed={moveJoint} data-testid="fish-move-joint" disabled={jointMutation.isPending}
+                    className={"w-full min-h-10 rounded-lg border border-[#c9a65e]/60 px-3 text-xs font-semibold text-amber-100 "+(moveJoint?"bg-emerald-700":"bg-[#173c2a]")}
+                    onClick={()=>setMoveJoint(v=>!v)}>{moveJoint?"Done Moving Joint":"Move Joint"}</button>
+                  {moveJoint&&selectedJointLayer&&<label className="block text-xs text-amber-100/80">Connect joint to
+                    <select className="mt-1 w-full rounded-lg border border-[#c9a65e]/50 bg-[#0b2117] p-2 text-base text-amber-100"
+                      aria-label="Connect joint to" disabled={jointMutation.isPending} value={parentJointLayer?.id??""}
+                      onChange={e=>saveJoint(jointAt(selectedJointLayer,jointPoint(selectedJointLayer),parentOptions.find(l=>l.id===e.target.value)))}>
+                      <option value="">Independent (no parent)</option>
+                      {parentOptions.map(l=><option key={l.id} value={l.id}>{FISH_PART_TYPES_ALL.find(p=>p.key===l.partType)?.label??l.partType}</option>)}
+                    </select><span className="mt-1 block">Drag the gold circle on the artwork to position the joint.</span></label>}
                 </div>
                 <div>
                   <label className="font-fantasy text-[8px] text-[#a89878] block">Layer (Z)</label>

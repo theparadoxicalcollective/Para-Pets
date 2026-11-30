@@ -1,5 +1,5 @@
 import { withDecorSwimScenes } from "../decorSwimAreas";
-import { sceneShopImage } from "../sceneShopCatalog";
+import { readLiveCatalogItems } from "../sceneShopCatalog";
 import { loadSceneMiniPets, withSceneShopMiniPets } from "../sceneMiniPets";
 import type { Express, RequestHandler } from "express";
 import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
@@ -387,13 +387,7 @@ export function registerPetParkPlayerRoutes(app: Express, isAuthenticated: Reque
       if (!building?.isShop) return res.status(404).json({ message: "Shop building not found" });
       const ids = Array.isArray(building.shopItemIds) ? building.shopItemIds.slice(0, 80) : [];
       if (!ids.length) return res.json([]);
-      const catalog = await db.select({
-        id: shopItems.id, name: shopItems.name, type: shopItems.type,
-        imageUrl: sceneShopImage, eggImageUrl: shopItems.eggImageUrl,
-        hatchedImageUrl: shopItems.hatchedImageUrl, price: shopItems.price,
-        description: shopItems.description,
-        specialType: shopItems.specialType,
-      }).from(shopItems).leftJoin(playerClothingDrafts, eq(playerClothingDrafts.shopItemId, shopItems.id)).where(inArray(shopItems.id, ids));
+      const catalog = await readLiveCatalogItems(db, ids);
       const byId = new Map(catalog.map(item => [item.id, item]));
       const placementMap = new Map((building.shopItemPlacements ?? []).map(item => [item.itemId, item]));
       return res.json(await withSceneShopMiniPets(db, ids.flatMap(id => {

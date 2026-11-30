@@ -11,12 +11,12 @@ export interface PlayerScene extends WorldSceneContent {
 }
 
 /** Prefetch and render share one cache key; the server still enforces world locks. */
-export function playerWorldSceneQuery(worldId: string) {
+export function playerWorldSceneQuery(worldId: string, userId?: string) {
   return {
-    queryKey: ["/api/worlds", worldId, "player-scene"],
+    queryKey: ["/api/worlds", worldId, "player-scene", userId ?? "anonymous"],
     queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<PlayerScene> => {
       const response = await fetch("/api/worlds/" + encodeURIComponent(worldId) + "/player-scene", {
-        credentials: "include", cache: "no-cache", signal,
+        credentials: "include", cache: "no-store", signal,
       });
       if (!response.ok) throw new Error(response.status === 403 ? "Coming Soon" : "Could not load this world.");
       return response.json();

@@ -1,7 +1,8 @@
+import { loadWorldQuestItems } from "./worldQuestItems.routes";
 import { DecorSwimInputError, prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "../decorSwimAreas";
 import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene, registerWorldEnemyPlacementRoutes } from "./worldEnemyPlacements.routes";
-import { readSceneShopCatalog, sceneShopImage } from "../sceneShopCatalog";
+import { readSceneShopCatalog, readLiveCatalogItems } from "../sceneShopCatalog";
 import { worldRoomExitKey } from "@shared/worlds/worldRoomExit";
 import { loadWorldSwimScene } from "./worldSwimAreas.routes";
 import { worldSceneMiniPetIds, decodeWorldInteriorItem, roomMiniPetEffectReference } from "@shared/worlds/worldSceneContent";
@@ -59,9 +60,8 @@ async function findPlacement(db: Store, worldId: string, id: unknown): Promise<P
 }
 async function validGlobalCatalogItems(db: Store, ids: string[]): Promise<boolean> {
   if (!ids.length) return true;
-  const existing = await db.select({ id: shopItems.id }).from(shopItems)
-    .where(and(inArray(shopItems.id, ids), ne(shopItems.type, "garden_fruit")));
-  return existing.length === ids.length;
+  const existing = await readLiveCatalogItems(db, ids);
+  return existing.length === ids.length && new Set(existing.map(item => item.id)).size === ids.length;
 }
 async function validLegacyLocationPage(db: Store, id: unknown): Promise<boolean> {
   if (id === null) return true;
@@ -118,7 +118,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (assets.length > MAX_ASSETS || placements.length > MAX_OBJECTS || interiorItems.length > MAX_OBJECTS) {
         return res.status(409).json({ message: "World draft exceeds supported scene limits" });
       }
-      return res.json({ assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements, interiorItems: interiorItems.map(decodeWorldInteriorItem), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))), ...await loadWorldEnemyScene(db, worldId) });
+      return res.json({ assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements, interiorItems: interiorItems.map(decodeWorldInteriorItem), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))), ...await loadWorldEnemyScene(db, worldId), ...await loadWorldQuestItems(db, worldId) });
     } catch (error) {
       console.error("[world-editor] scene read failed", error);
       return res.status(500).json({ message: "Could not read private world scene" });
@@ -288,14 +288,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (!building || building.kind !== "building")
         return res.status(404).json({ message: "World building not found" });
       if (!building.shopItemIds.length) return res.json([]);
-      const items = await db.select({
-        id: shopItems.id, name: shopItems.name, type: shopItems.type, price: shopItems.price,
-        imageUrl: sceneShopImage, eggImageUrl: shopItems.eggImageUrl,
-        hatchedImageUrl: shopItems.hatchedImageUrl,
-      }).from(shopItems).leftJoin(playerClothingDrafts, eq(playerClothingDrafts.shopItemId, shopItems.id)).where(and(
-        inArray(shopItems.id, building.shopItemIds),
-        ne(shopItems.type, "garden_fruit"),
-      ));
+      const items = await readLiveCatalogItems(db, building.shopItemIds);
       return res.json(await withSceneShopMiniPets(db, items));
     } catch (error) {
       console.error("[world-editor] shop stock read failed", error);

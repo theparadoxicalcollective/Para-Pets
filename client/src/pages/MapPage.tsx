@@ -366,7 +366,7 @@ export default function MapPage({ user }: MapPageProps) {
     setSelectedWorldId(w.id);
     setNavigatingWorldId(w.id);
     if (isEditableWorldSceneId(w.id)) {
-      void queryClient.prefetchQuery(playerWorldSceneQuery(w.id));
+      void queryClient.prefetchQuery(playerWorldSceneQuery(w.id,user?.id));
       navigate(`/world/${w.id}`);
     } else setTimeout(() => navigate(`/world/${w.id}`), 800);
   };

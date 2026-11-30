@@ -1,3 +1,4 @@
+import { loadWorldQuestItems } from "./worldQuestItems.routes";
 import { withDecorSwimScenes } from "../decorSwimAreas";
 import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
 import { loadWorldEnemyScene } from "./worldEnemyPlacements.routes";
@@ -186,7 +187,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
     const worldId = req.params.worldId;
     if (typeof worldId !== "string" || !isKnownWorldId(worldId))
       return res.status(404).json({ message: "Unknown world" });
-    const viewer = req.user as { isAdmin?: boolean; isModerator?: boolean } | undefined;
+    const viewer = req.user as { id?: string; isAdmin?: boolean; isModerator?: boolean } | undefined;
     try {
       if (!canPreviewLockedWorld(viewer)) {
         const [lock] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldLockKey(worldId))).limit(1);
@@ -234,7 +235,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       // No editor permissions or private catalog endpoints are exposed.
       // Every saved scene edit is read directly from the live source tables
       // (there is no separate published snapshot to become stale).
-      res.set("Cache-Control", "private, no-cache");
+      res.set("Cache-Control", "private, no-store");
       const ground = draft[0] ?? defaultWorldSceneDraft(worldId);
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
@@ -243,6 +244,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         ...await loadWorldSwimScene(db, worldId, placements),
         miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))),
         ...await loadWorldEnemyScene(db, worldId),
+        ...await loadWorldQuestItems(db, worldId, viewer ?? {}),
       });
     } catch (error) {
       console.error("[world-publication] player scene read failed", error);

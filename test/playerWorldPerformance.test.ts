@@ -94,7 +94,7 @@ test("world image cache deduplicates requests, evicts oldest entries and bounds 
 });
 
 test("player prefetch shares the live query cache and loading uses the actual new scene", () => {
-  assert.deepEqual(playerWorldSceneQuery("haunted_woods").queryKey, ["/api/worlds", "haunted_woods", "player-scene"]);
+  assert.deepEqual(playerWorldSceneQuery("haunted_woods","player").queryKey, ["/api/worlds", "haunted_woods", "player-scene", "player"]);
   assert.equal(playerWorldSceneQuery("haunted_woods").staleTime, 10_000);
   const app = readFileSync("client/src/App.tsx", "utf8");
   const map = readFileSync("client/src/pages/MapPage.tsx", "utf8");
@@ -102,8 +102,8 @@ test("player prefetch shares the live query cache and loading uses the actual ne
   const overlay = readFileSync("client/src/components/world/NewWorldLoadingOverlay.tsx", "utf8");
   assert.match(app, /enabled: isThemed && !newWorldActive/);
   assert.match(app, /newWorldActive\s*\? <NewWorldLoadingOverlay/);
-  assert.match(map, /prefetchQuery\(playerWorldSceneQuery\(w.id\)\);\s*navigate\(`\/world\/\$\{w.id\}`\)/);
-  assert.match(player, /\.\.\.playerWorldSceneQuery\(worldId\)/);
+  assert.match(map, /prefetchQuery\(playerWorldSceneQuery\(w.id,user\?\.id\)\);\s*navigate\(`\/world\/\$\{w.id\}`\)/);
+  assert.match(player, /\.\.\.playerWorldSceneQuery\(worldId,userId\)/);
   assert.match(player, /refetchInterval: 20_000/);
   assert.match(player, /nearby && art && <WorldSceneArtwork/);
   assert.match(player, /!nearby && !effectsNearby && p.kind !== "npc" && !p.legacyLocationId/);

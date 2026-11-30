@@ -97,7 +97,7 @@ test("World shop stocks via same searchable, filtered two-column picker as Pet P
   assert.match(world, /ids\.length >= PARK_SHOP_MAX_ITEMS/);
   assert.match(world, /q: searchTerm, type: filter/);
   assert.match(route, /readSceneShopCatalog\(db, req.query\)/);
-  assert.match(route, /ne\(shopItems\.type, "garden_fruit"\)/);
+  assert.match(route, /readLiveCatalogItems\(db, ids\)/);
   assert.match(route, /validParkShopPlacements\(body\.shopItemPlacements\)/);
   assert.match(route, /body\.shopItemPlacements\.some\(\(p: ParkShopPlacement\) => !activeStock\.includes\(p\.itemId\)\)/);
   assert.match(world, /onChanged\(confirmedIds, confirmedLayout\)/);

@@ -20,6 +20,7 @@ import {
 
 export type ParkShopItemPreview = SceneShopStockArtwork & {
   price: number;
+  fishingType?: string | null;
   description?: string | null; specialType?: string | null; placement?: ParkShopPlacement | null;
 };
 
@@ -118,7 +119,7 @@ export default function PetParkShopShelf({
     (row.quantity ?? 1) > 0 && baseGardenToolKind(row) === selectedBaseKind);
   // Match the existing server purchase policy: pets and one-per-kind garden
   // tools remain single purchases; other shop merchandise may be bought 1–20.
-  const maxPurchaseQuantity = selectedBuy?.type === "clothing" ? 1 : selectedBuy?.type === "pet" || selectedBaseKind ? 1 : 20;
+  const maxPurchaseQuantity = selectedBuy?.type === "clothing" || selectedBuy?.type === "home_bundle" ? 1 : selectedBuy?.type === "pet" || selectedBaseKind ? 1 : 20;
   const totalPurchasePrice = (selectedBuy?.price ?? 0) * purchaseQuantity;
   const { data: viewer } = useQuery<{ coins?: number }>({
     queryKey: ["/api/auth/me"], enabled: !canEditPark,
@@ -167,9 +168,15 @@ export default function PetParkShopShelf({
       if (worldShop) qc.invalidateQueries({ queryKey: ["/api/worlds/" + encodeURIComponent(worldShop.worldId) + "/garden"] });
       // Do not cover the shop with the global, centered success toast.
       // A small scene-local acknowledgement is enough for routine purchases.
-      setPurchaseConfirmation(quantity === 1
-        ? item.name + " added to your Bag"
-        : quantity + " × " + item.name + " added to your Bag");
+      const home = item.type === "home_bundle" || item.type === "home_decor";
+      if (home) {
+        qc.invalidateQueries({queryKey:["/api/pet-house/decor/inventory"]});
+        qc.invalidateQueries({predicate:q=>q.queryKey[0]==="/api/users"&&q.queryKey[2]==="house-bundles"});
+      }
+      const fish = item.type === "fish" || item.fishingType === "fish";
+      if(fish)qc.invalidateQueries({queryKey:["/api/fishing/inventory"]});
+      const destination = home ? "Home inventory" : fish ? "Fish inventory" : "Bag";
+      setPurchaseConfirmation((quantity === 1 ? item.name : quantity + " × " + item.name) + " added to your " + destination);
       setSelectedBuy(null);
       setPurchaseQuantity(1);
       setBuyError(null);
@@ -511,7 +518,7 @@ export default function PetParkShopShelf({
               onClick={() => { setPurchaseQuantity(q => Math.min(maxPurchaseQuantity, q + 1)); setBuyError(null); }}
               className="flex min-h-10 min-w-11 items-center justify-center rounded-lg border border-[#d7b973]/75 bg-[#214c34] text-xl font-semibold disabled:opacity-35">+</button>
           </div> : <p className="mt-2 text-[10px] text-amber-100/65">
-            {selectedBaseKind ? "One per player" : selectedBuy.type === "clothing" ? "Clothing is purchased individually" : "Pets are purchased individually"}
+            {selectedBaseKind ? "One per player" : selectedBuy.type === "clothing" ? "Clothing is purchased individually" : selectedBuy.type === "home_bundle" ? "Home bundles are purchased individually" : "Pets are purchased individually"}
           </p>}
           <p className="mt-2 text-[10px] text-amber-100/65">
             {selectedBuy.price.toLocaleString()} coins each

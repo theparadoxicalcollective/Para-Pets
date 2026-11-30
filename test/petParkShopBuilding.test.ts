@@ -19,10 +19,10 @@ test("Pet Park building shop is additive, owner-safe and does not alter existing
   assert.match(adminRoutes, /readSceneShopCatalog\(db, req.query\)/);
   const catalog = get("server/sceneShopCatalog.ts");
   assert.match(catalog, /ilike\(shopItems\.name/);
-  assert.match(catalog, /limit\(SCENE_SHOP_CATALOG_PAGE_SIZE \+ 1\)/);
+  assert.match(catalog, /LIMIT \$\{SCENE_SHOP_CATALOG_PAGE_SIZE \+ 1\}/);
   assert.match(adminRoutes, /updates\.shopItemIds = ids/);
   assert.match(adminRoutes, /new Set\(ids\)\.size !== ids\.length/);
-  assert.match(adminRoutes, /inArray\(shopItems\.id, ids\)/);
+  assert.match(adminRoutes, /readLiveCatalogItems\(db, ids\)/);
   assert.match(playerRoutes, /app\.get\("\/api\/pet-park\/buildings\/:id\/shop-items", isAuthenticated/);
   assert.match(playerRoutes, /if \(!allowed\) return res\.status\(403\)/);
   assert.match(playerRoutes, /if \(!building\?\.isShop\) return res\.status\(404\)/);

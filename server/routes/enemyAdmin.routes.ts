@@ -1,3 +1,4 @@
+import { enemyDropListSchema } from "@shared/enemyDropCatalog";
 import type { Express, RequestHandler } from "express";
 import sharp from "sharp";
 import { enemyCombatStyleSchema, enemyStatSchema } from "@shared/enemyCombatStyle";
@@ -24,15 +25,25 @@ export function registerEnemyAdminRoutes(
       const all = await storage.getAllEnemies();
       return res.json(all);
     } catch (err: any) {
-      return res.status(500).json({ message: err.message });
+      return res.status(err?.code === "INVALID_ENEMY_DROPS" ? 400 : 500).json({ message: err.message });
     }
+  });
+
+  app.get("/api/admin/enemies/:id/drop-items", isAdmin, async (req,res)=>{
+    try {
+      const items=await storage.getEnemyDropItems(req.params.id as string);
+      return items===null?res.status(404).json({message:"Enemy not found"}):res.json(items);
+    }catch{return res.status(500).json({message:"Could not load drop items"});}
   });
 
   app.post("/api/admin/enemies", isAdmin, async (req, res) => {
     try {
-      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle } = req.body ?? {};
+      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle, drops } = req.body ?? {};
       if ((atk !== undefined && !enemyStatSchema.safeParse(atk).success) || (health !== undefined && !enemyStatSchema.safeParse(health).success))
         return res.status(400).json({ message: "Attack power and health must be whole numbers from 1 to 1,000,000" });
+      const parsedDrops = drops === undefined ? undefined : enemyDropListSchema.safeParse(drops);
+      if (parsedDrops && !parsedDrops.success)
+        return res.status(400).json({ message: "Choose valid catalog drop items and whole-number chances from 1 to 100%" });
       const style = combatStyle === undefined ? undefined : enemyCombatStyleSchema.safeParse(combatStyle);
       if (style && !style.success) return res.status(400).json({ message: "Invalid attack effect or color" });
       if (typeof name !== "string" || !name.trim()) return res.status(400).json({ message: "Name is required" });
@@ -55,18 +66,21 @@ export function registerEnemyAdminRoutes(
         special1: special1 ?? null,
         special2: special2 ?? null,
         special3: special3 ?? null,
-      }, style?.data);
+      }, style?.data, parsedDrops?.data);
       return res.json(enemy);
     } catch (err: any) {
-      return res.status(500).json({ message: err.message });
+      return res.status(err?.code === "INVALID_ENEMY_DROPS" ? 400 : 500).json({ message: err.message });
     }
   });
 
   app.patch("/api/admin/enemies/:id", isAdmin, async (req, res) => {
     try {
-      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle } = req.body ?? {};
+      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle, drops } = req.body ?? {};
       if ((atk !== undefined && !enemyStatSchema.safeParse(atk).success) || (health !== undefined && !enemyStatSchema.safeParse(health).success))
         return res.status(400).json({ message: "Attack power and health must be whole numbers from 1 to 1,000,000" });
+      const parsedDrops = drops === undefined ? undefined : enemyDropListSchema.safeParse(drops);
+      if (parsedDrops && !parsedDrops.success)
+        return res.status(400).json({ message: "Choose valid catalog drop items and whole-number chances from 1 to 100%" });
       const style = combatStyle === undefined ? undefined : enemyCombatStyleSchema.safeParse(combatStyle);
       if (style && !style.success) return res.status(400).json({ message: "Invalid attack effect or color" });
       const updates: any = {};
@@ -89,11 +103,11 @@ export function registerEnemyAdminRoutes(
           .toBuffer();
         updates.imageUrl = `data:image/png;base64,${resized.toString("base64")}`;
       }
-      const enemy = await storage.updateEnemy((req.params.id as string), updates, style?.data);
+      const enemy = await storage.updateEnemy((req.params.id as string), updates, style?.data, parsedDrops?.data);
       if (!enemy) return res.status(404).json({message:"Enemy not found"});
       return res.json(enemy);
     } catch (err: any) {
-      return res.status(500).json({ message: err.message });
+      return res.status(err?.code === "INVALID_ENEMY_DROPS" ? 400 : 500).json({ message: err.message });
     }
   });
 

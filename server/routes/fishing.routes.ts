@@ -1,5 +1,8 @@
 import type { Express, RequestHandler } from "express";
-import { sql } from "drizzle-orm";
+import { sql, eq, inArray } from "drizzle-orm";
+import { fishTemplateParts, gameSettings } from "@shared/schema";
+import { fishJointKey, fishJointLayer, parseArtworkJoint, validJointGraph } from "@shared/artworkJoints";
+import type { FishTemplatePart } from "@shared/schema";
 import { FishingAttemptError, abandonFishingAttempt, completeFishingAttempt, startFishingAttempt } from "../fishingAttempt";
 import { getAquariumUnlockErrorReason, purchaseAquariumUnlock } from "../aquariumUnlock";
 import { awardPlayerFishingCatchXp } from "../playerProgressionStorage";
@@ -33,10 +36,20 @@ export function registerFishingRoutes(app: Express, deps: FishingRouteDependenci
     maybeAwardFisherBadges,
     maybeAwardFishBookBadge,
   } = deps;
+  const withJoints = async (parts: FishTemplatePart[], executor: Pick<typeof db,"select">=db) => {
+    if(!parts.length)return parts;
+    const settings=await executor.select({key:gameSettings.key,value:gameSettings.value}).from(gameSettings)
+      .where(inArray(gameSettings.key,parts.map(p=>fishJointKey(p.id))));
+    return parts.map(part=>{
+      const raw=settings.find(row=>row.key===fishJointKey(part.id))?.value;
+      if(!raw)return part;
+      try{const joint=parseArtworkJoint(JSON.parse(raw));return joint?{...part,...joint}:part;}catch{return part;}
+    });
+  };
   app.get("/api/fish-parts/:fishItemId", isAuthenticated, async (req, res) => {
     try {
       const parts = await storage.getFishTemplateParts((req.params.fishItemId as string));
-      return res.json(parts);
+      return res.json(await withJoints(parts));
     } catch (err: any) {
       return res.status(500).json({ message: err.message });
     }
@@ -47,7 +60,7 @@ export function registerFishingRoutes(app: Express, deps: FishingRouteDependenci
       const user = req.user as any;
       if (!user.isAdmin) return res.status(403).json({ message: "Forbidden" });
       const parts = await storage.getFishTemplateParts((req.params.fishItemId as string));
-      return res.json(parts);
+      return res.json(await withJoints(parts));
     } catch (err: any) {
       return res.status(500).json({ message: err.message });
     }
@@ -109,6 +122,34 @@ export function registerFishingRoutes(app: Express, deps: FishingRouteDependenci
     } catch (err: any) {
       return res.status(500).json({ message: err.message });
     }
+  });
+
+  // Joint metadata belongs to the existing settings store; older fish keep
+  // their original animation origins without requiring a schema migration.
+  app.patch("/api/admin/fish-parts/:partId/joint", isAuthenticated, async(req,res)=>{
+    if(!(req.user as any)?.isAdmin)return res.status(403).json({message:"Forbidden"});
+    const id=req.params.partId as string;
+    const joint=parseArtworkJoint(req.body??{});
+    if(!joint)return res.status(400).json({message:"Invalid joint"});
+    const posX=req.body?.posX,posY=req.body?.posY;
+    if((posX!==undefined||posY!==undefined)&&(!Number.isSafeInteger(posX)||!Number.isSafeInteger(posY)||Math.abs(posX)>5000||Math.abs(posY)>5000))
+      return res.status(400).json({message:"Invalid layer position"});
+    try{
+      const result=await db.transaction(async tx=>{
+        const [part]=await tx.select().from(fishTemplateParts).where(eq(fishTemplateParts.id,id)).limit(1);
+        if(!part)return {status:404,message:"Part not found"};
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${part.fishItemId}))`);
+        const rows=await withJoints(await tx.select().from(fishTemplateParts).where(eq(fishTemplateParts.fishItemId,part.fishItemId)),tx);
+        if(joint.jointParentId&&!rows.some(row=>row.id===joint.jointParentId))return {status:400,message:"Choose a layer of this fish"};
+        const updated={...part,...joint,...(posX===undefined?{}:{posX,posY})};
+        if(!validJointGraph(rows.map(row=>fishJointLayer(row.id===id?updated:row))))return {status:400,message:"A joint cannot connect to itself or its descendants"};
+        if(posX!==undefined)await tx.update(fishTemplateParts).set({posX,posY}).where(eq(fishTemplateParts.id,id));
+        const key=fishJointKey(id),value=JSON.stringify(joint);
+        await tx.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
+        return {status:200,part:updated};
+      });
+      return res.status(result.status).json(result.part??{message:result.message});
+    }catch(error){console.error("[fish-joint] save failed",error);return res.status(500).json({message:"Could not save joint"});}
   });
 
   app.delete("/api/admin/fish-parts/:partId", isAuthenticated, async (req, res) => {

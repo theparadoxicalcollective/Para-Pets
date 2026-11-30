@@ -91,6 +91,7 @@ export function registerElysianClearingCombatRoutes(app: Express, deps: { db: an
             clearingId: ELYSIAN_CLEARING_COMBAT.locationId,
             worldId: "swamp",
             enemyId: enemyInstanceId,
+            enemyTemplateId: enemy.templateId,
             petInventoryId: pet.id,
             worldX: enemy.x,
             worldY: enemy.y,

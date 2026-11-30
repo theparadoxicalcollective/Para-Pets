@@ -17,6 +17,11 @@ function fixtureStore(...results: unknown[][]) {
   const predicates: ReturnType<PgDialect["sqlToQuery"]>[] = [];
   const dialect = new PgDialect();
   const store = {
+    async execute(predicate:SQL) {
+      assert.ok(results.length,"unexpected query");
+      predicates.push(dialect.sqlToQuery(predicate));
+      return {rows:results.shift()};
+    },
     select() {
       assert.ok(results.length, "unexpected query");
       const rows = results.shift();

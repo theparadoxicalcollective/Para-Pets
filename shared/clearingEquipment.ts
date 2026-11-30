@@ -82,7 +82,8 @@ export interface ClearingRewardBundle {
   exp: number; coins: number; essence: number;
   /** World whose current admin drop pool authorizes this chest's item rewards. */
   sourceWorldId?: string;
-  items: Array<{ shopItemId:string; name:string; imageUrl:string|null; type:string; quantity:number; starRarity:number; rarity:import("./clearingConfig").ClearingRarity; slot?:string|null; atkBonus?:number; defBonus?:number; hpBonus?:number }>;
+  enemyTemplateId?: string;
+  items: Array<{ enemyDrop?: boolean; catalogSource?: import("./sceneShopCatalog").GameCatalogSource; shopItemId:string; name:string; imageUrl:string|null; type:string; quantity:number; starRarity:number; rarity:import("./clearingConfig").ClearingRarity; slot?:string|null; atkBonus?:number; defBonus?:number; hpBonus?:number }>;
   equipment: ClearingChestEquipmentReward[];
   consumables: Array<{ shopItemId: string; name: string; imageUrl: string | null; quantity: number }>;
 }

@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { jointAncestors, jointOrigin, resolvedJointLayers } from "@shared/artworkJoints";
 import { canInferBirdWingHinge, getBirdWingGeometry, rememberBirdWingMask } from "@/lib/birdWingGeometry";
 import { sceneryArtworkUrl, birdDisplayParts, hasBirdFlightArtwork, birdHasBlinkFrame, type BirdView, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
 import { plantLayerStyle } from "./AnimatedPlantArtwork";
@@ -20,7 +21,7 @@ export default function AnimatedBirdArtwork({
 }){
   const [, refreshGeometry]=useState(0);
   const artwork=(layer="still")=>publicArtwork?"/api/scene-roam/artwork/bird/"+bird.id+"/"+layer:sceneryArtworkUrl("bird",bird.id,layer);
-  const uploaded=stillOnly?[]:birdDisplayParts(layers,view);
+  const uploaded=stillOnly?[]:resolvedJointLayers(birdDisplayParts(layers,view));
   const active=uploaded.filter(layer=>{
     if(layer.part==="eye")return !uploaded.some(other=>other.part==="openEyes");
     if(layer.part==="leftWing")return !uploaded.some(other=>other.part==="leftWingUp"||other.part==="leftWingDown");
@@ -38,6 +39,8 @@ export default function AnimatedBirdArtwork({
   const headPivot=head
     ? `${(head.x-head.width/2+head.width*(head.pivotX??.5))*100}% ${(head.y-head.height/2+head.height*(head.pivotY??.5))*100}%`
     : "50% 50%";
+  const explicit=active.some(layer=>layer.jointParentId);
+  const stackFor=(part:string)=>part.startsWith("backWing")?0:part==="tail"?1:part==="body"?2:part.includes("Wing")?3:part==="head"?4:5;
   const renderLayer=(layer:SceneryLayer)=>{
     const part=layer.part??"";
     const pose=part.match(/^(.*Wing)(Up|Down)$/);
@@ -50,7 +53,7 @@ export default function AnimatedBirdArtwork({
       (hasEyePair&&(isClosed?"closed":"open")!==previewEyes)
     );
     if(hiddenStatic)return null;
-    const stack=part.startsWith("backWing")?0:part==="tail"?1:part==="body"?2:part.includes("Wing")?3:part==="head"?4:eyes?5:3;
+    const stack=stackFor(part);
     const blink=animated&&hasEyePair;
     const wing=animated&&hasPair;
     const singleWing=animated&&!hasPair&&(!!pose||part==="leftWing"||part==="rightWing");
@@ -73,19 +76,37 @@ export default function AnimatedBirdArtwork({
       rememberBirdWingMask(maskKey(layer),image);
       if(getBirdWingGeometry(maskKey(up),maskKey(down),aspect)!==undefined)refreshGeometry(n=>n+1);
     }:undefined;
-    return <img key={layer.id} data-bird-part={part} src={layer.id==="draft"?draftUrl:artwork(layer.id)}
+    const image=<img key={layer.id} data-bird-part={part} src={layer.id==="draft"?draftUrl:artwork(layer.id)}
       alt="" draggable={false}
       ref={sample?image=>{if(image)sample(image);}:undefined}
       onLoad={sample?event=>sample(event.currentTarget):undefined}
       className={"absolute select-none "+(blink?"bird-eyes-"+(isClosed?"closed":"open"):wing?"bird-pose-"+(pose![2]==="Up"?"up":"down"):singleWing?"bird-legacy-wing":animated&&part==="tail"?"bird-motion-tail":"")}
       style={{...plantLayerStyle(layer),zIndex:stack,...(wing||singleWing?{"--bird-wing-sweep":angle+"deg"}:{}),transformOrigin:`${pivotX*100}% ${pivotY*100}%`} as CSSProperties}/>;
+    if(!explicit)return image;
+    // Use a full-canvas ancestor transform for explicit joint chains; preserve
+    // the existing automatic head/eye pairing for unlinked eyes.
+    let ancestors=jointAncestors(layer,active);
+    if(eyes&&!layer.jointParentId&&head)ancestors=[...jointAncestors(head,active),head];
+    if(part==="head")ancestors=[...ancestors,layer];
+    const motionClass=(p:SceneryLayer)=>{
+      const role=p.part??"";
+      if(role==="head")return "bird-motion-head";
+      if(role==="tail")return "bird-motion-tail";
+      if(role.endsWith("Up"))return "bird-pose-up";
+      if(role.endsWith("Down"))return "bird-pose-down";
+      if(role.includes("Wing"))return "bird-legacy-wing";
+      return "";
+    };
+    const wrapped=animated?ancestors.reduceRight<ReactNode>((child,p)=><div className={"absolute inset-0 "+motionClass(p)}
+      style={{transformOrigin:jointOrigin(p),"--bird-wing-sweep":(p.part?.startsWith("leftWing")?38:p.part?.startsWith("rightWing")?-38:Number.parseFloat(sideSweep))+"deg"} as CSSProperties}>{child}</div>,image):image;
+    return <div key={layer.id} className="absolute inset-0" style={{zIndex:stack}}>{wrapped}</div>;
   };
   return <div className={"pointer-events-none absolute inset-0 bird-artwork "+(animated?"bird-animated bird-motion-"+motion:"bird-still")} data-testid="animated-bird-artwork" data-bird-view={view} data-bird-motion={animated?motion:"static"} aria-hidden="true">
     {(guide||flightMissing)&&active.length>0&&<img src={artwork()} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain opacity-25"/>}
     <div className="bird-rig absolute inset-0" data-bird-rig>
       {!active.length&&<img src={artwork()} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain"/>}
-      {active.filter(layer=>!headPart(layer)).map(renderLayer)}
-      {active.some(headPart)&&<div className={"absolute inset-0 "+(animated&&head?"bird-motion-head":"")} data-bird-head-group style={{zIndex:4,transformOrigin:headPivot}}>
+      {explicit?active.map(renderLayer):active.filter(layer=>!headPart(layer)).map(renderLayer)}
+      {!explicit&&active.some(headPart)&&<div className={"absolute inset-0 "+(animated&&head?"bird-motion-head":"")} data-bird-head-group style={{zIndex:4,transformOrigin:headPivot}}>
         {active.filter(headPart).map(renderLayer)}
       </div>}
     </div>

@@ -168,7 +168,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
 
   useEffect(() => {
     if (newWorldActive && (admin || (!publicationLoading && !publicationError && !locked))) {
-      void queryClient.prefetchQuery(playerWorldSceneQuery(worldId));
+      void queryClient.prefetchQuery(playerWorldSceneQuery(worldId,user?.id));
     }
   }, [worldId, newWorldActive, admin, publicationLoading, publicationError, locked]);
 

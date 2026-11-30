@@ -94,7 +94,11 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
     let artwork:Awaited<ReturnType<typeof prepareTranquilArtwork>>;
     try{artwork=await prepareTranquilArtwork(req.body?.imageData,false,true);}catch{return res.status(400).json({message:"Choose a valid still PNG, JPEG or WebP layer."});}
     const layer={id:randomUUID(),...placement};
-    const next:AnimatedScenery={...old.plant,revision:old.plant.revision+1,layers:[...old.plant.layers,layer]};
+    const nextLayers=[...old.plant.layers,layer];
+    if(structured&&(!parseSceneryLayers(kind,nextLayers,insect?insectVariant(old.plant):undefined)||
+      ("jointParentId" in layer&&layer.jointParentId&&!old.plant.layers.some(p=>p.id===layer.jointParentId))))
+      return res.status(400).json({message:"Choose a valid parent layer in this view."});
+    const next:AnimatedScenery={...old.plant,revision:old.plant.revision+1,layers:nextLayers};
     const changed=await db.transaction(async tx=>{
       const rows=await tx.update(gameSettings).set({value:JSON.stringify(next)}).where(and(eq(gameSettings.key,key(next.id)),eq(gameSettings.value,old.raw))).returning({key:gameSettings.key});
       if(!rows.length)return false;

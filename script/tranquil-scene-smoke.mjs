@@ -526,13 +526,32 @@ try{
         await page.getByTestId("insect-active-layer").waitFor();
         assert.equal(await page.getByRole("button",{name:"Size +",exact:true}).count(),0);
         assert.equal(await page.getByRole("button",{name:"Size −",exact:true}).count(),0);
-        if(i===0){await page.getByRole("slider",{name:"Joint X (%)"}).fill("75");await page.getByRole("slider",{name:"Joint Y (%)"}).fill("60");}
+        if(i===0){
+          await tap("Move Joint");
+          const handle=page.getByTestId("artwork-joint-handle");
+          await handle.scrollIntoViewIfNeeded();
+          const box=await handle.boundingBox(),layerBox=await page.getByTestId("insect-active-layer").boundingBox();
+          assert.ok(box&&layerBox,"joint is displayed above all artwork");
+          assert.equal(await handle.evaluate(el=>el.contains(document.elementFromPoint(el.getBoundingClientRect().x+el.offsetWidth/2,el.getBoundingClientRect().y+el.offsetHeight/2))),true);
+          await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+          await page.mouse.down();
+          await page.mouse.move(layerBox.x+layerBox.width*.75,layerBox.y+layerBox.height*.60,{steps:8});
+          await page.mouse.up();
+          await tap("Done Moving Joint");
+        }
         await tap("Save Layer");await wait(()=>insectSaved.layers.length===i+1);
         await page.getByTestId("saved-insect-layer").nth(i).waitFor();
       }
       assert.deepEqual(insectSaved.layers.map(l=>l.part),parts);
-      assert.equal(insectSaved.layers[0].pivotX,.75);
-      assert.equal(insectSaved.layers[0].pivotY,.60);
+      assert.ok(Math.abs(insectSaved.layers[0].pivotX-.75)<.012);
+      assert.ok(Math.abs(insectSaved.layers[0].pivotY-.60)<.012);
+      // A saved wing can connect to its body without jumping on the canvas.
+      await page.getByTestId("saved-insect-layer").first().getByRole("button",{name:"Edit",exact:true}).tap();
+      await tap("Move Joint");
+      await page.getByLabel("Connect joint to").selectOption(insectSaved.layers.find(l=>l.part==="body").id);
+      await tap("Save Layer");
+      await wait(()=>insectSaved.layers[0].jointParentId===insectSaved.layers.find(l=>l.part==="body").id);
+      assert.ok(Math.abs(insectSaved.layers[0].pivotX-.75)<.012);
       assert.equal(await page.getByTestId("add-insect-layer").isDisabled(),true);
       const insectMotion=(sampleMs)=>page.getByTestId("animated-insect-artwork").evaluate((el,time)=>Object.fromEntries(
         Array.from(el.querySelectorAll("[data-insect-part]"),part=>{
@@ -803,3 +822,7 @@ try{
     finally{await context.close();}
   }
 }finally{await browser.close();await server.close();}
+
+// Run the focused phone-size editor checks (including fish joints) as part of
+// the Chromium worlds smoke, without requiring Chromium in the WebKit job.
+if(!isWebKit)await import("./artwork-joints-smoke.mjs");
