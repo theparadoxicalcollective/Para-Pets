@@ -15,7 +15,15 @@ export default function AnimatedBirdArtwork({
   previewPose?:BirdPose;previewEyes?:"open"|"closed";
 }){
   const artwork=(layer="still")=>publicArtwork?"/api/scene-roam/artwork/bird/"+bird.id+"/"+layer:sceneryArtworkUrl("bird",bird.id,layer);
-  const active=birdDisplayParts(layers,view);
+  const uploaded=birdDisplayParts(layers,view);
+  // Existing birds can be updated gradually: modern eye and wing images take
+  // over from old single-frame uploads as soon as replacements are saved.
+  const active=uploaded.filter(layer=>{
+    if(layer.part==="eye")return !uploaded.some(other=>other.part==="openEyes"||other.part==="closedEyes");
+    if(layer.part==="leftWing")return !uploaded.some(other=>other.part==="leftWingUp"||other.part==="leftWingDown");
+    if(layer.part==="rightWing")return !uploaded.some(other=>other.part==="rightWingUp"||other.part==="rightWingDown");
+    return true;
+  });
   const flightMissing=view==="side"&&!hasBirdFlightArtwork(layers);
   const has=(part:string)=>active.some(layer=>layer.part===part);
   return <div className={"pointer-events-none absolute inset-0 bird-artwork "+(animated?"bird-animated":"bird-still")} data-testid="animated-bird-artwork" data-bird-view={view} aria-hidden="true">
