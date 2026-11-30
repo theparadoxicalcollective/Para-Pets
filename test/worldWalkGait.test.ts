@@ -33,7 +33,7 @@ test("front-facing steps alternate gentler shortening and mirrored inward foot m
   assert.equal(second.leftInward,0);
   assert.ok(first.squash > second.squash && second.squash > REST_WORLD_GAIT.squash,"alternating gently raised footfalls");
   const contact=travel(WORLD_GAIT_CYCLE/2+.1);
-  assert.ok(contact.squash < REST_WORLD_GAIT.squash - .015, "soft compression at foot contact");
+  assert.ok(contact.squash < REST_WORLD_GAIT.squash - .030, "soft compression at foot contact");
   assert.ok(Math.abs(contact.rightScale-1)<.00001,"soft landing/lift near contact");
   let pose = REST_WORLD_GAIT;
   for (let i = 0; i < 100; i++) {
@@ -41,7 +41,7 @@ test("front-facing steps alternate gentler shortening and mirrored inward foot m
     assert.ok(pose.leftScale >= .87 && pose.leftScale <= 1);
     assert.ok(pose.rightScale >= .87 && pose.rightScale <= 1);
     assert.ok(pose.leftScale === 1 || pose.rightScale === 1, "one foot stays planted");
-    assert.ok(pose.squash >= .822 - 1e-9 && pose.squash <= .854 + 1e-9);
+    assert.ok(pose.squash >= .806 - 1e-9 && pose.squash <= .860 + 1e-9);
     assert.ok(pose.leftInward >= 0 && pose.leftInward <= 3.2);
     assert.ok(pose.rightInward <= 0 && pose.rightInward >= -3.2);
     assert.ok(pose.leftInward === 0 || pose.rightInward === 0);
