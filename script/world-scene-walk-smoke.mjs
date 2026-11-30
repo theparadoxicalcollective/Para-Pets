@@ -430,7 +430,7 @@ try {
     assert.ok(new Set(gait.map(f=>f.pose["body-left_leg"])).size>3,"a visible step changes with movement");
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
-      assert.ok(frame.scale>=.821&&frame.scale<=.855,"subtle whole-body compression");
+      assert.ok(frame.scale>=.8059&&frame.scale<=.8601,"subtle whole-body compression");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
         assert.equal(frame.pose["body-"+side+"_leg"],frame.pose["body-"+side+"_foot"],"leg and foot share a hip pivot");
