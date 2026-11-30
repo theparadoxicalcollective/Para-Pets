@@ -1557,7 +1557,9 @@ export default function PetParkPage() {
           className="ml-auto rounded-lg border border-[#be8d62]/65 bg-[#463028] px-3 py-2 text-sm text-[#f9d6a6] disabled:opacity-50">Remove</button>
       </div>
     </div>}
-        {scene?.canEditPark && showCreator && <div className="fixed inset-0 z-[70] flex items-end justify-center"
+        {scene?.canEditPark && showCreator && ((editorMode==="bird"||editorMode==="insect"||editorMode==="area") ?
+      <div className="absolute inset-0 z-[70]"><SceneRoamEditor scope="park" sceneId="main" initialMode={editorMode}
+        worldView={{width:sceneWidth,height:sceneHeight,x:camera.x,y:camera.y,onClose:()=>setShowCreator(false)}}/></div> : <div className="fixed inset-0 z-[70] flex items-end justify-center"
       role="dialog" aria-modal="true" aria-label="Add Pet Park object">
       <button type="button" aria-label="Close add object" onClick={() => setShowCreator(false)} className="absolute inset-0 bg-black/65" />
       <div onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
@@ -1570,14 +1572,14 @@ export default function PetParkPage() {
             className="rounded-full border border-amber-500/35 bg-amber-500/15 p-2 text-[#f5cf64]"><X size={17} /></button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))]">
-          <PetParkAdminPanel key={editorMode} initialMode={editorMode} mode="create" creationPosition={creationPosition} sceneAspect={sceneWidth/sceneHeight} onCreated={object => {
+          <PetParkAdminPanel key={editorMode} initialMode={editorMode} mode="create" creationPosition={creationPosition} onCreated={object => {
             setShowCreator(false);
             setSelectedPlacement({ kind: object.kind, id: object.id });
             setPlacementDraft({ xPct: object.xPct, yPct: object.yPct, size: object.size, flipped: object.flipped, layer: object.layer });
           }} />
         </div>
       </div>
-    </div>}
+    </div>)}
     {scene?.canEditPark && detailsBuilding && <PetParkBuildingDetails key={`${detailsBuilding.id}:${focusedRoomEffectId ?? ""}`}
       building={detailsBuilding} initialSelectedEffectId={focusedRoomEffectId} initialShowEffectChoices={openInteriorEffectChoices}
       sunlightStrength={parkLighting.daylightStrength}
