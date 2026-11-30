@@ -5,11 +5,13 @@ import { WORLD_WALK_MASK_SIZE, worldWalkArtworkMask, type WorldWalkArtworkMask }
 /** Decoding a raster and reading its alpha channel can block mobile input.
  * Process at most one newly loaded image in an idle task, keyed by original
  * artwork URL. Keep the small prepared masks even when offscreen. */
+type PendingMask = { image: HTMLImageElement; collision: boolean; priority: number };
+
 export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
   const activeInput=useRef(inputActive);activeInput.current=inputActive;
   const masks = useRef(new Map<string, WorldWalkArtworkMask>());
   const collisionRevision = useRef(0);
-  const pending = useRef(new Map<string, {image:HTMLImageElement; collision:boolean; priority:number}>());
+  const pending = useRef(new Map<string, PendingMask>());
   const unreadable = useRef(new Map<string, string>());
   const scheduled = useRef<{ id: number; idle: boolean } | null>(null);
   const [revision, setRevision] = useState(0);
@@ -52,8 +54,12 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
       scheduled.current = null;
       // Traversal masks lead the queue. Tap-only NPCs and actions can wait
       // for genuine idle time (or be prepared synchronously for a real tap).
-      const next = [...pending.current.entries()].sort(([,a],[,b]) =>
-        Number(b.collision)-Number(a.collision)||a.priority-b.priority)[0];
+      let next: [string, PendingMask] | undefined;
+      for (const candidate of pending.current) {
+        const item = candidate[1];
+        if (!next || (item.collision && !next[1].collision) ||
+            (item.collision === next[1].collision && item.priority < next[1].priority)) next = candidate;
+      }
       // Collision work MUST advance on every scheduled turn. An idle
       // callback can report a tiny remaining budget over and over, and
       // rescheduling its timeout would otherwise starve a physical barrier.
