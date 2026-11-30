@@ -27,14 +27,20 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
     }
     return {...scene,catalog};
   };
+  const ownedTranquil=async(req:import("express").Request,scope:string,id:string)=>{
+    if(scope!=="tranquil"&&scope!=="decor-tranquil")return true;
+    const owner=(req.user as {id:string}).id;
+    const [sceneId,decorId]=scope==="decor-tranquil"?id.split("_"):[id,undefined];
+    if(!plantId(sceneId)||scope==="decor-tranquil"&&(!plantId(decorId)||id.split("_").length!==2))return false;
+    const [source]=await db.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,"tranquil-scene:"+tranquilOwnerScope(owner)+":"+sceneId)).limit(1);
+    if(!source)return false;
+    if(decorId){const scene=JSON.parse(source.value) as {items?:{id:string;kind:string}[]};return !!scene.items?.some(item=>item.kind==="decor"&&item.id===decorId);}
+    return true;
+  };
   const readHandler:RequestHandler=safe(async(req,res)=>{
     const key=keyFor(req.params.scope,req.params.id);if(!key)return res.status(404).end();
-    if(req.params.scope==="tranquil"){
-      if(!req.path.startsWith("/api/admin/"))return res.status(404).end();
-      const owner=(req.user as {id:string}).id;
-      const [source]=await db.select({key:gameSettings.key}).from(gameSettings).where(eq(gameSettings.key,"tranquil-scene:"+tranquilOwnerScope(owner)+":"+req.params.id)).limit(1);
-      if(!source)return res.status(404).end();
-    }
+    if((req.params.scope==="tranquil"||req.params.scope==="decor-tranquil")&&!req.path.startsWith("/api/admin/"))return res.status(404).end();
+    if(!await ownedTranquil(req,req.params.scope,req.params.id))return res.status(404).end();
     const existing=await find(key);
     res.json(await decorate(existing?.scene??EMPTY_ROAM_SCENE));
   });
@@ -43,11 +49,7 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
   app.get("/api/scene-roam/:scope/:id",isAuthenticated,nocache,readHandler);
   app.put("/api/admin/scene-roam/:scope/:id",isAdmin,nocache,safe(async(req,res)=>{
     const key=keyFor(req.params.scope,req.params.id);if(!key)return res.status(404).end();
-    if(req.params.scope==="tranquil"){
-      const owner=(req.user as {id:string}).id;
-      const [source]=await db.select({key:gameSettings.key}).from(gameSettings).where(eq(gameSettings.key,"tranquil-scene:"+tranquilOwnerScope(owner)+":"+req.params.id)).limit(1);
-      if(!source)return res.status(404).end();
-    }
+    if(!await ownedTranquil(req,req.params.scope,req.params.id))return res.status(404).end();
     const areas=parseRoamAreas(req.body?.areas);
     if(!areas)return res.status(400).json({message:"Invalid roam areas, creature size or artwork reference."});
     const old=await find(key);
@@ -77,7 +79,7 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
     const rows=await db.select({key:gameSettings.key,value:gameSettings.value}).from(gameSettings).where(like(gameSettings.key,"scene-roam:%")).limit(2000);
     let used=false;
     for(const row of rows){
-      if(row.key.startsWith("scene-roam:tranquil:"))continue;
+      if(row.key.startsWith("scene-roam:tranquil:")||row.key.startsWith("scene-roam:decor-tranquil:"))continue;
       const scene=JSON.parse(row.value) as RoamScene;
       if(scene.areas.some(a=>a.creatures.some(c=>c.kind===kind&&c.assetId===id))){used=true;break;}
     }

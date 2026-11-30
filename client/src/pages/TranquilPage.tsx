@@ -309,7 +309,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
                 zIndex:sleeping?20001:item.effectType==="sleep"?20000:Math.round(item.yPct*10000),
                 outline:!viewing&&selected===item.id?"2px dashed #e6c572":undefined};
               const visual=<span className="pointer-events-none absolute inset-0" style={{transform:item.flipped?"scaleX(-1)":undefined}}>
-                {item.kind==="decor"&&<img src={tranquilArtworkUrl(scene.id,item.id)} alt="" draggable={false} className="h-full w-full object-contain"/>}
+                {item.kind==="decor"&&<><img src={tranquilArtworkUrl(scene.id,item.id)} alt="" draggable={false} className="h-full w-full object-contain"/><SceneRoamArtwork scope="decor-tranquil" sceneId={scene.id+"_"+item.id} admin /></>}
                 {pet&&<MiniPetArtwork pet={pet} scene placementId={item.id} sleeping={sleeping} animated={viewing||selected!==item.id||sleeping}/>}
                 {item.kind==="effect"&&<ParkEffectVisual type={item.effectType} color={item.effectColor??undefined} adminPreview={!viewing} interior reducedMotion={false}/>}
               </span>;
@@ -388,6 +388,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
             {selectedItem.kind==="effect"&&(selectedItem.effectType==="lamp_light"||selectedItem.effectType==="colored_light")&&<label className="col-span-2 flex items-center gap-2 text-xs">Light color<input aria-label="Selected light color" type="color" disabled={busy} value={selectedItem.effectColor??DEFAULT_PARK_LIGHT_COLOR} onChange={e=>patch({effectColor:e.target.value})}/></label>}
             <SwimEditorButton type="button" className={button+" border-red-400/60 text-red-200"} disabled={busy} onClick={()=>void remove()}>Remove</SwimEditorButton>
           </div>
+          {selectedItem.kind==="decor"&&<SceneRoamEditor scope="decor-tranquil" sceneId={scene.id+"_"+selectedItem.id} imageUrl={tranquilArtworkUrl(scene.id,selectedItem.id)} disabled={busy}/>}
         </section></div>}
     </>}
   </main>;
