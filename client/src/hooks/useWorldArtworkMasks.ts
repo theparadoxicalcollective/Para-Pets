@@ -20,10 +20,14 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     // A decoded mask changes collision immediately. Batch the corresponding
     // visual depth updates; never commit the entire scene for every image.
     if (revisionTimer.current !== null) return;
-    revisionTimer.current = window.setTimeout(() => {
+    const publish = () => {
+      // Live collision and actor-relative contacts already read the mask ref.
+      // Rebuilding the scenery during a held walk only causes frame stalls.
+      if (activeInput.current()) { revisionTimer.current = window.setTimeout(publish, 200); return; }
       revisionTimer.current = null;
       startTransition(() => setRevision(value => value + 1));
-    }, activeInput.current() ? 400 : 200);
+    };
+    revisionTimer.current = window.setTimeout(publish, 200);
   }, []);
   const prepare = useCallback((url: string, image: HTMLImageElement) => {
     const existing = masks.current.get(url);
@@ -116,5 +120,8 @@ export function useWorldArtworkMasks(inputActive: () => boolean = () => false) {
     revisionTimer.current = null;
     pending.current.clear();
   }, []);
-  return { masks, queue, prune, forTap, revision, collisionRevision };
+  const isSettled = useCallback((url: string) => masks.current.has(url) || unreadable.current.has(url), []);
+  const depthSettled = useCallback(() => revisionTimer.current === null, []);
+  return { masks, queue, prune, forTap, revision, collisionRevision, isSettled, depthSettled };
 }
+

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWorldWalkResolver, WORLD_AVATAR_SIZE, worldWalkArtworkMask, worldWalkBounds, worldWalkCollision, worldWalkPlacementDepth, worldWalkSpawn, worldWalkStep, worldWalkCameraPan, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
+import { createWorldWalkResolver, WORLD_AVATAR_SIZE, worldWalkArtworkMask, worldWalkBounds, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, worldWalkStep, worldWalkCameraPan, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
 import { worldEditorCameraGeometry } from "../client/src/lib/worldEditorCamera";
 import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
 
@@ -77,7 +77,7 @@ test("large tree canopy, trunk and raised pixels stay walkable above the lowest 
   const collision = worldWalkCollision([p], world, () => hole);
   assert.equal(collision(pointAt(p, .451, .88)), false, "no inflated collision on the actual transparent edge");
   const gap = pointAt(p, .5, .7);
-  const through = worldWalkStep(gap, { x: gap.x, y: gap.y + .4 }, world, collision);
+  const through = worldWalkStep(gap, { x: gap.x, y: gap.y + 100 / WORLD_WALK_SPEED }, world, collision);
   assert.ok(through.y > pointAt(p, .5, .9).y, "transparent gap can be traversed at full speed");
 });
 
@@ -306,4 +306,25 @@ test("collision reuses a prepared mask until the artwork revision changes", () =
   revision++;
   assert.equal(blocked(center), false, "a pruned mask cannot become a stale invisible barrier");
   assert.equal(reads, 3);
+});
+
+
+test("slanted artwork draws locally in front or behind feet without changing the collision mask", () => {
+  const p = placement({ size: 360 });
+  const rail = worldWalkArtworkMask((u, v) => u > .1 && u < .9 && v > .34 + .5 * u && v < .44 + .5 * u);
+  for (const flipped of [false, true]) {
+    const q = { ...p, flipped };
+    const high = pointAt(q, .18, .57);
+    const low = pointAt(q, .8, .57);
+    const highDepth = worldWalkPlacementDepthAt(q, world, high.x, rail)!;
+    const lowDepth = worldWalkPlacementDepthAt(q, world, low.x, rail)!;
+    const actorDepth = Math.round(5_000_000 + high.y * world.height * 32);
+    assert.ok(highDepth < actorDepth && lowDepth > actorDepth, "the same rail is behind feet at its raised end, ahead at its lower end");
+    assert.ok(worldWalkPlacementDepth(q, world.height, rail) > actorDepth, "global lowest corner alone gets the high end wrong");
+    assert.equal(worldWalkCollision([q], world, () => rail)(high), false);
+  }
+  const rotated = {...p, rotation: 90};
+  const edge = pointAt(rotated, .7, .76);
+  assert.ok(Number.isFinite(worldWalkPlacementDepthAt(rotated, world, edge.x, rail)));
+  assert.equal(worldWalkPlacementDepthAt(p, world, p.xPct + p.size / world.width, rail), undefined);
 });

@@ -77,6 +77,8 @@ try {
     let outstanding=0,peakLoads=0;
     let malformedBag = width === 320;
     const loadedRequests=[];
+    let releaseEntryArt;
+    const entryArtGate = new Promise(resolve => { releaseEntryArt = resolve; });
     const scene={groundLevel:2,groundTheme:worldId==="swamp"?"swamp":worldId==="volcanic"?"volcanic":"haunted",
       assets:[{id:"fence-art",name:"Fence",kind:"decor",worldId,imageUrl:fence},
         {id:"tree-art",name:"Tall Tree",kind:"decor",worldId,imageUrl:tree},
@@ -100,6 +102,7 @@ try {
       if(req.method()!=="GET")writes.push(path);
       if(path.startsWith("/api/media/90000000-")){
         outstanding++;peakLoads=Math.max(peakLoads,outstanding);loadedRequests.push(path);
+        await entryArtGate;
         await new Promise(resolve=>setTimeout(resolve,100));
         outstanding--;
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
@@ -109,8 +112,16 @@ try {
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
     });
-    await page.goto(`http://127.0.0.1:4293/world?world=${worldId}`);
+    await page.goto(`http://127.0.0.1:4293/world?world=${worldId}`, {waitUntil:"domcontentloaded"});
     const actor=page.getByTestId("player-world-avatar"), rig=actor.getByTestId("player-character-renderer"), joy=page.getByTestId("floating-joystick");
+    const loader = page.getByTestId(`new-world-loading-${worldId}`);
+    await loader.waitFor({state:"visible"});
+    await page.waitForFunction(()=>document.querySelector('[data-testid^="player-new-world-object-load-decor-"] img[data-world-artwork-status="loading"]'));
+    assert.equal(await page.getByTestId("player-new-world-viewport").isVisible(), false,
+      "the scene must stay hidden behind the loading cover while artwork is pending");
+    assert.equal(await actor.isVisible(), false);
+    releaseEntryArt();
+    await loader.waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="player-world-avatar"] [data-character-part]').length===8);
     assert.equal(await rig.locator("[data-clothing-part]").count(),8);
@@ -122,6 +133,8 @@ try {
       nodes.map(node=>new DOMMatrix(getComputedStyle(node).transform).d));
     assert.equal(idleHeadScales.length,5);
     assert.ok(idleHeadScales.every(scale=>Math.abs(idleScale*scale-1)<.0001));
+    assert.ok(await rig.locator(".player-character-renderer__world-head [data-character-motion-part]").evaluateAll(nodes=>
+      nodes.every(node=>getComputedStyle(node).animationName==="none")), "world head attachments do not sway independently at rest");
     await page.getByRole("button",{name:"World bag",exact:true}).tap();
     const bag=page.getByRole("dialog",{name:"World bag"});
     await bag.waitFor({state:"visible"});
@@ -441,7 +454,7 @@ try {
     // Front-facing limbs must never spread sideways or animate independently.
     const gait=await rig.evaluate(async el=>{
       const frames=[];
-      for(let i=0;i<20;i++){
+      for(let i=0;i<32;i++){
         await new Promise(requestAnimationFrame);
         const pose=Object.fromEntries([...el.querySelectorAll("[data-character-part],[data-clothing-part]")].map(part=>[
           (part.hasAttribute("data-character-part")?"body-":"clothing-")+(part.dataset.characterPart||part.dataset.clothingPart),
@@ -451,8 +464,11 @@ try {
             return [matrix.a,matrix.d,matrix.e,matrix.f,matrix.c,layer?getComputedStyle(layer).transformOrigin:"none"].join("|");
           })()
         ]));
-        const headScales=[...el.querySelectorAll(".player-character-renderer__world-head")].map(node=>new DOMMatrix(getComputedStyle(node).transform).d);
-        frames.push({pose,scale:new DOMMatrix(getComputedStyle(el).transform).d,headScales});
+        const headMatrices=[...el.querySelectorAll(".player-character-renderer__world-head")].map(node=>new DOMMatrix(getComputedStyle(node).transform));
+        const scale=new DOMMatrix(getComputedStyle(el).transform).d;
+        const headScales=headMatrices.map(matrix=>matrix.d);
+        const headShifts=headMatrices.map(matrix=>.49*(1-scale)+scale*matrix.f/el.clientHeight);
+        frames.push({pose,scale,headScales,headShifts});
       }
       return frames;
     });
@@ -460,6 +476,8 @@ try {
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
     for(const frame of gait){
       assert.ok(frame.headScales.length===5 && frame.headScales.every(scale=>Math.abs(frame.scale*scale-1)<.0001),"head, face, hair and headwear retain natural proportions during each step");
+      assert.ok(frame.headShifts.every(shift=>Math.abs(shift-.49*(1-.84))<.0035),
+        "every head-attached layer shifts less than a third of a percent of the rig height");
       assert.ok(frame.scale>=.8059&&frame.scale<=.8601,"subtle whole-body compression");
       assert.ok(["left","right"].some(side=>Number(frame.pose["body-"+side+"_leg"].split("|")[1])===1),"one leg remains at full length");
       for(const side of ["left","right"]) {
@@ -676,3 +694,4 @@ try {
     console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, short solid and tall ground-contact barriers, camera, pinch and building",width,height,worldId);
   }
 } finally {await browser.close();await server.close();}
+

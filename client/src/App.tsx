@@ -180,7 +180,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
   };
 
   if (!admin && (publicationLoading || publicationError || locked)) {
-    if (publicationLoading && newWorldActive) return <NewWorldLoadingOverlay worldId={worldId} ready={false} onReady={() => {}} />;
+    if (publicationLoading && newWorldActive) return <NewWorldLoadingOverlay worldId={worldId} ready={false} onReady={() => {}} onCancel={() => navigate("/map")} />;
     return <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#10291d] p-6 text-center text-[#f5d77b]">
       <h2 data-testid="world-access-message" className="font-fantasy text-xl">
         {publicationLoading ? "Loading world…" : publicationError ? "Could not load world access" : "🔒 Coming Soon"}
@@ -191,7 +191,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
 
   return (
     <>
-      {/* New worlds paint their actual scene underneath a translucent overlay.
+      {/* New worlds prepare their actual entry scene behind an opaque cover.
           Only explicit legacy views retain the original cinematic loader and
           hidden-first background. */}
       <div style={{ visibility: !isThemed || screenDone || newWorldActive ? "visible" : "hidden", width: "100%", height: "100%" }}>
@@ -202,7 +202,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
       {!screenDone && (
         <ViewportModalPortal>
           {newWorldActive
-            ? <NewWorldLoadingOverlay worldId={worldId} ready={worldReady} onReady={() => setScreenDone(true)} />
+            ? <NewWorldLoadingOverlay worldId={worldId} ready={worldReady} onReady={() => setScreenDone(true)} onCancel={() => navigate("/map")} />
             : <WorldLoadingScreen worldId={worldId} bgUrl={worldData?.bgUrl ?? null} pageReady={worldReady} onReady={() => setScreenDone(true)} />}
         </ViewportModalPortal>
       )}
@@ -1031,3 +1031,4 @@ function App() {
 }
 
 export default App;
+

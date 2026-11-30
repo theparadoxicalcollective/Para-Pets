@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE } from "../client/src/lib/worldWalkGait";
+import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldWalkHeadShift } from "../client/src/lib/worldWalkGait";
 
 function travel(distance: number, dx = 1, dy = 0, samples = 8) {
   let pose = REST_WORLD_GAIT;
@@ -56,4 +56,14 @@ test("full-canvas hip follows the visible leg top; cropped legacy art uses the a
   assert.equal(worldGaitHip(part, {left:.4, top:.64, width:.1, height:.25}), 66);
   assert.equal(worldGaitHip(part, {left:0, top:0, width:1, height:1}), 60);
   assert.equal(worldGaitHip({...part,widthPct:22,yPct:68}),68);
+});
+
+
+test("walking preserves head size and leaves only a tiny shared translation", () => {
+  assert.equal(worldWalkHeadShift(.84), 0);
+  for (const squash of [.806, .82, .84, .85, .86]) {
+    const restShift = .49 * (1 - .84);
+    const shift = .49 * (1 - squash) + squash * worldWalkHeadShift(squash) / 100;
+    assert.ok(Math.abs(shift - restShift) < .0021, "head shifts less than a quarter percent of the rig height");
+  }
 });
