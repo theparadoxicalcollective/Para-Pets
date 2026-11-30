@@ -85,9 +85,12 @@ test("designer uses a single inherited idle angle for head and overlays without 
   const renderer = read("client/src/components/PlayerCharacterRenderer.tsx");
   const css = read("client/src/components/PlayerCharacterRenderer.css");
   assert.match(page, /motion="idle"\s+synchronizedIdleHead/);
-  assert.match(renderer, /synchronizedIdleHead && motion === "idle" && !worldGait && !!head/);
+  assert.match(renderer, /synchronizedIdleHead = true/);
+  assert.match(renderer, /synchronizedIdleHead && motion === "idle" && !worldGait/);
+  assert.match(renderer, /const syncIdleHead = readIdleHead && !!head/);
   assert.match(renderer, /className="player-character-renderer__synced-head"/);
-  assert.match(renderer, /transformOrigin: `\$\{head\.xPct\}% \$\{head\.yPct\}%`/);
+  assert.match(renderer, /transformOrigin: headPivot/);
+  assert.match(renderer, /const neck = worldHeadJoint\(head, headGeometry\?\.bounds, headGeometry\?\.aspect\)/);
   assert.match(css, /@property --pc-designer-head-angle \{[^}]*inherits: true/s);
   assert.match(css, /transform: rotate\(var\(--pc-designer-head-angle, 0deg\)\)/);
   assert.match(css, /__synced-head \[data-character-motion-part\] \{\s*animation: none/);
