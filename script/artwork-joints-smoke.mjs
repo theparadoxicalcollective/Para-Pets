@@ -105,6 +105,8 @@ try{
           const suffix=pose==="up"?"Up":"Down";
           assert.ok(layers["backWing"+suffix].depth<layers.body.depth&&layers["frontWing"+suffix].depth>layers.body.depth);
         }
+        // Restore the real running preview before switching its motion mode.
+        if(animated)await rig.evaluate(el=>el.getAnimations({subtree:true}).forEach(a=>a.play()));
       };
       const flightFrames=async(view,expectSymmetry=true)=>{
         const rig=page.getByTestId("animated-bird-artwork");
@@ -113,25 +115,37 @@ try{
           const rig=document.querySelector('[data-bird-motion="flight"][data-bird-view="front"]');
           if(!rig)return false;
           const open=[...rig.querySelectorAll('[data-bird-part$="WingUp"]')],folded=[...rig.querySelectorAll('[data-bird-part$="WingDown"]')];
-          return open.length===2&&folded.length===2&&open.every(img=>getComputedStyle(img).opacity==="1")&&folded.every(img=>{const style=getComputedStyle(img);return style.display==="none"&&style.opacity==="0"&&style.animationName==="none";});
+          return open.length===2&&folded.length===2&&open.every(img=>getComputedStyle(img).opacity==="1"&&img.getAnimations().some(a=>a.animationName==="bird-front-flap"))&&folded.every(img=>{const style=getComputedStyle(img);return style.display==="none"&&style.opacity==="0"&&style.animationName==="none";});
+        });
+        if(view==="side")await page.waitForFunction(()=>{
+          const rig=document.querySelector('[data-bird-motion="flight"][data-bird-view="side"]');
+          const wings=rig?[...rig.querySelectorAll('[data-bird-part$="WingUp"],[data-bird-part$="WingDown"]')]:[];
+          return wings.length===4&&wings.every(img=>img.getAnimations().filter(a=>a.animationName?.startsWith("bird-flight-")).length===2);
         });
         const frames=await rig.evaluate(async(el,view)=>{
           const names=view==="front"?["leftWing","rightWing"]:["backWing","frontWing"];
           const wings=names.map(name=>[el.querySelector(`[data-bird-part="${name}Up"]`),el.querySelector(`[data-bird-part="${name}Down"]`)]);
           const animations=wings.flat().flatMap(img=>img.getAnimations()).filter(a=>view==="front"?a.animationName==="bird-front-flap":a.animationName?.startsWith("bird-flight-"));
+          if(animations.length!==(view==="front"?2:8))throw Error("Missing expected flight animations: "+animations.map(a=>a.animationName).join(", "));
           animations.forEach(a=>a.pause());await Promise.all(animations.map(a=>a.ready));
-          return [0,.03,.06,.12,.24,.36,.48,.60,.72,.82,1].map(phase=>{
+          const samples=[];
+          for(const phase of [0,.03,.06,.12,.24,.36,.48,.60,.72,.82,1]){
             for(const a of animations)a.currentTime=a.effect.getTiming().duration*phase;
-            return wings.map(([up,down])=>{
+            // A compositor animation may report its previous sampled matrix
+            // until the next animation frame on headless Chromium.
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            samples.push(wings.map(([up,down])=>{
               const u=getComputedStyle(up),d=getComputedStyle(down);
               const matrix=new DOMMatrix(u.transform);
               return {open:Number(u.opacity),folded:Number(d.opacity),hidden:d.display==="none",foldedAnimation:d.animationName,angle:Math.atan2(matrix.m12,matrix.m11)};
-            });
-          });
+            }));
+          }
+          animations.forEach(a=>a.play());
+          return samples;
         },view);
         if(view==="front"){
           assert.ok(frames.flat().every(f=>f.open===1&&f.folded===0&&f.hidden&&f.foldedAnimation==="none"),"folded front art never appears in flight: "+JSON.stringify(frames));
-          for(let side=0;side<2;side++)assert.ok(frames.some(f=>f[side].angle>.05)&&frames.some(f=>f[side].angle<-.05),"open art rotates through up and down strokes");
+          for(let side=0;side<2;side++)assert.ok(frames.some(f=>f[side].angle>.05)&&frames.some(f=>f[side].angle<-.05),"open art rotates through up and down strokes: "+JSON.stringify(frames));
           assert.ok(frames.every(f=>f[0].angle*f[1].angle<=.001),"front wings flap in opposite directions");
           if(expectSymmetry)assert.ok(frames.every(f=>Math.abs(f[0].angle+f[1].angle)<.001),"default joints flap symmetrically");
         }else{
