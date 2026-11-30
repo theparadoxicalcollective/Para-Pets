@@ -37,7 +37,7 @@ export default function DecorSurfaceSelector({
             className="mt-0.5 h-5 w-5 shrink-0 accent-[#f2d17f]" />
           <span className="min-w-0">
             <strong className="block text-sm font-semibold leading-5 text-[#ffebba]">{option.label}</strong>
-            <span className="mt-0.5 block text-xs leading-snug text-[#f5e4bb]">{worldFootprint && option.value === "barrier" ? "Default. Short and broad grounded barriers block their visible pixels, even after resizing. Tall scenery blocks at its base so players can walk behind it." : option.description}</span>
+            <span className="mt-0.5 block text-xs leading-snug text-[#f5e4bb]">{worldFootprint && option.value === "barrier" ? "Default. Every visible pixel blocks walking, regardless of size or shape. Transparent areas stay open." : option.description}</span>
           </span>
         </label>;
       })}

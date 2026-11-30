@@ -11,20 +11,20 @@ export const WORLD_WALK_SPEED = 112; // authored units/second, independent of ma
 const CELL = 240;
 const STEP = 1.5;
 const FOOT_MARGIN = 12;
-const SMALL_BARRIER_SIZE = 300;
+const SMALL_REFILL_SIZE = 300;
 
 export const WORLD_WALK_SPAWN = { x: .5, y: .5 };
 
-/** Sample the actual visible alpha bounds, not the enclosing square or a
- * guessed lower third. The bottom tenth and its continuous sloping ground
- * edge form the footprint; transparent pixels never obstruct the feet. */
+/** Sample the actual visible alpha, not the enclosing square. Explicit
+ * barriers use every opaque cell. Elevated buildings/refill scenery use
+ * an opaque ground-contact band so the character can walk behind the art. */
 export const WORLD_WALK_MASK_SIZE = 192;
 export type WorldWalkArtworkMask = {
-  opaque: Sampler; footprint: Sampler; wideBarrier: boolean;
+  opaque: Sampler; footprint: Sampler; foundation: Sampler;
   /** Lowest visible ground-contact row, including rotation and mirroring. */
   groundContact: (rotation: number, flipped: boolean, solid?: boolean) => number | undefined;
   /** Ground edge at the actor’s horizontal position in the rotated square. */
-  groundContactAt: (rotation: number, flipped: boolean, x: number, solid?: boolean) => number | undefined;
+  groundContactAt: (rotation: number, flipped: boolean, x: number, solid?: boolean, nearby?: number) => number | undefined;
 };
 
 export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
@@ -38,7 +38,7 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   let top = 0, bottom = grid - 1;
   while (top < grid && !rowHasInk(top)) top++;
   while (bottom >= top && !rowHasInk(bottom)) bottom--;
-  if (bottom < top) return { opaque, wideBarrier:false, footprint: () => false, groundContact: () => undefined, groundContactAt: () => undefined };
+  if (bottom < top) return { opaque, footprint: () => false, foundation: () => false, groundContact: () => undefined, groundContactAt: () => undefined };
   const base = (bottom + 1) / grid;
   const start = base - (bottom - top + 1) / grid * .1;
   // Trace a continuous ground edge sideways from the lowest row. A sloping
@@ -59,17 +59,10 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
           (grounded[previous] && Math.abs(floor[previous] - floor[x]) <= 2))) grounded[x] = 1;
     }
   }
-  let firstInk = grid, lastInk = -1, firstSupport = grid, lastSupport = -1;
+  let firstInk = grid, lastInk = -1;
   for (let x = 0; x < grid; x++) {
     if (floor[x] >= 0) { firstInk = Math.min(firstInk, x); lastInk = x; }
-    if (grounded[x]) { firstSupport = Math.min(firstSupport, x); lastSupport = x; }
   }
-  const inkWidth = lastInk - firstInk + 1;
-  const supportSpan = lastSupport - firstSupport + 1;
-  // A broad fence/wall with ground contact across its width remains a solid
-  // barrier when uploaded at any scale. Narrow trunks and overhanging
-  // canopies keep the walk-behind ground footprint.
-  const wideBarrier = inkWidth >= (bottom - top + 1) * .85 && supportSpan >= inkWidth * .55;
 
   // Index the same ground bands used by collision, including the raised
   // ends of sloped rails. Row extrema are enough to project the footprint
@@ -99,6 +92,18 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   // projected column contacts once per authored transform, outside the RAF.
   // Retain gaps and the global base fallback for overhanging tree canopies.
   const profiles = new Map<string, Float32Array>();
+  // Keep sorted occupied column numbers per authored transform. A depth
+  // lookup from a transparent gap stays logarithmic even in dense scenery.
+  const supports = new Map<string, number[]>();
+  const supportColumns = (key: string, count: number, sample: (i: number) => number | undefined) => {
+    let columns = supports.get(key);
+    if (!columns) {
+      columns = [];
+      for (let i = 0; i < count; i++) if (sample(i) !== undefined) columns.push(i);
+      supports.set(key, columns);
+    }
+    return columns;
+  };
   const profile = (rotation: number, flipped: boolean, solid = false) => {
     const key = rotation + ':' + Number(flipped) + ':' + Number(solid);
     let values = profiles.get(key);
@@ -127,14 +132,19 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
     profiles.set(key, values);
     return values;
   };
+  // Each foundation sample is still an opaque pixel. A deeper lower
+  // quarter is appropriate for a building's floor/walls; the shallow
+  // band for elevated refill scenery retains its existing walk-behind.
+  const footprintAt = (u: number, v: number, thickness: number) => {
+    if (u < 0 || u > 1 || v < 0 || v > 1) return false;
+    const x = Math.min(grid - 1, Math.floor(u * grid));
+    const localBase = (floor[x] + 1) / grid;
+    return ((v >= base - thickness && v <= base) || (grounded[x] === 1 &&
+      v <= localBase && v >= localBase - thickness)) && opaque(u, v);
+  };
   return {
-    opaque, wideBarrier, footprint: (u, v) => {
-      if (u < 0 || u > 1 || v < 0 || v > 1) return false;
-      const x = Math.min(grid - 1, Math.floor(u * grid));
-      const localBase = (floor[x] + 1) / grid;
-      return ((v >= start && v <= base) || (grounded[x] === 1 &&
-        v <= localBase && v >= localBase - band)) && opaque(u, v);
-    },
+    opaque, footprint: (u, v) => footprintAt(u, v, band),
+    foundation: (u, v) => footprintAt(u, v, band * 2.5),
     groundContact: (rotation, flipped, solid = false) => {
       // Warm projected contacts outside the walk loop.
       if (rotation) {
@@ -146,24 +156,47 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
       const r = rotation * Math.PI / 180, c = Math.cos(r), s = Math.sin(r) * (flipped ? -1 : 1);
       return .5 + Math.max(...edges.map(({min, max, y}) => ((s < 0 ? min : max) - .5) * s + (y - (c < 0 ? 1 / grid : 0) - .5) * c));
     },
-    groundContactAt: (rotation, flipped, x, solid = false) => {
-      if (!rotation) {
-        const u = flipped ? 1 - x : x;
-        if (u < 0 || u > 1) return undefined;
-        const column = Math.min(grid - 1, Math.floor(u * grid));
-        return (solid ? floor[column] >= 0 : grounded[column]) ? (floor[column] + 1) / grid : undefined;
+    groundContactAt: (rotation, flipped, x, solid = false, nearby = 0) => {
+      // The avatar has width even when its feet are in a transparent
+      // column. Find the nearest actual support within that overlap,
+      // rather than hiding it behind the opposite end of a long fence.
+      const u = rotation ? x + .5 : flipped ? 1 - x : x;
+      const count = rotation ? grid * 2 : grid;
+      const column = Math.floor(u * grid);
+      const projected = rotation ? profile(rotation, flipped, solid) : undefined;
+      const sample = (i: number): number | undefined => {
+        if (i < 0 || i >= count) return undefined;
+        if (projected) {
+          const y = projected[i];
+          return Number.isFinite(y) ? y : undefined;
+        }
+        return (solid ? floor[i] >= 0 : grounded[i]) ? (floor[i] + 1) / grid : undefined;
+      };
+      const center = sample(u === count / grid ? count - 1 : column);
+      if (center !== undefined) return center;
+      if (!nearby) return undefined;
+      const radius = Math.min(grid, Math.ceil(nearby * grid));
+      const columns = supportColumns(rotation + ':' + Number(flipped && !!rotation) + ':' + Number(solid), count, sample);
+      let lo = 0, hi = columns.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (columns[mid] < column) lo = mid + 1; else hi = mid;
       }
-      const y = profile(rotation, flipped, solid)[Math.floor((x + .5) * grid)];
-      return Number.isFinite(y) ? y : undefined;
+      const left = columns[lo - 1] ?? -Infinity, right = columns[lo] ?? Infinity;
+      const distanceLeft = column - left, distanceRight = right - column;
+      if (Math.min(distanceLeft, distanceRight) > radius) return undefined;
+      return Math.max(distanceLeft <= distanceRight ? sample(left) ?? -Infinity : -Infinity,
+        distanceRight <= distanceLeft ? sample(right) ?? -Infinity : -Infinity);
     },
   };
 }
 
-/** One classification for both collision and visual depth. Resizing a broad
- * fence no longer converts its upper rails into walkable artwork. */
-export function worldWalkSolidBarrier(placement: WorldScenePlacement, mask?: WorldWalkArtworkMask) {
+/** The author's Barrier role is authoritative, not sprite width, height,
+ * or zoom. Refill scenery retains its existing tall walk-behind behavior;
+ * buildings have a separate foundation instead of blocking their roofs. */
+export function worldWalkSolidBarrier(placement: WorldScenePlacement) {
   return placement.kind === "decor" && !decorAllowsWalking(placement) &&
-    (placement.size < SMALL_BARRIER_SIZE || (!placement.isWaterSource && !!mask?.wideBarrier));
+    (!placement.isWaterSource || placement.size < SMALL_REFILL_SIZE);
 }
 
 /** Depth must agree with the decoded visible base, not an arbitrary 90%
@@ -172,17 +205,17 @@ export function worldWalkPlacementDepth(placement: WorldScenePlacement, worldHei
   return parkDepthIndex({
     kind: placement.kind === "building" ? "building" : "item",
     yPct: placement.yPct, worldHeight, size: placement.size,
-    contact: mask?.groundContact(placement.rotation ?? 0, !!placement.flipped, worldWalkSolidBarrier(placement, mask)) ?? .9,
+    contact: mask?.groundContact(placement.rotation ?? 0, !!placement.flipped, worldWalkSolidBarrier(placement)) ?? .9,
   });
 }
 
 /** Compare the player’s feet to the contact at their own horizontal
  * position, not to the lowest opposite corner of a slanted obstacle. */
-export function worldWalkPlacementDepthAt(placement: WorldScenePlacement, world: Size, actorX: number, mask?: WorldWalkArtworkMask) {
+export function worldWalkPlacementDepthAt(placement: WorldScenePlacement, world: Size, actorX: number, mask?: WorldWalkArtworkMask, overlap = 0) {
   if (!mask || !placement.size) return undefined;
   const contact = mask.groundContactAt(placement.rotation ?? 0, !!placement.flipped,
     .5 + (actorX - placement.xPct) * world.width / placement.size,
-    worldWalkSolidBarrier(placement, mask));
+    worldWalkSolidBarrier(placement), overlap / placement.size);
   return contact === undefined ? undefined : parkDepthIndex({ kind: 'item', yPct: placement.yPct,
     worldHeight: world.height, size: placement.size, contact });
 }
@@ -191,6 +224,47 @@ export function worldWalkBounds(world: Size) {
   return { xMin: FOOT_MARGIN / world.width, xMax: 1 - FOOT_MARGIN / world.width,
     yMin: FOOT_MARGIN / world.height, yMax: 1 - FOOT_MARGIN / world.height };
 }
+
+/**
+ * Sweep the mask's pixel grid, not a few evenly spaced world samples.
+ * Clip to the artwork square first, then visit every cell the path enters.
+ * This keeps thin rails solid even when one pixel is smaller than a step.
+ * Crossing an exact grid corner does not invent a pixel in either side cell.
+ */
+export function worldWalkMaskCrosses(from: Point, to: Point, sample: Sampler) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  let start = 0, end = 1;
+  const clip = (origin: number, delta: number) => {
+    if (!delta) return origin >= 0 && origin <= 1;
+    const a = -origin / delta, b = (1 - origin) / delta;
+    start = Math.max(start, Math.min(a, b)); end = Math.min(end, Math.max(a, b));
+    return start < end;
+  };
+  if (!clip(from.x, dx) || !clip(from.y, dy) || start >= end) return false;
+  const grid = WORLD_WALK_MASK_SIZE;
+  const nextBoundary = (origin: number, delta: number) => {
+    if (!delta) return Infinity;
+    const cell = (origin + delta * start) * grid;
+    const boundary = delta > 0 ? Math.floor(cell + 1e-9) + 1 : Math.ceil(cell - 1e-9) - 1;
+    return (boundary / grid - origin) / delta;
+  };
+  let tx = nextBoundary(from.x, dx), ty = nextBoundary(from.y, dy);
+  const stepX = dx ? 1 / (Math.abs(dx) * grid) : Infinity;
+  const stepY = dy ? 1 / (Math.abs(dy) * grid) : Infinity;
+  for (let t = start; t < end - 1e-12;) {
+    const next = Math.min(end, tx, ty);
+    if (next > t) {
+      const middle = (t + next) / 2;
+      if (sample(from.x + dx * middle, from.y + dy * middle)) return true;
+    }
+    if (tx <= next + 1e-12) tx += stepX;
+    if (ty <= next + 1e-12) ty += stepY;
+    t = Math.max(t, next);
+  }
+  return false;
+}
+
+type WorldWalkBlocker = ((point: Point) => boolean) & { crosses?: (from: Point, to: Point) => boolean };
 
 /** Index only traversal-affecting placements, once per scene revision.
  * Unknown artwork is not an invisible obstacle. Its real mask becomes
@@ -202,7 +276,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   samplerFor: (placement: WorldScenePlacement) => WorldWalkArtworkMask | undefined,
   maskRevision?: () => number) {
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
-    invSize: number; passable: boolean; solid?: boolean; revision?: number; mask?: WorldWalkArtworkMask };
+    invSize: number; passable: boolean; solid: boolean; revision?: number; mask?: WorldWalkArtworkMask };
   const cells = new Map<string, Entry[]>();
   for (const p of placements) {
     if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && p.effectType === "water_path")) continue;
@@ -210,7 +284,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
     const r = (p.rotation ?? 0) * Math.PI / 180;
     const entry: Entry = { p, x: p.xPct * world.width, y: p.yPct * world.height,
       cos: Math.cos(r), sin: Math.sin(r), invSize: 1 / p.size,
-      passable: p.kind === "decor" && decorAllowsWalking(p) };
+      passable: p.kind === "decor" && decorAllowsWalking(p), solid: worldWalkSolidBarrier(p) };
     for (let x = Math.floor((p.xPct * world.width - radius) / CELL); x <= Math.floor((p.xPct * world.width + radius) / CELL); x++)
       for (let y = Math.floor((p.yPct * world.height - radius) / CELL); y <= Math.floor((p.yPct * world.height + radius) / CELL); y++) {
         const k = x + ":" + y;
@@ -222,7 +296,21 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   // Consecutive swept probes usually stay in the same spatial cell.
   let lastCellX = Infinity, lastCellY = Infinity;
   let nearby: Entry[] = [];
-  return (point: Point) => {
+  const maskFor = (entry: Entry, version: number | undefined) => {
+    if (version === undefined || entry.revision !== version) {
+      entry.mask = samplerFor(entry.p);
+      entry.revision = version;
+    }
+    return entry.mask;
+  };
+  const physicalSample = (entry: Entry, mask: WorldWalkArtworkMask) =>
+    entry.solid ? mask.opaque : entry.p.kind === "building" ? mask.foundation : mask.footprint;
+  const local = (entry: Entry, x: number, y: number) => {
+    const dx = x - entry.x, dy = y - entry.y;
+    const u = .5 + (dx * entry.cos + dy * entry.sin) * entry.invSize;
+    return { x: entry.p.flipped ? 1 - u : u, y: .5 + (-dx * entry.sin + dy * entry.cos) * entry.invSize };
+  };
+  const blocked = (point: Point) => {
     if (point.x < bounds.xMin || point.x > bounds.xMax || point.y < bounds.yMin || point.y > bounds.yMax) return true;
     const x = point.x * world.width, y = point.y * world.height;
     let water = false, ground = false;
@@ -242,25 +330,39 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       const u = .5 + (dx * cos + dy * sin) * invSize;
       const v = .5 + (-dx * sin + dy * cos) * invSize;
       if (u < 0 || u > 1 || v < 0 || v > 1) continue;
-      if (version === undefined || entry.revision !== version) {
-        entry.mask = samplerFor(p);
-        entry.solid = worldWalkSolidBarrier(p, entry.mask);
-        entry.revision = version;
-      }
-      const mask = entry.mask;
+      const mask = maskFor(entry, version);
       const sampleX = p.flipped ? 1 - u : u;
       if (passable) {
         if (p.decorSurface === "ground" && mask?.opaque(sampleX, v)) ground = true;
       } else if (mask) {
-        // All short or broad, grounded barrier art blocks visible pixels,
-        // independent of a fence's authored size. Tall scenery and water
-        // sources retain the ground-contact rule.
-        const sample = entry.solid ? mask.opaque : mask.footprint;
-        if (sample(sampleX, v)) return true;
+        if (physicalSample(entry, mask)(sampleX, v)) return true;
       }
     }
     return water && !ground;
   };
+  const crosses = (from: Point, to: Point) => {
+    const ax = from.x * world.width, ay = from.y * world.height;
+    const bx = to.x * world.width, by = to.y * world.height;
+    const minX = Math.floor(Math.min(ax, bx) / CELL), maxX = Math.floor(Math.max(ax, bx) / CELL);
+    const minY = Math.floor(Math.min(ay, by) / CELL), maxY = Math.floor(Math.max(ay, by) / CELL);
+    const version = maskRevision?.();
+    // A regular step almost always stays in one spatial cell; no allocation
+    // or duplicate mask work in that common case.
+    const seen = minX === maxX && minY === maxY ? undefined : new Set<Entry>();
+    for (let cx = minX; cx <= maxX; cx++) for (let cy = minY; cy <= maxY; cy++) {
+      for (const entry of cells.get(cx + ":" + cy) ?? []) {
+        if (entry.passable || entry.p.kind === "terrain" || seen?.has(entry)) continue;
+        seen?.add(entry);
+        const a = local(entry, ax, ay), b = local(entry, bx, by);
+        if (Math.max(a.x, b.x) < 0 || Math.min(a.x,b.x) > 1 ||
+            Math.max(a.y,b.y) < 0 || Math.min(a.y,b.y) > 1) continue;
+        const mask = maskFor(entry, version);
+        if (mask && worldWalkMaskCrosses(a, b, physicalSample(entry, mask))) return true;
+      }
+    }
+    return false;
+  };
+  return Object.assign(blocked, { crosses });
 }
 
 // Precomputed directions for sliding around a polygon/alpha-mask edge. Use
@@ -284,7 +386,7 @@ type WalkRecovery = {
 /** One resolver per published collision index. Late masks are read live;
  * remember a safe position and don't repeat hundreds of escape probes on
  * every frame when a live edit places the player inside overlapping art. */
-export function createWorldWalkResolver(world: Size, blocked: (p: Point) => boolean, revision: () => number) {
+export function createWorldWalkResolver(world: Size, blocked: WorldWalkBlocker, revision: () => number) {
   const recovery: WalkRecovery = { revision };
   // Keep a short trail so a newly decoded rail can stop a crossing even
   // when both the previous and current frame ended on transparent pixels.
@@ -315,7 +417,7 @@ export function createWorldWalkResolver(world: Size, blocked: (p: Point) => bool
       let safe: Point | undefined;
       for (let i = 0; i < trail.length; i++) {
         const point = trail[(oldest + i) % capacity];
-        if (blocked(point)) {
+        if (blocked(point) || (safe && blocked.crosses?.(safe, point))) {
           if (safe) {
             trail.length = 0;
             oldest = 0;
@@ -330,7 +432,7 @@ export function createWorldWalkResolver(world: Size, blocked: (p: Point) => bool
   };
 }
 
-export function worldWalkStep(from: Point, attempted: Point, world: Size, blocked: (p: Point) => boolean, recovery?: WalkRecovery) {
+export function worldWalkStep(from: Point, attempted: Point, world: Size, blocked: WorldWalkBlocker, recovery?: WalkRecovery) {
   const dx = (attempted.x - from.x) * WORLD_WALK_SPEED;
   const dy = (attempted.y - from.y) * WORLD_WALK_SPEED;
   const length = Math.hypot(dx, dy);
@@ -365,7 +467,8 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
   });
   const clearStep = (origin: Point, x: number, y: number): Point | null => {
     const next = at(origin, x, y);
-    return !blocked(next) && !blocked(at(origin, x / 2, y / 2)) ? next : null;
+    return !blocked(next) && !blocked(at(origin, x / 2, y / 2)) &&
+      !blocked.crosses?.(origin, next) ? next : null;
   };
   const diagonal = Math.abs(sx) > 1e-8 && Math.abs(sy) > 1e-8;
   const fx = sx / stepLength, fy = sy / stepLength;

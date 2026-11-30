@@ -33,7 +33,9 @@ const server=await createServer({server:{host:"127.0.0.1",port:4293,strictPort:t
 const image=(body,w=120,h=120)=>"data:image/svg+xml;base64,"+Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`).toString("base64");
 const art=image('<ellipse cx="60" cy="60" rx="36" ry="49" fill="#e3c57e"/>');
 const solid=image('<rect width="120" height="120" fill="#614e32"/>');
-const fence=image('<rect width="60" height="120" fill="#806340"/>');
+// Identical visible rail with a much larger transparent canvas: the old
+// size/shape heuristic treated this narrow barrier as a walk-behind sprite.
+const fence=image('<rect x="120" y="120" width="60" height="120" fill="#806340"/>',360,360);
 const tree=image('<rect x="20" y="0" width="260" height="130" fill="#476d35"/><rect x="110" y="120" width="80" height="165" fill="#806340"/>',300,300);
 const buildingArt=image('<rect x="30" y="18" width="60" height="84" fill="#614e32"/>');
 const room=image('<rect width="800" height="1000" fill="#224735"/>',800,1000);
@@ -91,7 +93,7 @@ try {
         {id:"tree-art",name:"Tall Tree",kind:"decor",worldId,imageUrl:tree},
         {id:"grass-art",name:"Walkable mat",kind:"decor",worldId,imageUrl:solid},
         {id:"room-art",name:"Shop",kind:"building",worldId,imageUrl:buildingArt,interiorImageUrl:room},...loadingArtwork],
-      placements:[{...base,id:"fence",assetId:"fence-art",xPct:.56,yPct:.487,size:120},
+      placements:[{...base,id:"fence",assetId:"fence-art",xPct:.56,yPct:.487,size:360},
         {...base,id:"tree",assetId:"tree-art",xPct:.64,yPct:.51,size:300,isWaterSource:true},
         {...base,id:"mat",assetId:"grass-art",xPct:.46,yPct:.5,decorSurface:"ground",size:150},
         {...base,id:"building",kind:"building",assetId:"room-art",xPct:.5,yPct:.45,size:180},
@@ -556,7 +558,7 @@ try {
       await hiddenJoystick();
     }
     sameFeet(await position(),stopped,"repeated joystick reopen leaves feet still");
-    // A small barrier blocks all its opaque pixels. Walk around
+    // A padded, narrow barrier blocks all of its opaque pixels. Walk around
     // its upper edge, then try to enter the artwork from behind.
     const waitFeet = (axis, direction, threshold)=>page.waitForFunction(({axis,direction,threshold})=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
@@ -573,13 +575,13 @@ try {
     await touch("touchEnd",[]);
     await hiddenJoystick();
     const behind=await position();
-    assert.ok(behind.x>.548 && behind.x<.56 && behind.y<.470, "walk around the top of the small barrier");
+    assert.ok(behind.x>.548 && behind.x<.56 && behind.y<.470, "walk around the top of the padded barrier");
     const fenceDepth=await page.getByTestId("player-new-world-object-fence").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<fenceDepth,"fence paints in front of avatar behind it");
     await start(0,45);
     await page.waitForTimeout(350);
     const rearBlocked=await position();
-    assert.ok(rearBlocked.y<.4723,"small barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
+    assert.ok(rearBlocked.y<.4723,"padded barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
     await touch("touchEnd",[]);
     await hiddenJoystick();
     await start(45,0);
@@ -592,7 +594,7 @@ try {
     await hiddenJoystick();
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))>fenceDepth,"avatar paints in front when ahead of the base");
     // A tall tree has a raised canopy and a shallow ground-contact base.
-    // Unlike the short fence, a player can traverse the trunk artwork
+    // Unlike the explicit Barrier decoration, a player can traverse the trunk artwork
     // behind its base, but cannot cross that base from either side.
     await start(45,0);
     await waitFeet("x","above",.638);
@@ -700,7 +702,8 @@ try {
     scene.entryPoint = {xPct:.32,yPct:.72};
     // Oversized fence has two visible rails and support posts; the old size
     // rule allowed the actor through the first rail until reaching the base.
-    const wideFence=image('<g fill="#856241"><rect x="12" y="30" width="96" height="6"/><rect x="12" y="78" width="96" height="6"/><rect x="12" y="30" width="7" height="54"/><rect x="101" y="30" width="7" height="54"/></g>');
+    // A real transparent passage interrupts both rails on the right.
+    const wideFence=image('<g fill="#856241"><rect x="12" y="30" width="64" height="6"/><rect x="90" y="30" width="18" height="6"/><rect x="12" y="78" width="64" height="6"/><rect x="90" y="78" width="18" height="6"/><rect x="12" y="30" width="7" height="54"/><rect x="101" y="30" width="7" height="54"/></g>');
     scene.assets.push({id:"wide-fence-art",name:"Wide fence",kind:"decor",worldId,imageUrl:wideFence});
     scene.placements.push({...base,id:"wide-fence",assetId:"wide-fence-art",xPct:.32,yPct:.75,size:360});
     await page.reload();
@@ -725,6 +728,18 @@ try {
     await start(0,-45,wideGround.x,wideGround.y);
     await waitFeet("y","below",.722);
     await touch("touchEnd",[]);await hiddenJoystick();
+    // Move sideways along clear ground and through the transparent gap
+    // without being trapped by the square bounds or hidden behind its rail.
+    await start(45,0,wideGround.x,wideGround.y);
+    await waitFeet("x","above",.343);
+    await touch("touchEnd",[]);await hiddenJoystick();
+    const passage=await position();
+    assert.ok(passage.x<.353,"player reaches the transparent gap");
+    await start(0,45,wideGround.x,wideGround.y);
+    await waitFeet("y","above",.772);
+    await touch("touchEnd",[]);await hiddenJoystick();
+    const passageDepth=await page.getByTestId("player-new-world-object-wide-fence").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
+    assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))>passageDepth,"avatar draws in front after passing through the transparent gap");
     assert.deepEqual(writes,[],"walking never writes player or authored scene data");
     assert.deepEqual(errors,[]);
     if(width===390){
@@ -735,7 +750,7 @@ try {
       await page.waitForURL("**/map");
     }
     await cdp.detach();await context.close();
-    console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, small and oversized solid barriers and tall ground-contact scenery, camera, pinch and building",width,height,worldId);
+    console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, padded and oversized solid barriers and tall ground-contact scenery, camera, pinch and building",width,height,worldId);
   }
 } finally {await browser.close();await server.close();}
 
