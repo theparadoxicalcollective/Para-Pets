@@ -1,16 +1,25 @@
-import { sceneryArtworkUrl, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
+import { sceneryArtworkUrl, insectLayerView, type InsectView, type AnimatedScenery, type SceneryLayer } from "@shared/animatedInsects";
 import { plantLayerStyle } from "./AnimatedPlantArtwork";
 import "./AnimatedInsectArtwork.css";
 
-/** Each pair shares a clock, but the wings and antennae use independent
- * periods and phase offsets. Only the uploaded moving parts are transformed. */
-export default function AnimatedInsectArtwork({insect,layers=insect.layers,animated=true,draftUrl,guide=false,publicArtwork=false}:{insect:AnimatedScenery;layers?:SceneryLayer[];animated?:boolean;draftUrl?:string;guide?:boolean;publicArtwork?:boolean}){
+/** One insect catalog record can carry front and side renderings.
+ * Wingless types never synthesize wing artwork. Older six-part insects
+ * have no view tag and remain entirely front-facing. */
+export default function AnimatedInsectArtwork({
+  insect,layers=insect.layers,animated=true,draftUrl,guide=false,publicArtwork=false,view="front",
+}:{
+  insect:AnimatedScenery;layers?:SceneryLayer[];animated?:boolean;draftUrl?:string;guide?:boolean;publicArtwork?:boolean;view?:InsectView;
+}){
   const artwork=(layer="still")=>publicArtwork?"/api/scene-roam/artwork/insect/"+insect.id+"/"+layer:sceneryArtworkUrl("insect",insect.id,layer);
-  const still=artwork();
-  return <div className="pointer-events-none absolute inset-0" data-testid="animated-insect-artwork" aria-hidden="true">
-    {(!layers.length||guide)&&<img src={still} alt="" draggable={false} className={"absolute inset-0 h-full w-full object-contain "+(layers.length?"opacity-25":"")}/>}
-    {layers.map(layer=><img key={layer.id} data-insect-part={layer.part} src={layer.id==="draft"?draftUrl:artwork(layer.id)} alt="" draggable={false}
-      className={"absolute select-none "+(animated?"insect-motion-"+layer.part:"")}
-      style={{...plantLayerStyle(layer),transformOrigin:`${(layer.pivotX??.5)*100}% ${(layer.pivotY??.5)*100}%`}}/>)}
+  const active=layers.filter(layer=>insectLayerView(layer)===view);
+  return <div className="pointer-events-none absolute inset-0" data-testid="animated-insect-artwork" data-insect-view={view} aria-hidden="true">
+    {(!active.length||guide)&&<img src={artwork()} alt="" draggable={false} className={"absolute inset-0 h-full w-full object-contain "+(active.length?"opacity-25":"")}/>}
+    {active.map(layer=>{
+      const part=layer.part??"";
+      const stack=part.startsWith("back")?0:part==="body"?2:part==="head"?3:part.startsWith("front")?5:4;
+      return <img key={layer.id} data-insect-part={part} src={layer.id==="draft"?draftUrl:artwork(layer.id)} alt="" draggable={false}
+        className={"absolute select-none "+(animated?"insect-motion-"+part:"")}
+        style={{...plantLayerStyle(layer),zIndex:stack,transformOrigin:`${(layer.pivotX??.5)*100}% ${(layer.pivotY??.5)*100}%`}}/>;
+    })}
   </div>;
 }

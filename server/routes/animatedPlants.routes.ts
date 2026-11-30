@@ -3,7 +3,7 @@ import type { Express, RequestHandler } from "express";
 import { and, eq, like } from "drizzle-orm";
 import { gameSettings } from "@shared/schema";
 import { ANIMATED_PLANT_LIMIT, ANIMATED_PLANT_LAYER_LIMIT, plantId, plantName, parsePlantPlacement } from "@shared/animatedPlants";
-import { INSECT_PARTS, BIRD_PARTS, parseBirdPlacement, parseInsectPlacement, parseSceneryLayers, sceneryRoot, type SceneryKind, type AnimatedScenery } from "@shared/animatedInsects";
+import { FLYING_INSECT_FRONT_PARTS, FLYING_INSECT_SIDE_PARTS, GROUND_INSECT_FRONT_PARTS, GROUND_INSECT_SIDE_PARTS, insectVariant, insectLayerView, insectPartOptions, BIRD_FRONT_PARTS, BIRD_SIDE_PARTS, BIRD_LEGACY_PARTS, birdLayerView, parseBirdPlacement, parseInsectPlacement, parseSceneryLayers, sceneryRoot, type SceneryKind, type AnimatedScenery, type InsectVariant } from "@shared/animatedInsects";
 import { prepareTranquilArtwork } from "./tranquil.routes";
 import type { db as database } from "../db";
 
@@ -23,7 +23,7 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
   const prefix="animated-"+kind+":";
   const key=(id:string)=>prefix+id;
   const artKey=(id:string,part:string)=>"animated-"+kind+"-art:"+id+":"+part;
-  const layerLimit=bird?BIRD_PARTS.length:insect?INSECT_PARTS.length:ANIMATED_PLANT_LAYER_LIMIT;
+  const layerLimit=bird?BIRD_FRONT_PARTS.length+BIRD_SIDE_PARTS.length+BIRD_LEGACY_PARTS.length:insect?FLYING_INSECT_FRONT_PARTS.length+FLYING_INSECT_SIDE_PARTS.length:ANIMATED_PLANT_LAYER_LIMIT;
   const label=bird?"Bird":insect?"Insect":"Plant";
   const noCache:RequestHandler=(_req,res,next)=>{res.setHeader("Cache-Control","private, no-store");next();};
   const safe=(handler:RequestHandler):RequestHandler=>async(req,res,next)=>{
@@ -41,12 +41,14 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
   }));
   app.post(root,isAdmin,noCache,safe(async(req,res)=>{
     const {name,imageData}=req.body??{};
+    const variant:InsectVariant|undefined=insect?(req.body?.variant??"flying"):undefined;
+    if(insect&&variant!=="ground"&&variant!=="flying")return res.status(400).json({message:"Select a regular or flying insect."});
     if(!plantName(name))return res.status(400).json({message:"Enter a "+kind+" name."});
     const rows=await db.select({key:gameSettings.key}).from(gameSettings).where(like(gameSettings.key,prefix+"%")).limit(ANIMATED_PLANT_LIMIT);
     if(rows.length>=ANIMATED_PLANT_LIMIT)return res.status(409).json({message:"Animated "+kind+" catalog limit reached."});
     let artwork:Awaited<ReturnType<typeof prepareTranquilArtwork>>;
     try{artwork=await prepareTranquilArtwork(imageData,false,true);}catch{return res.status(400).json({message:"Choose a valid still PNG, JPEG or WebP "+kind+" image."});}
-    const plant:AnimatedScenery={id:randomUUID(),name:name.trim(),aspect:artwork.aspect,revision:0,layers:[]};
+    const plant:AnimatedScenery={id:randomUUID(),name:name.trim(),aspect:artwork.aspect,revision:0,layers:[],...(insect?{variant}:{})};
     await db.transaction(async tx=>{await tx.insert(gameSettings).values([{key:key(plant.id),value:JSON.stringify(plant)},{key:artKey(plant.id,"still"),value:artwork.data}]);});
     res.status(201).json(plant);
   }));
@@ -73,8 +75,20 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
     const old=await read(req.params.id);
     if(!old)return res.status(404).end();
     if(req.body?.revision!==old.plant.revision)return conflict(res);
-    if(old.plant.layers.length>=layerLimit)return res.status(409).json({message:label+" layer limit reached."});
-    if(structured&&"part" in placement&&old.plant.layers.some(layer=>layer.part===placement.part))return res.status(409).json({message:"This "+kind+" part already exists."});
+    const maxLayers=insect?(insectVariant(old.plant)==="ground"?GROUND_INSECT_FRONT_PARTS.length+GROUND_INSECT_SIDE_PARTS.length:layerLimit):layerLimit;
+    if(old.plant.layers.length>=maxLayers)return res.status(409).json({message:label+" layer limit reached."});
+    const insectView=insect&&"part" in placement?insectLayerView({
+      part:typeof placement.part==="string"?placement.part:undefined,
+      view:"view" in placement&&(placement.view==="side"||placement.view==="front")?placement.view:undefined,
+    }):"front";
+    if(insect&&"part" in placement&&
+      !insectPartOptions(insectVariant(old.plant),insectView).some(part=>part===placement.part))
+      return res.status(400).json({message:"This insect part does not belong to the selected insect type/view."});
+    if(structured&&"part" in placement&&old.plant.layers.some(layer=>
+      layer.part===placement.part&&
+      (bird?"view" in placement&&birdLayerView(layer)===placement.view:
+        insect?insectLayerView(layer)===insectView:true)))
+      return res.status(409).json({message:"This "+kind+" part already exists in this view."});
     let artwork:Awaited<ReturnType<typeof prepareTranquilArtwork>>;
     try{artwork=await prepareTranquilArtwork(req.body?.imageData,false,true);}catch{return res.status(400).json({message:"Choose a valid still PNG, JPEG or WebP layer."});}
     const layer={id:randomUUID(),...placement};
@@ -90,14 +104,14 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
   }));
   app.put(root+"/:id/layers",isAdmin,noCache,safe(async(req,res)=>{
     if(!plantId(req.params.id))return res.status(404).end();
-    const layers=parseSceneryLayers(kind,req.body?.layers);
-    if(!layers)return res.status(400).json({message:"Invalid "+kind+" layers."});
     const old=await read(req.params.id);
     if(!old)return res.status(404).end();
+    const layers=parseSceneryLayers(kind,req.body?.layers,insect?insectVariant(old.plant):undefined);
+    if(!layers)return res.status(400).json({message:"Invalid "+kind+" layers."});
     if(req.body?.revision!==old.plant.revision)return conflict(res);
     const existing=new Set(old.plant.layers.map(layer=>layer.id));
     if(layers.some(layer=>!existing.has(layer.id)))return res.status(400).json({message:"Upload the layer before placing it."});
-    if(structured&&layers.some(layer=>old.plant.layers.find(oldLayer=>oldLayer.id===layer.id)?.part!==layer.part))return res.status(400).json({message:"Layer roles cannot be changed. Remove and upload the new part instead."});
+    if(structured&&layers.some(layer=>{const previous=old.plant.layers.find(oldLayer=>oldLayer.id===layer.id);return previous?.part!==layer.part||(bird&&previous&&birdLayerView(previous)!==birdLayerView(layer))||(insect&&previous&&insectLayerView(previous)!==insectLayerView(layer));}))return res.status(400).json({message:"Layer roles cannot be changed. Remove and upload the new part instead."});
     const next={...old.plant,revision:old.plant.revision+1,layers};
     const kept=new Set(layers.map(layer=>layer.id));
     const changed=await db.transaction(async tx=>{

@@ -3,6 +3,7 @@ import {apiRequest} from "@/lib/queryClient";
 import type {CSSProperties} from "react";
 import type {RoamPayload,RoamScope} from "@shared/sceneRoam";
 import AnimatedBirdArtwork from "./AnimatedBirdArtwork";
+import { hasBirdFlightArtwork, hasInsectSideArtwork, insectVariant } from "@shared/animatedInsects";
 import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
 import "./SceneRoamArtwork.css";
 
@@ -33,7 +34,7 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
         return <div key={c.id} data-roam-creature={c.id} data-roam-kind={c.kind}
           className={"pointer-events-none absolute "+(c.kind==="bird"?"roam-bird":"roam-insect")}
           style={style}>
-          {c.kind==="bird"?<AnimatedBirdArtwork bird={asset} publicArtwork={!admin}/>:<AnimatedInsectArtwork insect={asset} publicArtwork={!admin}/>}
+          {c.kind==="bird"?<AnimatedBirdArtwork bird={asset} view={hasBirdFlightArtwork(asset.layers)?"side":"front"} publicArtwork={!admin}/>:<AnimatedInsectArtwork insect={asset} view={hasInsectSideArtwork(asset.layers,insectVariant(asset))?"side":"front"} publicArtwork={!admin}/>}
         </div>;
       })}
     </div>)}
