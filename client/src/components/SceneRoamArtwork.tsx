@@ -21,9 +21,12 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
         if(!asset)return null;
         const phase=[...c.id].reduce((a,ch)=>(a*33+ch.charCodeAt(0))%250,0);
         const travel=Math.max(0,(46-c.size/2)/c.size*100);
+        // Percentages on the track are relative to the sprite itself; a capped
+        // 2D travel distance keeps it within the authored clip polygon.
+        const travelY=Math.max(0,(46-c.size/2)/c.size*100);
         const style={
           left:"50%",top:"50%",width:c.size+"%",aspectRatio:asset.aspect,
-          "--travel-x":travel+"%","--travel-y":"45%",
+          "--travel-x":travel+"%","--travel-y":travelY+"%",
           "--roam-duration":(c.kind==="bird"?12:8)/c.speed+"s",
           "--roam-phase":"-"+(phase/17)+"s",
         } as CSSProperties;
