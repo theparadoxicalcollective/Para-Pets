@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { ENEMY_PART_TYPES, enemyPartCreateSchema, enemyPartUpdateSchema, enemyPartRect, orderedEnemyArtworkParts, enemyArtworkUrl, enemyPartArtworkUrl, type EnemyArtworkPart } from "../shared/enemyArtwork";
+import { ENEMY_PART_TYPES, enemyFacingSchema, enemyFacingKey, readEnemyFacing, enemyFacingScale, DEFAULT_ENEMY_FACING, enemyPartCreateSchema, enemyPartUpdateSchema, enemyPartRect, orderedEnemyArtworkParts, enemyArtworkUrl, enemyPartArtworkUrl, type EnemyArtworkPart } from "../shared/enemyArtwork";
 import { cachedEnemyArtwork, composeEnemyArtwork, effectiveEnemyArtworkSql } from "../server/enemyArtwork";
 import { registerEnemyAdminRoutes } from "../server/routes/enemyAdmin.routes";
 
@@ -11,6 +11,17 @@ const enemyId="96000000-0000-4000-8000-000000000001";
 const png=async(color:string,width=40,height=40)=>"data:image/png;base64,"+(await sharp({create:{width,height,channels:4,background:color}}).png().toBuffer()).toString("base64");
 const part=(id:string,partType:string,imageUrl:string,values:Partial<EnemyArtworkPart>={}):EnemyArtworkPart=>({id,partType,imageUrl,posX:100,posY:100,width:200,height:200,zIndex:1,...values});
 const sample=async(buf:Buffer,x:number,y:number)=>[...await sharp(buf).extract({left:x,top:y,width:1,height:1}).raw().toBuffer()];
+
+test("saved natural enemy facing is bounded and mirrors travel without altering artwork",()=>{
+  assert.equal(DEFAULT_ENEMY_FACING,"right");
+  for(const facing of ["left","right"] as const){
+    assert.equal(readEnemyFacing(facing),facing);assert.equal(enemyFacingScale(facing,facing),1);
+    assert.equal(enemyFacingScale(facing,facing==="left"?"right":"left"),-1);
+  }
+  for(const bad of [null,undefined,{},"up",true,"scaleX(-1)"])assert.equal(readEnemyFacing(bad),undefined);
+  assert.equal(enemyFacingSchema.safeParse("up").success,false);
+  assert.equal(enemyFacingKey(enemyId),"enemy-artwork-facing:"+enemyId);
+});
 
 test("enemy layers share a viewport-independent canvas, deterministic z-order and strict editable fields", async()=>{
   const body=part("b","body",await png("#ff0000")),head=part("a","head",await png("#0000ff"));
@@ -78,7 +89,10 @@ test("admin CRUD validates ownership of part identity and public endpoints serve
     if(path.startsWith("/api/admin/"))assert.equal(handlers[0],admin);
     routes.set(method+path,handlers.at(-1)!);
   }]));
+  const enemyWrites:unknown[][]=[];
   const storage={
+    createEnemy:async(...args:unknown[])=>{enemyWrites.push(args);return {id:enemyId,naturalFacing:args[3]};},
+    updateEnemy:async(...args:unknown[])=>{enemyWrites.push(args);return {id:enemyId,naturalFacing:args[4]};},
     getEnemy:async(id:string)=>id===enemyId?{id,imageUrl:original}:undefined,
     getEnemyParts:async(id:string)=>[...parts.values()].filter(p=>p.enemyId===id),
     createEnemyPart:async(value:Omit<EnemyArtworkPart,"id">&{enemyId:string})=>{const p={...value,id:"part"};parts.set(p.id,p);return p;},
@@ -93,6 +107,12 @@ test("admin CRUD validates ownership of part identity and public endpoints serve
     await routes.get(method+path)!({params,body},res);
     return {status,value,mime,headers};
   };
+  assert.equal((await invoke("post","/api/admin/enemies",{},{name:"Moth",naturalFacing:"up"})).status,400);
+  assert.equal((await invoke("patch","/api/admin/enemies/:id",{id:enemyId},{naturalFacing:"up"})).status,400);
+  assert.equal(enemyWrites.length,0);
+  assert.equal((await invoke("post","/api/admin/enemies",{},{name:"Moth",naturalFacing:"left"})).value.naturalFacing,"left");
+  assert.equal((await invoke("patch","/api/admin/enemies/:id",{id:enemyId},{naturalFacing:"right"})).value.naturalFacing,"right");
+  assert.deepEqual(enemyWrites[1],[enemyId,{},undefined,undefined,"right"],"direction-only saves do not set stats, attack styles or drops");
   const adminPath="/api/admin/enemy-parts/:enemyId",partPath="/api/admin/enemy-parts/:partId";
   assert.equal((await invoke("post",adminPath,{enemyId:"missing"},{partType:"body",imageData:original})).status,404);
   const created=await invoke("post",adminPath,{enemyId},{partType:"body",imageData:original});

@@ -21,6 +21,16 @@
   100% { transform: translate(0,0); }
 }
 .world-scene-roaming-enemy { animation: worldEnemyPatrol 12s linear infinite; }
+/* Turn only at the beginning of a travel segment. The parent's authored
+   flip also mirrors the route, so local direction remains correct. */
+.world-scene-roaming-enemy > .world-enemy-facing {
+  animation:worldEnemyFacing 12s steps(1,end) var(--enemy-roam-delay,0s) infinite;
+}
+@keyframes worldEnemyFacing {
+  0% { transform:scaleX(var(--enemy-face-right)); }
+  41.667% { transform:scaleX(var(--enemy-face-left)); }
+  75%,100% { transform:scaleX(var(--enemy-face-right)); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .world-scene-roaming-enemy { animation: none !important; }
+  .world-scene-roaming-enemy,.world-enemy-facing { animation: none !important; }
 }

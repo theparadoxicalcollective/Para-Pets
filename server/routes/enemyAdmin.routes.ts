@@ -2,7 +2,7 @@ import { enemyDropListSchema } from "@shared/enemyDropCatalog";
 import type { Express, RequestHandler } from "express";
 import sharp from "sharp";
 import { enemyCombatStyleSchema, enemyStatSchema } from "@shared/enemyCombatStyle";
-import { enemyPartCreateSchema, enemyPartUpdateSchema, ENEMY_PART_LIMIT } from "@shared/enemyArtwork";
+import { enemyPartCreateSchema, enemyPartUpdateSchema, enemyFacingSchema, ENEMY_PART_LIMIT } from "@shared/enemyArtwork";
 import { cachedEnemyArtwork, enemyImageBytes } from "../enemyArtwork";
 
 export interface EnemyAdminRouteDependencies {
@@ -38,9 +38,11 @@ export function registerEnemyAdminRoutes(
 
   app.post("/api/admin/enemies", isAdmin, async (req, res) => {
     try {
-      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle, drops } = req.body ?? {};
+      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle, drops, naturalFacing } = req.body ?? {};
       if ((atk !== undefined && !enemyStatSchema.safeParse(atk).success) || (health !== undefined && !enemyStatSchema.safeParse(health).success))
         return res.status(400).json({ message: "Attack power and health must be whole numbers from 1 to 1,000,000" });
+      const facing=naturalFacing===undefined?undefined:enemyFacingSchema.safeParse(naturalFacing);
+      if(facing&&!facing.success)return res.status(400).json({message:"Choose left or right artwork direction"});
       const parsedDrops = drops === undefined ? undefined : enemyDropListSchema.safeParse(drops);
       if (parsedDrops && !parsedDrops.success)
         return res.status(400).json({ message: "Choose valid catalog drop items and whole-number chances from 1 to 100%" });
@@ -66,7 +68,7 @@ export function registerEnemyAdminRoutes(
         special1: special1 ?? null,
         special2: special2 ?? null,
         special3: special3 ?? null,
-      }, style?.data, parsedDrops?.data);
+      }, style?.data, parsedDrops?.data, facing?.data);
       return res.json(enemy);
     } catch (err: any) {
       return res.status(err?.code === "INVALID_ENEMY_DROPS" ? 400 : 500).json({ message: err.message });
@@ -75,9 +77,11 @@ export function registerEnemyAdminRoutes(
 
   app.patch("/api/admin/enemies/:id", isAdmin, async (req, res) => {
     try {
-      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle, drops } = req.body ?? {};
+      const { name, atk, health, isBoss, special1, special2, special3, imageData, combatStyle, drops, naturalFacing } = req.body ?? {};
       if ((atk !== undefined && !enemyStatSchema.safeParse(atk).success) || (health !== undefined && !enemyStatSchema.safeParse(health).success))
         return res.status(400).json({ message: "Attack power and health must be whole numbers from 1 to 1,000,000" });
+      const facing=naturalFacing===undefined?undefined:enemyFacingSchema.safeParse(naturalFacing);
+      if(facing&&!facing.success)return res.status(400).json({message:"Choose left or right artwork direction"});
       const parsedDrops = drops === undefined ? undefined : enemyDropListSchema.safeParse(drops);
       if (parsedDrops && !parsedDrops.success)
         return res.status(400).json({ message: "Choose valid catalog drop items and whole-number chances from 1 to 100%" });
@@ -103,7 +107,7 @@ export function registerEnemyAdminRoutes(
           .toBuffer();
         updates.imageUrl = `data:image/png;base64,${resized.toString("base64")}`;
       }
-      const enemy = await storage.updateEnemy((req.params.id as string), updates, style?.data, parsedDrops?.data);
+      const enemy = await storage.updateEnemy((req.params.id as string), updates, style?.data, parsedDrops?.data, facing?.data);
       if (!enemy) return res.status(404).json({message:"Enemy not found"});
       return res.json(enemy);
     } catch (err: any) {

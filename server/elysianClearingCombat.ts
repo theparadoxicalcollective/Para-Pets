@@ -1,3 +1,4 @@
+import { readEnemyFacing, type EnemyFacing } from "@shared/enemyArtwork";
 import crypto from "crypto";
 import { enemyConfiguredStats, readEnemyCombatStyle, type EnemyCombatStyle } from "@shared/enemyCombatStyle";
 import { CLEARING_BLESSING_DEFEATS, clearingBlessedBasicDamage, isClearingBlessing, type ClearingHuntBlessingState } from "@shared/clearingBlessings";
@@ -28,7 +29,7 @@ export interface ClearingEnemyRecord {
   x: number; y: number; positionUpdatedAt: number;
   isBoss: boolean;
   engagedByPlayer: boolean;
-  templateId?: string; name?: string; imageUrl?: string | null; combatStyle?: EnemyCombatStyle;
+  templateId?: string; name?: string; imageUrl?: string | null; combatStyle?: EnemyCombatStyle; naturalFacing?: EnemyFacing;
   specialPetShopItemId?:string; specialRarity?:number;
 }
 export type ClearingBossPhase = "regular" | "preparing" | "active";
@@ -37,7 +38,7 @@ export interface ClearingSession { huntBlessing:ClearingHuntBlessingState; id: s
 type ClearingHitResult={status:"invalid"|"target_locked"|"defeated"|"direction"|"desync"|"range"|"hit"|"killed";enemy?:ClearingEnemyRecord;damage?:number;lockedTargetInstanceId?:string|null;diagnostic?:ClearingAttackDiagnostic};
 export type ClearingAttackDiagnostic={enemyInstanceId:string;playerPosition:ClearingPoint;clientTargetPosition:ClearingPoint;serverEnemyPosition:ClearingPoint;edgeDistance:number;allowedRange:number;rejectionReason:string};
 
-type ClearingEnemyTemplate = {enemy_id:string;is_boss:boolean;name:string;image_url:string|null;atk?:number;health?:number;combat_style?:unknown};
+type ClearingEnemyTemplate = {enemy_id:string;is_boss:boolean;name:string;image_url:string|null;atk?:number;health?:number;combat_style?:unknown;natural_facing?:unknown};
 /** Explicit admin values apply to the selected template only. Legacy
  * templates and special pets retain the existing encounter scaling. */
 function templateCombat(template:ClearingEnemyTemplate|undefined, scaled:{maxHealth:number;attack:number}, boss=false, special=false) {
@@ -47,6 +48,7 @@ function templateCombat(template:ClearingEnemyTemplate|undefined, scaled:{maxHea
     maxHealth: configured?.maxHealth ?? Math.round(scaled.maxHealth*(boss?CLEARING_BALANCE.bossHealthMultiplier:special?CLEARING_BALANCE.specialPetMobHealthMultiplier:1)),
     attack: configured?.attack ?? Math.round(scaled.attack*(boss?CLEARING_BALANCE.bossDamageMultiplier:1)),
     ...(combatStyle?{combatStyle}:{}),
+    naturalFacing:special?undefined:readEnemyFacing(template?.natural_facing),
   };
 }
 export const ELYSIAN_CLEARING_FALLBACK_BOSS:ClearingEnemyTemplate={enemy_id:"elysian-bayou-wraith-boss",is_boss:true,name:"Bayou Wraith",image_url:"/world-assets/generated_images/enemy_bayou_wraith.png"};

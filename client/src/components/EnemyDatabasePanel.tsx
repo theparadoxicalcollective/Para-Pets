@@ -1,3 +1,4 @@
+import { DEFAULT_ENEMY_FACING, type EnemyFacing } from "@shared/enemyArtwork";
 import AdminLiveItemPicker from "./AdminLiveItemPicker";
 import { ENEMY_DROP_LIMIT, enemyDropListSchema, type EnemyCatalogDrop } from "@shared/enemyDropCatalog";
 import { useState } from "react";
@@ -9,11 +10,12 @@ import EnemyPartsEditor from "./EnemyPartsEditor";
 import EnemyAttackVisual from "./EnemyAttackVisual";
 import { DEFAULT_ENEMY_COMBAT_STYLE, ENEMY_ATTACK_EFFECTS, enemyStatSchema, type EnemyCombatStyle } from "@shared/enemyCombatStyle";
 
-type Enemy={id:string;name:string;imageUrl:string|null;originalImageUrl?:string|null;atk?:number;health?:number;combatStyle?:EnemyCombatStyle;drops?:EnemyCatalogDrop[]};
+type Enemy={id:string;name:string;imageUrl:string|null;originalImageUrl?:string|null;atk?:number;health?:number;combatStyle?:EnemyCombatStyle;drops?:EnemyCatalogDrop[];naturalFacing?:EnemyFacing};
 export default function EnemyDatabasePanel(){
   const q=useQuery<Enemy[]>({queryKey:["/api/admin/enemies"]}),qc=useQueryClient();
   const [name,setName]=useState(""),[imageData,setImageData]=useState<string|null>(null),[preview,setPreview]=useState<string|null>(null),
     [editing,setEditing]=useState<Enemy|null>(null),[open,setOpen]=useState(false),[partsEnemy,setPartsEnemy]=useState<Enemy|null>(null);
+  const [naturalFacing,setNaturalFacing]=useState<EnemyFacing>(DEFAULT_ENEMY_FACING);
   const [atk,setAtk]=useState("10"),[health,setHealth]=useState("100");
   const [combatStyle,setCombatStyle]=useState<EnemyCombatStyle>(DEFAULT_ENEMY_COMBAT_STYLE);
   const [effectPreview,setEffectPreview]=useState(0);
@@ -33,20 +35,26 @@ export default function EnemyDatabasePanel(){
     qc.invalidateQueries({queryKey:["/api/world/pet_world/kc-enemies"]}),
   ]);
   const save=useMutation({
-    mutationFn:async()=> (await apiRequest(editing?"PATCH":"POST",editing?`/api/admin/enemies/${editing.id}`:"/api/admin/enemies",{name:name.trim(),imageData:imageData??undefined,atk:Number(atk),health:Number(health),combatStyle,drops})).json() as Promise<Enemy>,
+    mutationFn:async()=> (await apiRequest(editing?"PATCH":"POST",editing?`/api/admin/enemies/${editing.id}`:"/api/admin/enemies",{name:name.trim(),imageData:imageData??undefined,atk:Number(atk),health:Number(health),combatStyle,drops,naturalFacing})).json() as Promise<Enemy>,
     onSuccess:async enemy=>{await refreshEnemies();setOpen(false);if(!editing&&!enemy.imageUrl)setPartsEnemy(enemy);setEditing(null);setName("");setImageData(null);setPreview(null);},
   });
   const remove=useMutation({mutationFn:(id:string)=>apiRequest("DELETE",`/api/admin/enemies/${id}`),onSuccess:refreshEnemies});
   const pick=()=>{const i=document.createElement("input");i.type="file";i.accept="image/*";i.onchange=async()=>{const f=i.files?.[0];if(f){const d=await readFileAsDataUrl(f);setImageData(d);setPreview(d);}};i.click();};
-  const edit=(e:Enemy)=>{setEditing(e);setDrops(e.drops??[]);setDropNames({});setAddDrops(false);setName(e.name);setAtk(String(e.atk??10));setHealth(String(e.health??100));setCombatStyle(e.combatStyle??DEFAULT_ENEMY_COMBAT_STYLE);setEffectPreview(v=>v+1);setPreview(e.originalImageUrl===undefined?e.imageUrl:e.originalImageUrl);setImageData(null);setOpen(true);};
+  const edit=(e:Enemy)=>{setEditing(e);setNaturalFacing(e.naturalFacing??DEFAULT_ENEMY_FACING);setDrops(e.drops??[]);setDropNames({});setAddDrops(false);setName(e.name);setAtk(String(e.atk??10));setHealth(String(e.health??100));setCombatStyle(e.combatStyle??DEFAULT_ENEMY_COMBAT_STYLE);setEffectPreview(v=>v+1);setPreview(e.originalImageUrl===undefined?e.imageUrl:e.originalImageUrl);setImageData(null);setOpen(true);};
   return <section data-testid="enemy-database-panel" className="space-y-4">
     <div className="flex items-center justify-between"><div><h3 className="font-fantasy text-lg text-red-300">Enemy artwork</h3><p className="text-xs text-stone-400">Reusable artwork, attack effects, stats and animation parts. Clearing assignments and boss status remain in Clearing.</p></div>
-      <button onClick={()=>{setEditing(null);setDrops([]);setDropNames({});setAddDrops(false);setName("");setAtk("10");setHealth("100");setCombatStyle(DEFAULT_ENEMY_COMBAT_STYLE);setEffectPreview(v=>v+1);setPreview(null);setImageData(null);setOpen(true);}} className="rounded-lg bg-red-900 px-3 py-2 text-red-100"><Plus className="inline h-4 w-4"/> Add</button></div>
+      <button onClick={()=>{setEditing(null);setNaturalFacing(DEFAULT_ENEMY_FACING);setDrops([]);setDropNames({});setAddDrops(false);setName("");setAtk("10");setHealth("100");setCombatStyle(DEFAULT_ENEMY_COMBAT_STYLE);setEffectPreview(v=>v+1);setPreview(null);setImageData(null);setOpen(true);}} className="rounded-lg bg-red-900 px-3 py-2 text-red-100"><Plus className="inline h-4 w-4"/> Add</button></div>
     {remove.isError&&<p role="alert" className="text-sm text-red-300">Could not delete enemy: {remove.error instanceof Error?remove.error.message:"Please try again."}</p>}
     {save.isError&&<p role="alert" className="text-sm text-red-300">Could not save enemy: {save.error instanceof Error?save.error.message:"Please try again."}</p>}
     {open&&<div className="rounded-xl border border-red-800 bg-black/30 p-4 space-y-3">
       <input data-testid="input-enemy-name" value={name} onChange={e=>setName(e.target.value)} placeholder="Enemy name" className="w-full rounded bg-black/40 p-2 text-white"/>
       <button data-testid="button-pick-enemy-image" onClick={pick} className="flex min-h-24 w-full items-center justify-center rounded border border-dashed border-red-700">{preview?<img src={preview} alt="Enemy preview" className="h-24 object-contain"/>:<><Upload className="mr-2"/> Upload enemy image (optional)</>}</button>
+      <label className="block rounded-lg border border-amber-700/40 bg-emerald-950/40 p-3 text-xs text-amber-100">Artwork faces
+        <select data-testid="select-enemy-natural-facing" value={naturalFacing} onChange={e=>setNaturalFacing(e.target.value as EnemyFacing)} className="mt-1 w-full rounded bg-black/40 p-2 text-white">
+          <option value="right">Right facing →</option><option value="left">← Left facing</option>
+        </select>
+        <span className="mt-1 block text-amber-100/70">Choose the direction the original artwork faces. Walking automatically turns it toward travel.</span>
+      </label>
       <div className="rounded-lg border border-amber-700/40 bg-emerald-950/40 p-3 space-y-3">
         <h4 className="font-semibold text-sm text-amber-100">Enemy Combat</h4>
         <div className="grid grid-cols-2 gap-2">

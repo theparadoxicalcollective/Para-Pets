@@ -29,8 +29,8 @@
 
 
 /* The layered enemy patrol shares the translation's phase and duration.
-   One planted leg remains unchanged while its counterpart lifts, and both
-   settle at every pause. No independent torso stretching or foot sliding. */
+   One leg plants while its counterpart bends and swings from the hip.
+   A shared body bounce follows the footfalls and stops completely at pauses. */
 .enemy-roam-gait [data-enemy-part-motion="leg-left"],
 .enemy-roam-gait [data-enemy-part-motion="leg-right"] {
   animation-duration:12s; animation-delay:var(--enemy-roam-delay,0s);
@@ -40,35 +40,35 @@
 .enemy-roam-gait [data-enemy-part-motion="leg-right"] { animation-name:enemy-roam-step-right; }
 @keyframes enemy-roam-step-left {
   0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100%, 17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:scaleY(1); }
-  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:scaleY(.86) skewX(2deg); }
+  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:rotate(calc(12deg * var(--enemy-stride-sign,-1))) scaleY(.80); }
 }
 @keyframes enemy-roam-step-right {
   0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100%, 11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:scaleY(1); }
-  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:scaleY(.86) skewX(-2deg); }
+  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:rotate(calc(12deg * var(--enemy-stride-sign,-1))) scaleY(.80); }
 }
 
 .enemy-roam-gait [data-enemy-part-motion="arm-left"] { animation:enemy-roam-arm-left 12s ease-in-out var(--enemy-roam-delay,0s) infinite; }
 .enemy-roam-gait [data-enemy-part-motion="arm-right"] { animation:enemy-roam-arm-right 12s ease-in-out var(--enemy-roam-delay,0s) infinite; }
 @keyframes enemy-roam-arm-left {
   0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100% { transform:rotate(0); }
-  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:rotate(3deg); }
-  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:rotate(-3deg); }
+  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:rotate(calc(8deg * var(--enemy-stride-sign,-1))); }
+  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:rotate(calc(-8deg * var(--enemy-stride-sign,-1))); }
 }
 @keyframes enemy-roam-arm-right {
   0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100% { transform:rotate(0); }
-  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:rotate(-3deg); }
-  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:rotate(3deg); }
+  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625% { transform:rotate(calc(-8deg * var(--enemy-stride-sign,-1))); }
+  17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:rotate(calc(8deg * var(--enemy-stride-sign,-1))); }
 }
-/* Single-image/legless enemies have a subtle grounded shuffle during
-   the same moving intervals, and hold perfectly still during rests. */
+/* Both layered and flattened artwork receive the same synchronized lift.
+   The parent patrol position, collision and saved anchor are untouched. */
 .world-scene-roaming-enemy .enemy-roam-fallback,
-.enemy-roam-gait:not(:has([data-enemy-part-motion="leg-left"],[data-enemy-part-motion="leg-right"])) {
+.enemy-roam-gait {
   transform-origin:50% 88%;
-  animation:enemy-roam-shuffle 12s ease-in-out var(--enemy-roam-delay,0s) infinite;
+  animation:enemy-roam-bounce 12s ease-in-out var(--enemy-roam-delay,0s) infinite;
 }
-@keyframes enemy-roam-shuffle {
+@keyframes enemy-roam-bounce {
   0%, 100%, 8.333%, 14.583%, 20.833%, 27.083%, 33.333%, 41.667%, 47.917%, 54.167%, 60.417%, 66.667%, 75%, 81.25%, 87.5%, 93.75%, 100% { transform:translateY(0) scaleY(1); }
-  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625%, 17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:translateY(-1.8%) scaleY(.985); }
+  11.458%, 23.958%, 44.792%, 57.292%, 78.125%, 90.625%, 17.708%, 30.208%, 51.042%, 63.542%, 84.375%, 96.875% { transform:translateY(-5%) scaleY(1.025); }
 }
 @media (prefers-reduced-motion: reduce) {
   .enemy-roam-gait, .world-scene-roaming-enemy .enemy-roam-fallback { animation:none!important; }

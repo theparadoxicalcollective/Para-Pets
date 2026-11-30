@@ -12,6 +12,18 @@ export const ENEMY_PART_TYPES = [
   "left_accessory_back", "right_accessory_back", "other",
 ] as const;
 
+/** Catalog-level artwork orientation; historical enemies default to right.
+ * Keep this separate from combat styles so a visual edit never changes stats. */
+export const enemyFacingSchema=z.enum(["left","right"]);
+export type EnemyFacing=z.infer<typeof enemyFacingSchema>;
+export const ENEMY_FACING_PREFIX="enemy-artwork-facing:";
+export const enemyFacingKey=(id:string)=>ENEMY_FACING_PREFIX+id;
+export const DEFAULT_ENEMY_FACING:EnemyFacing="right";
+export function readEnemyFacing(raw:unknown):EnemyFacing|undefined {
+  const parsed=enemyFacingSchema.safeParse(raw);return parsed.success?parsed.data:undefined;
+}
+export function enemyFacingScale(naturalFacing:EnemyFacing,travelFacing:EnemyFacing){return naturalFacing===travelFacing?1:-1;}
+
 export type EnemyArtworkPart = {
   id: string; partType: string; imageUrl: string;
   posX: number; posY: number; width: number; height: number; zIndex: number;
