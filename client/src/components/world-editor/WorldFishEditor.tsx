@@ -22,6 +22,9 @@ const accents: Record<string, string> = {
 };
 export default function WorldFishEditor(p: Props) {
   const [mode, setMode] = useState<"area" | "fish">("fish");
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [dock, setDock] = useState<"top" | "bottom">("bottom");
+  const [cornerActive, setCornerActive] = useState(false);
   const [selectedArea, setSelectedArea] = useState<string | null>(null);
   const [selectedFish, setSelectedFish] = useState<WorldFishCatalogEntry | null>(null);
   const [page, setPage] = useState(0);
@@ -31,16 +34,15 @@ export default function WorldFishEditor(p: Props) {
   const [drawing, setDrawing] = useState<{start: SwimPoint; end: SwimPoint} | null>(null);
   const [ghost, setGhost] = useState<{fish: WorldFishCatalogEntry; x: number; y: number} | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const cornerDrag = useRef<{pointer:number;area:WorldSwimArea;index:number;draft:WorldSwimArea;offset:SwimPoint}|null>(null);
   const [reshaped,setReshaped]=useState<WorldSwimArea|null>(null);
   const drag = useRef<{pointer: number; start: SwimPoint} | null>(null);
-  const fishDrag = useRef<{pointer: number; x: number; y: number; fish: WorldFishCatalogEntry} | null>(null);
+  const fishDrag = useRef<{pointer: number; x: number; y: number; fish: WorldFishCatalogEntry; dragging: boolean; captureTarget: EventTarget | null} | null>(null);
   const saving = useRef(false);
   const catalog = useQuery<{fish: WorldFishCatalogEntry[]; more: boolean}>({
     queryKey: ["/api/admin/world-editor", p.worldId, "fish-catalog", page],
-    enabled: mode === "fish",
+    enabled: mode === "fish" && catalogOpen,
     queryFn: async () => (await apiRequest("GET", `/api/admin/world-editor/${p.worldId}/fish-catalog?page=${page}`)).json(),
     staleTime: 60_000,
   });
@@ -55,6 +57,13 @@ export default function WorldFishEditor(p: Props) {
   };
   const clamp = (q: SwimPoint): SwimPoint => ({x: Math.max(0, Math.min(1, q.x)), y: Math.max(0, Math.min(1, q.y))});
   const areaAt = (q: SwimPoint) => [...areas].reverse().find(a => containsSwimAreaPoint(a,swimAreaBounds(a, p.groundLevel), q));
+  // Keep the compact toolbar on the opposite side of the water. Admins
+  // can also move it manually to reach any other part of the scene.
+  const dockAwayFrom = (q: SwimPoint) => setDock(p.panY + q.y * p.height > p.viewportHeight / 2 ? "top" : "bottom");
+  const focusArea = (a: WorldSwimArea) => {
+    const b=swimAreaBounds(a,p.groundLevel);
+    dockAwayFrom({x:b.x+b.width/2,y:b.y+b.height/2});
+  };
   const preview = drawing && {x: Math.min(drawing.start.x, drawing.end.x), y: Math.min(drawing.start.y, drawing.end.y),
     width: Math.abs(drawing.start.x - drawing.end.x), height: Math.abs(drawing.start.y - drawing.end.y)};
   const box = (b: {x: number; y: number; width: number; height: number}) => ({
@@ -78,14 +87,14 @@ export default function WorldFishEditor(p: Props) {
     }
     const b = swimAreaBounds(a, p.groundLevel);
     const point = swimAreaFishPoint(a,b,q);
-    setSelectedArea(a.id); setConfirmRemove(false);
+    setSelectedArea(a.id); setConfirmRemove(false); focusArea(a);
     void save(p.areas.map(item => item.id === a.id ? {...item, fish: [...item.fish, {...point, id: crypto.randomUUID(), fishId: fish.id}]} : item),
       `${fish.name} added!`);
   };
   const cornerStart = (e:PointerEvent<HTMLButtonElement>,index:number) => {
     e.stopPropagation();
     if(busy||mode!=="fish"||!selection||!e.isPrimary||e.button!==0)return;
-    setSelectedFish(null);setConfirmRemove(false);
+    setSelectedFish(null);setConfirmRemove(false);setCatalogOpen(false);setCornerActive(true);
     const initial=swimAreaCorners(selection,swimAreaBounds(selection,p.groundLevel))[index],hit=position(e.clientX,e.clientY);
     cornerDrag.current={pointer:e.pointerId,area:selection,index,draft:selection,offset:{x:initial.x-hit.x,y:initial.y-hit.y}};
     safeSetPointerCapture(surface.current!,e.pointerId);
@@ -94,14 +103,18 @@ export default function WorldFishEditor(p: Props) {
     const q=position(e.clientX,e.clientY);
     return reshapeSwimArea(d.area,swimAreaBounds(d.area,p.groundLevel),d.index,clamp({x:q.x+d.offset.x,y:q.y+d.offset.y}),p.groundLevel);
   };
-  const cancel = () => {drag.current=null;cornerDrag.current=null;setDrawing(null);setReshaped(null);};
+  const cancel = () => {drag.current=null;cornerDrag.current=null;setDrawing(null);setReshaped(null);setCornerActive(false);};
   const start = (e: PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if (busy || !e.isPrimary || e.button !== 0 || drag.current || cornerDrag.current) return;
     const q = position(e.clientX, e.clientY);
     if (mode === "fish") {
       if (selectedFish) addFish(selectedFish, q);
-      else { setSelectedArea(areaAt(q)?.id ?? null); setConfirmRemove(false); }
+      else {
+        const a=areaAt(q);
+        setSelectedArea(a?.id ?? null);setCatalogOpen(false);setConfirmRemove(false);
+        if(a)focusArea(a);
+      }
       return;
     }
     if (p.areas.length >= SWIM_AREA_LIMIT) { setMessage("Swim area limit reached."); return; }
@@ -125,7 +138,7 @@ export default function WorldFishEditor(p: Props) {
     if(corner?.pointer===e.pointerId){
       const next=cornerShape(corner,e)??corner.draft;
       cancel();
-      if(next!==corner.area) void save(p.areas.map(a=>a.id===next.id?next:a),"Swim area adjusted.");
+      if(next!==corner.area) {focusArea(next);void save(p.areas.map(a=>a.id===next.id?next:a),"Swim area adjusted.");}
       return;
     }
     const d = drag.current;
@@ -138,71 +151,101 @@ export default function WorldFishEditor(p: Props) {
       setSelectedArea(areaAt(q)?.id ?? null); setMessage("Drag from one corner to another to create a swim area."); return;
     }
     const a: WorldSwimArea = {...b, id: crypto.randomUUID(), buildingId: p.buildingId, groundLevel: p.groundLevel, fish: []};
-    setSelectedArea(a.id); setMode("fish"); setSelectedFish(null);
+    setSelectedArea(a.id); setMode("fish"); setSelectedFish(null); focusArea(a);
     void save([...p.areas, a], "Swim area created. Choose a fish!");
   };
+  const chooseFish = (fish: WorldFishCatalogEntry) => {
+    setSelectedFish(fish); setCatalogOpen(false); setConfirmRemove(false);
+    setMessage("Tap an outlined swim area to place the fish.");
+  };
   const fishStart = (e: PointerEvent<HTMLButtonElement>, fish: WorldFishCatalogEntry) => {
-    if (!e.isPrimary || e.button !== 0 || busy) return;
-    fishDrag.current = {pointer: e.pointerId, x: e.clientX, y: e.clientY, fish};
-    setSelectedFish(fish);
-    safeSetPointerCapture(e.currentTarget, e.pointerId);
+    if (!e.isPrimary || e.button !== 0 || busy || fishDrag.current) return;
+    const captureTarget=safeSetPointerCapture(root.current!,e.pointerId)?root.current
+      :safeSetPointerCapture(e.currentTarget,e.pointerId)?e.currentTarget:null;
+    fishDrag.current = {pointer:e.pointerId,x:e.clientX,y:e.clientY,fish,dragging:false,captureTarget};
+    // Prefer the persistent root. Even if Safari retains implicit capture on
+    // the tile, keep the hidden catalogue mounted until the gesture ends.
   };
-  const fishMove = (e: PointerEvent<HTMLButtonElement>) => {
+  const fishMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = fishDrag.current;
-    if (d?.pointer !== e.pointerId || Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) return;
+    if (d?.pointer !== e.pointerId) return;
+    if (!d.dragging && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) return;
+    if (!d.dragging) {d.dragging=true;setSelectedFish(d.fish);setConfirmRemove(false);}
     const r = root.current!.getBoundingClientRect();
-    setGhost({fish: d.fish, x: (e.clientX - r.left) * p.viewportWidth / r.width, y: (e.clientY - r.top) * p.viewportHeight / r.height});
+    setGhost({fish: d.fish, x: (e.clientX - r.left) * p.viewportWidth / Math.max(1,r.width), y: (e.clientY - r.top) * p.viewportHeight / Math.max(1,r.height)});
+    e.stopPropagation();
   };
-  const fishEnd = (e: PointerEvent<HTMLButtonElement>) => {
+  const fishEnd = (e: PointerEvent<HTMLDivElement>) => {
     const d = fishDrag.current;
     if (d?.pointer !== e.pointerId) return;
     fishDrag.current = null; setGhost(null);
-    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 7) { setMessage("Tap a swim area or drag the fish onto it."); return; }
-    const r = panel.current?.getBoundingClientRect();
-    if (r && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
-    addFish(d.fish, position(e.clientX, e.clientY));
+    chooseFish(d.fish);
+    if (d.dragging || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 7) {
+      // The catalogue is no longer a hit target. The drop belongs only to
+      // the artwork coordinates and actual swim polygon, even over the
+      // place formerly occupied by the catalogue.
+      const r=root.current!.getBoundingClientRect();
+      if(e.clientX>=r.left && e.clientX<=r.right && e.clientY>=r.top && e.clientY<=r.bottom)
+        addFish(d.fish, position(e.clientX, e.clientY));
+      else setMessage("Drop the fish inside a marked swim area.");
+    }
+    e.stopPropagation();
   };
-  return <div ref={root} data-testid="world-fish-editor" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-    <div ref={surface} data-testid="world-fish-surface" className="pointer-events-auto absolute inset-0 touch-none"
+  const fishCancel = (e: PointerEvent<HTMLDivElement>) => {
+    if(fishDrag.current?.pointer!==e.pointerId)return;
+    fishDrag.current=null;setGhost(null);setSelectedFish(null);
+  };
+  const controlsHidden = !!ghost || !!drawing || cornerActive;
+  return <div ref={root} data-testid="world-fish-editor" className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+    onPointerMoveCapture={fishMove} onPointerUpCapture={fishEnd} onPointerCancelCapture={fishCancel}
+    onLostPointerCapture={e=>{if(e.target===fishDrag.current?.captureTarget)fishCancel(e);}}
+    onPointerLeave={e=>{if(!fishDrag.current?.captureTarget)fishCancel(e);}}>
+    <div ref={surface} data-testid="world-fish-surface" className="pointer-events-auto absolute inset-0 z-0 touch-none"
       style={{cursor: mode === "area" ? "crosshair" : "default"}}
       onPointerDown={start} onPointerMove={move} onPointerUp={end}
       onPointerCancel={cancel} onLostPointerCapture={e=>{if(e.target===e.currentTarget)cancel();}}>
       {areas.map(original => {
         const a=reshaped?.id===original.id?reshaped:original;
         return <SwimAreaOutline key={a.id} area={a} style={box(swimAreaBounds(a,p.groundLevel))}
-          selected={a.id===selectedArea} editable={mode==="fish" && !selectedFish && !busy} accent={accent}
+          selected={a.id===selectedArea} editable={mode==="fish" && !catalogOpen && !selectedFish && !busy} accent={accent}
           onCornerDown={cornerStart} testId="world-fish-area-outline">
           <span className="absolute left-0 top-0 rounded-br bg-[#10291d]/90 px-1 text-[10px]" style={{color:accent}}>{a.fish.length} fish</span>
         </SwimAreaOutline>;
       })}
       {preview && <div className="pointer-events-none absolute rounded-md border-2 border-dashed bg-[#72d6c0]/20" style={box(preview)} />}
     </div>
-    <section ref={panel} className="pointer-events-auto absolute inset-x-3 bottom-3 mx-auto max-w-lg rounded-xl border bg-[#10291d]/95 p-2 text-[#f4d999] shadow-xl"
-      style={{borderColor: accent, bottom: "max(12px, env(safe-area-inset-bottom, 0px))"}}
+    <section data-testid="world-fish-controls" data-dock={dock}
+      className={`absolute inset-x-3 z-20 mx-auto max-w-lg overflow-y-auto rounded-xl border bg-[#10291d]/95 p-2 text-[#f4d999] shadow-xl ${controlsHidden ? "invisible pointer-events-none" : "pointer-events-auto"}`}
+      style={{borderColor: accent, maxHeight: "min(48%, 420px)",
+        ...(dock==="top" ? {top:"calc(max(12px, env(safe-area-inset-top, 0px)) + 52px)"} : {bottom:"max(12px, env(safe-area-inset-bottom, 0px))"})}}
+      aria-hidden={controlsHidden}
       onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1"><strong className="block text-sm" style={{color: accent}}>Fish &amp; Swim Areas</strong>
-          <span className="block truncate text-[11px]">{p.worldName} · {p.buildingId ? "Inside this building" : "Outdoors"}</span></div>
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1"><strong className="block truncate text-sm" style={{color: accent}}>Fish &amp; Swim Areas</strong>
+          {catalogOpen && <span className="block truncate text-[11px]">{p.worldName} · {p.buildingId ? "Inside this building" : "Outdoors"}</span>}</div>
+        <SwimEditorButton type="button" className={button} aria-label={`Move controls to ${dock==="top"?"bottom":"top"}`}
+          onClick={()=>setDock(d=>d==="top"?"bottom":"top")}>{dock==="top"?"↓ Bottom":"↑ Top"}</SwimEditorButton>
         <SwimEditorButton type="button" className={button} disabled={busy} onClick={p.onClose}>Done</SwimEditorButton>
       </div>
-      <div className="mt-1 grid grid-cols-2 gap-1.5">
+      <div className="mt-1 grid grid-cols-3 gap-1">
         <SwimEditorButton type="button" className={button} aria-pressed={mode === "area"} style={mode === "area" ? {borderColor: accent, background: "#385745"} : {}} disabled={busy}
-          onClick={() => {cancel(); setMode(mode==="area"?"fish":"area"); setSelectedFish(null); setMessage("");}}>Create Swim Area</SwimEditorButton>
-        <SwimEditorButton type="button" className={button} aria-pressed={mode === "fish"} style={mode === "fish" ? {borderColor: accent, background: "#385745"} : {}} disabled={busy}
-          onClick={() => {cancel(); setMode("fish"); setSelectedFish(null); setMessage("");}}>Add Fish</SwimEditorButton>
+          onClick={() => {cancel(); setMode(mode==="area"?"fish":"area"); setCatalogOpen(false); setSelectedFish(null); setMessage("");}}>Create Swim Area</SwimEditorButton>
+        <SwimEditorButton type="button" className={button} aria-pressed={mode==="fish"&&!catalogOpen&&!selectedFish} disabled={busy}
+          onClick={() => {cancel();setMode("fish");setCatalogOpen(false);setSelectedFish(null);setMessage("");}}>Select area</SwimEditorButton>
+        <SwimEditorButton type="button" className={button} aria-expanded={catalogOpen} style={catalogOpen||selectedFish ? {borderColor: accent, background: "#385745"} : {}} disabled={busy}
+          onClick={() => {cancel(); setMode("fish"); setCatalogOpen(open=>!open); setSelectedFish(null); setMessage("");}}>Add Fish</SwimEditorButton>
       </div>
-      <p className="mt-1 text-xs leading-snug">{mode === "area" ? "Drag across the water to create a swim area. Toggle off to adjust corners."
-        : selectedFish ? "Drag or tap to place the fish. Select area to adjust corners." : "Tap an outlined area and drag its corners, or choose a fish to place."}</p>
-      {mode === "fish" && <div className="mt-1">
+      <p className="mt-1 text-xs leading-snug">{mode === "area" ? "Drag across the water; toggle off to adjust."
+        : selectedFish ? `${selectedFish.name}: tap any marked water to place.` : catalogOpen ? "Drag a fish onto the water, or tap to select it." : "Tap an outline and drag its corners."}</p>
+      {mode === "fish" && catalogOpen && <div data-testid="world-fish-catalog" className="mt-1">
         {catalog.isLoading ? <p className="text-xs">Loading fish…</p> : catalog.isError ?
           <SwimEditorButton type="button" className={button} onClick={() => void catalog.refetch()}>Retry fish list</SwimEditorButton> :
           <div className="grid grid-cols-3 gap-1">
             {catalog.data?.fish.map(f => <button key={f.id} type="button" aria-label={`Select ${f.name}`} aria-pressed={selectedFish?.id === f.id}
               className="flex min-w-0 touch-none flex-col items-center rounded-md border bg-[#193c2c] p-1 text-center text-[10px] leading-tight"
               style={{borderColor: selectedFish?.id === f.id ? accent : "#b99a4c55"}} disabled={busy}
-              onPointerDown={e => fishStart(e, f)} onPointerMove={fishMove} onPointerUp={fishEnd}
-              onPointerCancel={() => {fishDrag.current = null; setGhost(null);}}
-              onClick={e => {if (e.detail === 0) setSelectedFish(f);}}>
+              onPointerDown={e => fishStart(e, f)}
+              onClick={e => {if (e.detail === 0) chooseFish(f);}}>
               {f.imageUrl && <img src={f.imageUrl} alt="" draggable={false} className="h-9 w-full select-none object-contain" />}
               <span className="block w-full truncate">{f.name}</span>
               <span className="block text-[#e6cd86]">{f.starRarity ?? 1}★ · {f.facingDirection === "left" ? "Left" : "Right"}{f.fishSwimZone === "bottom" ? " · Bottom" : ""}</span>
@@ -211,11 +254,10 @@ export default function WorldFishEditor(p: Props) {
           </div>}
         <div className="mt-1 flex items-center justify-between gap-1">
           <SwimEditorButton type="button" className={button} disabled={!page || busy} onClick={() => setPage(n => n - 1)}>Previous</SwimEditorButton>
-          <SwimEditorButton type="button" className={button} disabled={!selectedFish} onClick={() => setSelectedFish(null)}>Select area</SwimEditorButton>
           <SwimEditorButton type="button" className={button} disabled={!catalog.data?.more || busy} onClick={() => setPage(n => n + 1)}>Next</SwimEditorButton>
         </div>
       </div>}
-      {selection && !selectedFish && <div className="mt-1 flex items-center gap-1 text-[11px]">
+      {selection && mode==="fish" && !catalogOpen && !selectedFish && <div className="mt-1 flex items-center gap-1 text-[11px]">
         <span className="flex-1">{selection.fish.length} fish in selected area</span>
         {selection.fish.length > 0 && <SwimEditorButton className={button} type="button" disabled={busy} onClick={() => void save(p.areas.map(a => a.id === selection.id ? {...a, fish: a.fish.slice(0, -1)} : a), "Last fish removed.")}>Undo fish</SwimEditorButton>}
         <SwimEditorButton className={button} type="button" disabled={busy} onClick={() => {
@@ -227,7 +269,7 @@ export default function WorldFishEditor(p: Props) {
       {(busy || message) && <p role="status" className="mt-1 text-xs" style={{color: accent}}>{busy ? "Saving…" : message}</p>}
     </section>
     {ghost?.fish.imageUrl && <img src={ghost.fish.imageUrl} alt="" draggable={false}
-      className="pointer-events-none absolute z-10 h-16 w-16 object-contain opacity-90"
+      className="pointer-events-none absolute z-30 h-16 w-16 object-contain opacity-90"
       style={{left: ghost.x - 32, top: ghost.y - 32}} />}
   </div>;
 }

@@ -5,6 +5,8 @@ on:
     paths:
       - 'client/src/components/DecorSwim*.tsx'
       - 'client/src/components/WorldSwimFish.tsx'
+      - 'client/src/components/world-editor/WorldFishEditor.tsx'
+      - 'script/world-swim-fish-smoke.mjs'
       - 'client/src/lib/decorFishHabitat.ts'
       - 'client/src/lib/worldFishMotion.ts'
       - 'client/src/lib/fishSwimMotion.ts'
@@ -40,3 +42,7 @@ jobs:
         env:
           DECOR_SWIM_BROWSER: webkit
         run: node script/decor-habitat-pixels-smoke.mjs
+      - name: Check world fish editor placement in WebKit
+        env:
+          SWIM_EDITOR_BROWSER: webkit
+        run: node script/world-swim-fish-smoke.mjs
