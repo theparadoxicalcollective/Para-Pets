@@ -13,10 +13,10 @@ export function worldGaitHip(part: PlayerCharacterPart | undefined, bounds?: Alp
 }
 
 // Distance, not wall-clock time, drives the front-facing rig. A full cycle
-// contains two steps; at the world speed this is about 1.5 relaxed footfalls/second.
-export const WORLD_GAIT_CYCLE = 168;
+// contains two steps; at full world speed this is about 2.4 lively footfalls/second.
+export const WORLD_GAIT_CYCLE = 128;
 export const REST_WORLD_GAIT = {
-  phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84, leftInward: 0, rightInward: 0, faceLook: 0,
+  phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84, leftInward: 0, rightInward: 0, headLean: 0,
 };
 export type WorldWalkGait = typeof REST_WORLD_GAIT;
 
@@ -34,19 +34,19 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
   const left = Math.max(0,swing) ** 2, right = Math.max(0,-swing) ** 2;
   return {
     phase,
-    leftScale: 1 - .13 * left,
-    rightScale: 1 - .13 * right,
-    leftInward: 2.4 * left,
-    rightInward: right ? -2.4 * right : 0,
-    armSwing: .55 * swing,
-    // Alternate a slightly taller step and a soft compression. Both
-    // halves ease back to neutral at foot contact. The head receives
-    // the exact inverse of this scale, using its real neck pivot.
-    squash: REST_WORLD_GAIT.squash + .016 * left - .020 * right,
-    // Aim every face feature together using accepted travel direction,
-    // not joystick intent or a free-running head animation. Dampen
-    // direction changes by distance so reversing doesn't snap.
-    faceLook: previous.faceLook + (1.2 * dx / distance - previous.faceLook) * (1 - Math.exp(-distance / 12)),
+    leftScale: 1 - .20 * left,
+    rightScale: 1 - .20 * right,
+    leftInward: 3.2 * left,
+    rightInward: right ? -3.2 * right : 0,
+    armSwing: 1.25 * swing,
+    // Rise on BOTH passing steps and return to the same resting height at
+    // every footfall. The feet anchor stays fixed, so this reads as a
+    // springy weight shift rather than a single stretch/compress per cycle.
+    squash: REST_WORLD_GAIT.squash + .08 * (left + right),
+    // Direction influences the entire head, never the eyes or mouth alone.
+    // A sub-degree lean with distance damping cannot slide facial features
+    // across the head when rapidly correcting direction at a wall.
+    headLean: previous.headLean + (.65 * dx / distance - previous.headLean) * (1 - Math.exp(-distance / 24)),
   };
 }
 
@@ -54,15 +54,18 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
 /** Head compensation must pivot around the actual visible neck, not the
  * center of a padded 1000px image. Apply the authored transform to the
  * bottom-center of the head artwork in character coordinates. */
-export function worldHeadNeck(part: PlayerCharacterPart | undefined, bounds?: AlphaBounds | null, aspect = 1) {
-  if (!part) return 45;
+export function worldHeadJoint(part: PlayerCharacterPart | undefined, bounds?: AlphaBounds | null, aspect = 1) {
+  if (!part) return {x: 50, y: 45};
   const usable = bounds && !(bounds.left === 0 && bounds.top === 0 && bounds.width === 1 && bounds.height === 1);
   const x = usable ? bounds.left + bounds.width / 2 : .5;
   const y = usable ? bounds.top + bounds.height : part.widthPct === 100 ? .45 : 1;
   const dx = (x - part.pivotXPct / 100) * part.widthPct;
   const dy = (y - part.pivotYPct / 100) * part.widthPct * aspect;
   const r = part.rotationDeg * Math.PI / 180;
-  return Math.max(0, Math.min(100, part.yPct + dx * Math.sin(r) + dy * Math.cos(r)));
+  return {
+    x: Math.max(0, Math.min(100, part.xPct + dx * Math.cos(r) - dy * Math.sin(r))),
+    y: Math.max(0, Math.min(100, part.yPct + dx * Math.sin(r) + dy * Math.cos(r))),
+  };
 }
 
 

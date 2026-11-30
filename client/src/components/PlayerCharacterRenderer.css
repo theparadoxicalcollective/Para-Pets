@@ -116,7 +116,7 @@
   animation-name: pc-idle-feet;
 }
 
-/* The designer's head, face and hair stay on separate drawing planes but
+/* The idle head, face and hair stay on separate drawing planes but
    inherit one angle from the rig, so a newly selected piece never restarts
    its own sway. A full-canvas wrapper also gives legacy art the exact same
    character-space pivot as the head. */
@@ -124,9 +124,6 @@
   syntax: "<angle>";
   inherits: true;
   initial-value: 0deg;
-}
-.player-character-renderer[data-synchronized-idle-head="true"] {
-  animation: pc-designer-head-sway 3.6s ease-in-out infinite;
 }
 .player-character-renderer__synced-head {
   position: absolute;
@@ -138,8 +135,8 @@
   animation: none;
 }
 @keyframes pc-designer-head-sway {
-  0%, 100% { --pc-designer-head-angle: -0.4deg; }
-  50% { --pc-designer-head-angle: 0.4deg; }
+  0%, 100% { --pc-designer-head-angle: -0.25deg; }
+  50% { --pc-designer-head-angle: 0.25deg; }
 }
 
 /* Walk: keep the front-facing artwork aligned instead of rotating each
@@ -148,14 +145,14 @@
    exactly the same distance in character coordinates, even on rotated art.
    The whole rig bobs together, with the arms counter-stepping gently. */
 .player-character-renderer[data-character-motion="walk"] {
-  --walk-cycle: 0.84s;
-  animation: pc-walk-bounce var(--walk-cycle) ease-in-out infinite;
+  --walk-cycle: 0.72s;
+  animation: pc-walk-bounce var(--walk-cycle) ease-in-out infinite, pc-eye-blink 5s steps(1, end) infinite;
 }
 [data-character-motion="walk"] :is([data-character-part], [data-clothing-part]) {
   animation-duration: var(--walk-cycle);
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
-  --walk-lift: 1.5cqh;
+  --walk-lift: 2.7cqh;
   --walk-forward: 0cqh;
 }
 [data-character-motion="walk"] :is([data-character-part="left_leg"], [data-clothing-part="left_leg"],
@@ -170,7 +167,7 @@
 }
 [data-character-motion="walk"] :is([data-character-part="left_arm"], [data-clothing-part="left_arm"],
   [data-character-part="right_arm"], [data-clothing-part="right_arm"]) {
-  --walk-lift: 0.35cqh;
+  --walk-lift: 0.65cqh;
 }
 
 @keyframes pc-idle-breathe {
@@ -195,7 +192,7 @@
 }
 @keyframes pc-walk-bounce {
   0%, 50%, 100% { translate: 0 0; }
-  25%, 75% { translate: 0 -0.35%; }
+  25%, 75% { translate: 0 -1.3%; }
 }
 /* Outdoor locomotion keeps the front-facing silhouette intact. The side
    wrappers share the exact hip pivot across cropped and full-canvas art.
@@ -205,21 +202,16 @@
   transform-origin: 50% var(--world-foot-anchor, 94%);
   transform: scaleY(var(--world-body-squash, .84));
 }
-/* The exact inverse of the current body squash preserves head, face and
-   hair dimensions. All head layers use the same actual neck pivot. */
+/* All head-attached planes (including face, back/front hair and headwear)
+   use one neck pivot and one directional lean. Inverse body scaling preserves
+   the head's dimensions; applying rotation after that compensation keeps
+   features perfectly registered, with no per-layer transition or sliding. */
 .player-character-renderer__world-head {
   position: absolute;
   inset: 0;
   pointer-events: none;
   transform-origin: 50% 45%;
-  transform: scaleY(var(--world-head-inverse, 1.19047619));
-}
-/* Face overlays share the fixed head compensation, and all eyes/mouth
-   artwork (legacy and full-canvas) look together in character space.
-   Individual translate is independent of scale, so the neck cannot lag. */
-.world-scene-player-avatar [data-world-face-look] {
-  translate: var(--world-face-look, 0%) 0;
-  transition: translate 90ms ease-out;
+  transform: scaleY(var(--world-head-inverse, 1.19047619)) rotate(var(--world-head-lean, 0deg));
 }
 /* Keep the resting world rig aligned too. Independent idle breathing
    and rotations on full-canvas/cropped pieces can open attachment seams. */
@@ -232,7 +224,7 @@
   pointer-events: none;
 }
 .world-scene-player-avatar .player-character-renderer[data-character-motion="walk"] {
-  animation: none;
+  animation: pc-eye-blink 5s steps(1, end) infinite;
   transform: scaleY(var(--world-body-squash, .84));
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is([data-character-part], [data-clothing-part]) {
@@ -258,7 +250,6 @@
     transform: scaleY(.84);
   }
   .world-scene-player-avatar .player-character-renderer__world-head { transform: scaleY(1.19047619); }
-  .world-scene-player-avatar [data-world-face-look] { translate: none !important; transition: none; }
   .world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side] {
     transform: none !important;
   }
@@ -305,30 +296,30 @@
   object-fit: contain;
   pointer-events: none;
 }
-.player-character-renderer__eyes-closed { opacity: 0; }
+/* One blink clock on the rig. Equipping a new face mid-blink or changing
+   idle/walk cannot leave the two images on different animation phases. */
+@property --pc-eyes-closed {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+.player-character-renderer[data-character-motion="idle"] {
+  animation: pc-eye-blink 5s steps(1, end) infinite;
+}
+/* Keep both root-owned animations when synchronized idle sway is enabled. */
+.player-character-renderer[data-synchronized-idle-head="true"] {
+  animation: pc-designer-head-sway 3.6s ease-in-out infinite, pc-eye-blink 5s steps(1, end) infinite;
+}
+.player-character-renderer__eyes-open { opacity: calc(1 - var(--pc-eyes-closed, 0)); }
+.player-character-renderer__eyes-closed { opacity: var(--pc-eyes-closed, 0); }
 [data-preview-eyes-closed="true"] .player-character-renderer__eyes-open { opacity: 0; }
 [data-preview-eyes-closed="true"] .player-character-renderer__eyes-closed { opacity: 1; }
-/* Static admin previews show open eyes. During idle/walk, closed eyes replace
-   open eyes briefly rather than stacking both images visibly. */
-[data-character-motion="idle"] .player-character-renderer__eyes-open,
-[data-character-motion="walk"] .player-character-renderer__eyes-open {
-  animation: pc-eyes-open 5s steps(1, end) infinite;
-}
-[data-character-motion="idle"] .player-character-renderer__eyes-closed,
-[data-character-motion="walk"] .player-character-renderer__eyes-closed {
-  animation: pc-eyes-closed 5s steps(1, end) infinite;
-}
-@keyframes pc-eyes-open {
-  0%, 93%, 97%, 100% { opacity: 1; }
-  94%, 96% { opacity: 0; }
-}
-@keyframes pc-eyes-closed {
-  0%, 93%, 97%, 100% { opacity: 0; }
-  94%, 96% { opacity: 1; }
+@keyframes pc-eye-blink {
+  0%, 100% { --pc-eyes-closed: 0; }
+  94% { --pc-eyes-closed: 1; }
+  97% { --pc-eyes-closed: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .player-character-renderer__eyes-open,
-  .player-character-renderer__eyes-closed { animation: none !important; }
   .player-character-renderer__eyes-open { opacity: 1; }
   .player-character-renderer__eyes-closed { opacity: 0; }
 }
