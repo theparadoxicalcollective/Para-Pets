@@ -63,8 +63,8 @@ export const birdPartOptions=(view:BirdView)=>view==="front"?BIRD_FRONT_PARTS:BI
 /** Modern birds blink by revealing the closed eyes painted into the head.
  * Legacy paired layers continue to blink exactly as originally authored. */
 export const birdHasBlinkFrame = (part: string, has: (part: string) => boolean) =>
-  part === "openEyes" ? has("head") || has("closedEyes") :
-    part === "closedEyes" && has("openEyes");
+  (part === "openEyes" || part === "eye") ? has("head") || has("closedEyes") :
+    part === "closedEyes" && (has("openEyes") || has("eye"));
 export const birdDisplayParts=<T extends {part?:string;view?:BirdView}>(layers:readonly T[],view:BirdView):T[]=>layers.filter(layer=>birdLayerView(layer)===view);
 export const hasBirdFlightArtwork=(layers:readonly {part?:string;view?:BirdView}[])=>{
   const side=birdDisplayParts(layers,"side");

@@ -99,12 +99,12 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   const [insectView,setInsectView]=useState<InsectView>("front");
   const insectType=insect?insectVariant(plant):"ground";
   const activeView=bird?birdView:insect?insectView:"front";
-  const [birdPreviewPose,setBirdPreviewPose]=useState<"up"|"down">("up");
+  const [birdPreviewPose,setBirdPreviewPose]=useState<"up"|"down">("down");
   const [birdPreviewEyes,setBirdPreviewEyes]=useState<"open"|"closed">("open");
   const [draft,setDraft]=useState<Draft|null>(null);
   const [busy,setBusy]=useState(false);
   const [guide,setGuide]=useState(true);
-  const [animate,setAnimate]=useState(true);
+  const [animate,setAnimate]=useState(!bird);
   const [message,setMessage]=useState("");
   const canvas=useRef<HTMLDivElement>(null);
   const gesture=useRef<{id:number;x:number;y:number;startX:number;startY:number}|null>(null);
@@ -165,7 +165,7 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   return <section data-testid={bird?"bird-parts-editor":insect?"insect-parts-editor":"plant-parts-editor"} className={panel}>
     <header className="flex items-start justify-between gap-2"><div><h2 className="font-fantasy text-lg">Add Parts</h2><p className="text-xs">{plant.name} · upload layers from back to front.{structured?" Left/right refer to the artwork as viewed.":""}</p></div><SwimEditorButton className={button} disabled={busy} onClick={()=>{if(!draft||window.confirm("Discard the unsaved layer?"))onBack();}}>Done</SwimEditorButton></header>
     {insect&&<p className="text-xs text-amber-100/80">{insectType==="flying"?"Flying insect":"Regular wingless insect"} · {insectType==="ground"?"no wing uploads required":"front and side wing/antenna parts"}</p>}
-    {bird&&<p className="text-xs text-amber-100/80">For front-facing birds, paint the closed eyes directly onto the head and upload Open Eyes as a separate overlay.</p>}
+    {bird&&<p className="text-xs text-amber-100/80">For front-facing birds, paint closed eyes directly onto the head and upload Open Eyes as an overlay. Down wings are the resting pose; up wings are used for stretches and flight. The head joint moves the eyes with the head.</p>}
     {bird&&<div role="tablist" aria-label="Bird animation view" className="grid grid-cols-2 gap-2">
       {(["front","side"] as const).map(view=><SwimEditorButton key={view} role="tab" aria-selected={birdView===view} data-testid={"bird-view-"+view} className={button+(birdView===view?" border-amber-100 bg-emerald-700":"")} disabled={busy} onClick={()=>{if(draft&&!window.confirm("Discard unsaved layer changes?"))return;setDraft(null);setBirdView(view);setMessage("");}}>{view==="front"?"Front Facing Parts":"Side Flying Parts"}</SwimEditorButton>)}
     </div>}
@@ -173,7 +173,7 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
       {(["front","side"] as const).map(view=><SwimEditorButton key={view} role="tab" aria-selected={insectView===view} data-testid={"insect-view-"+view} className={button+(insectView===view?" border-amber-100 bg-emerald-700":"")} disabled={busy} onClick={()=>{if(draft&&!window.confirm("Discard unsaved layer changes?"))return;setDraft(null);setInsectView(view);setMessage("");}}>{view==="front"?"Front Facing Parts":"Side Facing Parts"}</SwimEditorButton>)}
     </div>}
     <div className="flex flex-wrap gap-3 text-xs"><label className="flex items-center gap-1"><input type="checkbox" checked={guide} onChange={e=>setGuide(e.target.checked)}/> Still image guide</label>
-      <label className="flex items-center gap-1"><input type="checkbox" checked={animate} disabled={!!draft} onChange={e=>setAnimate(e.target.checked)}/> {structured?"Preview motion":"Preview sway"}</label></div>
+      {bird?<SwimEditorButton className={button} aria-pressed={animate} disabled={!!draft||busy} onClick={()=>setAnimate(v=>!v)}>Preview motion</SwimEditorButton>:<label className="flex items-center gap-1"><input type="checkbox" checked={animate} disabled={!!draft} onChange={e=>setAnimate(e.target.checked)}/> {structured?"Preview motion":"Preview sway"}</label>}</div>
     {bird&&!animate&&!draft&&<div className="flex flex-wrap items-center gap-2 text-xs" data-testid="bird-static-pose-controls">
       <span>Wing preview:</span>{(["up","down"] as const).map(pose=><SwimEditorButton key={pose} aria-pressed={birdPreviewPose===pose} className={button} onClick={()=>setBirdPreviewPose(pose)}>{pose==="up"?"Wings Up":"Wings Down"}</SwimEditorButton>)}
       {birdView==="front"&&<><span>Eyes:</span>{(["open","closed"] as const).map(eyes=><SwimEditorButton key={eyes} aria-pressed={birdPreviewEyes===eyes} className={button} onClick={()=>setBirdPreviewEyes(eyes)}>{eyes==="open"?"Eyes Open":"Eyes Closed"}</SwimEditorButton>)}</>}

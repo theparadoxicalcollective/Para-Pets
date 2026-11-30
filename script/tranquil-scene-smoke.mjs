@@ -20,9 +20,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getQueryFn } from "@/lib/queryClient";
 import TranquilPage from "@/pages/TranquilPage";
 import AnimatedPlantAdminPanel from "@/components/AnimatedPlantAdminPanel";
+import SceneRoamEditor from "@/components/SceneRoamEditor";
+import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import "@/index.css";
 const client=new QueryClient({defaultOptions:{queries:{retry:false,queryFn:getQueryFn({on401:"throw"})}}});
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{location.search==="?plants"?<AnimatedPlantAdminPanel/>:location.search==="?insects"?<AnimatedPlantAdminPanel kind="insect"/>:<TranquilPage userId="private-admin"/>}</QueryClientProvider>);
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}>{location.search==="?plants"?<AnimatedPlantAdminPanel/>:location.search==="?insects"?<AnimatedPlantAdminPanel kind="insect"/>:location.search==="?birds"?<AnimatedPlantAdminPanel kind="bird"/>:location.search==="?bird-perches"?<SceneRoamEditor scope="decor-world" sceneId="perch-fixture" imageUrl={"${imageUrl}"}/>:location.search==="?bird-player"?<div data-testid="player-decor" style={{position:"relative",width:"85vw",aspectRatio:1,margin:"auto"}}><SceneRoamArtwork scope="decor-world" sceneId="perch-fixture"/></div>:<TranquilPage userId="private-admin"/>}</QueryClientProvider>);
 `;
 const server=await createServer({server:{host:"127.0.0.1",port:4199,strictPort:true},plugins:[{
   name:"tranquil-fixture",resolveId:id=>id===fixtureId?id:null,load:id=>id===fixtureId?fixture:null,
@@ -46,7 +48,11 @@ try{
       ...mothParts(["body","head","leftWing","rightWing","leftAntenna","rightAntenna"],"front"),
       ...mothParts(["body","head","backWing","frontWing","backAntenna","frontAntenna"],"side"),
     ]};
-    const bird={...moth,id:randomUUID(),name:"Pond Bird",layers:[]};
+    const bird={id:randomUUID(),name:"Pond Bird",aspect:1,revision:0,layers:[
+      ...mothParts(["tail","body","leftWingUp","rightWingUp","leftWingDown","rightWingDown","head","openEyes"],"front"),
+      ...mothParts(["tail","backWingUp","backWingDown","body","frontWingUp","frontWingDown","head"],"side"),
+    ].map(l=>l.part==="head"?{...l,x:.5,y:.3,width:.38,height:.34,pivotX:.5,pivotY:.86}:l.part==="openEyes"?{...l,x:.5,y:.27,width:.32,height:.1}:l)};
+    const decorRoam={revision:0,areas:[],catalog:{["bird:"+bird.id]:bird}};
     const errors=[],writes=[],foreignWrites=[];
     page.on("pageerror",error=>errors.push(error.message));
     await page.addInitScript(()=>{
@@ -68,8 +74,18 @@ try{
         }
         return route.fulfill({json:roam});
       }
+      if(path==="/api/admin/scene-roam/decor-world/perch-fixture"||path==="/api/scene-roam/decor-world/perch-fixture"){
+        if(method==="PUT"){
+          const data=request.postDataJSON();
+          assert.equal(path,"/api/admin/scene-roam/decor-world/perch-fixture");
+          assert.equal(data.revision,decorRoam.revision);
+          decorRoam.revision++;decorRoam.areas=data.areas;
+        }
+        return route.fulfill({json:decorRoam});
+      }
       if(path==="/api/admin/animated-birds")return route.fulfill({json:[bird]});
-      if(path.startsWith("/api/admin/animated-birds/artwork/"))return route.fulfill({contentType:"image/png",body:objectArt});
+      if(path.includes("/artwork/")&&(path.startsWith("/api/admin/animated-birds/")||path.startsWith("/api/scene-roam/artwork/bird/")))return route.fulfill({contentType:"image/png",body:objectArt});
+      if(path==="/api/admin/animated-birds/"+bird.id)return route.fulfill({json:bird});
       if(path===insectRoot&&method==="GET"&&!page.url().includes("?insects"))return route.fulfill({json:[moth]});
       if(path==="/api/admin/mini-pets")return route.fulfill({json:[pet]});
       if(path==="/api/admin/decor-swim/fish-catalog")return route.fulfill({json:{fish:[fish],more:false}});
@@ -190,8 +206,15 @@ try{
       await tap("Done");
       await tap("Add Bird");
       await tap("Pond Bird");
-      await page.touchscreen.tap(width*.5,height*.37);
+      const birdSpot={x:width*.57,y:height*.41};
+      await page.touchscreen.tap(birdSpot.x,birdSpot.y);
       await wait(()=>roam.areas[0].creatures[1]?.assetId===bird.id);
+      const birdPlaced=roam.areas[0].creatures[1];
+      assert.ok(birdPlaced.perch&&birdPlaced.perchOnly===false);
+      const marker=page.locator('[data-bird-perch-marker="'+birdPlaced.id+'"]');
+      await marker.waitFor();
+      const markerBox=await marker.boundingBox();
+      assert.ok(Math.hypot(markerBox.x+markerBox.width/2-birdSpot.x,markerBox.y+markerBox.height/2-birdSpot.y)<3,"tap is stored as the actual bird perch");
       await tap("Done");
       const flight = page.locator('[data-roam-kind="insect"]').first();
       await flight.waitFor({state:"visible"});
@@ -262,12 +285,80 @@ try{
       assert.ok(track.wings[2]>track.wings[0]*2 && track.wings[3]>track.wings[1]*2,"landed wing beats are much slower");
       assert.ok(track.wingFlex.every(p=>p.distance<.001 && p.determinant>.6 && p.determinant<.9),"wing flex keeps the authored pivot attached");
       assert.ok(sameSpot(points[0],points[100]),"the flight loops without jumping");
-      assert.equal(await page.locator('[data-roam-kind="bird"]').first().evaluate(el=>getComputedStyle(el).animationName),"bird-roam");
+      const perchedBird=page.locator('[data-roam-kind="bird"]').first();
+      const birdBehavior=await perchedBird.evaluate(async el=>{
+        const pose=(name)=>el.querySelector('[data-bird-pose="'+name+'"]');
+        const rest=pose("perched"),out=pose("flight-out"),back=pose("flight-return"),track=el.querySelector("[data-bird-track]");
+        const parts=name=>rest.querySelector('[data-bird-part="'+name+'"]');
+        const opacity=node=>Number.parseFloat(getComputedStyle(node).opacity);
+        const duration=Number.parseFloat(getComputedStyle(el).animationDuration)*1000;
+        const delay=Number.parseFloat(getComputedStyle(el).animationDelay)*1000;
+        const animations=el.getAnimations({subtree:true}).filter(a=>a.animationName?.startsWith("bird-")&&Math.abs(a.effect.getTiming().duration-duration)<2);
+        for(const a of animations)a.pause();
+        await Promise.all(animations.map(a=>a.ready));
+        const seek=t=>animations.forEach(a=>a.currentTime=t);
+        const read=()=>{
+          const r=track.getBoundingClientRect(),area=el.parentElement.getBoundingClientRect();
+          return {x:r.left+r.width/2,y:r.bottom,poses:[rest,out,back].map(opacity),
+            wings:[parts("leftWingUp"),parts("leftWingDown"),parts("rightWingUp"),parts("rightWingDown")].map(opacity),
+            eyes:opacity(parts("openEyes")),sleep:opacity(rest.querySelector('[data-bird-state="sleep"]')),
+            head:getComputedStyle(parts("head").parentElement).transform,
+            inside:r.left>=area.left-1&&r.right<=area.right+1&&r.top>=area.top-1&&r.bottom<=area.bottom+1};
+        };
+        seek(0);const initial=read();
+        const samples=[];
+        for(let i=0;i<=200;i++){seek(delay+duration*i/200);samples.push(read());}
+        // Head and eye overlay must share one transformed neck-pivot group.
+        const linked=parts("head").parentElement===parts("openEyes").parentElement;
+        const tailName=getComputedStyle(parts("tail")).animationName;
+        const viewNames=[rest,out,back].map(p=>p.querySelector('[data-bird-view]').dataset.birdView);
+        const wingFrames=[];
+        for(const [wrapper,part] of [[out,"frontWing"],[back,"leftWing"]]){
+          const up=wrapper.querySelector('[data-bird-part="'+part+'Up"]'),down=wrapper.querySelector('[data-bird-part="'+part+'Down"]');
+          const ani=[...up.getAnimations(),...down.getAnimations()];
+          for(const a of ani)a.pause();
+          await Promise.all(ani.map(a=>a.ready));
+          for(const a of ani)a.currentTime=0;
+          const closed=[opacity(up),opacity(down)];
+          for(const a of ani)a.currentTime=a.effect.getTiming().duration*.75;
+          const open=[opacity(up),opacity(down)];
+          wingFrames.push({closed,open});
+          for(const a of ani)a.play();
+        }
+        for(const a of animations)a.play();
+        return {initial,samples,linked,tailName,viewNames,wingFrames,delay,duration};
+      });
+      const bs=birdBehavior.samples;
+      assert.deepEqual(birdBehavior.viewNames,["front","side","front"]);
+      assert.ok(birdBehavior.delay>=0&&birdBehavior.duration>=32000&&birdBehavior.duration<=42000);
+      assert.deepEqual(birdBehavior.initial.poses,[1,0,0]);
+      assert.deepEqual(birdBehavior.initial.wings,[0,1,0,1],"bird begins with wings down");
+      assert.equal(birdBehavior.initial.eyes,1);
+      assert.equal(birdBehavior.initial.sleep,0);
+      assert.ok(Math.hypot(birdBehavior.initial.x-birdSpot.x,birdBehavior.initial.y-birdSpot.y)<3,"bird's feet start on the tapped perch");
+      assert.ok(bs.every(p=>Math.abs(p.poses.reduce((a,b)=>a+b,0)-1)<.02),"bird never vanishes between poses");
+      assert.ok(bs.every(p=>p.wings[0]+p.wings[1]===1&&p.wings[2]+p.wings[3]===1),"each wing displays exactly one authored frame");
+      assert.ok(sameSpot(bs[0],bs[40])&&sameSpot(bs[0],bs[80])&&sameSpot(bs[0],bs[164])&&sameSpot(bs[0],bs[200]),"idle and landing keep the exact same perch");
+      assert.equal(bs[22].wings[0],1,"standing bird stretches its wings");
+      assert.equal(bs[13].eyes,0,"the head's painted closed eyes show for a blink");
+      assert.equal(bs[13].sleep,0,"a blink is not a nap");
+      assert.equal(bs[60].eyes,0);assert.equal(bs[60].sleep,1);assert.deepEqual(bs[60].wings,[0,1,0,1]);
+      assert.equal(bs[78].eyes,1);assert.equal(bs[78].sleep,0);
+      assert.ok(birdBehavior.linked&&bs[10].head!=="none"&&bs[10].head!==bs[0].head);
+      assert.equal(birdBehavior.tailName,"bird-tail");
+      assert.ok(bs[108].poses[1]>.99&&bs[145].poses[2]>.99,"uses side flying artwork then the front-facing return");
+      assert.ok(!sameSpot(bs[0],bs[108])&&bs[108].inside&&bs[130].inside&&bs[145].inside);
+      for(const frames of birdBehavior.wingFrames){assert.deepEqual(frames.closed,[0,1]);assert.deepEqual(frames.open,[1,0]);}
       await page.emulateMedia({reducedMotion:"reduce"});
       assert.equal(await flight.evaluate(el=>getComputedStyle(el).animationName),"none");
       assert.equal(await flight.locator('[data-roam-pose="airborne"]').evaluate(el=>getComputedStyle(el).opacity),"1");
       assert.equal(await flight.locator('[data-roam-pose="land-first"]').evaluate(el=>getComputedStyle(el).opacity),"0");
       assert.equal(await flight.locator('[data-roam-pose="airborne-return"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+      assert.equal(await perchedBird.evaluate(el=>getComputedStyle(el).animationName),"none");
+      assert.equal(await perchedBird.locator('[data-bird-pose="perched"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+      assert.equal(await perchedBird.locator('[data-bird-pose="flight-out"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+      assert.equal(await perchedBird.locator('[data-bird-pose="perched"] [data-bird-part="leftWingDown"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+      assert.equal(await perchedBird.locator('[data-bird-state="sleep"]').evaluate(el=>getComputedStyle(el).opacity),"0");
       await page.emulateMedia({reducedMotion:"no-preference"});
       await tap("Add Fish");await tap("Create Swim Area");
       await drag(width*.2,height*.25,width*.8,height*.5);
@@ -451,8 +542,85 @@ try{
       await page.getByTestId("insect-view-front").tap();
       assert.deepEqual(await page.getByTestId("animated-insect-artwork").locator("[data-insect-part]").evaluateAll(els=>els.map(el=>el.dataset.insectPart)),winglessFront);
       assert.deepEqual(plantSaved.layers.map(l=>l.id),[initialOrder[1],initialOrder[0]]);
+      // Authoring preview defaults to wings down and keeps its front eye overlay attached.
+      await page.goto("http://127.0.0.1:4199/admin/tranquil?birds");
+      await page.getByText("Pond Bird",{exact:true}).waitFor();
+      await tap("Add Parts");
+      await page.getByTestId("bird-layer-canvas").waitFor();
+      assert.equal(await page.getByRole("button",{name:"Preview motion",exact:true}).getAttribute("aria-pressed"),"false");
+      const birdPreview=page.getByTestId("animated-bird-artwork");
+      assert.equal(await birdPreview.getAttribute("data-bird-view"),"front");
+      assert.equal(await birdPreview.locator('[data-bird-part="leftWingDown"]').count(),1);
+      assert.equal(await birdPreview.locator('[data-bird-part="leftWingUp"]').count(),0);
+      await tap("Wings Up");assert.equal(await birdPreview.locator('[data-bird-part="leftWingUp"]').count(),1);
+      await tap("Eyes Closed");assert.equal(await birdPreview.locator('[data-bird-part="openEyes"]').count(),0);
+      assert.equal(await birdPreview.locator('[data-bird-part="head"]').count(),1);
+      await page.getByTestId("bird-view-side").tap();
+      assert.equal(await birdPreview.getAttribute("data-bird-view"),"side");
+      assert.equal(await birdPreview.locator('[data-bird-part="frontWingUp"]').count(),1);
+      await tap("Preview motion");
+      assert.equal(await birdPreview.getAttribute("data-bird-motion"),"flight");
+      assert.equal(await birdPreview.locator('[data-bird-part="frontWingDown"]').count(),1);
+      await tap("Preview motion");
+      assert.equal(await birdPreview.getAttribute("data-bird-motion"),"static");
+
+      // Direct placement on a decor item: no existing area, two independent
+      // taps, a cancelled drag, repositioning, and persistence into public view.
+      await page.goto("http://127.0.0.1:4199/admin/tranquil?bird-perches");
+      const decorEditor=page.getByTestId("scene-roam-editor-decor-world");
+      const decorSurface=page.getByTestId("roam-editor-surface");
+      await decorEditor.getByRole("button",{name:"Add Bird",exact:true}).tap();
+      await decorEditor.getByRole("button",{name:"Perch & occasional flights"}).tap();
+      await decorEditor.getByLabel("Roaming creature quantity").fill("2");
+      await decorEditor.getByRole("button",{name:"Pond Bird",exact:true}).tap();
+      const touchAt=async(x,y)=>{
+        await decorSurface.scrollIntoViewIfNeeded();
+        const b=await decorSurface.boundingBox();
+        await page.touchscreen.tap(b.x+b.width*x,b.y+b.height*y);
+      };
+      await decorSurface.scrollIntoViewIfNeeded();
+      const decorBox=await decorSurface.boundingBox();
+      await drag(decorBox.x+decorBox.width*.25,decorBox.y+decorBox.height*.45,decorBox.x+decorBox.width*.65,decorBox.y+decorBox.height*.45);
+      await page.waitForTimeout(200);
+      assert.equal(decorRoam.areas.length,0,"dragging instead of tapping must not place a bird");
+      await touchAt(.42,.68);
+      await wait(()=>decorRoam.areas[0]?.creatures.length===1);
+      await decorEditor.getByText("Bird placed. Tap 1 more perch location.",{exact:true}).waitFor();
+      await touchAt(.68,.61);
+      await wait(()=>decorRoam.areas[0]?.creatures.length===2);
+      await decorEditor.getByText("Bird placed at its perch.",{exact:true}).waitFor();
+      const [one,two]=decorRoam.areas[0].creatures;
+      assert.notEqual(one.id,two.id);assert.ok(one.perchOnly&&two.perchOnly);
+      const savedPoint=c=>({x:decorRoam.areas[0].x+decorRoam.areas[0].width*c.perch.x,y:decorRoam.areas[0].y+decorRoam.areas[0].height*c.perch.y});
+      assert.ok(Math.hypot(savedPoint(one).x-.42,savedPoint(one).y-.68)<.012);
+      assert.ok(Math.hypot(savedPoint(two).x-.68,savedPoint(two).y-.61)<.012);
+      await decorEditor.getByRole("button",{name:"Move perch",exact:true}).first().tap();
+      await touchAt(.30,.55);
+      await decorEditor.getByText("Bird's perch moved.",{exact:true}).waitFor();
+      assert.ok(Math.hypot(savedPoint(decorRoam.areas[0].creatures[0]).x-.30,savedPoint(decorRoam.areas[0].creatures[0]).y-.55)<.012);
+      await decorEditor.getByRole("button",{name:"Perch only",exact:true}).first().tap();
+      await wait(()=>decorRoam.areas[0].creatures[0].perchOnly===false);
+      await page.goto("http://127.0.0.1:4199/admin/tranquil?bird-player");
+      const publicDecor=page.getByTestId("player-decor");
+      await publicDecor.locator('[data-roam-kind="bird"]').nth(1).waitFor();
+      const publicBird=publicDecor.locator('[data-roam-creature="'+two.id+'"]');
+      assert.equal(await publicBird.getAttribute("data-bird-perch-only"),"true");
+      assert.equal(await publicBird.locator('[data-bird-pose="flight-out"]').count(),0);
+      assert.ok((await publicBird.locator("[data-bird-part]").first().getAttribute("src")).startsWith("/api/scene-roam/artwork/bird/"));
+      const stillPerch=await publicBird.evaluate(async el=>{
+        const track=el.querySelector("[data-bird-track]"),r=track.getBoundingClientRect();
+        const anim=el.getAnimations({subtree:true}).find(a=>a.animationName==="bird-idle-eye-open");
+        const cycle=anim.effect.getTiming().duration,delay=anim.effect.getTiming().delay;
+        const animations=el.getAnimations({subtree:true}).filter(a=>Math.abs(a.effect.getTiming().duration-cycle)<2);
+        for(const a of animations)a.pause();
+        await Promise.all(animations.map(a=>a.ready));
+        for(const a of animations)a.currentTime=delay+cycle*.3;
+        const later=track.getBoundingClientRect();
+        return {distance:Math.hypot(r.left-later.left,r.top-later.top),sleep:Number.parseFloat(getComputedStyle(el.querySelector('[data-bird-state="sleep"]')).opacity)};
+      });
+      assert.ok(stillPerch.distance<1&&stillPerch.sleep===1,"perch-only bird can nap without moving");
       assert.deepEqual(foreignWrites,[]);assert.deepEqual(errors,[]);
-      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene, grounded plants, smooth flying/landing poses, gentler wings and wingless insect parts passed (${writes.length} scene saves)`);
+      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene, grounded plants, smooth flying/landing poses, gentler wings, wingless insects, perched birds, bird naps, side flight, precise decor placement and public reload passed (${writes.length} scene saves)`);
     }catch(error){console.error("Tranquil browser failure",width,height,{saved,errors,events:await page.evaluate(()=>window.__tranquilEvents)});await page.screenshot({path:"/tmp/tranquil-smoke-failure.png"}).catch(()=>{});throw error;}
     finally{await context.close();}
   }

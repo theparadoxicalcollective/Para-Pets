@@ -1,10 +1,4 @@
 /* Scene-relative roam tracks. No animation intervals, timers or pointer targets. */
-@keyframes bird-roam {
-  0%,100% {transform:translate(-50%,-50%) scaleX(1);}
-  22%,32% {transform:translate(calc(-50% + var(--travel-x)),calc(-50% - var(--travel-y))) scaleX(1);}
-  50%,60% {transform:translate(-50%,calc(-50% + var(--travel-y))) scaleX(-1);}
-  76%,86% {transform:translate(calc(-50% - var(--travel-x)),-50%) scaleX(-1);}
-}
 @keyframes insect-roam {
   0%,100% {transform:translate(-50%,-50%) scaleX(1);}
   20%,31% {transform:translate(calc(-50% - var(--travel-x)),calc(-50% - var(--travel-y))) scaleX(-1);}
@@ -101,10 +95,9 @@
 .roam-insect-landed .insect-motion-backWing,
 .roam-insect-landed .insect-motion-frontWing {animation-duration:1.9s;--side-wing-lift:1.5deg;--side-wing-fold:.95;}
 .roam-insect-landed .insect-motion-backWing {--side-wing-lift:-1.5deg;}
-.roam-bird {animation:bird-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
 .roam-insect {animation:insect-roam var(--roam-duration) ease-in-out var(--roam-phase) infinite;}
 @media (prefers-reduced-motion:reduce){
-  .roam-bird,.roam-insect,.roam-flying-insect{animation:none!important;transform:translate(-50%,-50%)!important;}
+  .roam-insect,.roam-flying-insect{animation:none!important;transform:translate(-50%,-50%)!important;}
   .roam-insect-flight-track {animation:none!important;transform:none!important;}
   .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1;visibility:visible;}
   .roam-insect-air-second {opacity:0;visibility:hidden;}
