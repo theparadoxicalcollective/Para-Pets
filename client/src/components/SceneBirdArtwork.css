@@ -19,13 +19,12 @@
 .scene-bird-roaming .scene-bird-track {
   animation:bird-perch-vertical var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
 }
-/* Stagger the two axes so waypoint turns become smooth arcs rather than
- * jerky stops. Their shared takeoff/landing points remain exact. */
+/* Each horizontal leg is monotonic and eases into the turn. Hold the
+ * horizontal position during the pose crossfade while the vertical
+ * track continues its arc, so a side-facing bird never flies backward. */
 @keyframes bird-perch-horizontal {
   0%,44%,82%,100% {transform:translateX(var(--bird-start-x));}
-  54% {transform:translateX(calc(var(--bird-room-x) * var(--bird-out-x)));}
-  66% {transform:translateX(calc(var(--bird-room-x) * var(--bird-turn-x)));}
-  75% {transform:translateX(calc(var(--bird-room-x) * var(--bird-return-x)));}
+  60%,64% {transform:translateX(calc(var(--bird-room-x) * var(--bird-out-x)));}
 }
 @keyframes bird-perch-vertical {
   0%,44%,82%,100% {transform:translateY(var(--bird-start-y));}
@@ -49,13 +48,16 @@
   46%,80%{opacity:1;visibility:visible;}
 }
 @keyframes bird-flight-out-visible {
-  0%,44%,66%,100%{opacity:0;visibility:hidden;}
-  46%,64%{opacity:1;visibility:visible;}
+  0%,44%,64%,100%{opacity:0;visibility:hidden;}
+  46%,60%{opacity:1;visibility:visible;}
 }
 @keyframes bird-flight-return-visible {
-  0%,64%,82%,100%{opacity:0;visibility:hidden;}
-  66%,80%{opacity:1;visibility:visible;}
+  0%,60%,82%,100%{opacity:0;visibility:hidden;}
+  64%,80%{opacity:1;visibility:visible;}
 }
+/* The authored side view is left-facing. Mirror the COMPLETE pose for a
+ * rightward leg, leaving every feather joint and neck alignment intact. */
+.scene-bird-flight[data-bird-facing="right"] .scene-bird-direction {transform:scaleX(-1);}
 @keyframes bird-flight-bank {
   0%,44%,82%,100% {transform:rotate(0deg);}
   53%,74% {transform:rotate(var(--bird-bank));}

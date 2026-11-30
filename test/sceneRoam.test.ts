@@ -207,9 +207,10 @@ test("bird cycles start perched, are independently varied, and respect the saved
     const b=birds[i];
     assert.deepEqual(b,roamBirdMotion("bird-"+i,1));
     assert.ok(b.duration>=32&&b.duration<=42&&b.delay>=0&&b.delay<2,"no negative delay can skip the initial perch");
-    assert.ok(b.wingDuration>=.55&&b.wingDuration<=.74);
+    assert.ok(b.wingDuration>=.95&&b.wingDuration<=1.25,"measured flight beats instead of rapid flapping");
+    assert.ok(b.tailDuration>=5&&b.tailDuration<=6.8,"relaxed tail follow-through");
     assert.ok(Math.abs(b.bank)>=3&&Math.abs(b.bank)<=8);
-    for(const n of [b.outboundX,b.outboundY,b.turnX,b.turnY,b.returnX,b.returnY])assert.ok(n>0&&n<1);
+    for(const n of [b.outboundX,b.outboundY,b.turnY,b.returnY])assert.ok(n>0&&n<1);
     const faster=roamBirdMotion("bird-"+i,2);
     assert.equal(faster.duration,b.duration/2);
     assert.equal(faster.outboundX,b.outboundX);
@@ -246,4 +247,16 @@ test("drag an insect start beyond its prior area while preserving other birds an
   assert.equal(resizeRoamAreaPreservingPerches(result,area),null);
   const bounded=moveRoamCreatureAnchor(area,moved.id,target,"world");
   assert.ok(same(roamCreatureAnchor(bounded,bounded.creatures[2]),{x:1,y:0}));
+});
+
+
+test("bird side-flight heading agrees with its actual departure from every perch and sprite size",()=>{
+  for(const x of [0,.1,.49,.5,.51,.9,1])for(const width of [.05,.25,.65,.99,1])for(let i=0;i<20;i++){
+    const motion=roamBirdMotion("direction-"+i,1,x);
+    assert.ok(motion.direction===1||motion.direction===-1);
+    // Same center math as the CSS translation: the destination center
+    // must be on the correct side of the saved perch, even at a boundary.
+    const destination=Math.max(0,1-width)*motion.outboundX+width/2;
+    assert.ok((destination-x)*motion.direction>=-1e-9);
+  }
 });
