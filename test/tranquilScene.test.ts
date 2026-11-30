@@ -8,7 +8,7 @@ import sharp from "sharp";
 import type { db } from "../server/db";
 import { registerAnimatedPlantRoutes, registerAnimatedInsectRoutes, registerAnimatedBirdRoutes } from "../server/routes/animatedPlants.routes";
 import { ANIMATED_PLANT_ROOT, initialPlantPlacement, parsePlantLayers, parsePlantPlacement, ANIMATED_PLANT_LAYER_LIMIT } from "../shared/animatedPlants";
-import { ANIMATED_BIRD_ROOT, BIRD_PARTS, initialBirdAttachment, ANIMATED_INSECT_ROOT, INSECT_PARTS, parseInsectPlacement, parseSceneryLayers, initialInsectAttachment } from "../shared/animatedInsects";
+import { ANIMATED_BIRD_ROOT, BIRD_FRONT_PARTS, BIRD_SIDE_PARTS, initialBirdAttachment, ANIMATED_INSECT_ROOT, INSECT_PARTS, parseInsectPlacement, parseSceneryLayers, initialInsectAttachment } from "../shared/animatedInsects";
 import { registerSceneRoamRoutes } from "../server/routes/sceneRoam.routes";
 import { prepareTranquilArtwork, registerTranquilRoutes, tranquilOwnerScope } from "../server/routes/tranquil.routes";
 import { parseTranquilItems, parseTranquilAreas, tranquilDecorChangesValid, validTranquilDarkness, TRANQUIL_ROOT, TRANQUIL_ITEM_LIMIT } from "../shared/tranquilScene";
@@ -231,13 +231,23 @@ test("private scene API authenticates every read, image, edit and removal; saves
     const createdBird=await birds("","POST",{name:"Heron",imageData:await artwork()});
     assert.equal(createdBird.status,201);
     let bird=await createdBird.json();
-    for(const part of BIRD_PARTS){
-      const partPlacement={...placement,...initialBirdAttachment(part,placement)};
+    for(const part of BIRD_FRONT_PARTS){
+      const partPlacement={...placement,...initialBirdAttachment(part,placement,"front")};
       const added=await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:partPlacement,imageData});
       assert.equal(added.status,201);bird=await added.json();
       assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:partPlacement,imageData})).status,409);
     }
-    assert.deepEqual(bird.layers.map((l:{part:string})=>l.part),BIRD_PARTS);
+    assert.deepEqual(bird.layers.map((l:{part:string})=>l.part),BIRD_FRONT_PARTS);
+    for(const part of BIRD_SIDE_PARTS){
+      const partPlacement={...placement,...initialBirdAttachment(part,placement,"side")};
+      const added=await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:partPlacement,imageData});
+      assert.equal(added.status,201);bird=await added.json();
+      assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:partPlacement,imageData})).status,409);
+    }
+    assert.equal(bird.layers.length,BIRD_FRONT_PARTS.length+BIRD_SIDE_PARTS.length);
+    assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:{...placement,...initialBirdAttachment("openEyes",placement,"side")},imageData})).status,400);
+    const original=bird.layers[0];
+    assert.equal((await birds("/"+bird.id+"/layers","PUT",{revision:bird.revision,layers:bird.layers.map((l:{id:string;view:string})=>l.id===original.id?{...l,view:"side"}:l)})).status,400);
     const sample={id:randomUUID(),kind:"bird",assetId:bird.id,size:21,speed:1.2};
     const roamArea={id:randomUUID(),x:.1,y:.2,width:.7,height:.6,creatures:[sample]};
     const roaming=(scope:string,id:string,method="GET",body?:unknown,admin:string|null="owner",publicView=false)=>
