@@ -25,6 +25,7 @@ import LoadingScreen from "@/components/LoadingScreen";
 import GiftClaimModal from "@/components/GiftClaimModal";
 import { VisibleAssetImage } from "@/components/VisibleAssetImage";
 import { HomeSceneAssetImage } from "@/components/HomeSceneAssetImage";
+import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import { HomeInteriorDarknessLayer, HomeInteriorEffectsLayer, HomeInteriorExitSparkle } from "@/components/HomeInteriorEffect";
 import HomeCapacityIndicator from "@/components/HomeCapacityIndicator";
 import PetParkTerrainDetail from "@/components/PetParkTerrainDetail";
@@ -773,6 +774,7 @@ function InteriorViewer({
             <HomeSceneAssetImage
               src={getHomeItemDisplayImage(item) ?? ""}
               decorSwim={item.item.decorSwim}
+              decorItemId={item.item.id}
               alt={item.item.name}
               size={displaySize}
               selected={isSelected}
@@ -2212,6 +2214,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
         <div className="absolute inset-0" style={{ zIndex: 1, background: "linear-gradient(180deg, rgba(0,0,0,0.18) 0%, transparent 18%, transparent 72%, rgba(0,0,0,0.45) 100%)" }} />
       </div>
 
+      {!openInterior && activeBundle?.id && imgWidth>0 && <div className="absolute pointer-events-none" style={{left:panX,top:0,width:imgWidth,height:containerH,zIndex:2}}><SceneRoamArtwork scope="home-bundle" sceneId={activeBundle.id}/></div>}
       {!openInterior && (
         <HomeCapacityIndicator
           petCount={outdoorPets.length}
@@ -2450,6 +2453,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
             <HomeSceneAssetImage
               src={getHomeItemDisplayImage(item) ?? ""}
               decorSwim={item.item.decorSwim}
+              decorItemId={item.item.id}
               alt={item.item.name}
               size={displaySize}
               selected={isSelected}
