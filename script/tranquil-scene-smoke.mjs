@@ -255,25 +255,36 @@ try{
       assert.equal(insectSaved.layers[0].pivotX,.75);
       assert.equal(insectSaved.layers[0].pivotY,.60);
       assert.equal(await page.getByTestId("add-insect-layer").isDisabled(),true);
-      const insectMotion=()=>page.getByTestId("animated-insect-artwork").evaluate(el=>Object.fromEntries(
+      const insectMotion=(sampleMs)=>page.getByTestId("animated-insect-artwork").evaluate((el,time)=>Object.fromEntries(
         Array.from(el.querySelectorAll("[data-insect-part]"),part=>{
+          if(time!==undefined) for(const animation of part.getAnimations()) {
+            animation.pause();
+            animation.currentTime=time;
+          }
           const style=getComputedStyle(part),m=new DOMMatrix(style.transform==="none"?undefined:style.transform);
-          return [part.dataset.insectPart,{duration:style.animationDuration,delay:style.animationDelay,name:style.animationName,m13:m.m13,m12:m.m12,origin:style.transformOrigin}];
-        })));
-      const motion=await insectMotion();
+          return [part.dataset.insectPart,{duration:style.animationDuration,delay:style.animationDelay,name:style.animationName,width:m.m11,height:m.m22,rotation:m.m12,origin:style.transformOrigin}];
+        })),sampleMs);
+      const motion=await insectMotion(60);
       assert.equal(motion.leftWing.duration,motion.rightWing.duration);
       assert.equal(motion.leftWing.delay,motion.rightWing.delay);
       assert.equal(motion.leftAntenna.duration,motion.rightAntenna.duration);
-      assert.equal(motion.leftAntenna.delay,motion.rightAntenna.delay);
+      assert.notEqual(motion.leftAntenna.delay,motion.rightAntenna.delay);
       assert.notEqual(motion.leftWing.delay,motion.leftAntenna.delay);
       assert.notEqual(motion.leftWing.duration,motion.leftAntenna.duration);
       assert.equal(motion.body.name,"none");assert.equal(motion.head.name,"none");
-      assert.ok(Math.abs(motion.leftWing.m13+motion.rightWing.m13)<.05,"wing pair mirrors");
-      assert.ok(Math.abs(motion.leftAntenna.m12+motion.rightAntenna.m12)<.03,"antenna pair mirrors");
-      await page.waitForTimeout(250);
-      const moved=await insectMotion();
-      assert.notEqual(moved.leftWing.m13,motion.leftWing.m13);
-      assert.notEqual(moved.leftAntenna.m12,motion.leftAntenna.m12);
+      const open=await insectMotion(180);
+      for(const wing of ["leftWing","rightWing"]) {
+        assert.equal(motion[wing].width,1);
+        assert.equal(open[wing].width,1);
+        assert.ok(Math.abs(motion[wing].height-.88)<.005);
+        assert.ok(Math.abs(open[wing].height-1)<.005);
+      }
+      const later=await insectMotion(1100);
+      for(const antenna of ["leftAntenna","rightAntenna"]) {
+        assert.ok(Math.abs(motion[antenna].rotation)<.022);
+        assert.ok(Math.abs(later[antenna].rotation)<.022);
+        assert.notEqual(motion[antenna].rotation,later[antenna].rotation);
+      }
       await page.emulateMedia({reducedMotion:"reduce"});
       assert.equal((await insectMotion()).leftWing.name,"none");
       await page.emulateMedia({reducedMotion:"no-preference"});
