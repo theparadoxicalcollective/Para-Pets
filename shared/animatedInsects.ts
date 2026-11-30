@@ -2,8 +2,8 @@ import { ANIMATED_PLANT_ROOT, parsePlantPlacement, parsePlantLayers, plantId, ty
 
 export const ANIMATED_INSECT_ROOT = "/api/admin/animated-insects";
 export const ANIMATED_BIRD_ROOT = "/api/admin/animated-birds";
-/** Ordinary insects are wingless. The historical six-part insects are
- * treated as flying insects so uploaded wing artwork is never discarded. */
+/** Ordinary insects are wingless. Historical insects remain flying even if
+ * only some of their original six parts have been uploaded. */
 export const INSECT_PARTS = ["leftWing","rightWing","body","head","leftAntenna","rightAntenna"] as const;
 export const GROUND_INSECT_FRONT_PARTS = ["body","head","leftAntenna","rightAntenna"] as const;
 export const GROUND_INSECT_SIDE_PARTS = ["body","head","backAntenna","frontAntenna"] as const;
@@ -25,7 +25,7 @@ export const insectLayerView=(layer:{part?:string;view?:InsectView}):InsectView=
   layer.part==="backAntenna"||layer.part==="backWing"||layer.part==="frontAntenna"||layer.part==="frontWing"?"side":"front"
 );
 export const insectVariant=(insect:{variant?:InsectVariant;layers:readonly {part?:string}[]}):InsectVariant=>
-  insect.variant??(insect.layers.some(layer=>layer.part==="leftWing"||layer.part==="rightWing"||layer.part==="backWing"||layer.part==="frontWing")?"flying":"ground");
+  insect.variant??"flying"; // Before variants existed, every insect could upload wings.
 export const insectPartOptions=(variant:InsectVariant,view:InsectView)=>
   variant==="flying"?(view==="front"?FLYING_INSECT_FRONT_PARTS:FLYING_INSECT_SIDE_PARTS):
     (view==="front"?GROUND_INSECT_FRONT_PARTS:GROUND_INSECT_SIDE_PARTS);
