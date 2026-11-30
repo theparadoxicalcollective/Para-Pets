@@ -104,7 +104,7 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
   const [draft,setDraft]=useState<Draft|null>(null);
   const [busy,setBusy]=useState(false);
   const [guide,setGuide]=useState(true);
-  const [animate,setAnimate]=useState(true);
+  const [animate,setAnimate]=useState(!bird);
   const [message,setMessage]=useState("");
   const canvas=useRef<HTMLDivElement>(null);
   const gesture=useRef<{id:number;x:number;y:number;startX:number;startY:number}|null>(null);
@@ -173,7 +173,7 @@ function PlantPartsEditor({initial,onBack,kind}:{initial:AnimatedScenery;onBack:
       {(["front","side"] as const).map(view=><SwimEditorButton key={view} role="tab" aria-selected={insectView===view} data-testid={"insect-view-"+view} className={button+(insectView===view?" border-amber-100 bg-emerald-700":"")} disabled={busy} onClick={()=>{if(draft&&!window.confirm("Discard unsaved layer changes?"))return;setDraft(null);setInsectView(view);setMessage("");}}>{view==="front"?"Front Facing Parts":"Side Facing Parts"}</SwimEditorButton>)}
     </div>}
     <div className="flex flex-wrap gap-3 text-xs"><label className="flex items-center gap-1"><input type="checkbox" checked={guide} onChange={e=>setGuide(e.target.checked)}/> Still image guide</label>
-      <label className="flex items-center gap-1"><input type="checkbox" checked={animate} disabled={!!draft} onChange={e=>setAnimate(e.target.checked)}/> {structured?"Preview motion":"Preview sway"}</label></div>
+      {bird?<SwimEditorButton className={button} aria-pressed={animate} disabled={!!draft||busy} onClick={()=>setAnimate(v=>!v)}>Preview motion</SwimEditorButton>:<label className="flex items-center gap-1"><input type="checkbox" checked={animate} disabled={!!draft} onChange={e=>setAnimate(e.target.checked)}/> {structured?"Preview motion":"Preview sway"}</label>}</div>
     {bird&&!animate&&!draft&&<div className="flex flex-wrap items-center gap-2 text-xs" data-testid="bird-static-pose-controls">
       <span>Wing preview:</span>{(["up","down"] as const).map(pose=><SwimEditorButton key={pose} aria-pressed={birdPreviewPose===pose} className={button} onClick={()=>setBirdPreviewPose(pose)}>{pose==="up"?"Wings Up":"Wings Down"}</SwimEditorButton>)}
       {birdView==="front"&&<><span>Eyes:</span>{(["open","closed"] as const).map(eyes=><SwimEditorButton key={eyes} aria-pressed={birdPreviewEyes===eyes} className={button} onClick={()=>setBirdPreviewEyes(eyes)}>{eyes==="open"?"Eyes Open":"Eyes Closed"}</SwimEditorButton>)}</>}

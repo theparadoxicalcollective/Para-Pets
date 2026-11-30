@@ -547,7 +547,7 @@ try{
       await page.getByText("Pond Bird",{exact:true}).waitFor();
       await tap("Add Parts");
       await page.getByTestId("bird-layer-canvas").waitFor();
-      await page.getByLabel("Preview motion").uncheck();
+      assert.equal(await page.getByRole("button",{name:"Preview motion",exact:true}).getAttribute("aria-pressed"),"false");
       const birdPreview=page.getByTestId("animated-bird-artwork");
       assert.equal(await birdPreview.getAttribute("data-bird-view"),"front");
       assert.equal(await birdPreview.locator('[data-bird-part="leftWingDown"]').count(),1);
@@ -558,6 +558,11 @@ try{
       await page.getByTestId("bird-view-side").tap();
       assert.equal(await birdPreview.getAttribute("data-bird-view"),"side");
       assert.equal(await birdPreview.locator('[data-bird-part="frontWingUp"]').count(),1);
+      await tap("Preview motion");
+      assert.equal(await birdPreview.getAttribute("data-bird-motion"),"flight");
+      assert.equal(await birdPreview.locator('[data-bird-part="frontWingDown"]').count(),1);
+      await tap("Preview motion");
+      assert.equal(await birdPreview.getAttribute("data-bird-motion"),"static");
 
       // Direct placement on a decor item: no existing area, two independent
       // taps, a cancelled drag, repositioning, and persistence into public view.
