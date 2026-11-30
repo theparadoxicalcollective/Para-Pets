@@ -32,7 +32,11 @@ export const birdLayerView=(layer:{part?:string;view?:BirdView}):BirdView=>layer
 );
 export const birdPartOptions=(view:BirdView)=>view==="front"?BIRD_FRONT_PARTS:BIRD_SIDE_PARTS;
 export const birdDisplayParts=(layers:readonly {part?:string;view?:BirdView}[],view:BirdView)=>layers.filter(layer=>birdLayerView(layer)===view);
-export const hasBirdFlightArtwork=(layers:readonly {part?:string;view?:BirdView}[])=>layers.some(layer=>birdLayerView(layer)==="side");
+export const hasBirdFlightArtwork=(layers:readonly {part?:string;view?:BirdView}[])=>{
+  const side=birdDisplayParts(layers,"side");
+  return side.some(layer=>layer.part==="head")&&side.some(layer=>layer.part==="body")&&
+    side.some(layer=>layer.part==="backWingUp"||layer.part==="backWingDown"||layer.part==="frontWingUp"||layer.part==="frontWingDown");
+};
 export type SceneryLayer = PlantLayer & {part?:InsectPart|BirdPart;view?:BirdView;pivotX?:number;pivotY?:number};
 export type AnimatedScenery = Omit<AnimatedPlant,"layers"> & {layers:SceneryLayer[]};
 export type SceneryKind = "plant" | "insect" | "bird";
