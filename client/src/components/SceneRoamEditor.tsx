@@ -10,6 +10,7 @@ import SceneRoamArtwork from "./SceneRoamArtwork";
 const button="min-h-10 rounded-lg border border-[#c9a65e]/60 bg-[#153c2a] px-3 py-2 text-xs font-semibold text-[#f5d98e] disabled:opacity-40";
 type Props={scope:RoamScope;sceneId:string;imageUrl?:string|null;aspect?:number;disabled?:boolean;worldView?:{width:number;height:number;x:number;y:number;onClose:()=>void};initialMode?:"area"|"bird"|"insect"};
 export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disabled=false,initialMode,worldView}:Props){
+  const touchButton=useRef<HTMLButtonElement|null>(null);
   const [atTop,setAtTop]=useState(false);
   const [selecting,setSelecting]=useState(false);
   const kind=initialMode==="bird"||initialMode==="insect"?initialMode:null;
@@ -111,7 +112,9 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
         onLostPointerCapture={()=>{if(resize.current){resize.current=null;setDraftGeometry(null);}}}/>)}
       {draft&&<div className="pointer-events-none absolute border-2 border-dashed border-amber-300 bg-amber-200/10" style={{left:draft.x*100+"%",top:draft.y*100+"%",width:draft.width*100+"%",height:draft.height*100+"%"}}/>}
     </div>);
-  const panel=(<section data-testid={"scene-roam-editor-"+scope} className="space-y-2 rounded-xl border border-[#b99a4c]/55 bg-[#10291d] p-3 text-amber-100">
+  const panel=(<section onPointerDownCapture={e=>{touchButton.current=e.pointerType==="touch"?(e.target as Element).closest("button"):null;}}
+    onClickCapture={e=>{const origin=touchButton.current;touchButton.current=null;if(e.detail&&origin&&origin!==(e.target as Element).closest("button")){e.preventDefault();e.stopPropagation();}}}
+    data-testid={"scene-roam-editor-"+scope} className="space-y-2 rounded-xl border border-[#b99a4c]/55 bg-[#10291d] p-3 text-amber-100">
     {!worldView&&<><strong className="block text-sm text-[#f5d98e]">Birds, Insects &amp; Roam Areas</strong>
     <p className="text-xs text-amber-100/75">Define areas on this scene, then add saved creatures. Fish swim areas are separate and unchanged.</p>
     <div className="grid grid-cols-3 gap-1">
