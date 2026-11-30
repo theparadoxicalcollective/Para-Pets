@@ -726,7 +726,7 @@ export default function PetDatabasePanel({
       queryClient.invalidateQueries({ queryKey: ["/api/admin/pet-templates", variables.templateId] });
       queryClient.invalidateQueries({ queryKey: ["/api/pet-template-parts", variables.templateId] });
       setUploadPartType(null);
-      if (petMouthFrame(variables.partType) && typeof part?.id === "string") {
+      if (variables.templateId === selectedTemplateId && typeof part?.id === "string" && petMouthFrame(variables.partType)) {
         setSelectedPartId(part.id);
       }
       toast({ title: "Added", description: "Part added to canvas" });
