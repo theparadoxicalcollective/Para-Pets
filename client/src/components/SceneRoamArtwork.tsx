@@ -1,9 +1,8 @@
 import {useQuery} from "@tanstack/react-query";
 import {apiRequest} from "@/lib/queryClient";
 import type {CSSProperties} from "react";
-import type {RoamPayload,RoamScope} from "@shared/sceneRoam";
+import { roamArtworkView, type RoamPayload, type RoamScope } from "@shared/sceneRoam";
 import AnimatedBirdArtwork from "./AnimatedBirdArtwork";
-import { hasBirdFlightArtwork, hasInsectSideArtwork, insectVariant } from "@shared/animatedInsects";
 import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
 import "./SceneRoamArtwork.css";
 
@@ -20,6 +19,7 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
       {area.creatures.map(c=>{
         const asset=scene.catalog[c.kind+":"+c.assetId];
         if(!asset)return null;
+        const view = roamArtworkView(c.kind, asset);
         const phase=[...c.id].reduce((a,ch)=>(a*33+ch.charCodeAt(0))%250,0);
         const travel=Math.max(0,(46-c.size/2)/c.size*100);
         // Percentages on the track are relative to the sprite itself; a capped
@@ -34,7 +34,7 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
         return <div key={c.id} data-roam-creature={c.id} data-roam-kind={c.kind}
           className={"pointer-events-none absolute "+(c.kind==="bird"?"roam-bird":"roam-insect")}
           style={style}>
-          {c.kind==="bird"?<AnimatedBirdArtwork bird={asset} view={hasBirdFlightArtwork(asset.layers)?"side":"front"} publicArtwork={!admin}/>:<AnimatedInsectArtwork insect={asset} view={hasInsectSideArtwork(asset.layers,insectVariant(asset))?"side":"front"} publicArtwork={!admin}/>}
+          {c.kind==="bird"?<AnimatedBirdArtwork roaming bird={asset} view={view} publicArtwork={!admin}/>:<AnimatedInsectArtwork insect={asset} view={view} publicArtwork={!admin}/>}
         </div>;
       })}
     </div>)}

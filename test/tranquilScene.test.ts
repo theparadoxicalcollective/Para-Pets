@@ -112,9 +112,11 @@ test("private scene API authenticates every read, image, edit and removal; saves
   const server=app.listen(0,"127.0.0.1");
   try {
     await pool.query("CREATE TABLE game_settings (key varchar PRIMARY KEY, value text NOT NULL)");
-    await pool.query("CREATE TABLE shop_items (id varchar PRIMARY KEY, name text NOT NULL, type text NOT NULL, fishing_type text, image_url text, facing_direction text, star_rarity int, fish_swim_zone text)");
+    await pool.query("CREATE TABLE shop_items (id varchar PRIMARY KEY, name text NOT NULL, type text NOT NULL, fishing_type text, image_url text, facing_direction text, star_rarity int, fish_swim_zone text, is_sea_animal boolean DEFAULT false)");
     const fishId=randomUUID();
-    await pool.query("INSERT INTO shop_items VALUES ($1,'Gold Fish','fishing','fish','/gold.png','right',2,'full')",[fishId]);
+    await pool.query("CREATE TABLE fish_template_parts (id varchar PRIMARY KEY, fish_item_id varchar NOT NULL)");
+    await pool.query("INSERT INTO shop_items (id,name,type,fishing_type,image_url,facing_direction,star_rarity,fish_swim_zone) VALUES ($1,'Gold Fish','fishing','fish','/gold.png','right',2,'full')",[fishId]);
+    await pool.query("INSERT INTO fish_template_parts VALUES ($1,$2)",[randomUUID(),fishId]);
     await new Promise<void>(resolve=>server.listening?resolve():server.once("listening",resolve));
     const address=server.address();
     assert.ok(address && typeof address!=="string");
@@ -152,6 +154,7 @@ test("private scene API authenticates every read, image, edit and removal; saves
     assert.equal(reopened.items.length,2);
     assert.deepEqual(reopened.swimAreas,swimAreas);
     assert.equal(reopened.swimFish[0].id,fishId);
+    assert.equal(reopened.swimFish[0].hasParts,true);
     assert.equal((await call(path+"/background","PUT",{revision:2,imageData:await artwork()})).status,409);
     assert.equal((await call(path+"/background","PUT",{revision:3,imageData:"bad"})).status,400);
     assert.equal((await call(path+"/background","PUT",{revision:3,imageData:await artwork()},"other")).status,404);

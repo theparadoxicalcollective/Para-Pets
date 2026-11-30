@@ -1,3 +1,4 @@
+import DecorSwimFish from "@/components/DecorSwimFish";
 import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
 import SceneRoamEditor from "@/components/SceneRoamEditor";
 import SceneRoamArtwork from "@/components/SceneRoamArtwork";
@@ -55,7 +56,7 @@ interface HouseBundleIncludedItem {
   flipped: boolean;
   active: boolean;
   createdAt: string;
-  item: { id: string; name: string; imageUrl: string | null; homeSceneSize: number; type: "decor" | "object" };
+  item: { id: string; name: string; imageUrl: string | null; homeSceneSize: number; type: "decor" | "object"; decorSwim?: DecorSwimScene };
 }
 
 const BUILDING_SIZES = [
@@ -117,7 +118,9 @@ function BundleIncludedItemsControl({
 
   const updateCachedItem = useCallback((updated: HouseBundleIncludedItem) => {
     qc.setQueryData<HouseBundleIncludedItem[]>(queryKey, current =>
-      current?.map(item => item.id === updated.id ? updated : item),
+      current?.map(item => item.id === updated.id
+        ? { ...updated, item: { ...updated.item, decorSwim: item.item.decorSwim } }
+        : item),
     );
   }, [qc, queryKey]);
 
@@ -250,6 +253,10 @@ function BundleIncludedItemsControl({
                 style={{ width: "100%", height: "100%", objectFit: "contain", transform: item.flipped ? "scaleX(-1)" : undefined, pointerEvents: "none", userSelect: "none" }}
               />
             ) : null}
+            {item.item.decorSwim && <DecorSwimFish scene={item.item.decorSwim} size={item.size} flipped={item.flipped} />}
+            {item.itemType === "decor" && <div className="absolute inset-0 pointer-events-none" style={{transform: item.flipped ? "scaleX(-1)" : undefined}}>
+              <SceneRoamArtwork scope="decor-home" sceneId={item.itemId} admin />
+            </div>}
             {item.quantity > 1 && (
               <span
                 className="absolute -right-2 -bottom-2 rounded-full px-1.5 py-0.5 font-fantasy text-[8px]"

@@ -10,13 +10,16 @@ import React, {Profiler} from "react";
 import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
+import StagePageSurface from "@/components/StagePageSurface";
 import {getQueryFn} from "@/lib/queryClient";
 import "@/index.css";
 const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}>
+ <StagePageSurface>
  <Profiler id="world" onRender={()=>window.worldSceneCommits=(window.worldSceneCommits||0)+1}>
  <WorldScenePlayerPage worldId={new URLSearchParams(location.search).get("world")||"swamp"} userId="fixture-player"/>
  </Profiler>
+ </StagePageSurface>
 </QueryClientProvider>);
 `;
 const server=await createServer({server:{host:"127.0.0.1",port:4293,strictPort:true},plugins:[{
@@ -24,7 +27,7 @@ const server=await createServer({server:{host:"127.0.0.1",port:4293,strictPort:t
   configureServer(server){server.middlewares.use(async(req,res,next)=>{
     if(!req.headers.accept?.includes("text/html")) return next();
     res.setHeader("Content-Type","text/html");
-    res.end(await server.transformIndexHtml(req.url,'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root" style="position:fixed;inset:0;overflow:hidden"></div><script type="module" src="'+moduleId+'"></script></body></html>'));
+    res.end(await server.transformIndexHtml(req.url,'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="stage-fixture" style="position:fixed;inset:0;overflow:hidden;isolation:isolate"><div id="root" style="position:absolute;inset:0;z-index:15"></div><div id="game-viewport-page" style="position:absolute;inset:0;z-index:20;pointer-events:none"></div><div id="game-viewport-hud" style="position:absolute;inset:0;z-index:40;pointer-events:none"></div></div><script type="module" src="'+moduleId+'"></script></body></html>'));
   });}
 }]});
 const image=(body,w=120,h=120)=>"data:image/svg+xml;base64,"+Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`).toString("base64");
@@ -164,6 +167,8 @@ try {
     // DOM pointer samples, and verify a real native touch action separately.
     const openGround = await findEmptyPoint();
     assert.ok(openGround,"open ground for responsive joystick regression");
+    assert.equal(await page.locator('#game-viewport-page [data-testid="player-new-world-viewport"]').count(),1);
+    assert.equal(await page.evaluate(({x,y}) => !!document.elementFromPoint(x,y)?.closest('[data-testid="player-new-world-viewport"]'),openGround),true,"open ground owns native hit testing even inside passive gameplay host");
     const synthetic = async (type,id,point=openGround,outside=false,primary=true) => page.evaluate(({type,id,point,outside,primary})=>{
       const target=outside?document.body:document.elementFromPoint(point.x,point.y);
       target.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:"touch",isPrimary:primary,
@@ -172,8 +177,8 @@ try {
       return !!control && getComputedStyle(control).display!=="none";
     },{type,id,point,outside,primary});
     const beforeResize=await position();
-    assert.equal(await synthetic("pointerdown",71),true,"openGround ground opens joystick in the pointerdown handler, without a React commit or hold timer");
-    await page.evaluate(()=>{document.getElementById("root").style.bottom="22px";});
+    assert.equal(await synthetic("pointerdown",71),true,"open ground opens joystick in the pointerdown handler, without a React commit or hold timer");
+    await page.evaluate(()=>{document.getElementById("stage-fixture").style.bottom="22px";});
     await page.waitForFunction(h=>document.querySelector('[data-testid="player-new-world-viewport"]').getBoundingClientRect().height<h-10,height);
     await page.waitForTimeout(160);
     assert.equal(await joy.isVisible(),true,"mobile toolbar-sized resize cannot cancel an active joystick");
@@ -181,7 +186,7 @@ try {
     // Capture cannot be granted to a synthetic pointer. Release outside the
     // viewport must still reach the sole owner even with no React event.
     assert.equal(await synthetic("pointerup",71,openGround,true),false,"window release clears uncaptured touch");
-    await page.evaluate(()=>{document.getElementById("root").style.bottom="0px";});
+    await page.evaluate(()=>{document.getElementById("stage-fixture").style.bottom="0px";});
     await page.waitForFunction(h=>Math.abs(document.querySelector('[data-testid="player-new-world-viewport"]').getBoundingClientRect().height-h)<1,height);
     await page.waitForTimeout(120);
     for(let i=0;i<8;i++){
@@ -226,7 +231,9 @@ try {
       await page.mouse.move(openGround.x,openGround.y);
       await page.mouse.down();
       await joy.waitFor({state:"visible"});
-      await page.mouse.move(openGround.x-8,openGround.y);
+      // Deliver the first move so WebKit activates pending capture. Keep
+      // the stick neutral until after release of capture.
+      await page.mouse.move(openGround.x-1,openGround.y);
       assert.equal(await page.evaluate(()=>{
         const surface=document.querySelector('[data-testid="player-new-world-viewport"]');
         const id=window.testNativeWalkPointer;
@@ -236,9 +243,12 @@ try {
       }),true,"WebKit granted real mouse pointer capture");
       const beforeMouse=await position();
       await page.mouse.move(openGround.x-40,openGround.y);
-      await page.waitForTimeout(180);
+      await page.waitForFunction(before=>{
+        const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
+        const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();
+        return (a.x+a.width/2-w.x)/w.width<before-.002;
+      },beforeMouse.x);
       assert.equal(await joy.isVisible(),true,"WebKit real capture loss does not end a held drag");
-      assert.ok((await position()).x<beforeMouse.x-.002,"WebKit still walks after real capture loss");
       await page.mouse.up();
       await hiddenJoystick();
       // A browser-delivered tap still resolves a real interactive building.
@@ -307,6 +317,15 @@ try {
         maskAligned:Math.abs(m.x-(box.x+viewBox.x*ratio))<1&&Math.abs(m.y-(box.y+viewBox.y*ratio))<1,
         maskCovered:m.left<=1&&m.top<=1&&m.right>=innerWidth-1&&m.bottom>=innerHeight-1,
         heightRatio:box.height/baseHeight };
+    });
+    // Image load is earlier than the scene's batched mask-depth commits.
+    // Start the measurement after those startup commits have settled.
+    await page.waitForFunction(()=>{
+      const now=performance.now();
+      if(window.walkSmokeQuiet?.commits!==window.worldSceneCommits){
+        window.walkSmokeQuiet={commits:window.worldSceneCommits,since:now};
+      }
+      return now-window.walkSmokeQuiet.since>=450;
     });
     const zoomStart=await cameraSample();
     const centerX=Math.round(width/2),centerY=Math.round(height/2);
@@ -614,6 +633,13 @@ try {
     assert.equal(await page.getByTestId("world-entry-point-marker").count(),0,"entry oval is admin-only");
     assert.deepEqual(writes,[],"walking never writes player or authored scene data");
     assert.deepEqual(errors,[]);
+    if(width===390){
+      await page.route(`**/api/worlds/${worldId}/player-scene`,route=>route.fulfill({status:503,body:"Scene unavailable"}));
+      await page.reload();
+      const recovery=page.getByRole("button",{name:"Back to Map"});
+      await recovery.click();
+      await page.waitForURL("**/map");
+    }
     await cdp.detach();await context.close();
     console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, short solid and tall ground-contact barriers, camera, pinch and building",width,height,worldId);
   }

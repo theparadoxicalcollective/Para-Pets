@@ -1,6 +1,6 @@
 import type { Express, RequestHandler } from "express";
-import { and, asc, eq, ilike, inArray, isNotNull, ne } from "drizzle-orm";
-import { gameSettings, shopItems, worldScenePlacements } from "@shared/schema";
+import { and, asc, eq, ilike, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { fishTemplateParts, gameSettings, shopItems, worldScenePlacements } from "@shared/schema";
 import { isEditableWorldSceneId } from "@shared/worlds/worldSceneDraft";
 import { readSwimAreas, swimAreaKey, validSwimAreas, type WorldSwimArea, type WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import type { db as database } from "../db";
@@ -8,7 +8,9 @@ import type { db as database } from "../db";
 type Store = typeof database;
 type FishStore = Pick<Store, "select">;
 const catalogFields = { id: shopItems.id, name: shopItems.name, imageUrl: shopItems.imageUrl, facingDirection: shopItems.facingDirection,
-  starRarity: shopItems.starRarity, fishSwimZone: shopItems.fishSwimZone };
+  starRarity: shopItems.starRarity, fishSwimZone: shopItems.fishSwimZone, isSeaAnimal: shopItems.isSeaAnimal,
+  hasParts: sql<boolean>`exists (select 1 from ${fishTemplateParts} as part where part.fish_item_id = "shop_items"."id")`,
+};
 const fishFilter = () => and(eq(shopItems.type, "fishing"), eq(shopItems.fishingType, "fish"), isNotNull(shopItems.imageUrl), ne(shopItems.imageUrl, ""));
 export const fishIds = (areas: WorldSwimArea[]) => [...new Set(areas.flatMap(a => a.fish.map(f => f.fishId)))];
 export async function referencedFish(db: FishStore, areas: WorldSwimArea[]) {

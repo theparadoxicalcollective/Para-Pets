@@ -4455,4 +4455,5 @@ img[data-interactive], button img, a img {
 }
 @media (prefers-reduced-motion: reduce) {
   .world-swim-track, .world-swim-sprite { animation: none; }
+  .world-swim-sprite { --aquarium-fish-play-state: paused; }
 }

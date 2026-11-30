@@ -8,8 +8,8 @@ test("ordinary fish offer an eyes layer in the existing parts editor", () => {
   assert.ok(normal.includes('key: "eyes_open"'));
 });
 
-test("aquarium layers fish eyes over the head and reuses blink animation", () => {
-  const page = readFileSync("client/src/pages/AquariumPage.tsx", "utf8");
+test("the shared fish renderer layers fish eyes over the head and reuses blink animation", () => {
+  const page = readFileSync("client/src/components/FishPartsArtwork.tsx", "utf8");
   const css = readFileSync("client/src/index.css", "utf8");
   assert.ok(page.includes("head: 8, eyes_open: 9"));
   assert.ok(page.includes('eyes_open:      { anim: "fishBlink"'));

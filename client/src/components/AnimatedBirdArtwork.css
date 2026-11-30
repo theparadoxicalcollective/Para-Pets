@@ -5,6 +5,9 @@
 .bird-artwork.bird-animated .bird-eyes-open {animation:bird-eye-open 5.8s steps(1,end) infinite;}
 .bird-artwork.bird-animated .bird-eyes-closed {animation:bird-eye-closed 5.8s steps(1,end) infinite;}
 .bird-artwork.bird-animated .bird-motion-tail {animation:bird-tail 3.7s ease-in-out -.9s infinite;}
+.bird-artwork.bird-animated .bird-legacy-leftWing {animation:bird-legacy-flap 1.1s ease-in-out infinite;}
+.bird-artwork.bird-animated .bird-legacy-rightWing {animation:bird-legacy-flap 1.1s ease-in-out infinite;}
+@keyframes bird-legacy-flap {0%,100%{transform:scaleY(1);}50%{transform:scaleY(.66);}}
 .bird-artwork.bird-still .bird-pose-down,
 .bird-artwork.bird-still .bird-eyes-closed {display:none;}
 @keyframes bird-pose-up {0%,49.999%{opacity:1;}50%,100%{opacity:0;}}
@@ -17,5 +20,7 @@
   .bird-artwork.bird-animated .bird-eyes-open {animation:none;opacity:1;}
   .bird-artwork.bird-animated .bird-pose-down,
   .bird-artwork.bird-animated .bird-eyes-closed {animation:none;opacity:0;}
+  .bird-artwork.bird-animated .bird-legacy-leftWing,
+  .bird-artwork.bird-animated .bird-legacy-rightWing,
   .bird-artwork.bird-animated .bird-motion-tail {animation:none;transform:none;}
 }
