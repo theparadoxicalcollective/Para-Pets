@@ -54,6 +54,7 @@ const AuthPage           = lazy(() => import("@/pages/AuthPage"));
 const MaintenancePage    = lazy(() => import("@/pages/MaintenancePage"));
 const MapPage            = lazy(() => import("@/pages/MapPage"));
 const AdminPage          = lazy(() => import("@/pages/AdminPage"));
+const TranquilPage       = lazy(() => import("@/pages/TranquilPage"));
 const WorldPage          = lazy(() => import("@/pages/WorldPage"));
 const CoinShopPage       = lazy(() => import("@/pages/CoinShopPage"));
 const ResetPasswordPage  = lazy(() => import("@/pages/ResetPasswordPage"));
@@ -542,6 +543,9 @@ function AppRouter() {
             {user ? <ForumPage /> : <Redirect to="/auth" />}
           </Route>
           <Route path="/founders"><FoundersPage /></Route>
+          <Route path="/admin/tranquil">
+            {user?.isAdmin && user.emailVerified ? <TranquilPage key={user.id} userId={user.id} /> : <Redirect to="/" />}
+          </Route>
           <Route path="/admin">
             {user?.isAdmin ? <AdminPage user={user} /> : <Redirect to="/" />}
           </Route>

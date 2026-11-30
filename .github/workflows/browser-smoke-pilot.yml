@@ -130,6 +130,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node script/tranquil-scene-smoke.mjs
           node script/world-editor-smoke.mjs
           node script/world-swim-fish-smoke.mjs
           node script/decor-habitat-pixels-smoke.mjs

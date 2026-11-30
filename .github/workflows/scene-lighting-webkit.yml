@@ -20,6 +20,8 @@ on:
       - 'client/src/components/HomeInteriorEffect.tsx'
       - 'client/src/components/world/WorldInteriorNightArtwork.tsx'
       - 'client/src/lib/worldInteriorLighting.ts'
+      - 'client/src/pages/TranquilPage.tsx'
+      - 'script/tranquil-scene-smoke.mjs'
       - 'client/src/pages/WorldSceneEditorPage.tsx'
       - 'client/src/pages/WorldScenePlayerPage.tsx'
       - 'client/src/components/MiniPetRenderer.tsx'
@@ -62,3 +64,7 @@ jobs:
         run: |
           node script/world-scene-walk-smoke.mjs
           node script/world-editor-smoke.mjs
+      - name: Check private Tranquil design and touch preview in WebKit
+        env:
+          TRANQUIL_BROWSER: webkit
+        run: node script/tranquil-scene-smoke.mjs

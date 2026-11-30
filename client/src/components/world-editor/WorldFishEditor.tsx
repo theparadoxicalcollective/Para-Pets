@@ -13,6 +13,9 @@ import SwimEditorButton from "../SwimEditorButton";
 type Props = {
   worldId: string; worldName: string; buildingId: string | null; groundLevel: number;
   areas: WorldSwimArea[]; width: number; height: number; panX: number; panY: number;
+  /** Private scene editors may provide their own isolated save endpoint;
+   * existing worlds retain their exact catalog and save paths. */
+  catalogUrl?: string; saveAreas?: (areas: WorldSwimArea[]) => Promise<WorldSwimScene>; sceneLabel?: string;
   viewportWidth: number; viewportHeight: number; onSaved: (scene: WorldSwimScene) => void; onClose: () => void;
 };
 const button = "min-h-10 rounded-lg border border-[#b99a4c]/75 bg-[#214532] px-2 py-1.5 text-xs font-semibold text-[#f5d890] disabled:opacity-40";
@@ -40,10 +43,11 @@ export default function WorldFishEditor(p: Props) {
   const drag = useRef<{pointer: number; start: SwimPoint} | null>(null);
   const fishDrag = useRef<{pointer: number; x: number; y: number; fish: WorldFishCatalogEntry; dragging: boolean; captureTarget: EventTarget | null} | null>(null);
   const saving = useRef(false);
+  const fishClickGuard = useRef(false);
   const catalog = useQuery<{fish: WorldFishCatalogEntry[]; more: boolean}>({
-    queryKey: ["/api/admin/world-editor", p.worldId, "fish-catalog", page],
+    queryKey: p.catalogUrl ? [p.catalogUrl, page] : ["/api/admin/world-editor", p.worldId, "fish-catalog", page],
     enabled: mode === "fish" && catalogOpen,
-    queryFn: async () => (await apiRequest("GET", `/api/admin/world-editor/${p.worldId}/fish-catalog?page=${page}`)).json(),
+    queryFn: async () => (await apiRequest("GET", `${p.catalogUrl ?? `/api/admin/world-editor/${p.worldId}/fish-catalog`}?page=${page}`)).json(),
     staleTime: 60_000,
   });
   const areas = p.areas.filter(a => a.buildingId === p.buildingId);
@@ -74,8 +78,9 @@ export default function WorldFishEditor(p: Props) {
     if (saving.current) return;
     setBusy(true); saving.current = true; setMessage("");
     try {
-      const r = await apiRequest("PUT", `/api/admin/world-editor/${p.worldId}/swim-areas`, {areas: next});
-      p.onSaved(await r.json()); setMessage(success);
+      const scene = p.saveAreas ? await p.saveAreas(next)
+        : await (await apiRequest("PUT", `/api/admin/world-editor/${p.worldId}/swim-areas`, {areas: next})).json();
+      p.onSaved(scene); setMessage(success);
     } catch { setMessage("Could not save. Please try again."); }
     finally { saving.current = false; setBusy(false); }
   };
@@ -179,6 +184,11 @@ export default function WorldFishEditor(p: Props) {
     const d = fishDrag.current;
     if (d?.pointer !== e.pointerId) return;
     fishDrag.current = null; setGhost(null);
+    // Closing the catalog synchronously can retarget the touch-generated
+    // click to a different control underneath (e.g. Create Swim Area).
+    // Treat this pointer release as the only activation of that gesture.
+    fishClickGuard.current = true;
+    e.preventDefault();
     chooseFish(d.fish);
     if (d.dragging || Math.hypot(e.clientX - d.x, e.clientY - d.y) >= 7) {
       // The catalogue is no longer a hit target. The drop belongs only to
@@ -197,6 +207,8 @@ export default function WorldFishEditor(p: Props) {
   };
   const controlsHidden = !!ghost || !!drawing || cornerActive;
   return <div ref={root} data-testid="world-fish-editor" className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+    onPointerDownCapture={()=>{fishClickGuard.current=false;}}
+    onClickCapture={e=>{if(fishClickGuard.current&&e.detail!==0){fishClickGuard.current=false;e.preventDefault();e.stopPropagation();}}}
     onPointerMoveCapture={fishMove} onPointerUpCapture={fishEnd} onPointerCancelCapture={fishCancel}
     onLostPointerCapture={e=>{if(e.target===fishDrag.current?.captureTarget)fishCancel(e);}}
     onPointerLeave={e=>{if(!fishDrag.current?.captureTarget)fishCancel(e);}}>
@@ -222,7 +234,7 @@ export default function WorldFishEditor(p: Props) {
       onPointerDown={e => e.stopPropagation()} onPointerMove={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
       <div className="flex items-center gap-1">
         <div className="min-w-0 flex-1"><strong className="block truncate text-sm" style={{color: accent}}>Fish &amp; Swim Areas</strong>
-          {catalogOpen && <span className="block truncate text-[11px]">{p.worldName} · {p.buildingId ? "Inside this building" : "Outdoors"}</span>}</div>
+          {catalogOpen && <span className="block truncate text-[11px]">{p.worldName} · {p.sceneLabel ?? (p.buildingId ? "Inside this building" : "Outdoors")}</span>}</div>
         <SwimEditorButton type="button" className={button} aria-label={`Move controls to ${dock==="top"?"bottom":"top"}`}
           onClick={()=>setDock(d=>d==="top"?"bottom":"top")}>{dock==="top"?"↓ Bottom":"↑ Top"}</SwimEditorButton>
         <SwimEditorButton type="button" className={button} disabled={busy} onClick={p.onClose}>Done</SwimEditorButton>
