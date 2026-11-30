@@ -13,6 +13,7 @@ import { SceneMiniPetPicker } from "@/components/SceneCharacterControls";
 import WorldSwimFish from "@/components/WorldSwimFish";
 import SceneRoamEditor from "@/components/SceneRoamEditor";
 import SceneRoamArtwork from "@/components/SceneRoamArtwork";
+import {useQueryClient} from "@tanstack/react-query";
 import SwimEditorButton from "@/components/SwimEditorButton";
 import WorldFishEditor from "@/components/world-editor/WorldFishEditor";
 import { worldInteriorLights } from "@/lib/worldInteriorLighting";
@@ -109,6 +110,7 @@ export default function TranquilPage({userId}:{userId:string}) {
 
 type Gesture = {id:number; startX:number; startY:number; panX:number; item:TranquilItem|null; tapped:string|null; moved:boolean};
 function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}) {
+  const roamCache=useQueryClient();
   const [scene,setScene]=useState(initial);
   const [size,setSize]=useState({width:1,height:1});
   const [center,setCenter]=useState(.5);
@@ -213,6 +215,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
     try{
       const updated:TranquilScene=await (await apiRequest("PUT",root+"/background",{imageData:replacement,revision:sceneRef.current.revision})).json();
       sceneRef.current=updated;setScene(updated);setDarkness(0);setCenter(.5);setSelected(null);setDraft(null);
+      await roamCache.invalidateQueries({queryKey:["/api/admin/scene-roam/tranquil/"+scene.id]});
       setArtworkReady(false);setArtworkError(false);setBackgroundRevision(updated.revision);setReplacement(null);setTool(null);
     }catch(error){setMessage(errorMessage(error));}
     finally{saving.current=false;setBusy(false);}

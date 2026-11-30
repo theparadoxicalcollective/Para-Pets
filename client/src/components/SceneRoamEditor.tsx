@@ -1,4 +1,4 @@
-import {useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
+import {useRef,useState,useEffect,type PointerEvent as ReactPointerEvent} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {apiRequest} from "@/lib/queryClient";
 import {safeSetPointerCapture} from "@/lib/homeCrossDevice";
@@ -16,6 +16,8 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
   const [selected,setSelected]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
+  const [draftGeometry,setDraftGeometry]=useState<{x:number;y:number;width:number;height:number}|null>(null);
+  useEffect(()=>{setDraftGeometry(null);},[selected]);
   const [drawing,setDrawing]=useState<{id:number;startX:number;startY:number;x:number;y:number}|null>(null);
   const surface=useRef<HTMLDivElement>(null);
   const catalogKind:RoamKind=mode==="bird"?"bird":"insect";
@@ -23,6 +25,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
   const areas=scene.data?.areas??[];
   const active=areas.find(a=>a.id===selected)??(areas.length===1?areas[0]:null);
   const count=areas.reduce((n,a)=>n+a.creatures.length,0);
+  const geometry=draftGeometry??active;
   const point=(e:ReactPointerEvent<HTMLDivElement>)=>{
     const r=surface.current?.getBoundingClientRect();
     if(!r?.width||!r.height)return {x:0,y:0};
@@ -66,6 +69,12 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
   };
   const changeCreature=(areaId:string,id:string,changes:Partial<RoamArea["creatures"][number]>)=>
     void save(areas.map(a=>a.id===areaId?{...a,creatures:a.creatures.map(c=>c.id===id?{...c,...changes}:c)}:a));
+  const updateGeometry=(changes:Partial<Pick<RoamArea,"x"|"y"|"width"|"height">>)=>{
+    if(!active)return;
+    const next={...(geometry??active),...changes};
+    next.width=Math.max(.05,Math.min(next.width,1-next.x));next.height=Math.max(.05,Math.min(next.height,1-next.y));
+    setDraftGeometry(next);
+  };
   const draft=drawing?{x:Math.min(drawing.startX,drawing.x),y:Math.min(drawing.startY,drawing.y),width:Math.abs(drawing.x-drawing.startX),height:Math.abs(drawing.y-drawing.startY)}:null;
   return <section data-testid={"scene-roam-editor-"+scope} className="space-y-2 rounded-xl border border-[#b99a4c]/55 bg-[#10291d] p-3 text-amber-100">
     <strong className="block text-sm text-[#f5d98e]">Birds, Insects &amp; Roam Areas</strong>
@@ -84,7 +93,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
       {scene.data&&<SceneRoamArtwork scope={scope} sceneId={sceneId} admin data={scene.data}/>}
       {areas.map((area,i)=><button key={area.id} type="button" aria-label={"Select roam area "+(i+1)}
         className={"absolute border-2 border-dashed "+(active?.id===area.id?"border-amber-200":"border-cyan-200/60")}
-        style={{left:(area.x*100)+"%",top:(area.y*100)+"%",width:(area.width*100)+"%",height:(area.height*100)+"%",background:"rgba(32,95,87,.09)",pointerEvents:mode==="area"?"none":"auto"}}
+        style={{left:((active?.id===area.id&&draftGeometry?draftGeometry.x:area.x)*100)+"%",top:((active?.id===area.id&&draftGeometry?draftGeometry.y:area.y)*100)+"%",width:((active?.id===area.id&&draftGeometry?draftGeometry.width:area.width)*100)+"%",height:((active?.id===area.id&&draftGeometry?draftGeometry.height:area.height)*100)+"%",background:"rgba(32,95,87,.09)",pointerEvents:mode==="area"?"none":"auto"}}
         onClick={()=>setSelected(area.id)} />)}
       {draft&&<div className="pointer-events-none absolute border-2 border-dashed border-amber-300 bg-amber-200/10" style={{left:draft.x*100+"%",top:draft.y*100+"%",width:draft.width*100+"%",height:draft.height*100+"%"}}/>}
     </div>
@@ -96,6 +105,12 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
           className={button+" flex flex-col items-center"} disabled={busy||!active||count>=ROAM_CREATURE_LIMIT}
           onClick={()=>void add(catalogKind,asset.id)}><img src={sceneryArtworkUrl(mode,asset.id)} alt="" className="h-12 w-12 object-contain"/><span className="truncate max-w-full">{asset.name}</span></button>)}
         {!catalog.data?.length&&<p className="col-span-2 text-xs">Create {mode}s in Admin Realm → Add Character first.</p>}</div>}
+    </div>}
+    {active&&geometry&&<div className="space-y-2 rounded border border-amber-400/40 p-2 text-xs">
+      <strong>Edit selected roam area</strong>
+      <div className="grid grid-cols-2 gap-2">{(["x","y","width","height"] as const).map(axis=><label key={axis} className="space-y-1">{axis==="x"?"Left":axis==="y"?"Top":axis==="width"?"Width":"Height"} (%)
+        <input className="block w-full rounded bg-[#183b28] p-2 text-base text-amber-100" aria-label={"Roam "+axis} type="number" min={0} max={100} value={Math.round(geometry[axis]*100)} disabled={busy} onChange={e=>updateGeometry({[axis]:Math.max(axis==="x"||axis==="y"?0:.05,Math.min(1,Number(e.target.value)/100))})}/></label>)}</div>
+      {draftGeometry&&<div className="flex gap-2"><button className={button} onClick={()=>setDraftGeometry(null)} disabled={busy}>Discard Bounds</button><button className={button} disabled={busy} onClick={()=>{void save(areas.map(a=>a.id===active.id?{...a,x:geometry.x,y:geometry.y,width:geometry.width,height:geometry.height}:a)).then(ok=>{if(ok)setDraftGeometry(null);});}}>Save Bounds</button></div>}
     </div>}
     {areas.map((area,i)=><div key={area.id} className="rounded border border-amber-300/30 p-2 text-xs">
       <div className="flex items-center gap-2"><button className={button+" flex-1 text-left"} aria-pressed={active?.id===area.id} onClick={()=>setSelected(area.id)}>Roam Area {i+1} · {area.creatures.length} creatures</button>
