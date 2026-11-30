@@ -41,6 +41,6 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
     armSwing: .95 * swing,
     // Soft contact compression, then an alternating rise. The foot
     // anchor stays fixed and neither arm moves farther from the torso.
-    squash: .84 - .018 * Math.cos(angle) ** 4 + .014 * left + .010 * right,
+    squash: .84 - .034 * Math.cos(angle) ** 4 + .020 * left + .016 * right,
   };
 }
