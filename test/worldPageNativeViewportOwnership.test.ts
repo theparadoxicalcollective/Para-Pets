@@ -27,3 +27,10 @@ test("world camera remains viewport-owned and admin placement stays in world sce
   assert.match(world, /WORLD_MAP_HEIGHT/);
   assert.match(world, /WORLD_MAP_WIDTH/);
 });
+
+ test("published world explicitly owns input beneath the passive page portal", () => {
+  const published = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
+  assert.match(published, /data-testid="player-new-world"[^\n]*pointer-events-auto/);
+  assert.match(published, /data-testid="player-new-world-viewport"[\s\S]*?className="[^"]*pointer-events-auto/);
+  assert.doesNotMatch(published, /data-testid="player-new-world-back"/);
+});
