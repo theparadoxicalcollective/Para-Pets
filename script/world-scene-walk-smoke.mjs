@@ -24,7 +24,7 @@ const server=await createServer({server:{host:"127.0.0.1",port:4293,strictPort:t
   configureServer(server){server.middlewares.use(async(req,res,next)=>{
     if(!req.headers.accept?.includes("text/html")) return next();
     res.setHeader("Content-Type","text/html");
-    res.end(await server.transformIndexHtml(req.url,'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root" style="position:fixed;inset:0;overflow:hidden"></div><script type="module" src="'+moduleId+'"></script></body></html>'));
+    res.end(await server.transformIndexHtml(req.url,'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root" style="position:fixed;inset:0;overflow:hidden;pointer-events:none"></div><script type="module" src="'+moduleId+'"></script></body></html>'));
   });}
 }]});
 const image=(body,w=120,h=120)=>"data:image/svg+xml;base64,"+Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`).toString("base64");
@@ -164,6 +164,7 @@ try {
     // DOM pointer samples, and verify a real native touch action separately.
     const openGround = await findEmptyPoint();
     assert.ok(openGround,"open ground for responsive joystick regression");
+    assert.equal(await page.evaluate(({x,y}) => document.elementFromPoint(x,y)?.closest('[data-testid="player-new-world-viewport"]') !== null,openGround),true,"open ground owns native hit testing even inside passive gameplay host");
     const synthetic = async (type,id,point=openGround,outside=false,primary=true) => page.evaluate(({type,id,point,outside,primary})=>{
       const target=outside?document.body:document.elementFromPoint(point.x,point.y);
       target.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:"touch",isPrimary:primary,
