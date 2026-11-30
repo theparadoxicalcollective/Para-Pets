@@ -74,7 +74,7 @@ function registerSceneryRoutes(app:Express,{db,isAdmin}:{db:Store;isAdmin:Reques
     if(!old)return res.status(404).end();
     if(req.body?.revision!==old.plant.revision)return conflict(res);
     if(old.plant.layers.length>=layerLimit)return res.status(409).json({message:label+" layer limit reached."});
-    if(structured&&"part" in placement&&old.plant.layers.some(layer=>layer.part===placement.part&&(!bird||birdLayerView(layer)===placement.view)))return res.status(409).json({message:"This "+kind+" part already exists."});
+    if(structured&&"part" in placement&&old.plant.layers.some(layer=>layer.part===placement.part&&(!bird||("view" in placement&&birdLayerView(layer)===placement.view))))return res.status(409).json({message:"This "+kind+" part already exists."});
     let artwork:Awaited<ReturnType<typeof prepareTranquilArtwork>>;
     try{artwork=await prepareTranquilArtwork(req.body?.imageData,false,true);}catch{return res.status(400).json({message:"Choose a valid still PNG, JPEG or WebP layer."});}
     const layer={id:randomUUID(),...placement};
