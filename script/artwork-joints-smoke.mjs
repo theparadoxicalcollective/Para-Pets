@@ -132,10 +132,27 @@ try{
       await page.waitForFunction(()=>!document.querySelector('[data-testid="artwork-joint-handle"]')?.disabled);
       const box=await handle.boundingBox();
       assert.ok(box);
+      const marker=handle.getByTestId("artwork-joint-marker");
+      const markerGeometry=await marker.evaluate(el=>{
+        const visual=el.getBoundingClientRect(),target=el.parentElement.getBoundingClientRect();
+        const center=el.firstElementChild.getBoundingClientRect();
+        return {width:visual.width,height:visual.height,targetWidth:target.width,targetHeight:target.height,
+          background:getComputedStyle(el).backgroundColor,
+          centered:Math.abs(visual.x+visual.width/2-target.x-target.width/2)<.5 &&
+            Math.abs(visual.y+visual.height/2-target.y-target.height/2)<.5,
+          pinpoint:center.width};
+      });
+      assert.equal(markerGeometry.width,12,"small unobtrusive joint ring");
+      assert.equal(markerGeometry.height,12);
+      assert.ok(markerGeometry.targetWidth>=40&&markerGeometry.targetHeight>=40,"large invisible touch target");
+      assert.equal(markerGeometry.background,"rgba(0, 0, 0, 0)","underlying artwork stays visible");
+      assert.equal(markerGeometry.pinpoint,2,"precise center dot");
+      assert.ok(markerGeometry.centered,"visible joint centered in the hit region");
       const cx=box.x+box.width/2,cy=box.y+box.height/2;
       assert.ok(await handle.evaluate(el=>el.contains(document.elementFromPoint(el.getBoundingClientRect().x+el.offsetWidth/2,el.getBoundingClientRect().y+el.offsetHeight/2))));
-      await page.mouse.move(cx,cy);await page.mouse.down();
-      await page.mouse.move(cx+34,cy+27,{steps:8});await page.mouse.up();
+      // Start outside the tiny ring but still within the invisible hit target.
+      await page.mouse.move(cx+14,cy);await page.mouse.down();
+      await page.mouse.move(cx+48,cy+27,{steps:8});await page.mouse.up();
       if(kind!=="fish")await page.getByRole("button",{name:"Save Layer",exact:true}).tap();
       await page.waitForTimeout(200);
       const saved=kind==="fish"?fish[1]:scenery.layers[1];
