@@ -1010,7 +1010,7 @@ export default function WorldScenePlayerPage({
       showWaterProgress={wateringGardenPlotId === plot.plotItemId} />;
   }), [garden.data?.plots, gardenCrops, plotPlacements, cullX, cullY, sceneWindow, camera.sceneWidth, camera.sceneHeight, camera.scale, camera.worldHeight, wateringGardenPlotId]);
 
-  if (scene.isError && !scene.data) return <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#101b17] text-[#f5d78f] px-6 text-center"
+  if (scene.isError && !scene.data) return <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#101b17] text-[#f5d78f] px-6 text-center pointer-events-auto"
     data-testid="player-new-world-error" role="alert">
     <p>{scene.error instanceof Error ? scene.error.message : "Could not load this world."}</p>
     <button onClick={() => navigate("/map")} className="border border-amber-600 rounded-lg px-4 py-2">Back to Map</button>
