@@ -622,9 +622,6 @@ export default function WorldScenePlayerPage({
       clearGesture();
     }
     if (points.current.size >= 2 || points.current.has(event.pointerId)) return;
-    // An incidental second finger must not cancel an already moving joystick.
-    // Pinch remains available from a stationary first touch.
-    if (points.current.size === 1 && press.current?.walk && moved.current) return;
     if (!points.current.size) {
       moved.current = false;
       // A new viewport press always takes a clean movement reservation,
