@@ -301,6 +301,9 @@ try{
         await page.getByTestId("insect-active-layer").waitFor();
         await tap("Save Layer");await wait(()=>insectSaved.layers.length===parts.length+i+1);
       }
+      await page.getByTestId("saved-insect-layer").nth(flyingSide.length-1).waitFor();
+      await page.getByLabel("Preview motion").check();
+      await page.locator('[data-insect-part="frontWing"].insect-motion-frontWing').waitFor();
       const sideUp=await insectMotion(0),sideDown=await insectMotion(440);
       assert.equal(sideUp.frontWing.width,1);
       assert.equal(sideDown.frontWing.width,1);
