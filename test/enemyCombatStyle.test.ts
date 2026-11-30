@@ -26,8 +26,8 @@ test("configuration opts catalog enemies into explicit health and attack without
   const base={enemy_id:"regular",is_boss:false,name:"Mireling",image_url:null,atk:27,health:160};
   const boss={...base,enemy_id:"boss",is_boss:true,atk:45,health:800,combat_style:JSON.stringify(style)};
   const pet={level:1,hp:1000,atk:50};
-  const legacy=createClearingSession("style-legacy","pet",pet,1000,()=>0,[base]);
-  assert.ok(legacy.enemies.every(e=>e.attack===120&&e.maxHealth===600&&!e.combatStyle));
+  const legacy=createClearingSession("style-legacy","pet",pet,1000,()=>0,[{...base,natural_facing:"left"}]);
+  assert.ok(legacy.enemies.every(e=>e.attack===120&&e.maxHealth===600&&!e.combatStyle&&e.naturalFacing==="left"));
   const configured=createClearingSession("style-configured","pet",pet,1000,()=>0,[{...base,combat_style:style},boss]);
   assert.ok(configured.enemies.every(e=>e.attack===27&&e.maxHealth===160&&e.health===160&&e.combatStyle?.effect==="orb_beam"));
   configured.clearingBossProgress={regularDefeats:CLEARING_BOSS_ENCOUNTER.regularDefeatThreshold,bossPhase:"preparing",bossReadyAt:2000};

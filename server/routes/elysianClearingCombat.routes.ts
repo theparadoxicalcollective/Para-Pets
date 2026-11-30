@@ -1,3 +1,4 @@
+import { ENEMY_FACING_PREFIX } from "@shared/enemyArtwork";
 import { ENEMY_COMBAT_STYLE_PREFIX } from "@shared/enemyCombatStyle";
 import type { Express, RequestHandler } from "express";
 import { sql } from "drizzle-orm";
@@ -133,7 +134,7 @@ export function registerElysianClearingCombatRoutes(app: Express, deps: { db: an
       const baseStats = resolveClearingPetBaseStats(pet);
       const effective = calculateClearingStats(baseStats, loadout.totals);
       const stats = { level: pet.petLevel || 1, ...effective, rarity: pet.rarity };
-      const configured = await db.execute(sql`SELECT a.enemy_id,a.is_boss,e.name,e.atk,e.health,c.value AS combat_style,${effectiveEnemyArtworkSql(sql`e.id`,sql`e.image_url`)} AS image_url FROM clearing_world_enemies a JOIN enemies e ON e.id=a.enemy_id LEFT JOIN game_settings c ON c.key=${ENEMY_COMBAT_STYLE_PREFIX}||e.id WHERE a.world_id='swamp' ORDER BY a.sort_order`);
+      const configured = await db.execute(sql`SELECT a.enemy_id,a.is_boss,e.name,e.atk,e.health,c.value AS combat_style,f.value AS natural_facing,${effectiveEnemyArtworkSql(sql`e.id`,sql`e.image_url`)} AS image_url FROM clearing_world_enemies a JOIN enemies e ON e.id=a.enemy_id LEFT JOIN game_settings c ON c.key=${ENEMY_COMBAT_STYLE_PREFIX}||e.id LEFT JOIN game_settings f ON f.key=${ENEMY_FACING_PREFIX}||e.id WHERE a.world_id='swamp' ORDER BY a.sort_order`);
       const special = await db.execute(sql`SELECT a.pet_shop_item_id,s.name,COALESCE(s.rarity,1) rarity,s.egg_image_url,s.hatched_image_url,s.image_url FROM clearing_world_special_mobs a JOIN shop_items s ON s.id=a.pet_shop_item_id WHERE a.world_id='swamp' AND s.type='pet'`);
       if (!configured.rows.length) console.warn("No Clearing enemies configured for swamp; using temporary Elysian fallback");
 

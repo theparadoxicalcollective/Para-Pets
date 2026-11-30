@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { enemies, enemyParts, gameSettings, worldSceneDrafts } from "@shared/schema";
 import { effectiveEnemyArtworkSql } from "../enemyArtwork";
-import { enemyPartArtworkUrl, orderedEnemyArtworkParts, type EnemyArtworkPart } from "@shared/enemyArtwork";
+import { enemyPartArtworkUrl, orderedEnemyArtworkParts, ENEMY_FACING_PREFIX, readEnemyFacing, type EnemyArtworkPart } from "@shared/enemyArtwork";
 import { isEditableWorldSceneId, defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { WORLD_ENEMY_LIMIT, worldEnemyKey, readWorldEnemyPlacements, parseWorldEnemyPlacements, validWorldEnemyPlacement,
   reprojectWorldEnemy, type WorldEnemyScene, type WorldEnemyPlacement, type WorldEnemyCatalogEntry } from "@shared/worlds/worldEnemyPlacements";
@@ -13,14 +13,15 @@ import type { db as database } from "../db";
 type Store = typeof database;
 const fields = { id: enemies.id, name: enemies.name, imageUrl: effectiveEnemyArtworkSql(enemies.id, enemies.imageUrl),
   atk: enemies.atk, health: enemies.health, isBoss: enemies.isBoss,
-  combatStyleRaw: sql<string | null>`(SELECT value FROM game_settings WHERE key = ${ENEMY_COMBAT_STYLE_PREFIX} || ${enemies.id})` };
+  combatStyleRaw: sql<string | null>`(SELECT value FROM game_settings WHERE key = ${ENEMY_COMBAT_STYLE_PREFIX} || ${enemies.id})`,
+  facingRaw: sql<string | null>`(SELECT value FROM game_settings WHERE key = ${ENEMY_FACING_PREFIX} || ${enemies.id})` };
 async function referencedEnemies(db: Pick<Store, "select">, ids: string[]): Promise<WorldEnemyCatalogEntry[]> {
   if (!ids.length) return [];
   const rows = await db.select(fields).from(enemies).where(inArray(enemies.id, ids));
-  return rows.flatMap(({combatStyleRaw,...row}) => {
+  return rows.flatMap(({combatStyleRaw,facingRaw,...row}) => {
     if (!row.imageUrl) return [];
-    const combatStyle=readEnemyCombatStyle(combatStyleRaw);
-    return [{...row,imageUrl:row.imageUrl,...(combatStyle?{combatStyle}:{})}];
+    const combatStyle=readEnemyCombatStyle(combatStyleRaw),naturalFacing=readEnemyFacing(facingRaw);
+    return [{...row,imageUrl:row.imageUrl,...(combatStyle?{combatStyle}:{}),...(naturalFacing?{naturalFacing}:{})}];
   });
 }
 export async function loadWorldEnemyScene(db: Pick<Store, "select">, worldId: string): Promise<WorldEnemyScene> {

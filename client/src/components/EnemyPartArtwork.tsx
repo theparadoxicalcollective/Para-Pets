@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, type CSSProperties } from "react";
-import { enemyLimbPivot, enemyPartRect, orderedEnemyArtworkParts, type EnemyArtworkPart } from "@shared/enemyArtwork";
+import { enemyLimbPivot, enemyPartRect, orderedEnemyArtworkParts, DEFAULT_ENEMY_FACING, type EnemyFacing, type EnemyArtworkPart } from "@shared/enemyArtwork";
 import { getAlphaBounds, getAlphaBoundsSync } from "@/lib/alphaBounds";
 import { mouthFrameVisible } from "@shared/faceFrames";
 import "./EnemyPartArtwork.css";
@@ -16,8 +16,8 @@ function motion(part: EnemyArtworkPart, canBlink:boolean, hasLegacyPair:boolean)
 
 /** A fixed artwork canvas; motion never touches the containing placement,
  * camera, hit area or the authoritative character/world coordinates. */
-export default memo(function EnemyPartArtwork({parts, animated=false, mouthOpen=false, roaming=false, className="", style}:{
-  parts: readonly EnemyArtworkPart[]; animated?: boolean; roaming?: boolean; mouthOpen?: boolean; className?:string; style?:CSSProperties;
+export default memo(function EnemyPartArtwork({parts, animated=false, mouthOpen=false, roaming=false, naturalFacing=DEFAULT_ENEMY_FACING, className="", style}:{
+  parts: readonly EnemyArtworkPart[]; animated?: boolean; roaming?: boolean; naturalFacing?:EnemyFacing; mouthOpen?: boolean; className?:string; style?:CSSProperties;
 }) {
   // Limbs use alpha-derived attachments. Full padded artwork bends at
   // the visible hip or shoulder instead of at the transparent edge.
@@ -29,7 +29,7 @@ export default memo(function EnemyPartArtwork({parts, animated=false, mouthOpen=
   // New eyes blink away to reveal the closed eyes painted on the head.
   const canBlink = types.has("eyes") && (types.has("head") || hasLegacyPair);
   return <span data-testid="enemy-part-artwork" data-enemy-animated={animated?"true":"false"}
-    className={"enemy-part-artwork absolute inset-0 block pointer-events-none overflow-hidden "+(roaming&&animated?"enemy-roam-gait ":"")+className} style={style}>
+    className={"enemy-part-artwork absolute inset-0 block pointer-events-none overflow-hidden "+(roaming&&animated?"enemy-roam-gait ":"")+className} style={{...style,"--enemy-stride-sign":naturalFacing==="left"?1:-1} as CSSProperties}>
     {ordered.map(part=> <img key={part.id} data-enemy-part={part.partType} data-enemy-part-id={part.id}
       data-enemy-part-motion={animated?motion(part,canBlink,hasLegacyPair):undefined}
       src={part.imageUrl} alt="" draggable={false} decoding="async"

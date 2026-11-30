@@ -3,10 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { readFileAsDataUrl } from "@/lib/utils";
 import { Pencil, Plus, Trash2, Upload, X } from "lucide-react";
-import { ENEMY_ARTWORK_SIZE, ENEMY_PART_LIMIT, ENEMY_PART_TYPES, enemyPartRect, type EnemyArtworkPart } from "@shared/enemyArtwork";
+import { ENEMY_ARTWORK_SIZE, ENEMY_PART_LIMIT, ENEMY_PART_TYPES, enemyPartRect, DEFAULT_ENEMY_FACING, type EnemyFacing, type EnemyArtworkPart } from "@shared/enemyArtwork";
 import EnemyPartArtwork from "./EnemyPartArtwork";
 
-type Enemy = { id:string; name:string; imageUrl:string|null; originalImageUrl?:string|null };
+type Enemy = { id:string; name:string; imageUrl:string|null; originalImageUrl?:string|null; naturalFacing?:EnemyFacing };
 type Draft = EnemyArtworkPart & { imageData?:string };
 const label=(type:string)=>type === "eyes" ? "Open Eyes" : type === "closed_eyes" ? "Closed Eyes (legacy)" : type.replaceAll("_"," ").replace(/\b\w/g,c=>c.toUpperCase());
 const field="w-full min-h-10 rounded-lg border border-amber-700/50 bg-black/35 px-2 py-1 text-sm text-amber-50";
@@ -22,6 +22,7 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
   const canvas=useRef<HTMLDivElement>(null);
   const drag=useRef<{pointerId:number;x:number;y:number;posX:number;posY:number}|null>(null);
   const [draft,setDraft]=useState<Draft|null>(null);
+  const [naturalFacing,setNaturalFacing]=useState<EnemyFacing>(enemy.naturalFacing??DEFAULT_ENEMY_FACING);
   const [animate,setAnimate]=useState(true);
   const [mouthOpen,setMouthOpen]=useState(false);
   const [guide,setGuide]=useState(true);
@@ -42,7 +43,12 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
     onSuccess:async()=>{await refresh();setDraft(null);setError("");},
     onError:err=>setError(err instanceof Error?err.message:"Could not remove enemy part."),
   });
-  const busy=reading||save.isPending||remove.isPending;
+  const saveFacing=useMutation({
+    mutationFn:(value:EnemyFacing)=>apiRequest("PATCH",`/api/admin/enemies/${enemy.id}`,{naturalFacing:value}),
+    onSuccess:async(_response,value)=>{setNaturalFacing(value);setError("");await onChanged();},
+    onError:err=>setError(err instanceof Error?err.message:"Could not save artwork direction."),
+  });
+  const busy=reading||save.isPending||remove.isPending||saveFacing.isPending;
   const add=()=>{
     const highest=Math.max(0,...parts.map(part=>part.zIndex));
     setDraft({id:"new",partType:parts.length?"other":"body",imageUrl:"",posX:100,posY:100,width:200,height:200,zIndex:Math.min(100,highest+1)});
@@ -90,6 +96,12 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
         <button type="button" aria-label="Close enemy parts" onClick={onClose} disabled={busy} className="p-2"><X size={20}/></button>
       </header>
       {query.isLoading?<p>Loading parts…</p>:query.isError?<p role="alert">Could not load enemy parts. <button onClick={()=>void query.refetch()} className={button}>Retry</button></p>:<>
+        <label className="mb-3 block text-xs text-amber-100">Artwork faces
+          <select aria-label="Enemy artwork faces" data-testid="enemy-parts-facing" value={naturalFacing} disabled={busy||!!draft} onChange={e=>saveFacing.mutate(e.target.value as EnemyFacing)} className={field+" mt-1"}>
+            <option value="right">Right facing →</option><option value="left">← Left facing</option>
+          </select>
+          <span className="mt-1 block text-amber-100/65">Saved for this enemy in every world. Choose the original artwork direction.</span>
+        </label>
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs">
           <label className="flex items-center gap-2"><input type="checkbox" checked={guide} onChange={e=>setGuide(e.target.checked)}/> Original image guide</label>
           <label className="flex items-center gap-2"><input type="checkbox" checked={animate} onChange={e=>setAnimate(e.target.checked)} disabled={!!draft}/> Preview animation</label>
@@ -99,7 +111,7 @@ export default function EnemyPartsEditor({enemy,onClose,onChanged}:{enemy:Enemy;
           onPointerMove={pointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}>
           <span className="absolute inset-x-0 top-1/2 border-t border-emerald-400/20"/><span className="absolute inset-y-0 left-1/2 border-l border-emerald-400/20"/>
           {guide&&original&&(draft||!parts.length)&&<img src={original} alt="Original alignment guide" draggable={false} className="absolute inset-0 h-full w-full object-contain opacity-25 pointer-events-none"/>}
-          <EnemyPartArtwork parts={preview} roaming animated={!draft&&animate} mouthOpen={draft ? draft.partType==="open_mouth" : mouthOpen}/>
+          <EnemyPartArtwork parts={preview} naturalFacing={naturalFacing} roaming animated={!draft&&animate} mouthOpen={draft ? draft.partType==="open_mouth" : mouthOpen}/>
           {draft?.imageUrl&&<div data-testid="enemy-active-part" className="absolute cursor-grab border-2 border-amber-300 touch-none" style={{...enemyPartRect(draft),touchAction:"none"}} onPointerDown={pointerDown}/>}
           {!preview.some(p=>p.imageUrl)&&!original&&<div className="absolute inset-0 grid place-items-center text-xs text-stone-400 pointer-events-none">Add a body or other part to begin.</div>}
         </div>

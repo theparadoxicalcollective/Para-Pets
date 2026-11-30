@@ -98,7 +98,7 @@ try{
         {id:"room-sleep",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"sleep",xPct:.14,yPct:.78,size:100,flipped:false},
         {id:"room-mini",worldId:"swamp",buildingId:"shop",kind:"mini_pet",assetId:miniPet.shopItemId,effectType:null,xPct:.14,yPct:.78,size:65,flipped:false}],
       linkedPages:[oldShop,oldJanson,{id:"old-distant",worldId:"swamp",name:"Distant Building",type:"building",bgUrl:null}],npcs:[npc],miniPets:[miniPet],
-      enemies:[{id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:art,atk:12,health:80,isBoss:false,parts:[{id:"body",partType:"body",imageUrl:art,posX:0,posY:0,width:400,height:400,zIndex:1},{id:"wing",partType:"left_wing",imageUrl:art,posX:0,posY:70,width:160,height:200,zIndex:0},{id:"left-leg",partType:"left_leg",imageUrl:art,posX:120,posY:290,width:80,height:95,zIndex:2},{id:"right-leg",partType:"right_leg",imageUrl:art,posX:200,posY:290,width:80,height:95,zIndex:2}]}],
+      enemies:[{id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:art,atk:12,health:80,isBoss:false,naturalFacing:"left",parts:[{id:"body",partType:"body",imageUrl:art,posX:0,posY:0,width:400,height:400,zIndex:1},{id:"wing",partType:"left_wing",imageUrl:art,posX:0,posY:70,width:160,height:200,zIndex:0},{id:"left-leg",partType:"left_leg",imageUrl:art,posX:120,posY:290,width:80,height:95,zIndex:2},{id:"right-leg",partType:"right_leg",imageUrl:art,posX:200,posY:290,width:80,height:95,zIndex:2}]}],
       enemyPlacements:[{id:"96000000-0000-4000-8000-000000000002",enemyId:"96000000-0000-4000-8000-000000000001",
         xPct:.51,yPct:.42,size:95,flipped:false,groundLevel:1}]};
     let state={quests:[quest,{...quest,questKey:"sell_fish",title:"Sell Fish",status:"locked"}],dailyQuest:{...quest,questKey:"daily_catch_fish",status:"locked"},marketUnlocked:false};
@@ -199,21 +199,29 @@ try{
     assert.equal(await enemy.locator("[data-enemy-part=left_wing]").evaluate(el=>getComputedStyle(el).animationName),"enemy-wing-left");
     assert.equal(await page.getByTestId("player-new-world-object-distant-mini").count(),0,"offscreen layered Mini Pets stay unmounted");
     assert.equal(await mini.locator(".mini-pet-eyes-closed").evaluate(el=>getComputedStyle(el).animationName),"miniPetBlinkClosed");
-    const gait=await enemy.locator(".world-scene-roaming-enemy").evaluate(el=>{
+    const gait=await enemy.locator(".world-scene-roaming-enemy").evaluate(async el=>{
       const parts=["left_leg","right_leg"].map(part=>el.querySelector('[data-enemy-part="'+part+'"]'));
-      const steps=[el,...parts].map(node=>node.getAnimations()[0]);
-      steps.forEach(animation=>animation.pause());
+      const rig=el.querySelector(".enemy-roam-gait"),facing=el.querySelector(".world-enemy-facing");
+      const steps=[el,facing,rig,...parts].map(node=>node.getAnimations()[0]);
+      steps.forEach(animation=>animation.pause());await Promise.all(steps.map(a=>a.ready));
+      const matrix=node=>new DOMMatrixReadOnly(getComputedStyle(node).transform);
       const snapshot=phase=>{
         steps.forEach(animation=>animation.currentTime=12000+phase+Number(animation.effect.getTiming().delay));
-        return parts.map(node=>new DOMMatrixReadOnly(getComputedStyle(node).transform).d);
+        return {legs:parts.map(node=>matrix(node).d),lift:matrix(rig).m42/rig.offsetHeight,face:matrix(facing).a,angle:parts.map(node=>Math.atan2(matrix(node).m12,matrix(node).m11)),travel:matrix(el).m41};
       };
-      const result=[snapshot(500),snapshot(1375),snapshot(2125)];
+      const result=[500,1375,2125,4500,5500,6250,8500,9375,10000].map(snapshot);
       steps.forEach(animation=>animation.play());
       return result;
     });
-    assert.ok(gait[0].every(scale=>scale>.99),"resting feet stay planted");
-    assert.ok(gait[1][0]<.9&&gait[1][1]>.99,"left foot lifts separately");
-    assert.ok(gait[2][0]>.99&&gait[2][1]<.9,"right foot lifts separately");
+    assert.ok(gait[0].legs.every(scale=>scale>.99)&&Math.abs(gait[0].lift)<.001,"resting feet and body stay planted");
+    assert.ok(gait[1].legs[0]<.85&&gait[1].legs[1]>.99&&gait[1].lift<-.045&&gait[1].angle[0]>.1,"left foot visibly swings as the body bounces");
+    assert.ok(gait[2].legs[0]>.99&&gait[2].legs[1]<.85&&gait[2].lift<-.045,"right foot lifts separately with equal bounce");
+    assert.ok(Math.abs(gait[1].lift-gait[2].lift)<.001);
+    assert.equal(gait[1].face,-1,"authored left-facing art mirrors for rightward travel");
+    assert.equal(gait[4].face,1,"authored left-facing art turns at the return path");
+    assert.ok(gait[5].travel<gait[4].travel,"the left-facing enemy actually travels left");
+    assert.equal(gait[7].face,-1);assert.ok(gait[8].travel>gait[7].travel);
+    assert.ok(Math.abs(gait[3].lift)<.001&&Math.abs(gait[6].lift)<.001,"no bounce during either pause");
     const anchorBefore=await mini.boundingBox();
     // Advance the visual animation directly rather than waiting for its long cycle.
     for (const sprite of [mini,enemy]) {
@@ -236,6 +244,8 @@ try{
     await page.emulateMedia({reducedMotion:"reduce"});
     assert.equal(await mini.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"none");
     assert.equal(await enemy.locator("[data-enemy-part=left_wing]").evaluate(el=>getComputedStyle(el).animationName),"none");
+    assert.equal(await enemy.locator(".world-enemy-facing").evaluate(el=>getComputedStyle(el).animationName),"none");
+    assert.equal(await enemy.locator(".enemy-roam-gait").evaluate(el=>getComputedStyle(el).animationName),"none");
     await page.emulateMedia({reducedMotion:"no-preference"});
     scene.placements.push({...base,id:"outdoor-sleep",kind:"effect",effectType:"sleep",xPct:.5,yPct:.46,size:108});
     await page.evaluate(()=>window.refreshScene());

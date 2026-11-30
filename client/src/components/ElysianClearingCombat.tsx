@@ -1,3 +1,4 @@
+import type { EnemyFacing } from "@shared/enemyArtwork";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { stabilityDiagnostic } from "@/lib/stabilityDiagnostics";
 import { createPortal } from "react-dom";
@@ -48,7 +49,7 @@ import { playGameSound } from "@/lib/sounds";
 import { scheduleClearingTimer } from "@/lib/clearingTimers";
 
 type EnemyState = "spawning" | "roaming" | "alerting" | "pursuing" | "windup" | "recovering" | "returning" | "defeated" | "respawning";
-type Enemy = { bossAttack?:ClearingBossAttack; instanceId:string; slot:number; maxHealth:number; health:number; attack:number; isBoss:boolean; engagedByPlayer:boolean; templateId?:string; name?:string; imageUrl?:string|null; combatStyle?:EnemyCombatStyle; attackAim?:{x:number;y:number}; x:number; y:number; homeX:number; homeY:number; targetX:number; targetY:number; velocityX:number; velocityY:number; state:EnemyState; facingLeft:boolean; nextActionAt:number; visibleHalfWidth:number };
+type Enemy = { bossAttack?:ClearingBossAttack; instanceId:string; slot:number; maxHealth:number; health:number; attack:number; isBoss:boolean; engagedByPlayer:boolean; templateId?:string; name?:string; imageUrl?:string|null; combatStyle?:EnemyCombatStyle; naturalFacing?:EnemyFacing; attackAim?:{x:number;y:number}; x:number; y:number; homeX:number; homeY:number; targetX:number; targetY:number; velocityX:number; velocityY:number; state:EnemyState; facingLeft:boolean; nextActionAt:number; visibleHalfWidth:number };
 type EnemyDeathEffect = { effectId:string; enemyInstanceId:string; x:number; y:number; exp:number };
 type EnemyHitEffect = { effectId:string; enemyInstanceId:string; x:number; y:number; damage:number; special:boolean };
 type PetMagicEffect = { effectId:string; kind:"heal"|"special"; x:number; y:number };
@@ -328,7 +329,7 @@ export default function ElysianClearingCombat({ activePetInventoryId, petPos, pe
         style={{left:`${e.x*100}%`,top:`${e.y*100}%`,width:visibleWidth,height:visibleHeight,transform:"translate(-50%,-100%)",zIndex:worldYToDepth(e.y)}}>
         {visualTargetInstanceId===e.instanceId&&<span data-testid="clearing-active-target" className="clearing-target-ring"/>}
         {e.isBoss&&<span className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded border border-amber-300/70 bg-amber-950/85 px-2 py-px text-[9px] font-black text-amber-100">{e.name||CFG.enemyName}</span>}
-        <div className="relative clearing-enemy-facing" style={{width:"100%",height:"100%",transform:`scaleX(${enemyFlipScale(e.facingLeft?"left":"right",CFG.naturalFacing)})`}}>
+        <div className="relative clearing-enemy-facing" style={{width:"100%",height:"100%",transform:`scaleX(${enemyFlipScale(e.facingLeft?"left":"right",e.naturalFacing??CFG.naturalFacing)})`}}>
           <div className={`clearing-enemy-sprite ${moving?"is-moving":"is-idle"} ${e.isBoss?"is-boss":""}`} style={{animationDelay:`-${(e.slot%7)*271}ms`,animationDuration:moving?`${820+(e.slot%4)*85}ms`:`${1900+(e.slot%5)*210}ms`}}>
             <img src={url} onError={event=>{event.currentTarget.src=fallbackPet}} alt={e.name||CFG.enemyName} className="absolute max-w-none clearing-enemy-art" draggable={false}
               style={{width:canvasWidth,height:canvasHeight,left:-metrics.leftRatio*canvasWidth,top:-metrics.topRatio*canvasHeight,filter:e.isBoss?undefined:e.state==="windup"?"drop-shadow(0 0 5px #ff6454) brightness(1.2)":"drop-shadow(0 2px 2px rgba(0,0,0,.8)) drop-shadow(0 0 1px #e4e6b4)"}}/>

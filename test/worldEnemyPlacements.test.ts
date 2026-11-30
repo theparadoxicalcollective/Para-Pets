@@ -35,13 +35,14 @@ test("admin routes create, update and remove catalog-linked enemies only in the 
   let locks=0;
   let partRows:any[]=[];
   let catalogImage=enemy.imageUrl;
+  let facingRaw:string|undefined;
   const db = {
     select() { return { from(table: unknown) { return { where(condition: Parameters<PgDialect["sqlToQuery"]>[0]) {
       const params = dialect.sqlToQuery(condition).params;
       const matched = table === gameSettings
         ? (settings.has(String(params[0])) ? [{value:settings.get(String(params[0]))}] : [])
         : table === worldSceneDrafts ? [{groundLevel:1}]
-        : table === enemies && params.includes(enemyId) ? [{...enemy,imageUrl:catalogImage}]
+        : table === enemies && params.includes(enemyId) ? [{...enemy,imageUrl:catalogImage,facingRaw}]
         : table===enemyParts && params.includes(enemyId) ? partRows : [];
       return Object.assign(Promise.resolve(matched),{limit:async()=>matched});
     } }; } }; },
@@ -71,9 +72,11 @@ test("admin routes create, update and remove catalog-linked enemies only in the 
   // A parts-only template receives an effective artwork URL and metadata from
   // the same canonical catalog, without changing saved placement transforms.
   catalogImage="/api/enemy-artwork/"+enemyId;
+  facingRaw="left";
   partRows=[{id:"body-part",enemyId,partType:"body",posX:0,posY:0,width:400,height:400,zIndex:1,revision:"abc"}];
   const layered=await loadWorldEnemyScene(db as any,"swamp");
   assert.equal(layered.enemies[0].imageUrl,catalogImage);
+  assert.equal(layered.enemies[0].naturalFacing,"left");
   assert.deepEqual(layered.enemies[0].parts,[{id:"body-part",partType:"body",posX:0,posY:0,width:400,height:400,zIndex:1,imageUrl:catalogImage+"/parts/body-part?v=abc"}]);
   assert.deepEqual(layered.enemyPlacements,[created.output]);
   const second=await invoke("post","swamp",{enemyId,xPct:.24,yPct:.25,size:90,flipped:true});
@@ -104,6 +107,6 @@ test("player scene exposes only saved world enemy entries and keeps clearing rou
   assert.match(player,/worldEnemyPlacementView\(p, worldId, groundLevel\)/);
   assert.match(player,/data-world-enemy=\{enemy \? p.id : undefined\}/);
   assert.match(player,/<MiniPetArtwork pet=\{miniPet\} scene worldRoam/);
-  assert.match(player,/<EnemyPartArtwork parts=\{enemy.parts\} animated=\{visible\}/);
+  assert.match(player,/<EnemyPartArtwork parts=\{enemy.parts\} naturalFacing=\{enemy.naturalFacing\} animated=\{visible\}/);
   assert.match(player,/<WorldSceneArtwork imageUrl=\{enemy.imageUrl\}/);
 });
