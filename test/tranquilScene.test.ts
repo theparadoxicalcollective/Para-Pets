@@ -283,7 +283,7 @@ test("private scene API authenticates every read, image, edit and removal; saves
     assert.equal((await birds("/"+bird.id+"/layers","POST",{revision:bird.revision,placement:{...placement,...initialBirdAttachment("openEyes",placement,"side")},imageData})).status,400);
     const original=bird.layers[0];
     assert.equal((await birds("/"+bird.id+"/layers","PUT",{revision:bird.revision,layers:bird.layers.map((l:{id:string;view:string})=>l.id===original.id?{...l,view:"side"}:l)})).status,400);
-    const sample={id:randomUUID(),kind:"bird",assetId:bird.id,size:21,speed:1.2};
+    const sample={id:randomUUID(),kind:"bird",assetId:bird.id,size:21,speed:1.2,perch:{x:.23,y:.8},perchOnly:true};
     const roamArea={id:randomUUID(),x:.1,y:.2,width:.7,height:.6,creatures:[sample]};
     const roaming=(scope:string,id:string,method="GET",body?:unknown,admin:string|null="owner",publicView=false)=>
       call("/"+scope+"/"+id,method,body,admin,publicView?"/api/scene-roam":"/api/admin/scene-roam");
@@ -291,12 +291,15 @@ test("private scene API authenticates every read, image, edit and removal; saves
     assert.equal((await roaming("world","elysian","PUT",{revision:0,areas:[roamArea]},"player")).status,403);
     assert.equal((await roaming("world","elysian","PUT",{revision:1,areas:[roamArea]})).status,409);
     assert.equal((await roaming("world","elysian","PUT",{revision:0,areas:[{...roamArea,width:1}]})).status,400);
+    assert.equal((await roaming("world","elysian","PUT",{revision:0,areas:[{...roamArea,creatures:[{...sample,perch:{x:2,y:.5}}]}]})).status,400);
     const savedRoam=await roaming("world","elysian","PUT",{revision:0,areas:[roamArea]});
     assert.equal(savedRoam.status,200);
     assert.deepEqual((await savedRoam.json()).areas,[roamArea]);
     const fromPlayer=await roaming("world","elysian","GET",undefined,"owner",true);
     assert.equal(fromPlayer.status,200);
-    assert.equal((await fromPlayer.json()).catalog["bird:"+bird.id].name,"Heron");
+    const playerRoam=await fromPlayer.json();
+    assert.equal(playerRoam.catalog["bird:"+bird.id].name,"Heron");
+    assert.deepEqual(playerRoam.areas,[roamArea],"player view receives the exact same saved perch");
     const publicImage=await fetch("http://127.0.0.1:"+address.port+"/api/scene-roam/artwork/bird/"+bird.id+"/still",{
       headers:{"x-test-admin":"owner"}
     });

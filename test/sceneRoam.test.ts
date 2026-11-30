@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
 import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdPartOptions,birdHasBlinkFrame,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
-import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamInsectFlightMotion,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
+import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamInsectFlightMotion,birdPerch,birdPerchInArea,birdPerchOnScene,defaultBirdRoamBounds,resizeRoamAreaPreservingPerches,roamBirdViews,roamBirdMotion,roamKey,roamScope,roamScopeId,type RoamCreature} from "../shared/sceneRoam";
 
 const p={x:.5,y:.5,width:.4,height:.4};
 test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
@@ -40,6 +40,9 @@ test("birds validate separate front and side pose sets with adjustable pivots an
   assert.equal(birdHasBlinkFrame("openEyes",has(["head","openEyes"])),true,"head art is the new closed frame");
   assert.equal(birdHasBlinkFrame("openEyes",has(["openEyes"])),false,"never blink away the only frame");
   assert.equal(birdHasBlinkFrame("closedEyes",has(["openEyes","closedEyes"])),true,"legacy pair remains supported");
+  assert.equal(birdHasBlinkFrame("eye",has(["head","eye"])),true,"older eye overlays can reveal their painted head");
+  assert.equal(birdHasBlinkFrame("eye",has(["eye"])),false);
+  assert.equal(birdHasBlinkFrame("closedEyes",has(["eye","closedEyes"])),true);
 });
 test("regular insects have wingless front and side sections; flying insects retain independent wings and antennae",()=>{
   assert.deepEqual(GROUND_INSECT_FRONT_PARTS,["body","head","leftAntenna","rightAntenna"]);
@@ -139,5 +142,71 @@ test("insect wandering tracks are slower, stable per creature, and varied even a
     assert.equal(slow.duration,2*f.duration,"the existing speed control still scales travel time");
     assert.equal(slow.phase,2*f.phase,"changing speed preserves the relative phase");
     assert.equal(slow.wingDuration,f.wingDuration);
+  }
+});
+
+test("perches are optional bird-only data, validated and retained without changing insect or legacy records",()=>{
+  const bird={id:randomUUID(),kind:"bird" as const,assetId:randomUUID(),size:25,speed:1,perch:{x:.22,y:.83},perchOnly:true};
+  const legacy:RoamCreature={id:randomUUID(),kind:"bird",assetId:bird.assetId,size:25,speed:1};
+  const insect={...legacy,id:randomUUID(),kind:"insect" as const};
+  const area={id:randomUUID(),x:.1,y:.2,width:.45,height:.55,creatures:[bird,legacy,insect]};
+  assert.deepEqual(parseRoamAreas([area]),[area]);
+  assert.deepEqual(birdPerch(legacy),{x:.5,y:.5});
+  for(const perch of [null,{},[],{x:-.1,y:.5},{x:.5,y:1.01},{x:NaN,y:.5},{x:"0.5",y:.5}]){
+    assert.equal(parseRoamAreas([{...area,creatures:[{...bird,perch}]}]),null);
+  }
+  assert.equal(parseRoamAreas([{...area,creatures:[{...bird,perchOnly:"true"}]}]),null);
+  assert.equal(parseRoamAreas([{...area,creatures:[{...insect,perch:bird.perch}]}]),null);
+  assert.equal(parseRoamAreas([{...area,creatures:[{...insect,perchOnly:false}]}]),null);
+  assert.deepEqual(parseRoamAreas([{...area,creatures:[{...bird,perch:{...bird.perch,extra:9}}]}])?.[0].creatures,[bird],"unknown fields never enter saved perch data");
+});
+
+test("a world or decor tap round-trips exactly to its perch; bounds can change without moving the bird",()=>{
+  for(const decor of [false,true])for(const x of [0,.1,.5,.9,1])for(const y of [0,.1,.5,.9,1]){
+    const point={x,y},bounds=defaultBirdRoamBounds(point,decor);
+    assert.ok(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=1+1e-9&&bounds.y+bounds.height<=1+1e-9);
+    const bird={perch:birdPerchInArea(bounds,point)};
+    const restored=birdPerchOnScene(bounds,bird);
+    assert.ok(Math.abs(restored.x-x)<1e-9&&Math.abs(restored.y-y)<1e-9);
+  }
+  const bird={id:randomUUID(),kind:"bird" as const,assetId:randomUUID(),size:25,speed:1,perch:{x:.4,y:.6}};
+  const insect={id:randomUUID(),kind:"insect" as const,assetId:randomUUID(),size:25,speed:1};
+  const area={id:randomUUID(),x:.2,y:.2,width:.6,height:.6,creatures:[bird,insect]};
+  const adjusted=resizeRoamAreaPreservingPerches(area,{x:.1,y:.1,width:.7,height:.8});
+  assert.ok(adjusted);
+  const before=birdPerchOnScene(area,bird),after=birdPerchOnScene(adjusted,adjusted.creatures[0]);
+  assert.ok(Math.abs(before.x-after.x)<1e-9&&Math.abs(before.y-after.y)<1e-9);
+  assert.equal(adjusted.creatures[1],insect);
+  assert.equal(resizeRoamAreaPreservingPerches(area,{x:.1,y:.1,width:.1,height:.1}),null);
+});
+
+test("bird behavior prefers the front perch and side flight, safely falls back for unfinished/legacy artwork",()=>{
+  const front=BIRD_FRONT_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"front")}));
+  const side=BIRD_SIDE_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p,"side")}));
+  assert.deepEqual(roamBirdViews({layers:[...front,...side]}),{perched:"front",outbound:"side",returning:"front",frontLayered:true});
+  assert.deepEqual(roamBirdViews({layers:front}),{perched:"front",outbound:"front",returning:"front",frontLayered:true});
+  assert.deepEqual(roamBirdViews({layers:side}),{perched:"front",outbound:"side",returning:"side",frontLayered:false});
+  assert.deepEqual(roamBirdViews({layers:[...front,side[1]]}),roamBirdViews({layers:front}));
+  assert.deepEqual(roamBirdViews({layers:[]}),{perched:"front",outbound:"front",returning:"front",frontLayered:false});
+  const oneSide=side.filter(l=>l.part==="head"||l.part==="body"||l.part==="frontWingDown");
+  assert.equal(roamBirdViews({layers:[...front,...oneSide]}).outbound,"side");
+});
+
+test("bird cycles start perched, are independently varied, and respect the saved speed",()=>{
+  const birds=Array.from({length:36},(_,i)=>roamBirdMotion("bird-"+i,1));
+  assert.equal(new Set(birds.map(b=>b.duration)).size,36);
+  assert.equal(new Set(birds.map(b=>b.delay)).size,36);
+  assert.equal(new Set(birds.map(b=>b.outboundX)).size,36);
+  for(let i=0;i<birds.length;i++){
+    const b=birds[i];
+    assert.deepEqual(b,roamBirdMotion("bird-"+i,1));
+    assert.ok(b.duration>=32&&b.duration<=42&&b.delay>=0&&b.delay<2,"no negative delay can skip the initial perch");
+    assert.ok(b.wingDuration>=.55&&b.wingDuration<=.74);
+    assert.ok(Math.abs(b.bank)>=3&&Math.abs(b.bank)<=8);
+    for(const n of [b.outboundX,b.outboundY,b.turnX,b.turnY,b.returnX,b.returnY])assert.ok(n>0&&n<1);
+    const faster=roamBirdMotion("bird-"+i,2);
+    assert.equal(faster.duration,b.duration/2);
+    assert.equal(faster.outboundX,b.outboundX);
+    assert.equal(faster.wingDuration,b.wingDuration);
   }
 });

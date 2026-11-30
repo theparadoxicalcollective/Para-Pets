@@ -3,7 +3,7 @@ import {apiRequest} from "@/lib/queryClient";
 import type {CSSProperties} from "react";
 import { roamArtworkView, roamInsectFlightViews, roamInsectFlightMotion, type RoamPayload, type RoamScope } from "@shared/sceneRoam";
 import { insectVariant } from "@shared/animatedInsects";
-import AnimatedBirdArtwork from "./AnimatedBirdArtwork";
+import SceneBirdArtwork from "./SceneBirdArtwork";
 import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
 import "./SceneRoamArtwork.css";
 
@@ -15,12 +15,17 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
   const scene=data??result.data;
   if(!Array.isArray(scene?.areas)||!scene.areas.length||!scene.catalog)return null;
   return <div className="pointer-events-none absolute inset-0" data-testid="scene-roam-artwork" aria-hidden="true">
-    {scene.areas.map(area=><div key={area.id} data-roam-area={area.id} className="scene-roam-area pointer-events-none absolute overflow-hidden"
+    {scene.areas.map(area=><div key={area.id} data-roam-area={area.id} className="scene-roam-area pointer-events-none absolute"
       style={{left:(area.x*100)+"%",top:(area.y*100)+"%",width:(area.width*100)+"%",height:(area.height*100)+"%"}}>
-      {area.creatures.map(c=>{
+      {area.creatures.filter(c=>c.kind==="bird").map(c=>{
+        const asset=scene.catalog["bird:"+c.assetId];
+        return asset?<SceneBirdArtwork key={c.id+":"+(c.perchOnly===true)+":"+(c.perch?.x??.5)+":"+(c.perch?.y??.5)} creature={c} bird={asset} admin={admin}/>:null;
+      })}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {area.creatures.filter(c=>c.kind==="insect").map(c=>{
         const asset=scene.catalog[c.kind+":"+c.assetId];
         if(!asset)return null;
-        const flying = c.kind === "insect" && insectVariant(asset) === "flying";
+        const flying = insectVariant(asset) === "flying";
         const flightViews = flying ? roamInsectFlightViews(asset) : null;
         const view = flightViews?.airborne ?? roamArtworkView(c.kind, asset);
         const phase=[...c.id].reduce((a,ch)=>(a*33+ch.charCodeAt(0))%250,0);
@@ -43,13 +48,13 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
             "--flight-wing-duration":`${motion.wingDuration}s`,
           } : {}),
           "--travel-x":travel+"%","--travel-y":travelY+"%",
-          "--roam-duration":(motion?.duration ?? (c.kind==="bird"?12:8)/c.speed)+"s",
+          "--roam-duration":(motion?.duration ?? 8/c.speed)+"s",
           "--roam-phase":"-"+(motion?.phase ?? phase/17)+"s",
         } as CSSProperties;
         return <div key={c.id} data-roam-creature={c.id} data-roam-kind={c.kind}
-          className={"pointer-events-none absolute "+(c.kind==="bird"?"roam-bird":flying?"roam-flying-insect":"roam-insect")}
+          className={"pointer-events-none absolute "+(flying?"roam-flying-insect":"roam-insect")}
           style={style}>
-          {c.kind==="bird"?<AnimatedBirdArtwork roaming bird={asset} view={view} publicArtwork={!admin}/>:
+          {
             flightViews ? <div className="roam-insect-flight-track absolute inset-0" data-roam-flight-track>
               <div className={"roam-insect-airborne absolute inset-0 "+(flightViews.airborne===flightViews.returnAirborne?"roam-insect-air-both":"roam-insect-air-first")}
                 data-roam-pose="airborne" data-flight-view={flightViews.airborne}>
@@ -70,6 +75,7 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false}:Props)
             </div> : <AnimatedInsectArtwork insect={asset} view={view} publicArtwork={!admin}/>}
         </div>;
       })}
+      </div>
     </div>)}
   </div>;
 }

@@ -1,0 +1,69 @@
+/* The perching point is an actual bottom-center anchor; the bird art is
+ * not clipped by a small roam rectangle while sitting on a branch. Flight
+ * waypoints, by contrast, account for the full sprite's width and height. */
+.scene-bird {
+  --bird-width:min(var(--bird-size),calc(64cqh * var(--bird-aspect)));
+  --bird-height:calc(var(--bird-width) / var(--bird-aspect));
+  --bird-start-x:calc(var(--bird-perch-x) - 50%);
+  --bird-start-y:calc(var(--bird-perch-y) - 100%);
+  --bird-room-x:calc(100cqw - var(--bird-width));
+  --bird-room-y:calc(100cqh - var(--bird-height));
+  left:0;top:0;width:var(--bird-width);
+  transform:translateX(var(--bird-start-x));
+}
+.scene-bird-track {transform:translateY(var(--bird-start-y));}
+.scene-bird-roaming {
+  animation:bird-perch-horizontal var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
+}
+.scene-bird-roaming .scene-bird-track {
+  animation:bird-perch-vertical var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
+}
+/* Stagger the two axes so waypoint turns become smooth arcs rather than
+ * jerky stops. Their shared takeoff/landing points remain exact. */
+@keyframes bird-perch-horizontal {
+  0%,44%,82%,100% {transform:translateX(var(--bird-start-x));}
+  54% {transform:translateX(calc(var(--bird-room-x) * var(--bird-out-x)));}
+  66% {transform:translateX(calc(var(--bird-room-x) * var(--bird-turn-x)));}
+  75% {transform:translateX(calc(var(--bird-room-x) * var(--bird-return-x)));}
+}
+@keyframes bird-perch-vertical {
+  0%,44%,82%,100% {transform:translateY(var(--bird-start-y));}
+  51% {transform:translateY(calc(var(--bird-room-y) * var(--bird-out-y)));}
+  59% {transform:translateY(calc(var(--bird-room-y) * var(--bird-turn-y)));}
+  71% {transform:translateY(calc(var(--bird-room-y) * var(--bird-return-y)));}
+}
+.scene-bird-roaming .scene-bird-perched {animation:bird-perched-visible var(--bird-cycle) linear var(--bird-delay) infinite backwards;}
+.scene-bird-flight {opacity:0;visibility:hidden;--bird-flight-visibility:bird-flight-visible;
+  animation:var(--bird-flight-visibility) var(--bird-cycle) linear var(--bird-delay) infinite backwards,
+    bird-flight-bank var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
+}
+.scene-bird-flight-out {--bird-flight-visibility:bird-flight-out-visible;}
+.scene-bird-flight-return {--bird-flight-visibility:bird-flight-return-visible;}
+@keyframes bird-perched-visible {
+  0%,44%,82%,100%{opacity:1;visibility:visible;}
+  46%,80%{opacity:0;visibility:hidden;}
+}
+@keyframes bird-flight-visible {
+  0%,44%,82%,100%{opacity:0;visibility:hidden;}
+  46%,80%{opacity:1;visibility:visible;}
+}
+@keyframes bird-flight-out-visible {
+  0%,44%,66%,100%{opacity:0;visibility:hidden;}
+  46%,64%{opacity:1;visibility:visible;}
+}
+@keyframes bird-flight-return-visible {
+  0%,64%,82%,100%{opacity:0;visibility:hidden;}
+  66%,80%{opacity:1;visibility:visible;}
+}
+@keyframes bird-flight-bank {
+  0%,44%,82%,100% {transform:rotate(0deg);}
+  53%,74% {transform:rotate(var(--bird-bank));}
+  65% {transform:rotate(calc(-1 * var(--bird-bank)));}
+}
+@media (prefers-reduced-motion:reduce){
+   .scene-bird-roaming,.scene-bird-roaming .scene-bird-track,.scene-bird-roaming .scene-bird-perched,.scene-bird-flight {animation:none!important;}
+  .scene-bird-roaming {transform:translateX(var(--bird-start-x));}
+  .scene-bird-track {transform:translateY(var(--bird-start-y));}
+  .scene-bird-perched {opacity:1;visibility:visible;}
+  .scene-bird-flight {opacity:0;visibility:hidden;}
+}
