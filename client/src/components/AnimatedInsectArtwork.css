@@ -11,13 +11,14 @@
   50% { transform: rotate(var(--wing-lift)); }
 }
 .insect-motion-backWing, .insect-motion-frontWing {
+  --side-wing-lift: 24deg;
   animation: insect-side-wing-flutter 1.04s ease-in-out infinite;
   will-change: transform;
 }
 .insect-motion-backWing { animation-delay: -.04s; }
 @keyframes insect-side-wing-flutter {
   0%, 100% { transform: rotateX(0deg); }
-  50% { transform: rotateX(24deg); }
+  50% { transform: rotateX(var(--side-wing-lift)); }
 }
 .insect-motion-leftAntenna, .insect-motion-rightAntenna,
 .insect-motion-backAntenna, .insect-motion-frontAntenna {

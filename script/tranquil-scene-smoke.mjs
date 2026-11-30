@@ -41,8 +41,12 @@ try{
     const page=await context.newPage();page.setDefaultTimeout(12000);
     let saved=null,plantSaved=null,insectSaved=null,backgroundReplaced=false;
     const roam={revision:0,areas:[],catalog:{}};
-    const moth={id:randomUUID(),name:"Pond Moth",aspect:1,variant:"flying",layers:[]};
-    const bird={...moth,id:randomUUID(),name:"Pond Bird"};
+    const mothParts = (parts, view) => parts.map(part=>({id:randomUUID(),part,view,x:.5,y:.5,width:.6,height:.6,pivotX:.5,pivotY:.5}));
+    const moth={id:randomUUID(),name:"Pond Moth",aspect:1,variant:"flying",layers:[
+      ...mothParts(["body","head","leftWing","rightWing","leftAntenna","rightAntenna"],"front"),
+      ...mothParts(["body","head","backWing","frontWing","backAntenna","frontAntenna"],"side"),
+    ]};
+    const bird={...moth,id:randomUUID(),name:"Pond Bird",layers:[]};
     const errors=[],writes=[],foreignWrites=[];
     page.on("pageerror",error=>errors.push(error.message));
     await page.addInitScript(()=>{
@@ -193,35 +197,53 @@ try{
       await flight.waitFor({state:"visible"});
       const track = await flight.evaluate(async el => {
         const style = getComputedStyle(el);
-        const animation = el.getAnimations().find(a => a.animationName === "insect-flight-orbit");
-        if (!animation) throw Error("Flying insects must use a circular track");
+        const animations = el.getAnimations({subtree:true}).filter(a=>/^insect-(flight|land)-/.test(a.animationName));
+        if (animations.length!==5) throw Error("The orbit, airborne and landing poses must share one track");
+        const air = el.querySelector('[data-roam-pose="airborne"]');
+        const first = el.querySelector('[data-roam-pose="land-first"]');
+        const second = el.querySelector('[data-roam-pose="land-second"]');
         const duration = Number.parseFloat(style.animationDuration)*1000;
         const delay = Number.parseFloat(style.animationDelay)*1000;
         const area = el.parentElement.getBoundingClientRect();
         const base = duration*(Math.ceil(Math.abs(delay)/duration)+1)+delay;
-        animation.pause();
-        await animation.ready;
+        for (const animation of animations) animation.pause();
+        await Promise.all(animations.map(animation=>animation.ready));
         const samples = [];
-        for (let i=0;i<=16;i++) {
-          animation.currentTime = base + duration*i/16;
-          const matrix = new DOMMatrix(getComputedStyle(el).transform);
+        const inside = rect => rect.left>=area.left-1 && rect.right<=area.right+1 && rect.top>=area.top-1 && rect.bottom<=area.bottom+1;
+        const opacity = pose => Number.parseFloat(getComputedStyle(pose).opacity);
+        for (let i=0;i<=24;i++) {
+          for (const animation of animations) animation.currentTime = base + duration*i/24;
+          const matrix = new DOMMatrix(getComputedStyle(air).transform);
           const rect = el.getBoundingClientRect();
           samples.push({
             x:rect.left+rect.width/2, y:rect.top+rect.height/2,
             a:matrix.m11, b:matrix.m12, determinant:matrix.m11*matrix.m22-matrix.m12*matrix.m21,
-            inside:rect.left>=area.left-1 && rect.right<=area.right+1 && rect.top>=area.top-1 && rect.bottom<=area.bottom+1,
+            air:opacity(air), first:opacity(first), second:opacity(second),
+            inside:[air,first,second].every(pose=>opacity(pose)<.001||inside(pose.getBoundingClientRect())),
           });
         }
-        animation.play();
-        return samples;
+        const poses = [air,first,second].map(pose=>pose.querySelector("[data-insect-view]").dataset.insectView);
+        const wings = [air.querySelector('[data-insect-part="leftWing"]'),first.querySelector('[data-insect-part="frontWing"]'),second.querySelector('[data-insect-part="leftWing"]')].map(wing=>Number.parseFloat(getComputedStyle(wing).animationDuration));
+        for (const animation of animations) animation.play();
+        return {samples,poses,wings};
       });
-      assert.ok(track.every(p=>Math.abs(p.determinant-1)<.002 && p.inside),"rotation stays full-width and inside the authored area");
-      assert.ok(Math.abs(track[0].x-track[8].x)>4 && Math.abs(track[4].y-track[12].y)>4,"the moth visits opposite sides of its orbit");
-      assert.ok(Math.abs(track[0].a-track[8].a)>1.9,"the moth turns rather than mirroring");
-      assert.ok(Math.hypot(track[0].x-track[16].x,track[0].y-track[16].y)<1,"the flight loops without jumping");
+      const points=track.samples;
+      assert.deepEqual(track.poses,["front","side","front"]);
+      assert.ok(points.every(p=>Math.abs(p.determinant-1)<.002 && p.inside),"rotation stays full-width and within the authored area");
+      assert.ok(points.every(p=>Math.abs(p.air+p.first+p.second-1)<.02),"the insect never vanishes between poses");
+      assert.ok(Math.abs(points[0].x-points[8].x)>4 && Math.abs(points[4].y-points[16].y)>4,"curved flight visits opposite sides");
+      assert.ok(Math.abs(points[0].a-points[8].a)>1.9,"the airborne moth turns rather than mirroring");
+      const sameSpot = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<1;
+      assert.ok(sameSpot(points[8],points[10]) && sameSpot(points[10],points[12]),"side landing stays still");
+      assert.ok(sameSpot(points[20],points[22]) && sameSpot(points[22],points[24]),"front landing stays still");
+      assert.ok(points[4].air>.99 && points[16].air>.99 && points[10].first>.99 && points[22].second>.99);
+      assert.ok(track.wings[2]>track.wings[0]*2 && track.wings[1]>track.wings[0]*2,"landed wing beats are much slower");
+      assert.ok(sameSpot(points[0],points[24]),"the flight loops without jumping");
       assert.equal(await page.locator('[data-roam-kind="bird"]').first().evaluate(el=>getComputedStyle(el).animationName),"bird-roam");
       await page.emulateMedia({reducedMotion:"reduce"});
       assert.equal(await flight.evaluate(el=>getComputedStyle(el).animationName),"none");
+      assert.equal(await flight.locator('[data-roam-pose="airborne"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+      assert.equal(await flight.locator('[data-roam-pose="land-first"]').evaluate(el=>getComputedStyle(el).opacity),"0");
       await page.emulateMedia({reducedMotion:"no-preference"});
       await tap("Add Fish");await tap("Create Swim Area");
       await drag(width*.2,height*.25,width*.8,height*.5);
@@ -404,7 +426,7 @@ try{
       assert.deepEqual(await page.getByTestId("animated-insect-artwork").locator("[data-insect-part]").evaluateAll(els=>els.map(el=>el.dataset.insectPart)),winglessFront);
       assert.deepEqual(plantSaved.layers.map(l=>l.id),[initialOrder[1],initialOrder[0]]);
       assert.deepEqual(foreignWrites,[]);assert.deepEqual(errors,[]);
-      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene, grounded plants, flying/wingless insect front/side parts and mirrored wing/antenna motion passed (${writes.length} scene saves)`);
+      console.log(`Tranquil ${isWebKit?"WebKit":"Chromium"} ${width}x${height}: private create, panning, sleep, decor, fish, live preview, clear scene, grounded plants, smooth flying/landing poses, gentler wings and wingless insect parts passed (${writes.length} scene saves)`);
     }catch(error){console.error("Tranquil browser failure",width,height,{saved,errors,events:await page.evaluate(()=>window.__tranquilEvents)});await page.screenshot({path:"/tmp/tranquil-smoke-failure.png"}).catch(()=>{});throw error;}
     finally{await context.close();}
   }

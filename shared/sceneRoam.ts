@@ -1,4 +1,4 @@
-import { birdDisplayParts, hasBirdFlightArtwork, hasInsectSideArtwork, insectLayerView, insectVariant, type AnimatedScenery } from "./animatedInsects";
+import { birdDisplayParts, hasBirdFlightArtwork, hasInsectSideArtwork, insectLayerView, insectVariant, type AnimatedScenery, type InsectView } from "./animatedInsects";
 import { plantId } from "./animatedPlants";
 export const ROAM_MIN_AREA_FRACTION=.005;
 export const ROAM_AREA_LIMIT=12;
@@ -19,6 +19,19 @@ export function roamArtworkView(kind: RoamKind, asset: Pick<AnimatedScenery, "la
   }
   return hasInsectSideArtwork(layers, insectVariant(asset)) ||
     (layers.length > 0 && !layers.some(layer => insectLayerView(layer) === "front")) ? "side" : "front";
+}
+/** Fly with the complete front pose when available. Rest with the side
+ * and front poses in turn without exposing partially uploaded artwork. */
+export function roamInsectFlightViews(asset: Pick<AnimatedScenery, "layers" | "variant">): {
+  airborne: InsectView; firstLanding: InsectView; secondLanding: InsectView;
+} {
+  const front = asset.layers.filter(layer => insectLayerView(layer) === "front");
+  const frontReady = ["head", "body", "leftWing", "rightWing"].every(part => front.some(layer => layer.part === part));
+  const sideReady = hasInsectSideArtwork(asset.layers, "flying");
+  const airborne = frontReady ? "front" : roamArtworkView("insect", asset);
+  const firstLanding = sideReady || airborne === "side" ? "side" : "front";
+  const secondLanding = frontReady || airborne === "front" ? "front" : firstLanding;
+  return { airborne, firstLanding, secondLanding };
 }
 export const EMPTY_ROAM_SCENE:RoamScene={revision:0,areas:[]};
 const finite=(n:unknown,min:number,max:number):n is number=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;

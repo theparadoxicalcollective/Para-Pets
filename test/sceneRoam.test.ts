@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
 import {GROUND_INSECT_FRONT_PARTS,GROUND_INSECT_SIDE_PARTS,FLYING_INSECT_FRONT_PARTS,FLYING_INSECT_SIDE_PARTS,INSECT_PARTS,insectVariant,insectLayerView,insectPartOptions,hasInsectSideArtwork,parseInsectLayers,initialInsectAttachment,BIRD_FRONT_PARTS,BIRD_SIDE_PARTS,BIRD_LEGACY_PARTS,birdLayerView,birdDisplayParts,hasBirdFlightArtwork,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
-import {parseRoamAreas,roamArtworkView,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
+import {parseRoamAreas,roamArtworkView,roamInsectFlightViews,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
 
 const p={x:.5,y:.5,width:.4,height:.4};
 test("birds validate separate front and side pose sets with adjustable pivots and preserved older artwork",()=>{
@@ -96,4 +96,15 @@ test("scene creatures use uploaded side parts when front artwork is absent", () 
     assert.equal(roamArtworkView(kind,{layers:[front,side]}),"front");
     assert.equal(roamArtworkView(kind,{layers:[side]}),"side");
   }
+});
+
+test("flying insects alternate authored landing poses and preserve incomplete legacy artwork", () => {
+  const front = FLYING_INSECT_FRONT_PARTS.map(part => ({id:randomUUID(), ...p, ...initialInsectAttachment(part,p,"front")}));
+  const side = FLYING_INSECT_SIDE_PARTS.map(part => ({id:randomUUID(), ...p, ...initialInsectAttachment(part,p,"side")}));
+  assert.deepEqual(roamInsectFlightViews({layers:[...front,...side],variant:"flying"}), {airborne:"front",firstLanding:"side",secondLanding:"front"});
+  assert.deepEqual(roamInsectFlightViews({layers:front,variant:"flying"}), {airborne:"front",firstLanding:"front",secondLanding:"front"});
+  assert.deepEqual(roamInsectFlightViews({layers:side,variant:"flying"}), {airborne:"side",firstLanding:"side",secondLanding:"side"});
+  assert.deepEqual(roamInsectFlightViews({layers:[...front,side[0]],variant:"flying"}), {airborne:"front",firstLanding:"front",secondLanding:"front"});
+  assert.deepEqual(roamInsectFlightViews({layers:[front[0],...side],variant:"flying"}), {airborne:"side",firstLanding:"side",secondLanding:"side"});
+  assert.deepEqual(roamInsectFlightViews({layers:[],variant:"flying"}), {airborne:"front",firstLanding:"front",secondLanding:"front"});
 });
