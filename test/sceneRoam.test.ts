@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {randomUUID} from "node:crypto";
+import {BIRD_PARTS,parseBirdLayers,parseBirdPlacement,initialBirdAttachment,parseSceneryLayers} from "../shared/animatedInsects";
+import {parseRoamAreas,roamKey,roamScope,roamScopeId} from "../shared/sceneRoam";
+
+const p={x:.5,y:.5,width:.4,height:.4};
+test("birds have six named unique parts, adjustable pivots and back-to-front layer ordering",()=>{
+  assert.deepEqual(BIRD_PARTS,["tail","body","leftWing","rightWing","head","eye"]);
+  const layers=BIRD_PARTS.map(part=>({id:randomUUID(),...p,...initialBirdAttachment(part,p)}));
+  assert.deepEqual(parseBirdLayers(layers),layers);
+  assert.deepEqual(parseSceneryLayers("bird",layers),layers);
+  assert.deepEqual(parseBirdLayers(layers.slice().reverse()),layers.slice().reverse());
+  assert.equal(parseBirdLayers([layers[0],{...layers[0],id:randomUUID()}]),null);
+  assert.equal(parseBirdLayers([layers[0],{...layers[1],id:layers[0].id}]),null);
+  assert.equal(parseBirdLayers([...layers,layers[0]]),null);
+  assert.equal(parseBirdPlacement({...layers[0],part:"antenna"}),null);
+  assert.equal(parseBirdPlacement({...layers[0],pivotX:1.01}),null);
+  assert.equal(parseBirdPlacement({...layers[0],pivotY:-.1}),null);
+  assert.equal(parseBirdPlacement({...layers[0],pivotY:NaN}),null);
+  assert.equal(parseBirdPlacement(p),null);
+  assert.equal(initialBirdAttachment("leftWing",p).pivotX,1);
+  assert.equal(initialBirdAttachment("rightWing",p).pivotX,0);
+});
+test("roam areas validate coordinates, duplicate creatures, limits and independently assigned types",()=>{
+  const one={id:randomUUID(),kind:"bird" as const,assetId:randomUUID(),size:22,speed:1};
+  const two={id:randomUUID(),kind:"insect" as const,assetId:randomUUID(),size:12,speed:.8};
+  const area={id:randomUUID(),x:.1,y:.2,width:.6,height:.5,creatures:[one,two]};
+  assert.deepEqual(parseRoamAreas([area]),[area]);
+  assert.deepEqual(parseRoamAreas([]),[]);
+  assert.equal(parseRoamAreas([{...area,x:.7}]),null);
+  assert.equal(parseRoamAreas([{...area,width:.01}]),null);
+  assert.equal(parseRoamAreas([{...area,creatures:[one,{...one}]}]),null);
+  assert.equal(parseRoamAreas([{...area,creatures:[{...one,kind:"plant"}]}]),null);
+  assert.equal(parseRoamAreas([{...area,creatures:[{...one,speed:0}]}]),null);
+  assert.equal(parseRoamAreas([{...area,creatures:[{...one,size:41}]}]),null);
+  assert.equal(parseRoamAreas([area,{...area}]),null);
+  assert.equal(parseRoamAreas(Array.from({length:13},(_,i)=>({...area,id:randomUUID(),creatures:[]}))),null);
+  assert.equal(parseRoamAreas([{...area,creatures:Array.from({length:37},()=>({...one,id:randomUUID()}))}]),null);
+});
+test("roam scope identifiers never permit setting-key injection",()=>{
+  assert.equal(roamScope("decor-world"),true);
+  assert.equal(roamScope("tranquil"),true);
+  assert.equal(roamScope("private"),false);
+  assert.equal(roamScopeId("some_uuid-1"),true);
+  assert.equal(roamScopeId("x%"),false);
+  assert.equal(roamScopeId("x:y"),false);
+  assert.equal(roamScopeId("../secret"),false);
+  assert.equal(roamKey("decor-home","123"),"scene-roam:decor-home:123");
+});
