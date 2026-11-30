@@ -45,9 +45,10 @@ export function isWorldBagItems(value: unknown): value is WorldBagItem[] {
   if (!Array.isArray(value)) return false;
   const keys = new Set<string>();
   return value.every(item => {
-    if (!isRecord(item) || !nonemptyString(item.key) || keys.has(item.key) ||
-        !isWorldDrop(item) || (!stacks(item.kind) && item.quantity !== 1)) return false;
-    keys.add(item.key);
+    if (!isRecord(item) || !nonemptyString(item.key)) return false;
+    const key = item.key;
+    if (keys.has(key) || !isWorldDrop(item) || (!stacks(item.kind) && item.quantity !== 1)) return false;
+    keys.add(key);
     return true;
   });
 }
