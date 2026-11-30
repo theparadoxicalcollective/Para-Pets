@@ -7,7 +7,7 @@ type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type Sampler = (x: number, y: number) => boolean;
 export const WORLD_AVATAR_SIZE = 180;
-export const WORLD_WALK_SPEED = 240; // authored units/second, independent of map tier and zoom
+export const WORLD_WALK_SPEED = 175; // authored units/second, independent of map tier and zoom
 const CELL = 240;
 const STEP = 1.5;
 const FOOT_MARGIN = 12;
@@ -23,6 +23,8 @@ export type WorldWalkArtworkMask = {
   opaque: Sampler; footprint: Sampler;
   /** Lowest visible ground-contact row, including rotation and mirroring. */
   groundContact: (rotation: number, flipped: boolean) => number | undefined;
+  /** Ground edge at the actor’s horizontal position in the rotated square. */
+  groundContactAt: (rotation: number, flipped: boolean, x: number) => number | undefined;
 };
 
 export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
@@ -36,7 +38,7 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   let top = 0, bottom = grid - 1;
   while (top < grid && !rowHasInk(top)) top++;
   while (bottom >= top && !rowHasInk(bottom)) bottom--;
-  if (bottom < top) return { opaque, footprint: () => false, groundContact: () => undefined };
+  if (bottom < top) return { opaque, footprint: () => false, groundContact: () => undefined, groundContactAt: () => undefined };
   const base = (bottom + 1) / grid;
   const start = base - (bottom - top + 1) / grid * .1;
   // Trace a continuous ground edge sideways from the lowest row. A sloping
@@ -63,12 +65,14 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   const rowMin = new Int16Array(grid).fill(grid);
   const rowMax = new Int16Array(grid).fill(-1);
   const band = base - start;
+  const contactPixels: number[] = [];
   for (let x = 0; x < grid; x++) {
     if (floor[x] < 0) continue;
     const localBase = (floor[x] + 1) / grid;
     const columnStart = grounded[x] ? Math.min(start, localBase - band) : start;
     for (let y = Math.max(top, Math.floor(columnStart * grid)); y <= floor[x]; y++) {
       if (!opaque((x + .5) / grid, (y + .5) / grid)) continue;
+      contactPixels.push(y * grid + x);
       rowMin[y] = Math.min(rowMin[y], x);
       rowMax[y] = Math.max(rowMax[y], x);
     }
@@ -79,6 +83,29 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
       min: rowMin[y] / grid, max: (rowMax[y] + 1) / grid, y: (y + 1) / grid,
     });
   }
+  // A sloped fence cannot use its lowest corner for the full width. Build
+  // projected column contacts once per authored transform, outside the RAF.
+  // Retain gaps and the global base fallback for overhanging tree canopies.
+  const profiles = new Map<string, Float32Array>();
+  const profile = (rotation: number, flipped: boolean) => {
+    const key = rotation + ':' + Number(flipped);
+    let values = profiles.get(key);
+    if (values) return values;
+    values = new Float32Array(grid * 2).fill(-Infinity);
+    const r = rotation * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+    const half = (Math.abs(c) + Math.abs(s)) / (2 * grid);
+    for (const pixel of contactPixels) {
+      const x = pixel % grid, y = Math.floor(pixel / grid);
+      const u = ((x + .5) / grid - .5) * (flipped ? -1 : 1), v = (y + .5) / grid - .5;
+      const px = u * c - v * s, py = u * s + v * c + .5 + half;
+      for (let bin = Math.max(0, Math.floor((px - half + 1) * grid));
+        bin <= Math.min(values.length - 1, Math.floor((px + half + 1) * grid)); bin++) {
+        values[bin] = Math.max(values[bin], py);
+      }
+    }
+    profiles.set(key, values);
+    return values;
+  };
   return {
     opaque, footprint: (u, v) => {
       if (u < 0 || u > 1 || v < 0 || v > 1) return false;
@@ -88,10 +115,22 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
         v <= localBase && v >= localBase - band)) && opaque(u, v);
     },
     groundContact: (rotation, flipped) => {
+      // Warm the projected contacts as part of the normal depth calculation.
+      if (rotation) profile(rotation, flipped);
       if (!rotation) return base;
       if (!edges.length) return undefined;
       const r = rotation * Math.PI / 180, c = Math.cos(r), s = Math.sin(r) * (flipped ? -1 : 1);
       return .5 + Math.max(...edges.map(({min, max, y}) => ((s < 0 ? min : max) - .5) * s + (y - (c < 0 ? 1 / grid : 0) - .5) * c));
+    },
+    groundContactAt: (rotation, flipped, x) => {
+      if (!rotation) {
+        const u = flipped ? 1 - x : x;
+        if (u < 0 || u > 1) return undefined;
+        const column = Math.min(grid - 1, Math.floor(u * grid));
+        return grounded[column] ? (floor[column] + 1) / grid : undefined;
+      }
+      const y = profile(rotation, flipped)[Math.floor((x + .5) * grid)];
+      return Number.isFinite(y) ? y : undefined;
     },
   };
 }
@@ -104,6 +143,16 @@ export function worldWalkPlacementDepth(placement: WorldScenePlacement, worldHei
     yPct: placement.yPct, worldHeight, size: placement.size,
     contact: mask?.groundContact(placement.rotation ?? 0, !!placement.flipped) ?? .9,
   });
+}
+
+/** Compare the player’s feet to the contact at their own horizontal
+ * position, not to the lowest opposite corner of a slanted obstacle. */
+export function worldWalkPlacementDepthAt(placement: WorldScenePlacement, world: Size, actorX: number, mask?: WorldWalkArtworkMask) {
+  if (!mask || !placement.size) return undefined;
+  const contact = mask.groundContactAt(placement.rotation ?? 0, !!placement.flipped,
+    .5 + (actorX - placement.xPct) * world.width / placement.size);
+  return contact === undefined ? undefined : parkDepthIndex({ kind: 'item', yPct: placement.yPct,
+    worldHeight: world.height, size: placement.size, contact });
 }
 
 export function worldWalkBounds(world: Size) {
@@ -387,3 +436,4 @@ export function worldWalkCameraPan(position: Point, pan: Point,
   return worldEditorClampCamera({ x: follow(position.x * camera.sceneWidth, pan.x, viewport.width),
     y: follow(position.y * camera.sceneHeight, pan.y, viewport.height) }, camera, viewport);
 }
+

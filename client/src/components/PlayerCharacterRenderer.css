@@ -189,7 +189,12 @@
   transform: scaleY(1.19047619);
 }
 .world-scene-player-avatar [data-character-motion="walk"] .player-character-renderer__world-head {
-  transform: scaleY(var(--world-head-compensation, 1.19047619));
+  transform: translateY(var(--world-head-shift, 0%)) scaleY(var(--world-head-compensation, 1.19047619));
+}
+/* The world rig moves every attached head layer as one. Independent idle
+   rotations around legacy/canvas-specific pivots can make the face drift. */
+.world-scene-player-avatar [data-character-motion="idle"] .player-character-renderer__world-head [data-character-motion-part] {
+  animation-name: none;
 }
 .player-character-renderer__gait-layer {
   position: absolute;
@@ -303,3 +308,4 @@
 [data-character-motion="static"][data-preview-eyes-closed="true"] .player-character-renderer__eyes-closed {
   opacity: 1 !important;
 }
+

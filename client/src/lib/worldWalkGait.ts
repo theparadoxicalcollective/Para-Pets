@@ -13,7 +13,7 @@ export function worldGaitHip(part: PlayerCharacterPart | undefined, bounds?: Alp
 }
 
 // Distance, not wall-clock time, drives the front-facing rig. A full cycle
-// contains two steps; at full world speed this is about 2.45 relaxed footfalls/second.
+// contains two steps; at full world speed this is about 1.8 relaxed footfalls/second.
 export const WORLD_GAIT_CYCLE = 196;
 export const REST_WORLD_GAIT = {
   phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84, leftInward: 0, rightInward: 0,
@@ -43,4 +43,12 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
     // anchor stays fixed and neither arm moves farther from the torso.
     squash: .84 - .034 * Math.cos(angle) ** 4 + .020 * left + .016 * right,
   };
+}
+
+
+/** Inverse scaling retains the face/hair’s original size. Compensate 88% of
+ * the head translation as well, leaving just a tiny shared step response.
+ * The parent pivot is 94%, and the head wrapper pivot is 45%. */
+export function worldWalkHeadShift(squash: number) {
+  return 49 * (squash - REST_WORLD_GAIT.squash) / squash * .88;
 }

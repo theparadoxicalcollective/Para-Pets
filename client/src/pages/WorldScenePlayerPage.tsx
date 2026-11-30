@@ -60,9 +60,11 @@ import { playClick } from "@/lib/sounds";
 import { showClickSparkles } from "@/lib/interactionEffects";
 import { bindWorldPointerInput, worldGestureViewportInvalidated, WORLD_JOYSTICK_HOLD_MS, worldWalkDeflected, worldIntentionalWalk, worldJoystickCenter, worldTapSlop, worldShortTap, worldPlacementLocal, worldTerrainHitIndex } from "@/lib/worldSceneInput";
 import { useWorldArtworkMasks } from "@/hooks/useWorldArtworkMasks";
-import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkArtworkAffectsTraversal, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkSpawn, createWorldWalkResolver } from "@/lib/worldSceneWalk";
+import { useWorldEntryReady } from "@/hooks/useWorldEntryReady";
+import NewWorldLoadingOverlay from "@/components/world/NewWorldLoadingOverlay";
+import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkArtworkAffectsTraversal, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, createWorldWalkResolver } from "@/lib/worldSceneWalk";
 
-import { advanceWorldWalkGait, REST_WORLD_GAIT } from "@/lib/worldWalkGait";
+import { advanceWorldWalkGait, REST_WORLD_GAIT, worldWalkHeadShift } from "@/lib/worldWalkGait";
 
 const WorldSceneSoulExchange = lazy(() => import("@/components/world/WorldSceneSoulExchange"));
 const WorldSceneFishingDialog = lazy(() => import("@/components/world/WorldSceneFishingDialog"));
@@ -88,6 +90,9 @@ export default function WorldScenePlayerPage({
   const terrainMotionRef = useRef<HTMLDivElement>(null);
   const sceneMaskRef = useRef<SVGSVGElement>(null);
   const actorRef = useRef<HTMLDivElement>(null);
+  const placementNodes = useRef(new Map<string, HTMLDivElement>());
+  const localDepthOverrides = useRef(new Map<string, HTMLDivElement>());
+  const localDepthCandidates = useRef<{ index: unknown; cellX: number; cellY: number; items: WorldScenePlacement[] } | null>(null);
   const joystickVisual = useRef<WorldJoystickHandle>(null);
   const movingRig = useRef<WorldWalkRigHandle>(null);
   const artworkQueue = useMemo(() => new WorldArtworkQueue(), [worldId]);
@@ -158,7 +163,7 @@ export default function WorldScenePlayerPage({
   }, []);
   const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
   const [selectedNpc, setSelectedNpc] = useState<{ name: string; message: string } | null>(null);
-  const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks, forTap: artworkMaskForTap, revision: maskRevision, collisionRevision } = useWorldArtworkMasks(() => points.current.size > 0);
+  const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks, forTap: artworkMaskForTap, revision: maskRevision, collisionRevision, isSettled: artworkMaskSettled, depthSettled: artworkDepthSettled } = useWorldArtworkMasks(() => points.current.size > 0);
   const [inside, setInside] = useState<string | null>(null);
   const [selectedGardenPlotId, setSelectedGardenPlotId] = useState<string | null>(null);
   const [wateringGardenPlotId, setWateringGardenPlotId] = useState<string | null>(null);
@@ -236,19 +241,6 @@ export default function WorldScenePlayerPage({
   const viewportReady = viewport.width > 1 && viewport.height > 1;
   const readyCallback = useRef(onContentReady);
   readyCallback.current = onContentReady;
-  useEffect(() => {
-    if (notified.current || (!scene.isError && (!scene.data || !viewportReady))) return;
-    // Let the measured terrain and the initial visible artwork mount before
-    // removing the overlay. Don't wait for distant images or a fixed timer.
-    let nextFrame = 0;
-    const frame = requestAnimationFrame(() => {
-      nextFrame = requestAnimationFrame(() => {
-        notified.current = true;
-        readyCallback.current?.();
-      });
-    });
-    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(nextFrame); };
-  }, [worldId, scene.data, scene.isError, viewportReady]);
   const groundLevel = scene.data?.groundLevel ?? 1;
   const groundTheme = scene.data?.groundTheme ?? "grass";
   const minimum = worldEditorMinZoom(viewport.width, viewport.height, groundLevel);
@@ -322,10 +314,51 @@ export default function WorldScenePlayerPage({
     node.style.setProperty("--world-arm-swing", pose.armSwing * WORLD_AVATAR_SIZE * geometry.scale / 100 + "px");
     node.style.setProperty("--world-squash", String(pose.squash));
     node.style.setProperty("--world-head-compensation", String(1 / pose.squash));
+    node.style.setProperty("--world-head-shift", worldWalkHeadShift(pose.squash) + "%");
     const depth = String(playerWorldStableActorDepth(parkDepthIndex({
       yPct: position.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
     }), sceneDepths));
     if (node.style.zIndex !== depth) node.style.zIndex = depth;
+    // Only objects that can overlap the avatar need actor-relative depth.
+    // Spatial candidates are reused as the feet move within an authored cell;
+    // never query layout, sort every object, or update React in a walk frame.
+    const px = position.x * worldSize.width, py = position.y * worldSize.height;
+    const cell = WORLD_AVATAR_SIZE;
+    const cellX = Math.floor(px / cell), cellY = Math.floor(py / cell);
+    let candidates = localDepthCandidates.current;
+    if (!candidates || candidates.index !== placementIndex || candidates.cellX !== cellX || candidates.cellY !== cellY) {
+      candidates = { index: placementIndex, cellX, cellY, items: placementIndex({
+        left: (cellX - 1) * cell, right: (cellX + 2) * cell,
+        top: (cellY - 1) * cell, bottom: (cellY + 2) * cell,
+      }).filter(p => (p.kind === "decor" || p.kind === "building") && decorDrawDepth(p, 1, 0) !== 0) };
+      localDepthCandidates.current = candidates;
+    }
+    const nextOverrides = new Map<string, HTMLDivElement>();
+    const feetDepth = parkDepthIndex({yPct: position.y, worldHeight: worldSize.height, kind: "pet", size: 0});
+    for (const p of candidates.items) {
+      const element = placementNodes.current.get(p.id);
+      if (!element) continue;
+      const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2;
+      if (Math.abs(px - p.xPct * worldSize.width) > radius ||
+          py < p.yPct * worldSize.height - radius || py - WORLD_AVATAR_SIZE > p.yPct * worldSize.height + radius) continue;
+      const url = assetsById.get(p.assetId ?? "")?.imageUrl;
+      if (!url) continue;
+      const contact = worldWalkPlacementDepthAt(p, worldSize, position.x, artworkMasks.current.get(url));
+      const normalDepth = placementDepths.get(p.id);
+      if (contact === undefined || normalDepth === undefined) continue;
+      const actorInFront = feetDepth >= contact;
+      const normalInFront = Number(depth) > normalDepth;
+      if (actorInFront === normalInFront) continue;
+      const value = String(Number(depth) + (actorInFront ? -1 : 1));
+      if (element.style.zIndex !== value) element.style.zIndex = value;
+      nextOverrides.set(p.id, element);
+    }
+    for (const [id, element] of localDepthOverrides.current) {
+      if (nextOverrides.has(id)) continue;
+      const normal = placementDepths.get(id);
+      if (normal !== undefined && element.style.zIndex !== String(normal)) element.style.zIndex = String(normal);
+    }
+    localDepthOverrides.current = nextOverrides;
   }
   function paintThumb(offset: Point) {
     joystickVisual.current?.paintThumb(offset);
@@ -410,7 +443,47 @@ export default function WorldScenePlayerPage({
     return url ? artworkMasks.current.get(url) : undefined;
   }, () => collisionRevision.current), [placements, worldSize, assetsById, collisionRevision]);
   const resolveWorldStep = useMemo(() => createWorldWalkResolver(worldSize, blocked, () => collisionRevision.current), [worldId, userId, worldSize, blocked, collisionRevision]);
-  const walkEnabled = !!(!bagOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
+  const entryReady = useWorldEntryReady(viewportRef, JSON.stringify([worldId, userId]),
+    !!(sceneContent && viewportReady && (!userId || !avatarQuery.isPending)), root => {
+      const canvas = root.querySelector<HTMLCanvasElement>('canvas[data-testid="pet-park-painterly-terrain"]');
+      if (!canvas || !canvas.dataset.parkCameraPreview || canvas.dataset.entryWaterReady !== "true") return false;
+      if (!artworkDepthSettled()) return false;
+      // The roam data brings its own layered bird/insect images. Wait for
+      // currently mounted world/decor fetches before declaring the scene ready.
+      if (queryClient.isFetching({ predicate: query => {
+        const key = query.queryKey[0];
+        return query.getObserversCount() > 0 && typeof key === "string" &&
+          (key === `/api/scene-roam/world/${worldId}` || key.startsWith("/api/scene-roam/decor-world/"));
+      } })) return false;
+      for (const image of root.querySelectorAll<HTMLImageElement>('img[data-world-collision-art]')) {
+        if (!image.naturalWidth) continue;
+        const p = placementsById.get(image.dataset.worldCollisionArt ?? "");
+        const url = p && (assetsById.get(p.assetId ?? "")?.imageUrl ?? npcsById.get(p.npcId ?? "")?.imageUrl);
+        if (url && p && worldWalkArtworkAffectsTraversal(p) && !artworkMaskSettled(url)) return false;
+      }
+      // A provisional spawn can be settled before masks arrive. Correct it
+      // before showing the player rather than snapping them on their first step.
+      if (avatar && blocked(actorPosition.current)) {
+        const safe = worldWalkSpawn(worldSize, blocked, actorPosition.current);
+        if (safe !== actorPosition.current && !blocked(safe)) {
+          resetWalk.current(safe);
+          trail.current = [];
+          const current = latestCamera.current;
+          const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
+          const next = { pan: worldWalkCameraPan(safe, current.pan, geometry, viewport), zoom: current.zoom };
+          latestCamera.current = next;
+          setPan(next.pan);
+          return false;
+        }
+      }
+      return true;
+    });
+  useEffect(() => {
+    if (notified.current || (!entryReady && !(scene.isError && !scene.data))) return;
+    notified.current = true;
+    readyCallback.current?.();
+  }, [entryReady, scene.isError, scene.data]);
+  const walkEnabled = !!(entryReady && !bagOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
     !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction && !fishMarketOpen &&
     !beauWheel.state && !beauWheel.isOpening);
   const walk = usePetWalkController({
@@ -936,7 +1009,9 @@ export default function WorldScenePlayerPage({
       // Portal mounts are the stable original location IDs used by Ginny,
       // Janson and their guide arrows. Keep only one mount per ID.
       const localLegacyId = legacyId && legacyMounts.get(legacyId) === p.id ? legacyId : null;
-      return <div key={p.id}
+      return <div key={p.id} ref={node => {
+        if (node) placementNodes.current.set(p.id, node); else placementNodes.current.delete(p.id);
+      }}
         data-testid={localLegacyId ? `location-${localLegacyId}` : undefined}
         data-new-world-npc={localLegacyId && p.kind === "npc" ? "true" : undefined}
         data-new-world-janson={worldId === ELYSIAN_BAYOU_WORLD_ID && p.kind === "npc" && isJansonNpc(npc?.name) ? "true" : undefined}
@@ -1069,7 +1144,8 @@ export default function WorldScenePlayerPage({
     <div ref={viewportRef} data-testid="player-new-world-viewport" data-quest-guide-pan-surface
       data-gameplay-touch-gesture="true"
       className="absolute inset-0 z-0 isolate overflow-hidden touch-none pointer-events-auto"
-      style={HOME_TOUCH_SURFACE_STYLE}
+      style={{ ...HOME_TOUCH_SURFACE_STYLE, visibility: entryReady ? "visible" : "hidden" }}
+      aria-hidden={!entryReady || undefined}
       onContextMenu={event => event.preventDefault()}
       onWheel={event => {
         if (inside || points.current.size) return;
@@ -1127,7 +1203,7 @@ export default function WorldScenePlayerPage({
         {walkEnabled && <WorldJoystick ref={joystickVisual} worldId={worldId} />}
       </>}
     </div>
-    {userId && !activeBuilding && <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); }}
+    {entryReady && userId && !activeBuilding && <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); }}
       className="absolute left-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-20 h-12 w-12 touch-manipulation">
       <img src={worldBagIcon} alt="" className="h-full w-full object-contain"/></button>}
     {bagOpen && <ViewportModalPortal><div className="absolute inset-0 z-[80] grid place-items-center bg-black/65 p-4">
@@ -1213,9 +1289,7 @@ export default function WorldScenePlayerPage({
           </div>}
       </Suspense>
     </ViewportModalPortal>}
-    {(scene.isLoading || !viewportReady) && <div className="absolute inset-0 z-50 bg-[#0a1811] flex items-center justify-center text-[#f5dc9e]">
-      Loading world…
-    </div>}
+    {!entryReady && !onContentReady && <NewWorldLoadingOverlay worldId={worldId} ready={false} onReady={() => {}} onCancel={() => navigate("/map")} />}
   </div>;
 }
 
@@ -1411,3 +1485,4 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
   </div>
   </>;
 }
+

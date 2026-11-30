@@ -224,13 +224,16 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   const waterStyle = view.waterStyle ?? "teal";
   const [loadedWater, setLoadedWater] = useState<{ style: ParkWaterStyle; image: HTMLImageElement }>();
   const waterTexture = loadedWater?.style === waterStyle ? loadedWater.image : undefined;
+  const [failedWaterStyle, setFailedWaterStyle] = useState<ParkWaterStyle>();
   useEffect(() => {
     if (!hasWater) return;
     const image = parkWaterImage(waterStyle);
     const ready = () => setLoadedWater({ style: waterStyle, image });
-    if (image.complete && image.naturalWidth) { ready(); return; }
+    const failed = () => setFailedWaterStyle(waterStyle);
+    if (image.complete) { if (image.naturalWidth) ready(); else failed(); return; }
     image.addEventListener("load", ready);
-    return () => image.removeEventListener("load", ready);
+    image.addEventListener("error", failed);
+    return () => { image.removeEventListener("load", ready); image.removeEventListener("error", failed); };
   }, [hasWater, waterStyle]);
   const rasterCache = useRef({ scale: 0, ratio: 0, tiles: new Map<string, HTMLCanvasElement>(), speculative: new Set<string>() });
   const clearRasterCache = () => {
@@ -480,6 +483,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, dirtEdges, stoneEdges, waterGeometry, waterTexture, waterStyle]);
 
   return <canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
+    data-entry-water-ready={!hasWater || !!waterTexture || failedWaterStyle === waterStyle}
     className="pointer-events-none absolute" style={{ backgroundColor: (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base }} />;
 }
 
@@ -745,3 +749,4 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
   }
   ctx.restore();
 }
+
