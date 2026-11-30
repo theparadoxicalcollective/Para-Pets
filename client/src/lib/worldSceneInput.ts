@@ -5,6 +5,17 @@ export const WORLD_TAP_MAX_DURATION = 550;
 export const WORLD_TAP_SLOP = 6;
 export const WORLD_JOYSTICK_HOLD_MS = 135;
 export const WORLD_JOYSTICK_DEAD_ZONE = 4;
+export const WORLD_TOUCH_WALK_START = 9;
+
+/** A deliberate drag starts walking before the tap/hold timer expires. */
+export function worldIntentionalWalk(distance: number, pointerType: string, visible: boolean, moving: boolean) {
+  return moving || distance >= (visible ? WORLD_JOYSTICK_DEAD_ZONE : pointerType === "mouse" ? WORLD_TAP_SLOP : WORLD_TOUCH_WALK_START);
+}
+
+/** Bound catch-up work after a stall; never replay seconds of stale input. */
+export function worldWalkFrameSeconds(elapsedMs: number) {
+  return Math.max(0, Math.min(elapsedMs / 1000, .15));
+}
 
 /** Touch jitter is larger than mouse movement, especially on a busy phone. */
 export function worldTapSlop(pointerType: string) {

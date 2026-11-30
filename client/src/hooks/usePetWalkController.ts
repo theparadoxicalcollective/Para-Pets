@@ -11,7 +11,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import type { WalkableBounds } from "@/lib/exploreLocations";
-import { worldJoystickDirection } from "@/lib/worldSceneInput";
+import { worldJoystickDirection, worldWalkFrameSeconds } from "@/lib/worldSceneInput";
 
 export interface PetWalkPos {
   /** Fraction of the scene container width, 0–1. */
@@ -168,7 +168,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     const tick = (t: number) => {
       // The swept world solver safely covers a short dropped frame without
       // discarding half the movement time. Legacy walk scenes keep their cap.
-      const dt = lastTime !== null ? Math.min((t - lastTime) / 1000, motionRef.current.renderMotion ? 0.05 : 0.1) : 0;
+      const dt = lastTime !== null ? (motionRef.current.renderMotion ? Math.min((t - lastTime) / 1000, 0.05) : worldWalkFrameSeconds(t - lastTime)) : 0;
       lastTime = t;
 
       let dx = 0;

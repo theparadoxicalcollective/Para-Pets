@@ -87,7 +87,6 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
     invSize: number; passable: boolean; small: boolean };
   const cells = new Map<string, Entry[]>();
-  const key = (x: number, y: number) => Math.floor(x / CELL) + ":" + Math.floor(y / CELL);
   for (const p of placements) {
     if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && p.effectType === "water_path")) continue;
     const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2;
@@ -103,11 +102,19 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       }
   }
   const bounds = worldWalkBounds(world);
+  // Consecutive swept probes usually stay in the same spatial cell.
+  let lastCellX = Infinity, lastCellY = Infinity;
+  let nearby: Entry[] = [];
   return (point: Point) => {
     if (point.x < bounds.xMin || point.x > bounds.xMax || point.y < bounds.yMin || point.y > bounds.yMax) return true;
     const x = point.x * world.width, y = point.y * world.height;
     let water = false, ground = false;
-    for (const entry of cells.get(key(x, y)) ?? []) {
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    if (cx !== lastCellX || cy !== lastCellY) {
+      lastCellX = cx; lastCellY = cy;
+      nearby = cells.get(cx + ":" + cy) ?? [];
+    }
+    for (const entry of nearby) {
       const { p, cos, sin, invSize, passable, small } = entry;
       const dx = x - entry.x, dy = y - entry.y;
       if (p.kind === "terrain") {
