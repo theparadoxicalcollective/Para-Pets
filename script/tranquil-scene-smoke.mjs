@@ -264,7 +264,7 @@ try{
           const style=getComputedStyle(part),m=new DOMMatrix(style.transform==="none"?undefined:style.transform);
           return [part.dataset.insectPart,{duration:style.animationDuration,delay:style.animationDelay,name:style.animationName,width:m.m11,height:m.m22,rotation:m.m12,origin:style.transformOrigin}];
         })),sampleMs);
-      const motion=await insectMotion(60);
+      const motion=await insectMotion(170);
       assert.equal(motion.leftWing.duration,motion.rightWing.duration);
       assert.equal(motion.leftWing.delay,motion.rightWing.delay);
       assert.equal(motion.leftAntenna.duration,motion.rightAntenna.duration);
@@ -272,17 +272,18 @@ try{
       assert.notEqual(motion.leftWing.delay,motion.leftAntenna.delay);
       assert.notEqual(motion.leftWing.duration,motion.leftAntenna.duration);
       assert.equal(motion.body.name,"none");assert.equal(motion.head.name,"none");
-      const open=await insectMotion(180);
+      const open=await insectMotion(0);
       for(const wing of ["leftWing","rightWing"]) {
-        assert.equal(motion[wing].width,1);
+        assert.ok(Math.abs(Math.abs(motion[wing].rotation)-Math.sin(5*Math.PI/180))<.001);
         assert.equal(open[wing].width,1);
-        assert.ok(Math.abs(motion[wing].height-.88)<.005);
+        assert.ok(Math.abs(motion[wing].width-motion[wing].height)<.001);
         assert.ok(Math.abs(open[wing].height-1)<.005);
       }
+      assert.ok(motion.leftWing.rotation*motion.rightWing.rotation<0);
       const later=await insectMotion(1100);
       for(const antenna of ["leftAntenna","rightAntenna"]) {
-        assert.ok(Math.abs(motion[antenna].rotation)<.022);
-        assert.ok(Math.abs(later[antenna].rotation)<.022);
+        assert.ok(Math.abs(motion[antenna].rotation)<.0062);
+        assert.ok(Math.abs(later[antenna].rotation)<.0062);
         assert.notEqual(motion[antenna].rotation,later[antenna].rotation);
       }
       await page.emulateMedia({reducedMotion:"reduce"});
@@ -300,6 +301,10 @@ try{
         await page.getByTestId("insect-active-layer").waitFor();
         await tap("Save Layer");await wait(()=>insectSaved.layers.length===parts.length+i+1);
       }
+      const sideUp=await insectMotion(0),sideDown=await insectMotion(440);
+      assert.equal(sideUp.frontWing.width,1);
+      assert.equal(sideDown.frontWing.width,1);
+      assert.ok(sideUp.frontWing.height-sideDown.frontWing.height>.12);
       assert.deepEqual(insectSaved.layers.slice(parts.length).map(l=>l.part),flyingSide);
       assert.equal(await page.getByTestId("add-insect-layer").isDisabled(),true);
       await page.getByTestId("insect-view-front").tap();
