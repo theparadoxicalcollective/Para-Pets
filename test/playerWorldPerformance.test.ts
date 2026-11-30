@@ -113,9 +113,16 @@ test("player prefetch shares the live query cache and loading uses the actual ne
   assert.doesNotMatch(overlay, /WorldLoadingScreen|<img|MIN_MS|bgUrl/);
 });
 
-test("player camera retains touch capture through a child capture transfer and coalesces camera work", () => {
+test("world input follows the held pointer across capture transfers and coalesces camera work", () => {
   const source = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
-  assert.match(source, /event.type === "lostpointercapture" && event.target !== target/);
+  const input = readFileSync("client/src/lib/worldSceneInput.ts", "utf8");
+  assert.match(input, /window.addEventListener\("pointermove", move, options\)/);
+  assert.match(input, /window.addEventListener\("pointerup", end, options\)/);
+  assert.match(input, /window.addEventListener\("pointercancel", end, options\)/);
+  assert.doesNotMatch(input, /addEventListener\("lostpointercapture"/,
+    "capture transfer is not the end of a held pointer");
+  assert.match(source, /window.addEventListener\("blur", clear\)/);
+  assert.match(source, /document.addEventListener\("visibilitychange", visibility\)/);
   assert.match(source, /cameraFrame.current = requestAnimationFrame/);
   assert.doesNotMatch(source, /drag.current.pan.x \+ dx/);
   assert.match(source, /worldEditorZoomAnchorPan\(start.pan, start.scale, nextCamera.scale, start.center,/);

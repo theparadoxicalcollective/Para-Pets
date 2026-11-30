@@ -81,8 +81,10 @@ export function worldTerrainHitIndex(placements: readonly WorldScenePlacement[],
 
 /** Own pointer samples at the viewport boundary, not at the changing artwork
  * underneath. Window capture also finishes drags when WebKit cannot grant
- * pointer capture or an element under the finger is removed. Only the page's
- * tracked IDs are processed by move/end; unrelated HUD input is untouched. */
+ * pointer capture or an element under the finger is removed. Losing capture
+ * is not a release: a held pointer can continue delivering samples through
+ * window capture. Only pointerup/pointercancel (or page-level blur/visibility
+ * cleanup) end the gesture. Unrelated HUD input is untouched. */
 export function bindWorldPointerInput(target: HTMLDivElement, handlers: {
   down: (event: PointerEvent, target: HTMLDivElement) => void;
   move: (event: PointerEvent, target: HTMLDivElement) => void;
@@ -96,13 +98,11 @@ export function bindWorldPointerInput(target: HTMLDivElement, handlers: {
   window.addEventListener("pointermove", move, options);
   window.addEventListener("pointerup", end, options);
   window.addEventListener("pointercancel", end, options);
-  target.addEventListener("lostpointercapture", end);
   return () => {
     target.removeEventListener("pointerdown", down, options);
     window.removeEventListener("pointermove", move, options);
     window.removeEventListener("pointerup", end, options);
     window.removeEventListener("pointercancel", end, options);
-    target.removeEventListener("lostpointercapture", end);
   };
 }
 
