@@ -11,10 +11,11 @@ export default function SceneBirdArtwork({creature,bird,admin=false}:{creature:R
   const perch=birdPerch(creature), motion=roamBirdMotion(creature.id,creature.speed,perch.x), views=roamBirdViews(bird);
   const aspect=Number.isFinite(bird.aspect)&&bird.aspect>0?bird.aspect:1;
   const perchOnly=creature.perchOnly===true;
-  // A front-only bird can reuse its flight art. A side-only bird needs
-  // separate outward/return poses so it can turn without flying backward.
+  // A front-only bird keeps its simple flight. Side flight circles and
+  // reuses the two poses on alternating legs, facing the travel direction.
   const frontFlightLayered=hasBirdFrontFlightArtwork(bird.layers);
   const sameFlight=views.outbound==="front"&&views.returning==="front";
+  const swirl=views.outbound==="side";
   const facing=(view:"front"|"side",direction:number)=>view==="front"?"front":direction>0?"right":"left";
   const style={
     aspectRatio:aspect,
@@ -31,9 +32,12 @@ export default function SceneBirdArtwork({creature,bird,admin=false}:{creature:R
     "--bird-turn-y":motion.turnY,
     "--bird-return-y":motion.returnY,
     "--bird-bank":motion.bank+"deg",
+    "--bird-loop-near-x":motion.loopNearX,
+    "--bird-loop-far-x":motion.loopFarX,
+    "--bird-loop-low-y":motion.loopLowY,
   } as CSSProperties;
   return <div className={"scene-bird pointer-events-none absolute "+(perchOnly?"scene-bird-perch-only":"scene-bird-roaming")}
-    data-roam-kind="bird" data-roam-creature={creature.id} data-bird-perch-only={perchOnly} data-roam-large={creature.size>40||undefined} style={style}>
+    data-roam-kind="bird" data-roam-creature={creature.id} data-bird-perch-only={perchOnly} data-bird-swirl={swirl||undefined} data-roam-large={creature.size>40||undefined} style={style}>
     <div className="scene-bird-track absolute inset-0" data-bird-track>
     <div className="scene-bird-perched absolute inset-0" data-bird-pose="perched">
       <AnimatedBirdArtwork bird={bird} view={views.perched} motion="idle" stillOnly={!views.frontLayered} publicArtwork={!admin} scene/>

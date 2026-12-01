@@ -153,7 +153,7 @@ try{
           assert.ok(frames.every(f=>f[0].angle*f[1].angle<=.001),"front wings flap in opposite directions");
           if(expectSymmetry)assert.ok(frames.every(f=>Math.abs(f[0].angle+f[1].angle)<.001),"default joints flap symmetrically");
         }else{
-          assert.ok(frames.flat().every(f=>!f.hidden&&Math.abs(f.open+f.folded-1)<.002));
+          assert.ok(frames.flat().every(f=>!f.hidden&&[f.open,f.folded].every(v=>v===0||v===1)&&f.open+f.folded===1),"side wing frame handoffs never crossfade");
           assert.ok(frames.some(f=>f.every(w=>w.open<.01&&w.folded>.99))&&frames.some(f=>f.every(w=>w.open>.99&&w.folded<.01)),"side flight displays both fully open and folded wing frames");
         }
       };

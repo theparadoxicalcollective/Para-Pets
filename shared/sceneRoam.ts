@@ -107,6 +107,11 @@ export function roamBirdMotion(id:string,speed:number,perchX=.5){
     wingDuration:1.15+next()*.30,
     tailDuration:6.5+next()*2,
     bank:way*(3+next()*5),
+    // Side flight circles across the airspace, then makes a smaller
+    // outward swoop before heading back to the original perch.
+    loopNearX:way>0?a:b,
+    loopFarX:.5+((way>0?b:a)-.5)*.72,
+    loopLowY:.67+next()*.17,
   };
 }
 
