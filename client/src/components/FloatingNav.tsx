@@ -883,21 +883,21 @@ function NavButton({
   const [sparks, setSparks] = useState<number[]>([]);
 
   const handleClick = useCallback(() => {
-    if (locked) return;
+    if (!isOpen || locked) return;
     const id = Date.now();
     setSparks(prev => [...prev, id]);
     setTimeout(() => setSparks(prev => prev.filter(s => s !== id)), 650);
     onClick();
-  }, [onClick, locked]);
+  }, [onClick, isOpen, locked]);
 
   return (
     <button
       type="button"
       data-testid={testId}
       aria-label={label}
+      disabled={!isOpen || locked}
       aria-hidden={!isOpen}
-      aria-disabled={locked || undefined}
-      tabIndex={isOpen ? 0 : -1}
+      tabIndex={isOpen && !locked ? 0 : -1}
       onClick={handleClick}
       className={`realm-nav-tile realm-nav-tile--${labelSide === "left" ? "rail" : "dock"}`}
       style={{
