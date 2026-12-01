@@ -279,8 +279,12 @@ test("spawn is on clear ground and camera follows without exposing outside the w
   for (const viewport of [{ width: 320, height: 700 }, { width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
     const camera = worldEditorCameraGeometry(viewport.width, viewport.height, 4, .9);
     const initial = { x: -camera.limitX / 2, y: -camera.limitY / 2 };
-    assert.deepEqual(worldWalkCameraPan({ x: .5, y: .5 }, initial, camera, viewport), initial);
-    const next = worldWalkCameraPan({ x: .99, y: .99 }, initial, camera, viewport);
+    assert.deepEqual(worldWalkCameraPan({ x: .5, y: .5 }, camera, viewport), initial);
+    const shift = { x: .5 + 5 / camera.sceneWidth, y: .5 - 5 / camera.sceneHeight };
+    const pan = worldWalkCameraPan(shift, camera, viewport);
+    assert.ok(Math.abs(shift.x * camera.sceneWidth + pan.x - viewport.width / 2) < 1e-8);
+    assert.ok(Math.abs(shift.y * camera.sceneHeight + pan.y - viewport.height / 2) < 1e-8);
+    const next = worldWalkCameraPan({ x: .99, y: .99 }, camera, viewport);
     assert.equal(next.x, -camera.limitX);
     assert.equal(next.y, -camera.limitY);
   }

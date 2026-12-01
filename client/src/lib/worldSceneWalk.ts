@@ -587,16 +587,11 @@ export function worldWalkSpawn(world: Size, blocked: (p: Point) => boolean, orig
   return origin;
 }
 
-/** Keep the character in the central portion of the viewport; stop following
- * at world edges. No spring or second animation loop competes with walking. */
-export function worldWalkCameraPan(position: Point, pan: Point,
+/** Follow the player until the viewport reaches an edge of the scene. */
+export function worldWalkCameraPan(position: Point,
   camera: { sceneWidth: number; sceneHeight: number; limitX: number; limitY: number }, viewport: Size) {
-  const follow = (pixel: number, offset: number, extent: number) => {
-    const screen = pixel + offset;
-    return screen < extent * .35 ? extent * .35 - pixel :
-      screen > extent * .65 ? extent * .65 - pixel : offset;
-  };
-  return worldEditorClampCamera({ x: follow(position.x * camera.sceneWidth, pan.x, viewport.width),
-    y: follow(position.y * camera.sceneHeight, pan.y, viewport.height) }, camera, viewport);
+  return worldEditorClampCamera({
+    x: viewport.width / 2 - position.x * camera.sceneWidth,
+    y: viewport.height / 2 - position.y * camera.sceneHeight,
+  }, camera, viewport);
 }
-
