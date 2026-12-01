@@ -65,3 +65,12 @@ test("catalog artwork is admin-only and reads the actual persisted player loadou
   assert.match(source,/getClearingLoadout\(db, userId\)/);
   assert.match(source,/saved\.revision !== input\.data\.expectedRevision/);
 });
+
+test("legacy catalog type values use Armor in item, market, prize, and world shop displays", () => {
+  for (const path of ["client/src/components/ItemDatabaseSection.tsx","client/src/pages/MarketPage.tsx","client/src/components/world/SlotPrizeAdminDialog.tsx", "client/src/lib/costumeItemType.ts"]) {
+    assert.match(readFileSync(path,"utf8"), /type === "clearing" \|\| type === "clearing_equipment"\) return "Armor"/);
+  }
+  for (const path of ["client/src/components/world/WorldShopOverlay.tsx","client/src/pages/PetWorldPage.tsx"]) {
+    assert.match(readFileSync(path,"utf8"), /clearing:"Armor", clearing_equipment:"Armor"/);
+  }
+});

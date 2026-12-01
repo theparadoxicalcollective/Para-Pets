@@ -31,6 +31,7 @@ function optionRarity(option: PrizeOption): number {
 }
 
 function typeLabel(type: string): string {
+  if (type === "clearing" || type === "clearing_equipment") return "Armor";
   return type
     .replaceAll("_", " ")
     .replace(/\b\w/g, letter => letter.toUpperCase());

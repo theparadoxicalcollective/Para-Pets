@@ -92,6 +92,7 @@ export const WORLD_OPTIONS = [
 const NON_PET_TYPES = ["power_up", "accessory", "costume", "clearing", "potion", "special", "decor", "object", "edibles", "fishing", "gift", "ingredient", "recipe"];
 
 function formatTypeName(type: string): string {
+  if (type === "clearing" || type === "clearing_equipment") return "Armor";
   if (type === "power_up") return "Power Up";
   if (type === "costume") return "Adornment";
   return type.charAt(0).toUpperCase() + type.slice(1);

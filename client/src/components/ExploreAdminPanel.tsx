@@ -610,7 +610,7 @@ export default function ExploreAdminPanel({ locationId, locationType, accent, on
                     )}
                     <div className="flex-1 min-w-0">
                       <p className="font-fantasy text-[10px] tracking-wider truncate" style={{ color: "#e0d0f0" }}>{item.name}</p>
-                      <p className="font-fantasy text-[8px]" style={{ color: `${accent}66` }}>{item.type}</p>
+                      <p className="font-fantasy text-[8px]" style={{ color: `${accent}66` }}>{item.type === "clearing" || item.type === "clearing_equipment" ? "Armor" : item.type}</p>
                     </div>
                   </div>
                 ))}

@@ -405,7 +405,7 @@ export function ClearingDropsAdmin({
             <Picker
               key={item.id}
               item={item}
-              detail={`${item.type} · ${item.worldId || "No world"} · ${item.starRarity ?? 0}★`}
+              detail={`${item.type === "clearing" || item.type === "clearing_equipment" ? "Armor" : item.type} · ${item.worldId || "No world"} · ${item.starRarity ?? 0}★`}
               disabled={busy}
               label="Add"
               onClick={() =>

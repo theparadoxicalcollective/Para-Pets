@@ -175,7 +175,7 @@ export default function WorldShopOverlay(props: WorldShopOverlayProps) {
           {/* ── Type tabs (non-fishing) ──────────────────────── */}
           {!isFishingShop && (() => {
             const TYPE_ORDER = ["pet","edibles","power_up","potion","special","accessory","item","fishing","gift"];
-            const TYPE_LABELS: Record<string,string> = { pet:"Pets", edibles:"Edibles", power_up:"Power-Ups", potion:"Potions", special:"Special", accessory:"Accessories", item:"Items", fishing:"Fishing", gift:"Gifts" };
+            const TYPE_LABELS: Record<string,string> = { pet:"Pets", edibles:"Edibles", power_up:"Power-Ups", potion:"Potions", special:"Special", accessory:"Accessories", item:"Items", fishing:"Fishing", gift:"Gifts", clearing:"Armor", clearing_equipment:"Armor" };
             const allPresentTypes = [...new Set(sortedItems.map(i => i.type))];
             const presentTypes = [...TYPE_ORDER.filter(t => allPresentTypes.includes(t)), ...allPresentTypes.filter(t => !TYPE_ORDER.includes(t))];
             const hasHomeGoods = shopBundlesForSale.length > 0 || shopDecorForSale.length > 0;
@@ -310,7 +310,7 @@ export default function WorldShopOverlay(props: WorldShopOverlayProps) {
             ) : (
               (() => {
                 const TYPE_ORDER = ["pet","edibles","power_up","potion","special","accessory","item","fishing","gift"];
-                const TYPE_LABELS: Record<string,string> = { pet:"Pets", edibles:"Edibles", power_up:"Power-Ups", potion:"Potions", special:"Special", accessory:"Accessories", item:"Items", fishing:"Fishing", gift:"Gifts" };
+                const TYPE_LABELS: Record<string,string> = { pet:"Pets", edibles:"Edibles", power_up:"Power-Ups", potion:"Potions", special:"Special", accessory:"Accessories", item:"Items", fishing:"Fishing", gift:"Gifts", clearing:"Armor", clearing_equipment:"Armor" };
                 const allPresentTypes = [...new Set(sortedItems.map(i => i.type))];
                 const orderedTypes = [...TYPE_ORDER.filter(t => allPresentTypes.includes(t)), ...allPresentTypes.filter(t => !TYPE_ORDER.includes(t))];
                 const grouped = orderedTypes.map(t => ({ type: t, label: TYPE_LABELS[t] ?? t.replace(/_/g, " "), groupItems: sortedItems.filter(i => i.type === t) }));
