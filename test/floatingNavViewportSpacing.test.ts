@@ -22,8 +22,8 @@ test("floating navigation retains menu controls without obsolete tutorial pointe
 
 test("closed navigation destinations cannot be activated by lingering keyboard focus", () => {
   const tile = nav.slice(nav.indexOf("function NavButton("));
-  assert.match(tile, /disabled=\{!isOpen \|\| locked\}/);
-  assert.match(tile, /tabIndex=\{isOpen && !locked \? 0 : -1\}/);
-  assert.match(tile, /if \(!isOpen \|\| locked\) return;/);
-  assert.match(tile, /\[onClick, isOpen, locked\]/);
+  assert.match(tile, /disabled=\{!isOpen\}/);
+  assert.match(tile, /tabIndex=\{isOpen \? 0 : -1\}/);
+  assert.match(tile, /if \(!isOpen\) return;/);
+  assert.match(tile, /\[onClick, isOpen\]/);
 });

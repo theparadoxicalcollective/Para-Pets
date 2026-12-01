@@ -54,7 +54,6 @@ try {
         }]}:path==="/api/quests/janson"?{quests:[]}:path==="/api/friends/requests/count"?{count:2}:{}});
       });
       const button=page.getByTestId("button-floating-nav");
-      const fanBacking=page.getByTestId("floating-nav-fan-backing");
       async function checkBook(open) {
         await page.waitForFunction(open=>{
           const button=document.querySelector('[data-testid="button-floating-nav"]');
@@ -63,7 +62,13 @@ try {
             image?.currentSrc.includes(open?"OpenedNavigationBook.png":"ClosedNavigationBook.png") &&
             image.complete && image.naturalWidth>0;
         },open);
-        if (!open) assert.equal(await fanBacking.count(),0,"the fan backing disappears when closed");
+        if (!open) {
+          await page.waitForFunction(()=>[...document.querySelectorAll(".realm-nav-strip")]
+            .every(el=>getComputedStyle(el).visibility==="hidden"));
+          const targets=page.locator('[data-testid^="nav-item-"]');
+          assert.equal(await targets.evaluateAll(els=>els.every(el=>el.disabled&&el.tabIndex===-1)),true,
+            "collapsed destinations cannot receive keyboard or touch input");
+        }
       }
       for (const route of ["/","/map"]) {
         await page.goto("http://127.0.0.1:4196"+route);
@@ -86,74 +91,68 @@ try {
           const r=document.querySelector('[data-testid="button-floating-nav"]').getBoundingClientRect();
           return [r.x-before.x,r.y-before.y,r.width-before.width,r.height-before.height].every(delta=>Math.abs(delta)<0.1);
         },before);
-        if(route==="/") {
-          assert.equal(await fanBacking.count(),0,"Home keeps its existing menu");
-          const panel=page.getByTestId("home-realm-nav-panel");
-          await page.waitForFunction(()=>document.querySelector('[data-testid="home-realm-nav-panel"]')
-            ?.getAnimations({subtree:true}).every(a=>a.playState==="finished"||a.playState==="idle"));
-          const tiles=await panel.locator("button").evaluateAll(els=>els.map(el=>{
-            const r=el.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-            return {id:el.dataset.testid,x:r.x,y:r.y,w:r.width,h:r.height,hit:target===el||el.contains(target)};
-          }));
-          assert.deepEqual(tiles.map(t=>t.id),["map","quest","pvp","keepers","badges","pethouse",
-            "market","cards","aquarium","inventory","bag","support"].map(id=>"nav-item-"+id));
-          assert.equal(await page.getByTestId("nav-item-home").count(),0,"Main is hidden on Home only");
-          const left=tiles.filter(t=>Math.abs(t.y+t.h/2-before.y-before.height/2)<1);
-          assert.deepEqual(left.map(t=>t.id),["nav-item-map","nav-item-quest","nav-item-pvp"]);
-          assert.ok(left.every((t,i)=>t.x+t.w<=(i?left[i-1].x:before.x)),"top row reads from the book toward the left");
-          const down=tiles.filter(t=>Math.abs(t.x+t.w/2-before.x-before.width/2)<1&&t.y>=before.y+before.height);
-          assert.deepEqual(down.map(t=>t.id),tiles.slice(3,3+down.length).map(t=>t.id));
-          assert.ok(down.every((t,i)=>!i||t.y>=down[i-1].y+down[i-1].h),"right column runs downward");
-          if(height>=700)assert.equal(down.length,9,"all nine destinations fit down a regular phone or tablet");
-          else assert.ok(down.length<9,"short phones wrap only the overflow");
-          const chrome=await panel.locator(".home-realm-nav__icon").evaluateAll(els=>els.map(el=>{
-            const css=getComputedStyle(el),r=el.getBoundingClientRect(),art=el.querySelector("img").getBoundingClientRect();
-            return {radius:css.borderRadius,border:css.borderStyle,bg:css.backgroundImage,w:r.width,h:r.height,art:art.width,centered:Math.abs(art.x+art.width/2-r.x-r.width/2)<1};
-          }));
-          assert.ok(chrome.every(c=>c.radius==="50%"&&c.border==="solid"&&c.bg.includes("radial-gradient")&&c.w===c.h&&c.centered),"each icon has centered matching circular chrome");
-          assert.ok(chrome[0].art>chrome[1].art&&chrome[0].art>chrome[2].art,"Map art is larger without changing its frame");
-          for(const t of tiles){
-            assert.ok(t.w>=44&&t.h>=44&&t.x>=0&&t.y>=0&&t.x+t.w<=width&&t.y+t.h<=height&&t.hit,
-              label+": all tiles fit and receive touch: "+JSON.stringify(t));
-          }
-          for(let i=0;i<tiles.length;i++)for(let j=i+1;j<tiles.length;j++){
-            const a=tiles[i],b=tiles[j];
-            assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,
-              label+": no overlapping menu hit targets");
-          }
-          assert.equal(await page.getByTestId("nav-item-quest").getByLabel("Quest reward ready to claim").count(),1);
-          assert.equal(await page.getByTestId("badge-quest-notification").count(),0);
-          if(process.env.NAV_SMOKE_SCREENSHOTS)await page.screenshot({path:process.env.NAV_SMOKE_SCREENSHOTS+"/"+label.replaceAll(" ","-")+".png"});
-        } else {
-          await fanBacking.waitFor({state:"visible"});
-          await page.waitForFunction(()=>[...document.querySelectorAll('[data-testid^="nav-item-"]')]
-            .every(el=>el.getAnimations().every(a=>a.playState==="finished"||a.playState==="idle")));
-          const fan=await fanBacking.evaluate(svg=>{
-            const r=svg.getBoundingClientRect(), path=svg.querySelector("path");
-            const covers=(x,y)=>path.isPointInFill(new DOMPoint(x-r.left,y-r.top));
-            const items=[...document.querySelectorAll('[data-testid^="nav-item-"]')].map(el=>{
-              const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;
-              const label=el.querySelector("[data-nav-label]").getBoundingClientRect();
-              const hit=document.elementFromPoint(x,y);
-              const isVertical=b.y<svg.getBoundingClientRect().bottom-90;
-              return {id:el.dataset.testid,icon:covers(x,y),
-                label:covers(label.left,label.top)&&covers(label.right,label.bottom),
-                labelClear:!isVertical||label.right<b.left,
-                hit:el===hit||el.contains(hit)};
-            });
-            return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,items,
-              decorative:svg.getAttribute("aria-hidden")==="true"&&getComputedStyle(svg).pointerEvents==="none",
-              translucent:path.getAttribute("fill")==="rgba(5,17,12,0.88)",
-              fades:!path.hasAttribute("stroke")&&!!path.getAttribute("filter")&&!!svg.querySelector("feGaussianBlur"),
-              emptyCorner:!covers(r.left+10,r.top+10)};
+        const panel=page.getByTestId(route==="/"?"home-realm-nav-panel":"realm-nav-panel");
+        await page.waitForFunction(()=>Array.from(document.querySelectorAll(".realm-nav-strip"))
+          .every(el=>getComputedStyle(el).opacity==="1"&&el.getAnimations().every(a=>a.playState==="finished"||a.playState==="idle")));
+        await page.waitForFunction(()=>[...document.querySelectorAll(".realm-nav-tile img")]
+          .every(img=>img.complete&&img.naturalWidth>0));
+        const layout=await panel.evaluate(el=>{
+          const rect=node=>{
+            const r=node.getBoundingClientRect();
+            return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom};
+          };
+          const tiles=[...el.querySelectorAll("button")].map(tile=>{
+            const r=rect(tile), style=getComputedStyle(tile), image=tile.querySelector("img");
+            const art=rect(tile.querySelector(".realm-nav-tile__art"));
+            const label=tile.querySelector("[data-nav-label]"), l=rect(label), css=getComputedStyle(label);
+            const target=document.elementFromPoint(r.x+r.w/2,r.y+r.h/2);
+            return {id:tile.dataset.testid,...r,hit:target===tile||tile.contains(target),
+              labelBelow:l.y>=art.bottom&&l.bottom<=r.bottom&&l.x>=r.x-.1&&l.right<=r.right+.1,
+              font:css.fontSize,color:css.color,direction:style.flexDirection,bg:style.backgroundColor,
+              labelFits:label.scrollWidth<=label.clientWidth,art:rect(image),loaded:image.complete&&image.naturalWidth>0};
           });
-          assert.ok(fan.x>=0&&fan.y>=0&&fan.right<=width&&fan.bottom<=height,label+": fan backing fits viewport");
-          assert.ok(fan.decorative&&fan.translucent&&fan.fades&&fan.emptyCorner,"only the icon rails are darkened");
-          assert.equal(fan.items.length,12);
-          for(const item of fan.items)assert.ok(item.icon&&item.label&&item.labelClear&&item.hit,
-            label+": icon and label are backed without blocking taps: "+JSON.stringify(item));
-          if(process.env.NAV_SMOKE_SCREENSHOTS)await page.screenshot({path:process.env.NAV_SMOKE_SCREENSHOTS+"/"+label.replaceAll(" ","-")+"-fan.png"});
+          const strips=[...el.querySelectorAll(".realm-nav-strip")].map(strip=>{
+            const r=rect(strip),style=getComputedStyle(strip),ids=[...strip.querySelectorAll("button")].map(b=>b.dataset.testid);
+            return {...r,ids,direction:strip.dataset.navDirection,bg:style.backgroundColor,pointer:style.pointerEvents,
+              fits:ids.every(id=>{const t=tiles.find(t=>t.id===id);return t.x>=r.x&&t.right<=r.right&&t.y>=r.y&&t.bottom<=r.bottom})};
+          });
+          return {tiles,strips};
+        });
+        const {tiles, strips:rails}=layout;
+        const expected=route==="/"
+          ? ["pethouse","map","quest","pvp","keepers","badges","market","cards","aquarium","inventory","bag","support"]
+          : ["badges","quest","pvp","inventory","map","cards","bag","pethouse","market","aquarium","keepers","home"];
+        assert.deepEqual(tiles.map(t=>t.id),expected.map(id=>"nav-item-"+id));
+        const left=rails.find(s=>s.direction==="left");
+        const vertical=rails.filter(s=>s.direction===(route==="/"?"down":"up"));
+        assert.equal(left.ids.length,route==="/"?4:5);
+        assert.deepEqual(left.ids,expected.slice(0,left.ids.length).map(id=>"nav-item-"+id));
+        assert.ok(left.right<before.x&&Math.abs(left.y+left.h/2-before.y-before.height/2)<1);
+        if(route==="/"){
+          assert.equal(await page.getByTestId("nav-item-home").count(),0);
+          const house=tiles.find(t=>t.id==="nav-item-pethouse"),map=tiles.find(t=>t.id==="nav-item-map");
+          assert.ok(Math.abs(map.right-house.x)<.1&&Math.abs(map.y-house.y)<.1,"House is immediately right of Map");
         }
+        assert.ok(vertical.every((rail,i)=>route==="/"?rail.y>=before.y+before.height:rail.bottom<=before.y));
+        if(height>=700||route!=="/")assert.equal(vertical.length,1,"full vertical strip on regular screens");
+        for(const r of rails){
+          assert.ok(r.x>=0&&r.y>=0&&r.right<=width&&r.bottom<=height&&r.fits,
+            label+": strips and all children fit "+JSON.stringify(r));
+          assert.equal(r.bg,"rgba(0, 0, 0, 0.62)");
+          assert.equal(r.pointer,"none","backing does not intercept input");
+          assert.ok((r.direction==="left"?r.h:r.w)<=54,"thin strip, not a bulky card");
+        }
+        assert.ok(tiles.every(t=>t.w>=44&&t.h>=44&&t.hit&&t.labelBelow&&t.labelFits&&t.loaded&&t.direction==="column"&&
+          t.bg==="rgba(0, 0, 0, 0)"&&t.font==="9.5px"&&t.color===tiles[0].color&&t.w===tiles[0].w&&t.h===tiles[0].h),
+          label+": matching icons, small centered labels and complete tappable areas: "+JSON.stringify(tiles));
+        for(let i=0;i<tiles.length;i++)for(let j=i+1;j<tiles.length;j++){
+          const a=tiles[i],b=tiles[j];
+          assert.ok(a.right<=b.x||b.right<=a.x||a.bottom<=b.y||b.bottom<=a.y,label+": no overlap");
+        }
+        assert.ok(tiles.find(t=>t.id==="nav-item-map").art.w>tiles.find(t=>t.id==="nav-item-quest").art.w,"Map artwork padding compensation");
+        assert.equal(await page.getByTestId("nav-item-quest").getByLabel("Quest reward ready to claim").count(),1);
+        assert.equal(await page.getByTestId("badge-quest-notification").count(),0);
+        if(process.env.NAV_SMOKE_SCREENSHOTS)await page.screenshot({path:process.env.NAV_SMOKE_SCREENSHOTS+"/"+label.replaceAll(" ","-")+(route==="/"?"-home":"-map")+".png"});
         await button.tap(); await checkBook(false);
         await button.tap(); await checkBook(true);
         await page.touchscreen.tap(5,height/2); await checkBook(false);
@@ -162,6 +161,12 @@ try {
         await button.tap(); await checkBook(true);
         await page.evaluate(()=>window.dispatchEvent(new Event("para-pets:pet-menu-open")));
         await checkBook(false);
+        if(route==="/") {
+          await button.tap(); await checkBook(true);
+          await page.getByTestId("nav-item-pethouse").tap();
+          await page.waitForURL(url=>url.pathname==="/pet-house");
+          await checkBook(false);
+        }
         if(route==="/map") {
           await button.tap(); await checkBook(true);
           await page.getByTestId("nav-item-home").tap();

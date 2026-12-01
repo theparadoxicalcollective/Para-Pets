@@ -89,51 +89,49 @@ test("Home keeps username above smaller Watcher without changing its tap target 
   assert.match(topBar, /onClick=\{\(\) => navigate\("\/coins"\)\}/);
 });
 
-test("Home navigation fans out with the same green and gold circular icons", () => {
+test("both navigation corners use the same slim translucent strips and labels below icons", () => {
   assert.match(nav, /const HOME_NAV_ORDER = \[/);
-  assert.match(nav, /!isHome && LEFT_ITEMS\.map/);
-  assert.match(nav, /!isHome && RIGHT_ITEMS\.map/);
-  assert.match(nav, /data-testid="home-realm-nav-panel"/);
-  assert.match(nav, /homeNavPosition\(index, hudHeight\)/);
-  assert.match(navCss, /home-realm-corner-open/);
-  assert.match(navCss, /\.home-realm-nav__icon \{/);
-  assert.match(navCss, /border: 1\.5px solid rgba\(212, 160, 23, \.55\);\s*border-radius: 50%;/);
-  assert.match(navCss, /background: radial-gradient\(circle at 38% 35%/);
-  assert.match(navCss, /\[data-testid="nav-item-map"\] \.home-realm-nav__icon img/);
-  assert.match(navCss, /\.home-realm-nav__tile:focus-visible/);
-  assert.match(nav, /const leftCount =/);
-  assert.match(nav, /const downCount =/);
+  assert.match(nav, /navLayout\(isHome, hudWidth, hudHeight\)/);
+  assert.match(nav, /renderStrip\(horizontal, "left"\)/);
+  assert.match(nav, /renderStrip\(items, isHome \? "down" : "up", index\)/);
+  assert.match(nav, /const panelId = isHome \? "home-realm-nav-panel" : "realm-nav-panel"/);
+  assert.match(navCss, /realm-nav-strip-open/);
+  assert.match(navCss, /\.realm-nav-strip \{[^}]*background: rgba\(0, 0, 0, \.62\)/s);
+  assert.match(navCss, /\.realm-nav-tile \{[^}]*flex-direction: column;[^}]*background: transparent;/s);
+  assert.match(navCss, /\[data-testid="nav-item-map"\] \.realm-nav-tile__art img/);
+  assert.match(navCss, /\.realm-nav-tile:focus-visible/);
+  assert.match(nav, /const verticalCount =/);
+  assert.doesNotMatch(navCss, /home-realm-nav__icon|realm-nav-tile--rail|realm-nav-tile--dock/);
 });
 
-
-test("Home restores Map, Quest and PvP inside the book without duplicates", () => {
+test("Home places House directly right of Map inside the book without duplicates", () => {
   const menu = nav.match(/const HOME_NAV_ORDER = \[([\s\S]*?)\] as const;/)?.[1];
   assert.ok(menu, "Home menu order is defined");
   const order = [...menu.matchAll(/"([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(order, [
-    "map", "quest", "pvp",
-    "keepers", "badges", "pethouse", "market", "cards",
+    "pethouse", "map", "quest", "pvp",
+    "keepers", "badges", "market", "cards",
     "aquarium", "inventory", "bag", "support",
   ]);
   assert.equal(order.at(-1), "support");
-  for (const route of ["map", "quest", "pvp"]) {
+  for (const route of ["pethouse", "map", "quest", "pvp"]) {
     assert.equal(order.filter(id => id === route).length, 1);
     assert.match(nav, new RegExp('id: "' + route + '"'));
   }
   assert.doesNotMatch(nav, /HOME_SHORTCUT_ITEMS|home-shortcut-/);
-  assert.match(nav, /showQuestReward=\{id === "quest" && questRewardReady\}/);
+  assert.match(nav, /showQuestReward=\{item.id === "quest" && questRewardReady\}/);
   assert.match(nav, /questRewardReady && !isOpen/);
-  assert.match(navCss, /\.home-realm-nav__tile:focus-visible/);
+  assert.match(navCss, /\.realm-nav-tile:focus-visible/);
   assert.match(navCss, /min-height: 44px/);
 });
 
 test("non-Home navigation keeps existing World Map and quest pointers", () => {
   const left = nav.split("const LEFT_ITEMS = [")[1].split("];")[0];
   const right = nav.split("const RIGHT_ITEMS = [")[1].split("];")[0];
-  for (const id of ["map", "quest", "pvp"]) {
+  for (const id of ["pethouse", "map", "quest", "pvp"]) {
     assert.match(left + right, new RegExp('id: "' + id + '"'));
   }
-  assert.match(nav, /!isHome && LEFT_ITEMS\.map/);
+  assert.match(nav, /const horizontal = isHome \? HOME_ITEMS\.slice\(0, HOME_NAV_LEFT_COUNT\) : LEFT_ITEMS/);
   assert.match(nav, /if \(id === "map"\)/);
   assert.match(nav, /if \(id === "quest"\)/);
   assert.match(nav, /if \(id === "pvp"\)/);
