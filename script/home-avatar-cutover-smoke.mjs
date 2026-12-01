@@ -796,15 +796,18 @@ try {
     });
     assert.equal(await page.getByTestId("nav-item-home").count(),0,
       sc.name+": Main is redundant only on the Main page");
-    const iconChrome = await page.getByTestId("nav-item-map").locator(".home-realm-nav__icon").evaluate(el=>({
-      border:getComputedStyle(el).borderStyle,
-      radius:getComputedStyle(el).borderRadius,
-      background:getComputedStyle(el).backgroundImage,
+    const iconChrome = await page.getByTestId("nav-item-map").evaluate(el => ({
+      background: getComputedStyle(el).backgroundColor,
+      strip: getComputedStyle(el.parentElement).backgroundColor,
+      direction: getComputedStyle(el).flexDirection,
+      font: getComputedStyle(el.querySelector("[data-nav-label]")).fontSize,
+      artBottom: el.querySelector(".realm-nav-tile__art").getBoundingClientRect().bottom,
+      labelTop: el.querySelector("[data-nav-label]").getBoundingClientRect().top,
     }));
-    assert.equal(iconChrome.border,"solid",
-      sc.name+": nav icons use the familiar gold circular frames");
-    assert.ok(iconChrome.radius==="50%" && iconChrome.background.includes("radial-gradient"),
-      sc.name+": circle uses the existing forest green treatment");
+    assert.equal(iconChrome.background, "rgba(0, 0, 0, 0)", sc.name+": no individual chunky frames");
+    assert.equal(iconChrome.strip, "rgba(0, 0, 0, 0.62)", sc.name+": thin black translucent strip");
+    assert.ok(iconChrome.direction==="column" && parseFloat(iconChrome.font)<=10 &&
+      iconChrome.labelTop>=iconChrome.artBottom, sc.name+": small label beneath the artwork");
     assert.equal(await page.getByTestId("home-realm-nav-panel").locator("section").count(),0,
       sc.name+": obsolete boxed category sections are removed");
     assert.equal(await page.getByTestId("nav-item-coins").count(),0,
@@ -822,8 +825,8 @@ try {
     assert.equal(new Set(navigation.map(item=>item.id)).size,12,
       sc.name+": no duplicated destinations");
     assert.deepEqual(navigation.map(item=>item.id),[
-      "nav-item-map","nav-item-quest","nav-item-pvp",
-      "nav-item-keepers","nav-item-badges","nav-item-pethouse","nav-item-market",
+      "nav-item-pethouse","nav-item-map","nav-item-quest","nav-item-pvp",
+      "nav-item-keepers","nav-item-badges","nav-item-market",
       "nav-item-cards","nav-item-aquarium","nav-item-inventory","nav-item-bag","nav-item-support",
     ],sc.name+": frequently used actions lead and Support remains last");
     assert.equal(navigation[navigation.length-1].id,"nav-item-support",
@@ -833,9 +836,10 @@ try {
     const centerY = book.y + book.height / 2;
     const left = navigation.filter(item=>Math.abs((item.top+item.bottom)/2-centerY)<1);
     const down = navigation.filter(item=>Math.abs((item.left+item.right)/2-centerX)<1);
-    assert.equal(left.length,3,sc.name+": exactly Map, Quest and PvP across the top");
+    assert.deepEqual(left.map(item=>item.id),["nav-item-pethouse","nav-item-map","nav-item-quest","nav-item-pvp"],
+      sc.name+": House immediately right of Map across the top");
     assert.ok(down.length >= 1,sc.name+": remaining icons expand down the right edge");
-    if(sc.height>=700)assert.equal(down.length,9,sc.name+": all nine destinations fit in the right column");
+    if(sc.height>=700)assert.equal(down.length,8,sc.name+": all eight destinations fit in the right column");
     assert.ok(left.every((item,i)=>item.right<=book.x && (i===0 || item.right<=left[i-1].left)),
       sc.name+": leftward row starts at book and runs toward the left");
     assert.ok(down.every((item,i)=>item.top>=book.y+book.height && (i===0 || item.top>=down[i-1].bottom)),
@@ -859,11 +863,11 @@ try {
       document.querySelector('[data-testid="button-floating-nav"]')?.getAttribute("aria-expanded") === "false");
     // Map and PvP use the original navigation handlers without adding duplicate
     // dialogs or new route logic. The isolated fixture exposes their path changes.
-    for(const id of ["map","pvp"]){
+    for(const [id,route] of [["map","map"],["pvp","pvp"],["pethouse","pet-house"]]){
       await mainNav.tap();
       await page.getByTestId("nav-item-"+id).tap();
-      await page.waitForURL("**/"+id,{timeout:9000});
-      assert.equal(new URL(page.url()).pathname,"/"+id,
+      await page.waitForURL("**/"+route,{timeout:9000});
+      assert.equal(new URL(page.url()).pathname,"/"+route,
         sc.name+": relocated "+id+" shortcut opens the original route");
       await page.goBack({waitUntil:"domcontentloaded"});
       await page.waitForURL(url=>url.pathname==="/",{timeout:9000});

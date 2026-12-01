@@ -151,7 +151,7 @@ test("Home navigation book grows and all icons expand from its origin", () => {
   const nav = read("client/src/components/FloatingNav.tsx");
   assert.match(nav, /const HOME_BUTTON_SIZE = 64/);
   assert.match(nav, /const mainButtonSize = isHome \? HOME_BUTTON_SIZE/);
-  assert.match(css, /translate\(var\(--nav-from-x\), var\(--nav-from-y\)\)/);
+  assert.match(css, /translate\(var\(--nav-from-x, 0\), var\(--nav-from-y, 0\)\)/);
   assert.match(css, /min-width: 44px/);
   assert.match(css, /min-height: 44px/);
   assert.doesNotMatch(css, /home-realm-shortcuts/);

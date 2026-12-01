@@ -35,7 +35,7 @@ test("quest alert appears only for completed unclaimed rewards and uses a simple
   assert.match(nav, /const questRewardReady = hasCompletedUnclaimed \|\| ginnyData/);
   assert.match(nav, /function QuestRewardBadge/);
   assert.match(nav, />\s*!\s*<\/span>/);
-  assert.match(nav, /badge=\{item\.id === "quest" && questRewardReady \? "quest" : null\}/);
+  assert.match(nav, /showQuestReward=\{item\.id === "quest" && questRewardReady\}/);
   assert.doesNotMatch(nav, /lastOpened !== today/);
   assert.doesNotMatch(nav, /questBadge/);
   assert.doesNotMatch(nav, /seenMutation\.mutate/);

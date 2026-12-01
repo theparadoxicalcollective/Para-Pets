@@ -6,7 +6,6 @@ import { useLocation } from "wouter";
 import { useNavHidden } from "@/lib/navVisibility";
 import { setMainNavOpen } from "@/lib/mainNavState";
 import { useToast } from "@/hooks/use-toast";
-import { Lock } from "lucide-react";
 import coinIconImg from "@assets/icon_coin.webp";
 import closedNavIcon from "@assets/uploads/ClosedNavigationBook.png?url";
 import openedNavIcon from "@assets/uploads/OpenedNavigationBook.png?url";
@@ -19,7 +18,6 @@ import fishbowlIcon from "@assets/icon_fishbowl.png";
 import globeIcon from "@assets/icon_globe_world.webp";
 import cardsIcon from "@/assets/cards-placeholder.svg";
 import bagNavIcon from "@assets/icon_bag.png";
-import { QuillBadge } from "@/components/QuillBadge";
 import mapIcon from "@assets/generated_images/nav_icon_map_v3.png";
 import questIcon from "@assets/generated_images/nav_icon_map.png";
 import questScrollBg from "@assets/IMG_6427_1774545779530.png";
@@ -68,7 +66,7 @@ interface QuestResponse {
   hasUnseenCompletion: boolean;
 }
 
-// Shared destinations: Home uses a left/down corner menu; other pages retain the fan.
+// Shared destinations: Home opens left/down; the other pages open left/up.
 const LEFT_ITEMS = [
   { id: "badges",    label: "Badges",    icon: badgesIcon },
   { id: "quest",     label: "Quest",     icon: questIcon  },
@@ -87,67 +85,43 @@ const RIGHT_ITEMS = [
   { id: "home",     label: "Main",     icon: activePetIcon },
 ];
 
-// Home uses exactly three destinations to the left of the book, then
-// the requested right-hand column. Main is redundant on this route only.
+// Order is from the book outward: House sits immediately right of Map on
+// Home. Main is redundant there; Support remains the last right-edge action.
 const HOME_NAV_ORDER = [
-  "map", "quest", "pvp",
-  "keepers", "badges", "pethouse", "market", "cards",
+  "pethouse", "map", "quest", "pvp",
+  "keepers", "badges", "market", "cards",
   "aquarium", "inventory", "bag", "support",
 ] as const;
+const HOME_NAV_LEFT_COUNT = 4;
+type NavItem = { id: string; label: string; icon: string };
+const ALL_ITEMS: NavItem[] = [...LEFT_ITEMS, ...RIGHT_ITEMS, { id: "support", label: "Support", icon: supportIcon }];
+const HOME_ITEMS = HOME_NAV_ORDER.map(id => ALL_ITEMS.find(item => item.id === id)!);
 
 const HOME_BUTTON_SIZE = 64;
-const HOME_NAV_TILE_WIDTH = 50;
-const HOME_NAV_TILE_HEIGHT = 62;
-const HOME_NAV_MIN_TILE_HEIGHT = 44;
-const HOME_NAV_LEFT_COUNT = 3;
-const HOME_NAV_STEP = 54;
-const HOME_NAV_GAP = 4;
-// Old Map tile center: previous 52px book + 6px gap + 30px tile half.
+const BUTTON_SIZE = 58;
+const NAV_GAP = 4;
+const STRIP_PADDING = 2;
+const MIN_TILE = 44;
+const TILE_WIDTH = 48;
+const TILE_HEIGHT = 50;
+// Keep the original Home book anchor, allowing for the safe-area inset.
 const HOME_NAV_TOP = "clamp(164px, calc(env(safe-area-inset-top, 0px) + 150px), 184px)";
 
-/** Keep Map, Quest and PvP next to the book on every supported viewport.
- * Fit all nine remaining destinations down the right edge wherever possible;
- * only wrap on short screens where 44px touch targets would otherwise clip. */
-function homeNavPosition(index: number, hudHeight: number): CSSProperties {
-  const leftCount = HOME_NAV_LEFT_COUNT;
-  // Reserve the largest possible safe-area anchor, the book, gap and bottom margin.
-  const availableHeight = Math.max(HOME_NAV_MIN_TILE_HEIGHT,
-    hudHeight - 184 - HOME_BUTTON_SIZE - HOME_NAV_GAP - 12);
-  const tileHeight = Math.min(HOME_NAV_TILE_HEIGHT, Math.max(HOME_NAV_MIN_TILE_HEIGHT,
-    Math.floor(availableHeight / (HOME_NAV_ORDER.length - leftCount))));
-  const downCount = Math.max(1, Math.floor(availableHeight / tileHeight));
-  const downIndex = index - leftCount;
-  const x = index < leftCount
-    ? -(HOME_BUTTON_SIZE / 2 + HOME_NAV_TILE_WIDTH / 2 + HOME_NAV_GAP + index * HOME_NAV_STEP)
-    : -Math.floor(downIndex / downCount) * HOME_NAV_STEP;
-  const y = index < leftCount ? 0
-    : HOME_BUTTON_SIZE / 2 + tileHeight / 2 + HOME_NAV_GAP + (downIndex % downCount) * tileHeight;
-  return {
-    left: (HOME_BUTTON_SIZE - HOME_NAV_TILE_WIDTH) / 2 + x,
-    top: (HOME_BUTTON_SIZE - tileHeight) / 2 + y,
-    height: tileHeight,
-    "--nav-circle-size": `${tileHeight - 12}px`,
-    "--nav-from-x": `${-x}px`,
-    "--nav-from-y": `${-y}px`,
-    animationDelay: `${Math.min(index * 18, 126)}ms`,
-  } as CSSProperties;
-}
-
-const ICON_SIZE   = 34;
-const BUTTON_SIZE = 58;
-const NAV_RIGHT   = 12;
-
-function calcSpacing(hudWidth: number): number {
-  // The floating menu lives in #game-viewport-hud, not the old 390px stage.
-  // Fit the bottom tiles to the HUD without changing the book anchor.
-  const available = hudWidth - NAV_RIGHT - BUTTON_SIZE - 4;
-  return Math.min(62, Math.max(34, Math.floor(available / LEFT_ITEMS.length)));
-}
-
-// Measure the upward rail independently: wide tablets shouldn't spread it
-// farther up the artwork, and shorter phones can tighten the gaps.
-function calcVerticalSpacing(hudHeight: number): number {
-  return Math.min(52, Math.max(44, Math.floor((hudHeight - BUTTON_SIZE - 40) / RIGHT_ITEMS.length)));
+/** Fit both strips to the measured HUD. The tile dimensions are identical
+ * in either direction; only overflow on short screens wraps to another strip. */
+function navLayout(isHome: boolean, hudWidth: number, hudHeight: number) {
+  const bookSize = isHome ? HOME_BUTTON_SIZE : BUTTON_SIZE;
+  const horizontal = isHome ? HOME_ITEMS.slice(0, HOME_NAV_LEFT_COUNT) : LEFT_ITEMS;
+  const vertical = isHome ? HOME_ITEMS.slice(HOME_NAV_LEFT_COUNT) : RIGHT_ITEMS;
+  const widthAvailable = hudWidth - (isHome ? 6 : 12) - bookSize - NAV_GAP - 4 - STRIP_PADDING * 2;
+  const heightAvailable = Math.max(MIN_TILE,
+    hudHeight - (isHome ? 184 : 16) - bookSize - NAV_GAP - 12 - STRIP_PADDING * 2);
+  const tileWidth = Math.max(MIN_TILE, Math.min(TILE_WIDTH, Math.floor(widthAvailable / horizontal.length)));
+  const tileHeight = Math.max(MIN_TILE, Math.min(TILE_HEIGHT, Math.floor(heightAvailable / vertical.length)));
+  const verticalCount = Math.max(1, Math.floor(heightAvailable / tileHeight));
+  const columns = Array.from({ length: Math.ceil(vertical.length / verticalCount) }, (_, i) =>
+    vertical.slice(i * verticalCount, (i + 1) * verticalCount));
+  return { horizontal, columns, tileWidth, tileHeight };
 }
 
 function QuestRewardBadge({ style, testId }: { style?: CSSProperties; testId?: string }) {
@@ -178,36 +152,6 @@ function QuestRewardBadge({ style, testId }: { style?: CSSProperties; testId?: s
     >
       !
     </span>
-  );
-}
-
-/** Home-only corner navigation with the shared forest/gold circular treatment.
- * Labels, >=44px touch targets and route/badge logic stay in FloatingNav. */
-function HomeNavTile({
-  icon, label, onClick, testId, showQuestReward, position,
-}: {
-  icon: string;
-  label: string;
-  onClick: () => void;
-  testId: string;
-  showQuestReward: boolean;
-  position: CSSProperties;
-}) {
-  return (
-    <button
-      type="button"
-      data-testid={testId}
-      className="home-realm-nav__tile"
-      aria-label={label}
-      style={position}
-      onClick={onClick}
-    >
-      <span className="home-realm-nav__icon">
-        <img src={icon} alt="" draggable={false} aria-hidden="true" />
-      </span>
-      <span className="home-realm-nav__tile-label">{label}</span>
-      {showQuestReward && <QuestRewardBadge style={{ top: -7, right: -6 }} />}
-    </button>
   );
 }
 
@@ -245,7 +189,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   const [showAquarium, setShowAquarium] = useState(false);
   const [panelZ, setPanelZ]             = useState(300);
   const [claimingKey, setClaimingKey]   = useState<string | null>(null);
-  const [spacing, setSpacing]   = useState(() => calcSpacing(typeof window !== "undefined" ? window.innerWidth : 390));
+  const [hudWidth, setHudWidth] = useState(() => window.innerWidth);
   const [hudHeight, setHudHeight] = useState(() => window.innerHeight);
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -255,7 +199,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
     const measure = () => {
       const width = hud?.getBoundingClientRect().width || window.innerWidth;
       const height = hud?.getBoundingClientRect().height || window.innerHeight;
-      setSpacing(calcSpacing(width));
+      setHudWidth(width);
       setHudHeight(height);
     };
     measure();
@@ -402,10 +346,29 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   if (navHidden) return null;
 
   const anyPanelOpen = showQuest || showPvpNote || showAquarium;
-  // Move Home's larger book into the former Map slot; other pages stay put.
+  // The book stays in the same place; only the menu around it changes.
   const mainButtonSize = isHome ? HOME_BUTTON_SIZE : BUTTON_SIZE;
-  const tileWidth = Math.max(44, Math.min(54, spacing - 4));
-  const verticalSpacing = calcVerticalSpacing(hudHeight);
+  const { horizontal, columns, tileWidth, tileHeight } = navLayout(isHome, hudWidth, hudHeight);
+  const panelId = isHome ? "home-realm-nav-panel" : "realm-nav-panel";
+  const selectDestination = (id: string) => {
+    if (LEFT_ITEMS.some(item => item.id === id)) handleLeft(id);
+    else handleRight(id);
+  };
+  const renderStrip = (items: NavItem[], direction: "left" | "up" | "down", index = 0) => {
+    const horizontalStrip = direction === "left";
+    const position: CSSProperties = horizontalStrip
+      ? { right: mainButtonSize + NAV_GAP, top: (mainButtonSize - tileHeight - STRIP_PADDING * 2) / 2 }
+      : {
+        left: (mainButtonSize - tileWidth - STRIP_PADDING * 2) / 2 - index * (tileWidth + STRIP_PADDING * 2 + NAV_GAP),
+        ...(direction === "down" ? { top: mainButtonSize + NAV_GAP } : { bottom: mainButtonSize + NAV_GAP }),
+      };
+    return <div key={direction + index} className="realm-nav-strip" data-nav-direction={direction}
+      data-testid={`realm-nav-strip-${direction}-${index}`} style={position}>
+      {items.map(item => <NavButton key={item.id} icon={item.icon} label={item.label}
+        isOpen={isOpen} showQuestReward={item.id === "quest" && questRewardReady}
+        onClick={() => selectDestination(item.id)} testId={`nav-item-${item.id}`}/>)}
+    </div>;
+  };
   return (
     <>
       <ViewportHudPortal>
@@ -432,74 +395,22 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
           pointerEvents: "auto",
         }}
       >
-        {/* Every Home destination rolls out from the book along the corner.
-            No separate shortcuts stay on the scene when navigation is closed. */}
-        {isHome && isOpen && (
-          <nav id="home-realm-nav-panel" data-testid="home-realm-nav-panel"
-            aria-label="Realm navigation" className="home-realm-nav">
-            {HOME_NAV_ORDER.map((id, index) => {
-              const leftItem = LEFT_ITEMS.find(item => item.id === id);
-              const item = leftItem ?? RIGHT_ITEMS.find(item => item.id === id);
-              const isSupport = id === "support";
-              if (!item && !isSupport) return null;
-              return (
-                <HomeNavTile key={id}
-                  icon={isSupport ? supportIcon : item!.icon}
-                  label={isSupport ? "Support" : item!.label}
-                  testId={`nav-item-${id}`}
-                  position={homeNavPosition(index, hudHeight)}
-                  showQuestReward={id === "quest" && questRewardReady}
-                  onClick={() => isSupport ? handleRight("support")
-                    : leftItem ? handleLeft(id) : handleRight(id)}
-                />
-              );
-            })}
-          </nav>
-        )}
-
-        {/* Non-Home pages retain the left/up fan, with self-contained tiles
-            instead of a large dark backing across the scene. */}
-        {!isHome && LEFT_ITEMS.map((item, i) => (
-          <NavButton
-            key={item.id}
-            icon={item.icon}
-            label={item.label}
-            isOpen={isOpen}
-            delay={i * 45}
-            translateX={-(BUTTON_SIZE + 4 + spacing * i)}
-            translateY={0}
-            tileWidth={tileWidth}
-            fillIcon={!!(item as any).fill}
-            badge={item.id === "quest" && questRewardReady ? "quest" : null}
-            onClick={() => handleLeft(item.id)}
-            testId={`nav-item-${item.id}`}
-          />
-        ))}
-
-        {!isHome && RIGHT_ITEMS.map((item, i) => {
-          const isLocked = false;
-          return (
-            <NavButton
-              key={item.id}
-              icon={item.icon}
-              label={item.label}
-              isOpen={isOpen}
-              delay={i * 45}
-              translateX={0}
-              translateY={-(verticalSpacing * (i + 1) + 10)}
-              labelSide="left"
-              locked={isLocked}
-              onClick={() => handleRight(item.id)}
-              testId={`nav-item-${item.id}`}
-            />
-          );
-        })}
+        {/* Both routes share one visual menu. Home's collapsed destinations
+            are unmounted; other routes can fade their disabled strips out. */}
+        {(!isHome || isOpen) && <nav id={panelId} data-testid={panelId}
+          aria-label="Realm navigation" aria-hidden={!isOpen}
+          className="realm-nav-panel" data-open={isOpen}
+          style={{ "--nav-tile-width": `${tileWidth}px`, "--nav-tile-height": `${tileHeight}px`,
+            "--nav-icon-size": `${Math.min(34, tileHeight - 16)}px`, "--nav-strip-padding": `${STRIP_PADDING}px` } as CSSProperties}>
+          {renderStrip(horizontal, "left")}
+          {columns.map((items, index) => renderStrip(items, isHome ? "down" : "up", index))}
+        </nav>}
 
         {/* Main artwork button: transparent target, silhouette-only outline. */}
         <button
           data-testid="button-floating-nav"
           aria-expanded={isOpen}
-          aria-controls={isHome ? "home-realm-nav-panel" : undefined}
+          aria-controls={panelId}
           aria-label="Main navigation"
           onClick={() => { if (!isOpen) window.dispatchEvent(new Event("para-pets:main-nav-open")); setIsOpen(v => !v); }}
           className="absolute inset-0 transition-transform duration-200 active:scale-90 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffe5a1]"
@@ -862,102 +773,35 @@ const SPARK_DIRS = [
 ];
 const SPARK_COLORS = ["#f0c040", "#ffd966", "#ffe599", "#f0c040", "#ffcc00", "#ffd966", "#f0c040", "#ffe599"];
 
-// ── Individual nav icon button ────────────────────────────────────────────────
-function NavButton({
-  icon, label, isOpen, delay, translateX, translateY, labelSide = "top", tileWidth = 54, fillIcon = false, badge = null, locked = false, onClick, testId,
-}: {
+// ── Shared destination tile (both directions, every page) ────────────────────
+function NavButton({ icon, label, isOpen, showQuestReward, onClick, testId }: {
   icon: string;
   label: string;
   isOpen: boolean;
-  delay: number;
-  translateX: number;
-  translateY: number;
-  labelSide?: "top" | "left";
-  tileWidth?: number;
-  fillIcon?: boolean;
-  badge?: "green" | "gold" | "quest" | null;
-  locked?: boolean;
+  showQuestReward: boolean;
   onClick: () => void;
-  testId?: string;
+  testId: string;
 }) {
   const [sparks, setSparks] = useState<number[]>([]);
-
   const handleClick = useCallback(() => {
-    if (!isOpen || locked) return;
-    const id = Date.now();
-    setSparks(prev => [...prev, id]);
-    setTimeout(() => setSparks(prev => prev.filter(s => s !== id)), 650);
+    if (!isOpen) return;
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const id = Date.now();
+      setSparks(prev => [...prev, id]);
+      setTimeout(() => setSparks(prev => prev.filter(s => s !== id)), 650);
+    }
     onClick();
-  }, [onClick, isOpen, locked]);
+  }, [onClick, isOpen]);
 
   return (
-    <button
-      type="button"
-      data-testid={testId}
-      aria-label={label}
-      disabled={!isOpen || locked}
-      aria-hidden={!isOpen}
-      tabIndex={isOpen && !locked ? 0 : -1}
-      onClick={handleClick}
-      className={`realm-nav-tile realm-nav-tile--${labelSide === "left" ? "rail" : "dock"}`}
-      style={{
-        width: labelSide === "left" ? 116 : tileWidth,
-        height: labelSide === "left" ? 44 : 56,
-        bottom: 0,
-        right: 0,
-        cursor: locked ? "not-allowed" : "pointer",
-        overflow: "visible",
-        transform: isOpen ? `translate(${translateX}px, ${translateY}px) scale(1)` : "translate(0,0) scale(0.5)",
-        opacity: isOpen ? 1 : 0,
-        pointerEvents: isOpen ? "auto" : "none",
-        transition: `transform 0.24s ease-out ${delay}ms, opacity 0.20s ease ${delay}ms`,
-        zIndex: 96,
-      }}
-    >
-      <span className="realm-nav-tile__art" style={fillIcon ? { borderRadius: "50%", overflow: "hidden" } : undefined}>
-        <img
-          src={icon}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-          style={{
-            width: ICON_SIZE,
-            height: ICON_SIZE,
-            objectFit: fillIcon ? "cover" : "contain",
-            filter: locked
-              ? "grayscale(0.85) brightness(0.5) drop-shadow(0 2px 4px rgba(0,0,0,0.7))"
-              : "drop-shadow(0 2px 4px rgba(0,0,0,0.7))",
-            display: "block",
-          }}
-        />
+    <button type="button" data-testid={testId} aria-label={label}
+      disabled={!isOpen} tabIndex={isOpen ? 0 : -1} onClick={handleClick}
+      className="realm-nav-tile">
+      <span className="realm-nav-tile__art">
+        <img src={icon} alt="" aria-hidden="true" draggable={false}/>
       </span>
-
-      {/* Lock overlay */}
-      {locked && (
-        <div
-          className="absolute inset-0 flex items-center justify-center rounded-full"
-          style={{ background: "rgba(0,0,0,0.35)" }}
-        >
-          <Lock size={ICON_SIZE * 0.4} color="#f0c040" strokeWidth={2.5} />
-        </div>
-      )}
-
-      {/* Badge indicator on individual icon (visible when nav is open) */}
-      {badge === "quest" ? (
-        <QuestRewardBadge style={{ top: -7, right: -7 }} />
-      ) : badge ? (
-        <QuillBadge
-          size={15}
-          glow={badge === "green" ? "#4ade80" : "#f0c040"}
-          style={{ position: "absolute", top: -22, zIndex: 200 }}
-        />
-      ) : null}
-
-      {/* Icon label */}
-      <span data-nav-label className="realm-nav-tile__label">
-        {label}
-      </span>
-
+      <span data-nav-label className="realm-nav-tile__label">{label}</span>
+      {showQuestReward && <QuestRewardBadge style={{ top: -5, right: -4 }}/>}
       {/* Sparkle burst particles */}
       {sparks.map(id => (
         <span key={id} style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 200 }}>
@@ -965,10 +809,10 @@ function NavButton({
           <span style={{
             position: "absolute",
             inset: "50%",
-            width: ICON_SIZE * 0.9,
-            height: ICON_SIZE * 0.9,
-            marginLeft: -(ICON_SIZE * 0.9) / 2,
-            marginTop: -(ICON_SIZE * 0.9) / 2,
+            width: 30,
+            height: 30,
+            marginLeft: -15,
+            marginTop: -15,
             borderRadius: "50%",
             border: "1.5px solid rgba(240,192,64,0.7)",
             animation: "nav-spark-ring 0.5s ease-out forwards",
