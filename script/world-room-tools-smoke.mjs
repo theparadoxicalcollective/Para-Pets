@@ -130,8 +130,11 @@ try {
     const animation=el.getAnimations().find(a=>a.animationName?.startsWith("contained-"));
     if(!animation)return {ok:false,name:el.dataset.roamKind};
     animation.pause();const duration=animation.effect.getTiming().duration,delay=animation.effect.getTiming().delay;
+    // Explicit insect starts now use a negative delay to begin perched.
+    // Sample a complete *active* cycle rather than seeking before time zero.
+    const base=delay+duration*Math.max(0,Math.ceil(-delay/duration)+1);
     for(let i=0;i<=100;i++){
-      animation.currentTime=delay+duration*i/100;
+      animation.currentTime=base+duration*i/100;
       const box=el.getBoundingClientRect();
       for(const p of [{x:box.left,y:box.top},{x:box.right,y:box.top},{x:box.right,y:box.bottom},{x:box.left,y:box.bottom}])
         for(let j=0;j<4;j++){const a=polygon[j],b=polygon[(j+1)%4];if((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)<-1)return {ok:false,name:el.dataset.roamKind};}
