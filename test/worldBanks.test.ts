@@ -1,3 +1,4 @@
+import { DEFAULT_BANKER_PLACEMENT, BANKER_MIN_SIZE, BANKER_MAX_SIZE, parseBankerPosition, bankerPlacementKey } from "../shared/worlds/worldBanks";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -48,4 +49,15 @@ test("banker phases use the uploaded expression and gracefully fall back to base
   assert.equal(bankerPhaseImage(banker, "happy"), "/happy.png");
   assert.equal(bankerPhaseImage(banker, "talking_casual"), "/talk.png");
   assert.equal(bankerPhaseImage(banker, "talking_eyes_closed"), "/base.png");
+});
+
+test("banker placement is normalized, bounded and scoped to each room", () => {
+  const { revision, ...position } = DEFAULT_BANKER_PLACEMENT;
+  assert.equal(revision, 0);
+  assert.deepEqual(parseBankerPosition(DEFAULT_BANKER_PLACEMENT), position);
+  for (const changes of [{ xPct: -1 }, { yPct: 1.01 }, { xPct: NaN }, { yPct: "0.4" },
+    { size: BANKER_MIN_SIZE - 1 }, { size: BANKER_MAX_SIZE + 1 }, { size: 180.5 }, { flipped: "true" }])
+    assert.equal(parseBankerPosition({ ...position, ...changes }), null);
+  assert.notEqual(bankerPlacementKey("swamp", "a"), bankerPlacementKey("haunted_woods", "a"));
+  assert.notEqual(bankerPlacementKey("swamp", "a"), bankerPlacementKey("swamp", "b"));
 });

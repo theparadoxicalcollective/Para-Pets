@@ -47,11 +47,27 @@ export type BankSettings = {
   lockBoxCount: number;
   bankerNpcId: string | null;
 };
-export type BankConfig = BankSettings & { revision: number };
+export const BANKER_MIN_SIZE = 40;
+export const BANKER_MAX_SIZE = 500;
+// Stored independently from membership/settings and the room's three hotspots.
+export type BankerPosition = { xPct: number; yPct: number; size: number; flipped: boolean };
+export type BankerPlacement = BankerPosition & { revision: number };
+export const DEFAULT_BANKER_PLACEMENT: BankerPlacement = { xPct: .5, yPct: .56, size: 180, flipped: false, revision: 0 };
+export const bankerPlacementKey = (worldId: string, buildingId: string) => "world-bank-banker-placement:" + worldId + ":" + buildingId;
+export function parseBankerPosition(value: unknown): BankerPosition | null {
+  if (!value || typeof value !== "object") return null;
+  const p = value as Partial<BankerPosition>;
+  if (typeof p.xPct !== "number" || !Number.isFinite(p.xPct) || p.xPct < 0 || p.xPct > 1 ||
+      typeof p.yPct !== "number" || !Number.isFinite(p.yPct) || p.yPct < 0 || p.yPct > 1 ||
+      typeof p.size !== "number" || !Number.isInteger(p.size) || p.size < BANKER_MIN_SIZE || p.size > BANKER_MAX_SIZE ||
+      typeof p.flipped !== "boolean") return null;
+  return { xPct: p.xPct, yPct: p.yPct, size: p.size, flipped: p.flipped };
+}
+export type BankConfig = BankSettings & { revision: number; bankerPlacement: BankerPlacement };
 export type BankAccount = { balance: number; openingFee: number };
 export type BankBalances = { coins: number; account: BankAccount | null; openingFee: number | null };
 export type Banker = { id: string; name: string; imageUrl: string; phases: Partial<Record<NpcPhase, string>> };
-export type BankState = BankBalances & { name: string; buttons: RoomButton[]; banker: Banker | null };
+export type BankState = BankBalances & { name: string; buttons: RoomButton[]; banker: Banker | null; bankerPlacement: BankerPlacement | null };
 export function validBankAmount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0 && value <= BANK_MAX_COINS;
 }

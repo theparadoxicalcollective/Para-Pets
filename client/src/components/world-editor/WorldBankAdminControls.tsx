@@ -24,6 +24,8 @@ function useSaveBank({ worldId, building }: Props) {
       cache.setQueryData([url], saved);
       void cache.invalidateQueries({ queryKey: ["/api/admin/world-editor/" + worldId + "/buildings/" + building.id + "/buttons"] });
       void cache.invalidateQueries({ queryKey: [playerBankUrl(worldId, building.id)] });
+      void cache.invalidateQueries({ queryKey: [playerBankUrl(worldId, building.id) + "/lock-boxes"] });
+      void cache.invalidateQueries({ queryKey: [url + "/lock-boxes/layout"] });
       void cache.invalidateQueries({ queryKey: ["/api/worlds", worldId, "player-scene"] });
       return true;
     } catch (err) {
@@ -48,7 +50,7 @@ export function WorldBankToggle(props: Props) {
     {error && <p role="alert" className="text-xs text-amber-200">{error}</p>}
   </div>;
 }
-export function WorldBankRoomTools(props: Props & { buttonClass: string }) {
+export function WorldBankRoomTools(props: Props & { buttonClass: string; onMoveBanker?: () => void }) {
   const { query, save, busy, error } = useSaveBank(props);
   const [mode, setMode] = useState<"settings" | "banker" | null>(null);
   const config = query.data;
@@ -56,9 +58,10 @@ export function WorldBankRoomTools(props: Props & { buttonClass: string }) {
   return <>
     <button type="button" className={props.buttonClass} onClick={() => setMode("settings")}>Bank Settings</button>
     <button type="button" className={props.buttonClass} onClick={() => setMode("banker")}>{config.bankerNpcId ? "Edit Banker" : "+ Add Banker"}</button>
+    {config.bankerNpcId && props.onMoveBanker && <button type="button" className={props.buttonClass} onClick={props.onMoveBanker}>Move Banker</button>}
     {mode && <ViewportModalPortal>
       <WorldBankAdminForm key={mode + ":" + config.revision} mode={mode} config={config} busy={busy} error={error}
-        onClose={() => setMode(null)} onSave={async settings => { if (await save(true, settings)) setMode(null); }} />
+        onClose={() => setMode(null)} onSave={async settings => { if (await save(true, settings)) { setMode(null); if (mode === "banker" && settings.bankerNpcId) props.onMoveBanker?.(); } }} />
     </ViewportModalPortal>}
   </>;
 }
@@ -84,9 +87,9 @@ function WorldBankAdminForm({ mode, config, busy, error, onClose, onSave }: {
           <input aria-label="Lock box price" type="number" min={1} max={2147483647} step={1} required className={field} value={price} onChange={e => setPrice(e.target.value)}/></label>
         <label className="block space-y-1">Number of lock boxes
           <input aria-label="Number of lock boxes" type="number" min={1} max={100} step={1} required className={field} value={count} onChange={e => setCount(e.target.value)}/></label>
-        <p className="text-[11px] text-amber-100/70">Lock box settings are saved now; storage and exchange will unlock in later updates.</p>
+        <p className="text-[11px] text-amber-100/70">Changing the count resets the numbered grid (not ownership or contents). You cannot remove a box a player owns. Adjust its corners in Room Buttons. Exchange is coming later.</p>
       </> : <>
-        <p>Choose an NPC already saved in Admin → NPCs. Their uploaded expressions will bring the teller's dialogue to life.</p>
+        <p>Choose an NPC already saved in Admin → NPCs. Their portrait will appear in the room with a breathing animation. After saving, drag it into place.</p>
         {catalog.isLoading ? <p role="status">Loading NPCs…</p> : catalog.isError ? <button type="button" className={button} onClick={() => void catalog.refetch()}>Retry loading NPCs</button>
           : <label className="block space-y-1">Banker
             <select aria-label="Banker NPC" className={field} value={npcId} onChange={e => setNpcId(e.target.value)}>

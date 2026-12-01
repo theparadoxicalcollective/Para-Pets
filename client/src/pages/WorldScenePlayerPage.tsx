@@ -1,5 +1,9 @@
 import { bankButtonAction, playerBankUrl, type BankAction } from "@shared/worlds/worldBanks";
 import { usePlayerWorldBank } from "@/lib/worldBankApi";
+import { lockBoxTileBounds } from "@shared/worlds/worldBankLockBoxes";
+import { usePlayerLockBoxes } from "@/lib/worldBankApi";
+import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
+import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
 import WorldBankDialog from "@/components/world/WorldBankDialog";
 import { worldQuestItemPlacementView } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
@@ -1412,8 +1416,11 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
   const [bankAction, setBankAction] = useState<BankAction | null>(null);
   const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank);
+  const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank);
+  const [bankBoxNumber, setBankBoxNumber] = useState<number | undefined>();
   useEffect(() => { if (bank.data === null || !building.isBank) setBankAction(null); }, [bank.data, building.isBank]);
-  const activateBank = (action: BankAction) => {
+  const activateBank = (action: BankAction, number?: number) => {
+    setBankBoxNumber(number);
     setBankAction(action);
     void bank.refetch();
   };
@@ -1524,6 +1531,8 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
         sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldRoomCutouts />}
       {ready && (["decor", "effect"] as const).map(kind => <div key={kind}
         className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
+        {kind === "decor" && building.isBank && bank.data?.banker && <WorldBankerArtwork banker={bank.data.banker}
+          position={bank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={width} height={height}/>}
         {items.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep").map(item => {
           const asset = item.kind === "decor" && item.assetId ? assets.get(item.assetId) : null;
           const miniPet = item.kind === "mini_pet" ? miniPets.get(item.assetId ?? "") : undefined;
@@ -1556,6 +1565,15 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
       </div>)}
       {ready && bank.data?.buttons.map(button => {
         const action = bankButtonAction(button.id);
+        if (action === "lockBoxes" && lockBoxes.data) {
+          return <div key={button.id} className="pointer-events-none absolute z-20"
+            style={{ left: button.x * 100 + "%", top: button.y * 100 + "%", width: button.width * 100 + "%", height: button.height * 100 + "%" }}>
+            {lockBoxes.data.layout.tiles.map(tile => { const g = lockBoxTileBounds(tile.corners); return <button key={tile.number} type="button" aria-label={"Lock box " + tile.number}
+              data-testid={"world-bank-lockbox-" + tile.number} data-world-interior-action="bank"
+              className="pointer-events-auto absolute touch-none bg-transparent hover:bg-[#f5cf79]/15 focus-visible:bg-[#f5cf79]/30"
+              style={{ left: g.x * 100 + "%", top: g.y * 100 + "%", width: g.width * 100 + "%", height: g.height * 100 + "%", clipPath: "polygon(" + g.polygon + ")" }} onClick={() => activateBank(action, tile.number)}/>; })}
+          </div>;
+        }
         return action && <button key={button.id} type="button" aria-label={button.label}
           data-testid={"world-bank-hotspot-" + action} data-world-interior-action="bank"
           className="absolute z-20 touch-none rounded-md border border-transparent bg-transparent focus-visible:border-[#f5cf79] focus-visible:bg-[#163a24]/30 hover:border-[#f5cf79]/50"
@@ -1577,8 +1595,8 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
         {bank.isFetching ? "Opening bank services…" : bank.isError ? "Bank unavailable · retry" : "Bank services unavailable · retry"}
       </button>
     </div>}
-    {bankAction && bank.data && userId && <WorldBankDialog key={bankAction} url={playerBankUrl(worldId, building.id)}
-      userId={userId} initialAction={bankAction} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
+    {bankAction && bank.data && userId && <WorldBankDialog key={bankAction + ":" + bankBoxNumber} url={playerBankUrl(worldId, building.id)}
+      userId={userId} initialAction={bankAction} initialNumber={bankBoxNumber} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
       onClose={() => setBankAction(null)}/>}
     {soulStone && <Suspense fallback={<div role="status" className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg border border-[#b99952] bg-[#122a20]/95 p-3 text-center text-amber-100">Opening Soul Exchange…</div>}>
       <WorldSceneSoulExchange key={soulStone.id} stoneRef={soulStoneRef}

@@ -1764,6 +1764,42 @@ export const worldBankTransfers = pgTable("world_bank_transfers", {
 }, t => [primaryKey({ columns: [t.userId, t.actionId] }),
   foreignKey({ columns: [t.buildingId, t.userId], foreignColumns: [worldBankAccounts.buildingId, worldBankAccounts.userId], name: "world_bank_transfers_account_fk" }).onDelete("cascade")]);
 
+// Each member can own the same numbered boxes independently of other players.
+export const worldBankLockBoxes = pgTable("world_bank_lock_boxes", {
+  buildingId: varchar("building_id").notNull(),
+  userId: varchar("user_id").notNull(),
+  number: integer("number").notNull(),
+  pricePaid: integer("price_paid").notNull(),
+  purchasedAt: timestamp("purchased_at").notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.buildingId, t.userId, t.number] }),
+  foreignKey({ columns: [t.buildingId, t.userId], foreignColumns: [worldBankAccounts.buildingId, worldBankAccounts.userId], name: "world_bank_boxes_account_fk" }).onDelete("cascade")]);
+
+// The original physical row is held under a private, non-player custody ID.
+export const worldBankLockBoxSlots = pgTable("world_bank_lock_box_slots", {
+  id: varchar("id").primaryKey(),
+  buildingId: varchar("building_id").notNull(),
+  userId: varchar("user_id").notNull(),
+  number: integer("number").notNull(),
+  slot: integer("slot").notNull(),
+  inventoryId: varchar("inventory_id").references(() => userInventory.id, { onDelete: "restrict" }).unique(),
+  fishId: varchar("fish_id").references(() => playerFishInventory.id, { onDelete: "restrict" }).unique(),
+  decorId: varchar("decor_id").references(() => userHomeDecorInventory.id, { onDelete: "restrict" }).unique(),
+  shopItemId: varchar("shop_item_id").references(() => shopItems.id, { onDelete: "restrict" }),
+  decorItemId: varchar("decor_item_id").references(() => homeDecorItems.id, { onDelete: "restrict" }),
+}, t => [unique("world_bank_box_slot_unique").on(t.buildingId, t.userId, t.number, t.slot),
+  foreignKey({ columns: [t.buildingId, t.userId, t.number], foreignColumns: [worldBankLockBoxes.buildingId, worldBankLockBoxes.userId, worldBankLockBoxes.number], name: "world_bank_slots_box_fk" }).onDelete("cascade")]);
+
+export const worldBankLockBoxReceipts = pgTable("world_bank_lock_box_receipts", {
+  userId: varchar("user_id").notNull(),
+  actionId: varchar("action_id").notNull(),
+  buildingId: varchar("building_id").notNull(),
+  number: integer("number").notNull(),
+  kind: text("kind").notNull(),
+  itemId: varchar("item_id").notNull(),
+  source: text("source"),
+}, t => [primaryKey({ columns: [t.userId, t.actionId] }),
+  foreignKey({ columns: [t.buildingId, t.userId, t.number], foreignColumns: [worldBankLockBoxes.buildingId, worldBankLockBoxes.userId, worldBankLockBoxes.number], name: "world_bank_box_receipt_fk" }).onDelete("cascade")]);
+
 export const worldSceneInteriorItems = pgTable("world_scene_interior_items", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   worldId: text("world_id").notNull(),

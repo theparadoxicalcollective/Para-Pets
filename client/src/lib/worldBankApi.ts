@@ -14,12 +14,19 @@ export async function bankRequest<T>(url: string, method = "GET", body?: unknown
   }
   return response.json();
 }
-export function useAdminWorldBank(worldId: string, buildingId: string) {
+export function useAdminWorldBank(worldId: string, buildingId: string, enabled = true) {
   const url = adminBankUrl(worldId, buildingId);
-  return useQuery<BankConfig | null>({ queryKey: [url], queryFn: ({ signal }) => bankRequest(url, "GET", undefined, signal), staleTime: 0 });
+  return useQuery<BankConfig | null>({ queryKey: [url], enabled, queryFn: ({ signal }) => bankRequest(url, "GET", undefined, signal), staleTime: 0 });
 }
 export function usePlayerWorldBank(worldId: string, buildingId: string, userId: string | undefined, enabled: boolean) {
   const url = playerBankUrl(worldId, buildingId);
   return useQuery<BankState | null>({ queryKey: [url, userId], queryFn: ({ signal }) => bankRequest(url, "GET", undefined, signal),
     enabled: enabled && !!userId, staleTime: 0, retry: false, refetchOnMount: "always" });
+}
+
+export function usePlayerLockBoxes(url: string, userId: string | undefined, enabled: boolean) {
+  return useQuery<{ layout: import("@shared/worlds/worldBankLockBoxes").LockBoxLayout; boxes: import("@shared/worlds/worldBankLockBoxes").LockBoxState }>({
+    queryKey: [url + "/lock-boxes", userId], queryFn: ({ signal }) => bankRequest(url + "/lock-boxes", "GET", undefined, signal),
+    enabled: enabled && !!userId, staleTime: 0, retry: false,
+  });
 }

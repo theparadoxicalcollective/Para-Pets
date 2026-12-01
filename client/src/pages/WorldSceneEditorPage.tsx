@@ -1,3 +1,8 @@
+import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
+import WorldBankerPlacementEditor from "@/components/world-editor/WorldBankerPlacementEditor";
+import { useAdminWorldBank } from "@/lib/worldBankApi";
+import { isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
+import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
 import WorldRoomButtonEditor from "@/components/world-editor/WorldRoomButtonEditor";
 import { worldQuestItemPlacementView } from "@shared/worlds/worldQuestItems";
 import DecorSwimFish from "@/components/DecorSwimFish";
@@ -130,7 +135,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const [fishMode, setFishMode] = useState(false);
   const [roamMode,setRoamMode]=useState<"area"|"bird"|"insect"|null>(null);
   const [buttonMode,setButtonMode]=useState(false);
-  const editingAreas=fishMode||roamMode!==null||buttonMode;
+  const [bankerMode, setBankerMode] = useState(false);
+  const editingAreas=fishMode||roamMode!==null||buttonMode||bankerMode;
   const [editingEntry, setEditingEntry] = useState(false);
   const [paintMode, setPaintMode] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -165,7 +171,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const world = getWorldDefinition(worldId);
   const npcCatalog = useWorldNpcCatalog(known);
   const queryKey = ["/api/admin/world-editor", worldId, "draft"];
-  useEffect(() => { setFishMode(false); setRoamMode(null); setButtonMode(false); }, [worldId, activeBuildingId]);
+  useEffect(() => { setFishMode(false); setRoamMode(null); setButtonMode(false); setBankerMode(false); }, [worldId, activeBuildingId]);
   const sceneQueryKey = ["/api/admin/world-editor", worldId, "scene"];
 
   const draft = useQuery<WorldSceneDraft>({
@@ -258,6 +264,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const miniPetsById = useMemo(() => new Map((content.miniPets ?? []).map(pet => [pet.shopItemId, pet])), [content.miniPets]);
   const npcById = useMemo(() => new Map((npcCatalog.data ?? []).map(npc => [npc.id, npc])), [npcCatalog.data]);
   const activeBuilding = content.placements.find(p => p.id === activeBuildingId && p.kind === "building") ?? null;
+  const roomBank = useAdminWorldBank(worldId, activeBuilding?.id ?? "", !!activeBuilding);
+  const roomBankerEntry = npcCatalog.data?.find(n => n.id === roomBank.data?.bankerNpcId && !isRetiredWorldNpc(n.name));
+  const roomBanker = roomBankerEntry?.imageUrl ? { id: roomBankerEntry.id, name: roomBankerEntry.name, imageUrl: roomBankerEntry.imageUrl } : null;
   const interiorDarkness = activeBuilding && interiorDarknessDraft &&
     interiorDarknessDraft.buildingId === activeBuilding.id
     ? interiorDarknessDraft.value : activeBuilding?.interiorDarkness ?? 35;
@@ -559,7 +568,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const cancelObject = () => { selectedPageTap.current = null; objectDrag.current = null; setObjectPreview(null); };
 
   const endTouch = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (editingAreas && !buttonMode) return;
+    if (editingAreas && !buttonMode && !bankerMode) return;
     if (activeBuilding) {
       if (interiorDrag.current?.id === event.pointerId) interiorDrag.current = null;
       const tap = pendingObjectTap.current;
@@ -791,8 +800,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         endTouch(event);
         event.stopPropagation();
       }}
-      onPointerDown={editingAreas && !buttonMode ? undefined : activeBuilding ? startRoomPan : startCamera}
-      onPointerMove={editingAreas && !buttonMode ? undefined : activeBuilding ? moveRoomPan : moveCamera}
+      onPointerDown={editingAreas && !buttonMode && !bankerMode ? undefined : activeBuilding ? startRoomPan : startCamera}
+      onPointerMove={editingAreas && !buttonMode && !bankerMode ? undefined : activeBuilding ? moveRoomPan : moveCamera}
       onPointerUp={endTouch} onPointerCancel={endTouch}
       onLostPointerCapture={endTouch}
       onWheel={event => {
@@ -965,6 +974,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             visible effects above the mask. Depth sorting stays within each layer. */}
         {(["decor", "effect"] as const).map(kind => <div key={kind}
           className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
+          {kind === "decor" && !bankerMode && roomBanker && <WorldBankerArtwork banker={roomBanker}
+            position={roomBank.data?.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={interiorW} height={interiorH} editor/>}
           {roomItems.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" || item.effectType === "sleep" : item.kind === "effect" && item.effectType !== "sleep").map(item => {
             const pos = objectPosition(item);
             const asset = item.kind === "decor" ? assetFor(item.assetId) : undefined;
@@ -977,7 +988,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               className="pointer-events-auto absolute touch-none rounded border border-transparent focus-visible:border-[#f5ce73]"
               style={{
                 left: pos.xPct * interiorW, top: pos.yPct * interiorH, width: px, height: px,
-                pointerEvents:buttonMode?"none":undefined,
+                pointerEvents:buttonMode || bankerMode ? "none" : undefined,
                 transform: `translate(-50%, -50%)${worldSceneRotationCss(item.rotation)}`, zIndex: sleepingOnSpot ? 20001 : item.effectType === "sleep" ? 20000 : Math.round(pos.yPct * 10000),
 
               }}
@@ -1033,6 +1044,12 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         {interiorArtworkError === interiorImageUrl ? "Room artwork could not be loaded. Exit and reopen the room." : "Loading room artwork…"}
       </div>}
 
+      {bankerMode && activeBuilding && roomArtworkReady && (
+        roomBank.data && roomBanker ? <WorldBankerPlacementEditor key={worldId + ":" + activeBuilding.id + ":" + roomBanker.id}
+          worldId={worldId} buildingId={activeBuilding.id} config={{ ...roomBank.data, bankerPlacement: roomBank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT }}
+          banker={roomBanker} width={interiorW} height={interiorH} panX={roomCamera.pan.x} onClose={() => setBankerMode(false)}/>
+        : <button type="button" className="absolute bottom-3 inset-x-3 z-30 rounded-lg bg-[#10291d] p-3 text-amber-100" onClick={() => setBankerMode(false)}>Banker unavailable · Return to tools</button>
+      )}
       {buttonMode && activeBuilding && roomArtworkReady && <WorldRoomButtonEditor key={worldId+":"+activeBuilding.id}
         worldId={worldId} buildingId={activeBuilding.id} width={interiorW} height={interiorH} panX={roomCamera.pan.x}
         viewportWidth={size.width} center={roomPoint} onClose={()=>setButtonMode(false)}/>}
@@ -1134,6 +1151,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         selectedPageAvailable={!!selectedPage}
         onEnter={id => { setEditingEntry(false); setActiveBuildingId(id); setSelectedInteriorId(null); }}
         onPaint={() => { setEditingEntry(false); setPaintMode(true); }}
+        onMoveBanker={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setBankerMode(true);}}}
         onRoomButtons={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setButtonMode(true);}}}
         onRoam={mode=>{if(!activeBuilding||roomArtworkReady){setEditingEntry(false);setSelectedId(null);setSelectedInteriorId(null);setRoamMode(mode);}}}
         onFish={() => { if (!activeBuilding || roomArtworkReady) { setEditingEntry(false); setSelectedId(null); setSelectedInteriorId(null); setFishMode(true); } }}

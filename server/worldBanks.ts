@@ -1,18 +1,19 @@
-import { and, eq, max } from "drizzle-orm";
-import { gameSettings, npcPhases, shopItems, users, worldBankAccounts, worldBanks, worldBankTransfers, worldSceneAssets, worldScenePlacements } from "@shared/schema";
+import { and, eq, max, gt } from "drizzle-orm";
+import { gameSettings, npcPhases, shopItems, users, worldBankAccounts, worldBanks, worldBankTransfers, worldBankLockBoxes, worldSceneAssets, worldScenePlacements } from "@shared/schema";
 import { isNpcPhase } from "@shared/npcPhases";
 import { isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { EMPTY_ROOM_BUTTONS, parseRoomButtons, roomButtonKey, type RoomButtonScene } from "@shared/worlds/worldRoomButtons";
-import { BANK_DEFAULTS, bankButtonAction, bankOpeningFee, bankTransfer, installBankButtons, type BankBalances, type Banker, type BankSettings, type BankState, type BankTransferKind } from "@shared/worlds/worldBanks";
+import { BANK_DEFAULTS, DEFAULT_BANKER_PLACEMENT, bankerPlacementKey, parseBankerPosition, bankButtonAction, bankOpeningFee, bankTransfer, installBankButtons, type BankBalances, type BankConfig, type Banker, type BankerPlacement, type BankerPosition, type BankSettings, type BankState, type BankTransferKind } from "@shared/worlds/worldBanks";
+import { lockBoxLayoutKey } from "@shared/worlds/worldBankLockBoxes";
 import { randomUUID } from "node:crypto";
 import type { db as database } from "./db";
 
-type Store = typeof database;
-type Tx = Parameters<Parameters<Store["transaction"]>[0]>[0];
-type Bank = typeof worldBanks.$inferSelect;
-type Viewer = { id: string; isAdmin?: boolean; isModerator?: boolean };
+export type Store = typeof database;
+export type Tx = Parameters<Parameters<Store["transaction"]>[0]>[0];
+export type Bank = typeof worldBanks.$inferSelect;
+export type Viewer = { id: string; isAdmin?: boolean; isModerator?: boolean };
 export class BankError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -23,6 +24,39 @@ export const bankBuildingFilter = (worldId: string, buildingId: string) => and(
 export async function bankConfig(db: Store | Tx, worldId: string, buildingId: string) {
   const [bank] = await db.select().from(worldBanks).where(and(eq(worldBanks.worldId, worldId), eq(worldBanks.buildingId, buildingId)));
   return bank ?? null;
+}
+export async function loadBankerPlacement(db: Store | Tx, worldId: string, buildingId: string): Promise<BankerPlacement> {
+  const [row] = await db.select({ value: gameSettings.value }).from(gameSettings)
+    .where(eq(gameSettings.key, bankerPlacementKey(worldId, buildingId)));
+  if (!row) return { ...DEFAULT_BANKER_PLACEMENT };
+  const saved = JSON.parse(row.value);
+  const position = parseBankerPosition(saved);
+  if (!position || !Number.isSafeInteger(saved.revision) || saved.revision < 0)
+    throw new BankError(409, "The banker's placement needs to be repaired.");
+  return { ...position, revision: saved.revision };
+}
+export async function getAdminBankConfig(db: Store, worldId: string, buildingId: string): Promise<BankConfig | null> {
+  const bank = await bankConfig(db, worldId, buildingId);
+  if (!bank) return null;
+  return { ...bank, bankerPlacement: await loadBankerPlacement(db, worldId, buildingId) };
+}
+export async function saveBankerPlacement(db: Store, worldId: string, buildingId: string, npcId: string,
+  bankRevision: number, revision: number, position: BankerPosition): Promise<BankerPlacement> {
+  return db.transaction(async tx => {
+    const [building] = await tx.select({ id: worldScenePlacements.id }).from(worldScenePlacements)
+      .where(bankBuildingFilter(worldId, buildingId)).for("update");
+    if (!building) throw new BankError(404, "Building not found.");
+    const bank = await bankConfig(tx, worldId, buildingId);
+    if (!bank || !bank.bankerNpcId || bank.bankerNpcId !== npcId || bank.revision !== bankRevision)
+      throw new BankError(409, "The banker or bank settings have changed. Reopen the placement editor.");
+    if (!await catalogBanker(tx, npcId)) throw new BankError(409, "This banker is no longer available.");
+    const current = await loadBankerPlacement(tx, worldId, buildingId);
+    if (current.revision !== revision) throw new BankError(409, "The banker moved in another editor. Reopen the placement editor.");
+    const placement = { ...position, revision: revision + 1 };
+    const key = bankerPlacementKey(worldId, buildingId), value = JSON.stringify(placement);
+    await tx.insert(gameSettings).values({ key, value }).onConflictDoUpdate({ target: gameSettings.key, set: { value } });
+    return placement;
+  });
 }
 export async function hasBankMembers(db: Store | Tx, buildingId: string): Promise<boolean> {
   const [member] = await db.select({ userId: worldBankAccounts.userId }).from(worldBankAccounts).where(eq(worldBankAccounts.buildingId, buildingId)).limit(1);
@@ -64,6 +98,8 @@ export async function saveBankConfig(db: Store, worldId: string, buildingId: str
       // Keep the authored positions for a future bank but remove live action IDs.
       await saveButtons(tx, worldId, buildingId, { revision: scene.revision + 1,
         buttons: scene.buttons.map(b => bankButtonAction(b.id) ? { ...b, id: randomUUID() } : b) });
+      await tx.delete(gameSettings).where(eq(gameSettings.key, lockBoxLayoutKey(worldId, buildingId)));
+      await tx.delete(gameSettings).where(eq(gameSettings.key, bankerPlacementKey(worldId, buildingId)));
       await tx.delete(worldBanks).where(eq(worldBanks.buildingId, buildingId));
       return null;
     }
@@ -72,6 +108,19 @@ export async function saveBankConfig(db: Store, worldId: string, buildingId: str
       throw new BankError(400, "Choose an existing NPC with artwork.");
     if (existing) {
       if (!settings) return existing;
+      if (settings.lockBoxCount < existing.lockBoxCount) {
+        const [owned] = await tx.select({ number: worldBankLockBoxes.number }).from(worldBankLockBoxes)
+          .where(and(eq(worldBankLockBoxes.buildingId, buildingId), gt(worldBankLockBoxes.number, settings.lockBoxCount))).limit(1);
+        if (owned) throw new BankError(409, "A member owns a lock box above that number. Increase the count to keep their box accessible.");
+      }
+      if (settings.lockBoxCount !== existing.lockBoxCount) {
+        const key = lockBoxLayoutKey(worldId, buildingId);
+        const [saved] = await tx.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, key));
+        if (saved) {
+          const revision = JSON.parse(saved.value).revision + 1;
+          await tx.update(gameSettings).set({ value: JSON.stringify({ revision, tiles: [] }) }).where(eq(gameSettings.key, key));
+        }
+      }
       const [bank] = await tx.update(worldBanks).set({ ...settings, revision: revision + 1 }).where(eq(worldBanks.buildingId, buildingId)).returning();
       return bank;
     }
@@ -88,7 +137,7 @@ export async function saveBankConfig(db: Store, worldId: string, buildingId: str
   });
 }
 
-async function resolveBank(tx: Tx, worldId: string, buildingId: string, viewer: Viewer, lock: boolean) {
+export async function resolveBank(tx: Tx, worldId: string, buildingId: string, viewer: Viewer, lock: boolean) {
   if (!isKnownWorldId(worldId)) throw new BankError(404, "Unknown world.");
   if (!canPreviewLockedWorld(viewer)) {
     const [row] = await tx.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, worldLockKey(worldId)));
@@ -105,7 +154,7 @@ async function resolveBank(tx: Tx, worldId: string, buildingId: string, viewer: 
     throw new BankError(409, "This bank's room is not ready.");
   return { bank, name: art.name };
 }
-async function balances(tx: Tx, bank: Bank, userId: string, lockUser: boolean): Promise<BankBalances> {
+export async function balances(tx: Tx, bank: Bank, userId: string, lockUser: boolean): Promise<BankBalances> {
   // Lock the player row across *all* banks before reading the fee history or
   // changing coins. This serializes simultaneous joins and transfers.
   const query = tx.select({ coins: users.coins }).from(users).where(eq(users.id, userId));
@@ -121,11 +170,12 @@ export async function getBankState(db: Store, worldId: string, buildingId: strin
     const resolved = await resolveBank(tx, worldId, buildingId, viewer, false);
     if (!resolved) return null;
     const { bank, name } = resolved;
-    const [state, scene, banker] = await Promise.all([
+    const [state, scene, banker, bankerPlacement] = await Promise.all([
       balances(tx, bank, viewer.id, true), loadButtons(tx, worldId, buildingId),
       bank.bankerNpcId ? catalogBanker(tx, bank.bankerNpcId) : null,
+      bank.bankerNpcId ? loadBankerPlacement(tx, worldId, buildingId) : null,
     ]);
-    return { ...state, name, buttons: scene.buttons.filter(b => !!bankButtonAction(b.id)), banker };
+    return { ...state, name, buttons: scene.buttons.filter(b => !!bankButtonAction(b.id)), banker, bankerPlacement: banker ? bankerPlacement : null };
   });
 }
 export async function joinBank(db: Store, worldId: string, buildingId: string, viewer: Viewer, quotedFee: number): Promise<BankBalances> {
