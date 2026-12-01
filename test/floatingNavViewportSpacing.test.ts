@@ -18,3 +18,12 @@ test("floating navigation retains menu controls without obsolete tutorial pointe
   assert.doesNotMatch(nav, /showLoginHint|tutorialArrow|bjSetStep|BEGIN_JOURNEY_ENABLED/);
   assert.match(nav, /data-testid="button-floating-nav"/);
 });
+
+
+test("closed navigation destinations cannot be activated by lingering keyboard focus", () => {
+  const tile = nav.slice(nav.indexOf("function NavButton("));
+  assert.match(tile, /disabled=\{!isOpen \|\| locked\}/);
+  assert.match(tile, /tabIndex=\{isOpen && !locked \? 0 : -1\}/);
+  assert.match(tile, /if \(!isOpen \|\| locked\) return;/);
+  assert.match(tile, /\[onClick, isOpen, locked\]/);
+});
