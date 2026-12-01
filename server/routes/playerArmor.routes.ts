@@ -67,7 +67,9 @@ export function registerPlayerArmorRoutes(app: Express, { db, isAdmin, processIm
         if (!piece.imageData && !retained)
           return res.status(400).json({ message: "Upload an image for every new armor piece." });
         const imageUrl = piece.imageData ? await processImage(piece.imageData,1000) : retained!.imageUrl;
-        pieces.push(armorSegment(piece.slot, piece.partType, imageUrl, piece.sizePct ?? retained?.fit.widthPct ?? 100));
+        const backImageUrl = piece.removeBackImage ? undefined : piece.backImageData
+          ? await processImage(piece.backImageData,1000) : retained?.backImageUrl;
+        pieces.push(armorSegment(piece.slot, piece.partType, imageUrl, piece.sizePct ?? retained?.fit.widthPct ?? 100, backImageUrl));
       }
       const result = await db.transaction(async tx => {
         // Lock the existing catalog item to serialize even the initial save.

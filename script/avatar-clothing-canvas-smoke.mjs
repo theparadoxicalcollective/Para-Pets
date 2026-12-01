@@ -63,7 +63,7 @@ try {
     { name: "tablet", width: 820, height: 1180 },
   ]) {
     let rows = [], nextId = 5, nextMedia = 50;
-    const writes = [], errors = [];
+    const writes = [], armorWrites = [], errors = [];
     let armorArtwork={revision:0,shared:[{slot:"piece_1",partType:"left_foot",imageUrl:mediaId(20),fit,renderPlane:"with_part",canvasAligned:true}],fem:[],masc:[]};
     const ctx = await browser.newContext({
       viewport: { width: size.width, height: size.height }, isMobile: true, hasTouch: true,
@@ -81,9 +81,14 @@ try {
       if(path==="/api/admin/player-character/armor/armor-fixture/shared" && method==="PUT"){
         const body=route.request().postDataJSON();
         assert.equal(body.expectedRevision,armorArtwork.revision);
-        assert.equal(body.pieces[0].partType,"left_foot");
-        assert.equal(body.pieces[0].sizePct,65);
-        armorArtwork={...armorArtwork,revision:1,shared:[{...armorArtwork.shared[0],fit:{...fit,widthPct:65}}]};
+        armorWrites.push(body);
+        armorArtwork={...armorArtwork,revision:armorArtwork.revision+1,shared:body.pieces.map(piece=>{
+          const previous=armorArtwork.shared.find(saved=>saved.slot===piece.slot);
+          return {slot:piece.slot,partType:piece.partType,
+            imageUrl:piece.imageData?mediaId(nextMedia++):previous.imageUrl,
+            backImageUrl:piece.removeBackImage?undefined:piece.backImageData?mediaId(nextMedia++):previous?.backImageUrl,
+            fit:{...fit,widthPct:piece.sizePct},canvasAligned:true,renderPlane:"with_part"};
+        })};
         return route.fulfill({json:armorArtwork});
       }
       if (path === "/api/admin/player-character/clothing" && method === "GET")
@@ -407,12 +412,47 @@ try {
       return [getComputedStyle(base).animationName,getComputedStyle(gear).animationName];
     });
     assert.deepEqual(motion,["pc-walk-left","pc-walk-left"],"armor follows the selected foot in walking preview");
-    const armorReply=page.waitForResponse(r=>r.url().endsWith("/armor/armor-fixture/shared") && r.status()===200);
-    await page.getByTestId("save-avatar-armor").click();
-    await armorReply;
-    await page.waitForFunction(()=>document.querySelector('[data-testid="save-avatar-armor"]')?.disabled);
-    assert.equal(armorArtwork.shared[0].fit.widthPct,65);
+    const uploadRear=page.getByLabel("Upload back of armor piece 1",{exact:true});
+    const direction=page.getByRole("group",{name:"Preview armor direction"});
+    const frontSrc=await armor.getAttribute("src");
+    await uploadRear.setInputFiles({name:"boot-back.png",mimeType:"image/png",buffer:png});
+    await direction.getByRole("button",{name:"Back",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-armor-slot="boots"] img')?.src.startsWith("data:image/png"));
     assert.equal(await armor.evaluate(el=>el.style.transform),"scale(0.65)");
+    await direction.getByRole("button",{name:"Front",exact:true}).click();
+    assert.equal(await armor.getAttribute("src"),frontSrc);
+    const saveArmor=async()=>{
+      const reply=page.waitForResponse(r=>r.url().endsWith("/armor/armor-fixture/shared") && r.status()===200);
+      await page.getByTestId("save-avatar-armor").click();
+      await reply;
+      await page.waitForFunction(()=>document.querySelector('[data-testid="save-avatar-armor"]')?.disabled);
+    };
+    await saveArmor();
+    assert.equal(armorArtwork.shared[0].fit.widthPct,65);
+    assert.equal(armorArtwork.shared[0].partType,"left_foot");
+    assert.ok(armorWrites.at(-1).pieces[0].backImageData);
+    assert.equal(armorWrites.at(-1).pieces[0].imageData,undefined,"retained front need not be uploaded again");
+    const savedRear=armorArtwork.shared[0].backImageUrl;
+    await direction.getByRole("button",{name:"Back",exact:true}).click();
+    assert.equal(await armor.getAttribute("src"),savedRear);
+    await slider.fill("70");
+    await saveArmor();
+    assert.equal(armorArtwork.shared[0].backImageUrl,savedRear,"resize retains saved rear artwork");
+    assert.equal(armorWrites.at(-1).pieces[0].backImageData,undefined);
+    await uploadRear.setInputFiles({name:"replacement-back.png",mimeType:"image/png",buffer:png});
+    await saveArmor();
+    assert.notEqual(armorArtwork.shared[0].backImageUrl,savedRear,"replacement rear is saved");
+    await page.getByRole("button",{name:"Remove back of armor piece 1",exact:true}).click();
+    await saveArmor();
+    assert.equal(armorArtwork.shared[0].backImageUrl,undefined);
+    assert.equal(armorWrites.at(-1).pieces[0].removeBackImage,true);
+    assert.equal(await armor.getAttribute("src"),frontSrc,"rear preview falls back to front artwork");
+    await page.getByRole("button",{name:"+ Add armor piece",exact:true}).click();
+    await page.getByLabel("Upload armor piece 2",{exact:true}).setInputFiles({name:"boot-front.png",mimeType:"image/png",buffer:png});
+    await page.getByLabel("Upload back of armor piece 2",{exact:true}).setInputFiles({name:"boot-rear.png",mimeType:"image/png",buffer:png});
+    await saveArmor();
+    assert.equal(armorArtwork.shared.length,2);
+    assert.ok(armorArtwork.shared[1].imageUrl && armorArtwork.shared[1].backImageUrl,"new pieces accept both images");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 2, size.name + ": clothing editor does not overflow the device viewport");
     assert.deepEqual(errors, [], size.name + ": no browser errors");
