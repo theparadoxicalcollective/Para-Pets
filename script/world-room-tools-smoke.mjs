@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {createServer} from "vite";
+import {chromium,webkit} from "playwright";
+
+const moduleId="/__world-room-tools.tsx";
+const fixture=`
+import React from "react";
+import {createRoot} from "react-dom/client";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import WorldRoomButtonEditor from "@/components/world-editor/WorldRoomButtonEditor";
+import SceneRoamEditor from "@/components/SceneRoamEditor";
+import SceneRoamArtwork from "@/components/SceneRoamArtwork";
+import "@/index.css";
+const width=1000,height=600,panX=-220;
+const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
+function Fixture(){
+  const [open,setOpen]=React.useState(true);
+  const mode=location.search;
+  return <div className="absolute inset-0 overflow-hidden bg-[#18412c]">
+    {mode==="?roam"?<SceneRoamEditor scope="world" sceneId="fixture" initialMode="area" worldView={{width,height,x:panX,y:0,onClose:()=>setOpen(false)}}/>:
+    mode==="?player"?<div style={{position:"absolute",width,height,left:panX,top:0}}><SceneRoamArtwork scope="world" sceneId="fixture"/></div>:
+    open?<WorldRoomButtonEditor worldId="swamp" buildingId="room" width={width} height={height} panX={panX} viewportWidth={390} center={{xPct:.415,yPct:.5}} onClose={()=>setOpen(false)}/>:<button onClick={()=>setOpen(true)}>Reopen room buttons</button>}
+  </div>;
+}
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={query}><Fixture/></QueryClientProvider>);
+`;
+const server=await createServer({server:{host:"127.0.0.1",port:4196,strictPort:true},plugins:[{
+  name:"world-room-tools-fixture",resolveId:id=>id===moduleId?id:null,load:id=>id===moduleId?fixture:null,
+  configureServer(s){s.middlewares.use(async(req,res,next)=>{
+    if(!req.headers.accept?.includes("text/html"))return next();
+    res.setHeader("Content-Type","text/html");
+    res.end(await s.transformIndexHtml(req.url,'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root" style="position:absolute;inset:0"></div><script type="module" src="'+moduleId+'"></script></body></html>'));
+  });}
+}]});
+await server.listen();
+const isWebKit=process.env.WORLD_TOUCH_BROWSER==="webkit";
+const browser=await (isWebKit?webkit:chromium).launch({headless:true,...(!isWebKit&&process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox"]}:{})});
+try {
+  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  page.setDefaultTimeout(10000);
+  let buttons={revision:0,buttons:[]};
+  const bodyParts=(parts,view)=>parts.map(part=>({id:randomUUID(),part,view,x:.5,y:.5,width:.6,height:.6,pivotX:.5,pivotY:.5}));
+  const bird={id:randomUUID(),name:"Cage Bird",aspect:1,revision:0,layers:[...bodyParts(["body","head","leftWingUp","rightWingUp","leftWingDown","rightWingDown"],"front"),...bodyParts(["body","head","backWingUp","frontWingUp","backWingDown","frontWingDown"],"side")]};
+  const moth={id:randomUUID(),name:"Cage Moth",aspect:1,variant:"flying",layers:bodyParts(["body","head","leftWing","rightWing"],"front")};
+  let roam={revision:0,areas:[{id:randomUUID(),x:.29,y:.14,width:.25,height:.34,creatures:[
+    {id:randomUUID(),kind:"bird",assetId:bird.id,size:75,speed:1,perch:{x:.5,y:.7}},
+    {id:randomUUID(),kind:"insect",assetId:moth.id,size:50,speed:1,start:{x:.6,y:.4}},
+  ]}],catalog:{["bird:"+bird.id]:bird,["insect:"+moth.id]:moth}};
+  const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  await page.route("**/api/**",async route=>{
+    const request=route.request(),path=new URL(request.url()).pathname;
+    if(path.endsWith("/buttons")){
+      if(request.method()==="PUT"){const data=request.postDataJSON();assert.equal(data.revision,buttons.revision);buttons={revision:buttons.revision+1,buttons:data.buttons};}
+      return route.fulfill({json:buttons});
+    }
+    if(path.endsWith("/scene-roam/world/fixture")){
+      if(request.method()==="PUT"){const data=request.postDataJSON();assert.equal(data.revision,roam.revision);roam={...roam,revision:roam.revision+1,areas:data.areas};}
+      return route.fulfill({json:roam});
+    }
+    return route.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="30" fill="gold"/></svg>'});
+  });
+  const goto=mode=>page.goto("http://127.0.0.1:4196/"+mode);
+  const drag=async(el,dx,dy)=>{
+    const b=await el.boundingBox();assert.ok(b);
+    await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
+    await page.mouse.move(b.x+b.width/2+dx,b.y+b.height/2+dy,{steps:10});await page.mouse.up();
+  };
+  await goto("");
+  await page.getByRole("textbox",{name:"Button name"}).fill("Exchange");
+  await page.getByRole("button",{name:"Add Button",exact:true}).tap();
+  const hotspot=page.getByRole("button",{name:"Move Exchange button",exact:true});
+  await hotspot.waitFor();
+  const initial={...buttons.buttons[0]};
+  await drag(hotspot,55,-90);
+  await page.waitForFunction(()=>document.querySelector('[aria-label="Move Exchange button"]')?.getAttribute("aria-pressed")==="true");
+  await page.getByRole("status").filter({hasText:"Saved."}).waitFor();
+  assert.ok(Math.abs(buttons.buttons[0].x-initial.x-.055)<.003);
+  assert.ok(Math.abs(buttons.buttons[0].y-initial.y+.15)<.003);
+  const beforeResize={...buttons.buttons[0]};
+  await drag(page.getByRole("button",{name:"Resize Exchange button"}),25,20);
+  await page.getByRole("status").filter({hasText:"Saved."}).waitFor();
+  assert.ok(buttons.buttons[0].width>beforeResize.width);
+  assert.ok(buttons.buttons[0].height>beforeResize.height);
+  await page.getByRole("button",{name:"Done",exact:true}).tap();
+  await page.getByRole("button",{name:"Reopen room buttons"}).tap();
+  await hotspot.waitFor();
+  await hotspot.tap();
+  await page.getByRole("textbox",{name:"Button name"}).fill("Lock Boxes");
+  await page.getByRole("button",{name:"Rename",exact:true}).tap();
+  await page.getByRole("button",{name:"Move Lock Boxes button"}).waitFor();
+  assert.equal(buttons.buttons[0].label,"Lock Boxes");
+
+  await goto("?roam");
+  await page.getByRole("button",{name:"Select area",exact:true}).tap();
+  const corner=page.getByRole("button",{name:"Resize roam area nw"});
+  await corner.waitFor();
+  const original={...roam.areas[0]};
+  await drag(corner,65,45);
+  await page.getByRole("button",{name:"Done",exact:true}).waitFor();
+  for(let i=0;i<100&&!roam.areas[0].corners;i++)await page.waitForTimeout(50);
+  const shaped=roam.areas[0];
+  assert.ok(shaped.corners&&shaped.contained);
+  assert.ok(shaped.corners[0].x>.2&&shaped.corners[0].y>.15);
+  assert.equal(shaped.x,original.x);assert.equal(shaped.y,original.y);
+  await goto("?player");
+  await page.locator('[data-roam-contained="true"]').first().waitFor();
+  const samples=await page.locator('[data-roam-contained="true"]').evaluateAll(elements=>elements.map(el=>{
+    const area=el.closest("[data-roam-area]"),r=area.getBoundingClientRect();
+    const corners=getComputedStyle(area).clipPath.match(/[-\d.]+%/g).map(n=>parseFloat(n)/100);
+    const polygon=Array.from({length:4},(_,i)=>({x:r.left+corners[2*i]*r.width,y:r.top+corners[2*i+1]*r.height}));
+    const animation=el.getAnimations().find(a=>a.animationName?.startsWith("contained-"));
+    if(!animation)return {ok:false,name:el.dataset.roamKind};
+    animation.pause();const duration=animation.effect.getTiming().duration,delay=animation.effect.getTiming().delay;
+    for(let i=0;i<=100;i++){
+      animation.currentTime=delay+duration*i/100;
+      const box=el.getBoundingClientRect();
+      for(const p of [{x:box.left,y:box.top},{x:box.right,y:box.top},{x:box.right,y:box.bottom},{x:box.left,y:box.bottom}])
+        for(let j=0;j<4;j++){const a=polygon[j],b=polygon[(j+1)%4];if((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)<-1)return {ok:false,name:el.dataset.roamKind};}
+    }
+    return {ok:true,name:el.dataset.roamKind};
+  }));
+  assert.equal(samples.length,2);assert.ok(samples.every(s=>s.ok),JSON.stringify(samples));
+  assert.deepEqual(errors,[]);
+  console.log("Room hotspots: panned drag, resize, reload, rename; roam: independent corners and both full-sprite animation paths contained.");
+} finally {await browser.close();await server.close();}

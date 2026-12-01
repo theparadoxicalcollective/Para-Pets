@@ -1,3 +1,4 @@
+import WorldRoomButtonEditor from "@/components/world-editor/WorldRoomButtonEditor";
 import { worldQuestItemPlacementView } from "@shared/worlds/worldQuestItems";
 import DecorSwimFish from "@/components/DecorSwimFish";
 import EnemyPartArtwork from "@/components/EnemyPartArtwork";
@@ -128,7 +129,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const [edited, setEdited] = useState<WorldSceneDraftSettings | null>(null);
   const [fishMode, setFishMode] = useState(false);
   const [roamMode,setRoamMode]=useState<"area"|"bird"|"insect"|null>(null);
-  const editingAreas=fishMode||roamMode!==null;
+  const [buttonMode,setButtonMode]=useState(false);
+  const editingAreas=fishMode||roamMode!==null||buttonMode;
   const [editingEntry, setEditingEntry] = useState(false);
   const [paintMode, setPaintMode] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -163,7 +165,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const world = getWorldDefinition(worldId);
   const npcCatalog = useWorldNpcCatalog(known);
   const queryKey = ["/api/admin/world-editor", worldId, "draft"];
-  useEffect(() => { setFishMode(false); setRoamMode(null); }, [worldId, activeBuildingId]);
+  useEffect(() => { setFishMode(false); setRoamMode(null); setButtonMode(false); }, [worldId, activeBuildingId]);
   const sceneQueryKey = ["/api/admin/world-editor", worldId, "scene"];
 
   const draft = useQuery<WorldSceneDraft>({
@@ -557,7 +559,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const cancelObject = () => { selectedPageTap.current = null; objectDrag.current = null; setObjectPreview(null); };
 
   const endTouch = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (editingAreas) return;
+    if (editingAreas && !buttonMode) return;
     if (activeBuilding) {
       if (interiorDrag.current?.id === event.pointerId) interiorDrag.current = null;
       const tap = pendingObjectTap.current;
@@ -789,8 +791,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         endTouch(event);
         event.stopPropagation();
       }}
-      onPointerDown={editingAreas ? undefined : activeBuilding ? startRoomPan : startCamera}
-      onPointerMove={editingAreas ? undefined : activeBuilding ? moveRoomPan : moveCamera}
+      onPointerDown={editingAreas && !buttonMode ? undefined : activeBuilding ? startRoomPan : startCamera}
+      onPointerMove={editingAreas && !buttonMode ? undefined : activeBuilding ? moveRoomPan : moveCamera}
       onPointerUp={endTouch} onPointerCancel={endTouch}
       onLostPointerCapture={endTouch}
       onWheel={event => {
@@ -819,7 +821,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={null} groundLevel={groundLevel}
             width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale} panX={actualPan.x} panY={actualPan.y}
             viewportWidth={size.width} viewportHeight={size.height} />
-          <SceneRoamArtwork scope="world" sceneId={worldId} admin />
+          {!roamMode&&<SceneRoamArtwork scope="world" sceneId={worldId} admin />}
           {content.placements.map(p => {
             const position = objectPosition(p);
             // Only mount visible sprites. Large worlds may contain thousands of
@@ -952,7 +954,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={activeBuilding.id} groundLevel={groundLevel}
           width={interiorW} height={interiorH} scale={interiorW / 850} panX={roomCamera.pan.x} panY={0}
           viewportWidth={size.width} viewportHeight={size.height} />
-        <SceneRoamArtwork scope="world" sceneId={worldId+"-"+activeBuilding.id} admin />
+        {!roamMode&&<SceneRoamArtwork scope="world" sceneId={worldId+"-"+activeBuilding.id} admin />}
         <HomeInteriorDarknessLayer
           darkness={interiorDarkness}
           effects={interiorLights}
@@ -973,6 +975,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               className="pointer-events-auto absolute touch-none rounded border border-transparent focus-visible:border-[#f5ce73]"
               style={{
                 left: pos.xPct * interiorW, top: pos.yPct * interiorH, width: px, height: px,
+                pointerEvents:buttonMode?"none":undefined,
                 transform: `translate(-50%, -50%)${worldSceneRotationCss(item.rotation)}`, zIndex: sleeping ? 20001 : item.effectType === "sleep" ? 20000 : Math.round(pos.yPct * 10000),
 
               }}
@@ -1005,7 +1008,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             </button>;
           })}
         </div>)}
-        {activeBuilding.isShop && <WorldShopShelf key={activeBuilding.id} worldId={worldId} building={activeBuilding}
+        {activeBuilding.isShop && !buttonMode && <WorldShopShelf key={activeBuilding.id} worldId={worldId} building={activeBuilding}
           roomWidth={interiorW} roomHeight={interiorH} roomPoint={roomPoint}
           visibleRoomWidth={Math.min(1, size.width / interiorW)}
           visibleRoomHeight={Math.min(1, size.height / interiorH)}
@@ -1028,6 +1031,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         {interiorArtworkError === interiorImageUrl ? "Room artwork could not be loaded. Exit and reopen the room." : "Loading room artwork…"}
       </div>}
 
+      {buttonMode && activeBuilding && roomArtworkReady && <WorldRoomButtonEditor key={worldId+":"+activeBuilding.id}
+        worldId={worldId} buildingId={activeBuilding.id} width={interiorW} height={interiorH} panX={roomCamera.pan.x}
+        viewportWidth={size.width} center={roomPoint} onClose={()=>setButtonMode(false)}/>}
       {roamMode && (!activeBuilding || roomArtworkReady) && <SceneRoamEditor
         key={worldId+":"+(activeBuilding?.id??"outdoors")+":"+roamMode} scope="world"
         sceneId={activeBuilding?worldId+"-"+activeBuilding.id:worldId} initialMode={roamMode}
@@ -1126,6 +1132,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         selectedPageAvailable={!!selectedPage}
         onEnter={id => { setEditingEntry(false); setActiveBuildingId(id); setSelectedInteriorId(null); }}
         onPaint={() => { setEditingEntry(false); setPaintMode(true); }}
+        onRoomButtons={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setButtonMode(true);}}}
         onRoam={mode=>{if(!activeBuilding||roomArtworkReady){setEditingEntry(false);setSelectedId(null);setSelectedInteriorId(null);setRoamMode(mode);}}}
         onFish={() => { if (!activeBuilding || roomArtworkReady) { setEditingEntry(false); setSelectedId(null); setSelectedInteriorId(null); setFishMode(true); } }}
         />}

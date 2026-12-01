@@ -3,7 +3,7 @@ import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {apiRequest} from "@/lib/queryClient";
 import {safeSetPointerCapture} from "@/lib/homeCrossDevice";
 import {sceneryArtworkUrl,sceneryRoot,type AnimatedScenery} from "@shared/animatedInsects";
-import {ROAM_MIN_AREA_FRACTION,ROAM_AREA_LIMIT,ROAM_CREATURE_LIMIT,ROAM_MIN_CREATURE_SIZE,ROAM_MAX_CREATURE_SIZE,roamSceneExtent,roamCreatureAnchor,moveRoamCreatureAnchor,birdPerchInArea,defaultBirdRoamBounds,resizeRoamAreaPreservingPerches,type RoamArea,type RoamPoint,type RoamKind,type RoamPayload,type RoamScope} from "@shared/sceneRoam";
+import {ROAM_MIN_AREA_FRACTION,ROAM_AREA_LIMIT,ROAM_CREATURE_LIMIT,ROAM_MIN_CREATURE_SIZE,ROAM_MAX_CREATURE_SIZE,roamSceneExtent,roamCreatureAnchor,moveRoamCreatureAnchor,birdPerchInArea,defaultBirdRoamBounds,resizeRoamAreaPreservingPerches,reshapeRoamArea,roamCorners,roamIsContained,containsRoamPoint,type RoamArea,type RoamPoint,type RoamKind,type RoamPayload,type RoamScope} from "@shared/sceneRoam";
 import SwimEditorButton from "./SwimEditorButton";
 import SceneRoamArtwork from "./SceneRoamArtwork";
 
@@ -26,7 +26,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
   const [birdPerchOnly,setBirdPerchOnly]=useState(false);
   const [movingPerch,setMovingPerch]=useState<{areaId:string;id:string}|null>(null);
   const perchPointer=useRef<{id:number;x:number;y:number}|null>(null);
-  const [draftGeometry,setDraftGeometry]=useState<{x:number;y:number;width:number;height:number}|null>(null);
+  const [draftGeometry,setDraftGeometry]=useState<RoamArea|null>(null);
   useEffect(()=>{setDraftGeometry(null);},[selected]);
   const [drawing,setDrawing]=useState<{id:number;startX:number;startY:number;x:number;y:number}|null>(null);
   const surface=useRef<HTMLDivElement>(null);
@@ -42,13 +42,14 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
   const sizeDraft=useRef<typeof draftSize>(null);
   const catalogKind:RoamKind=mode==="bird"?"bird":"insect";
   const catalog=useQuery<AnimatedScenery[]>({queryKey:[sceneryRoot(catalogKind)],queryFn:async()=>(await apiRequest("GET",sceneryRoot(catalogKind))).json(),enabled:mode==="bird"||mode==="insect"});
-  const areas=scene.data?.areas??[];
+  const areas=(scene.data?.areas??[]).map(a=>scope==="world"?{...a,contained:true}:a);
   const active=areas.find(a=>a.id===selected)??(areas.length===1?areas[0]:null);
   const count=areas.reduce((n,a)=>n+a.creatures.length,0);
   const geometry=draftGeometry??active;
   const activeCreature=active?.creatures.find(c=>c.id===selectedCreature&&(!worldView||!kind||c.kind===kind))??active?.creatures.find(c=>!worldView||!kind||c.kind===kind);
   const previewAreas=areas.map(a=>{
-    const moved=draftAnchor?.areaId===a.id?moveRoamCreatureAnchor(a,draftAnchor.id,draftAnchor.point,scope):a;
+    const shaped=draftGeometry?.id===a.id?draftGeometry:a;
+    const moved=draftAnchor?.areaId===a.id?moveRoamCreatureAnchor(shaped,draftAnchor.id,draftAnchor.point,scope):shaped;
     return draftSize?.areaId===a.id?{...moved,creatures:moved.creatures.map(c=>c.id===draftSize.id?{...c,size:draftSize.size}:c)}:moved;
   });
   const clearSizeDraft=()=>{sizeDraft.current=null;setDraftSize(null);};
@@ -68,7 +69,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     }catch(e){setMessage(e instanceof Error?e.message:"Could not save roam areas.");await scene.refetch();return false;}
     finally{setBusy(false);}
   };
-  const contains=(area:RoamArea,q:RoamPoint)=>q.x>=area.x&&q.x<=area.x+area.width&&q.y>=area.y&&q.y<=area.y+area.height;
+  const contains=containsRoamPoint;
   const moveAnchor=async(areaId:string,id:string,q:RoamPoint)=>{
     const area=areas.find(a=>a.id===areaId), creature=area?.creatures.find(c=>c.id===id);
     if(!area||!creature)return;
@@ -83,7 +84,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     if(!pendingCreature||count>=ROAM_CREATURE_LIMIT)return;
     const existing=active&&contains(active,q)?active:areas.find(a=>contains(a,q));
     if(!existing&&areas.length>=ROAM_AREA_LIMIT){setMessage("Roam area limit reached. Tap inside an existing area.");return;}
-    const area:RoamArea=existing??{id:crypto.randomUUID(),...defaultBirdRoamBounds(q,scope.startsWith("decor-")),creatures:[]};
+    const area:RoamArea=existing??{id:crypto.randomUUID(),...defaultBirdRoamBounds(q,scope.startsWith("decor-")),creatures:[],...(scope==="world"?{contained:true}:{})};
     const anchor=birdPerchInArea(area,q), bird=pendingCreature.kind==="bird";
     const creature:RoamArea["creatures"][number]={id:crypto.randomUUID(),kind:pendingCreature.kind,assetId:pendingCreature.assetId,size:25,speed:1,
       ...(bird?{perch:anchor,perchOnly:pendingCreature.perchOnly===true}:{start:anchor})};
@@ -132,7 +133,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
       setMessage("Draw a larger rectangle to create a roam area.");return;
     }
     const id=crypto.randomUUID();
-    void save([...areas,{id,x,y,width,height,creatures:[]}]).then(ok=>{if(ok){setSelected(id);setMode(worldView?kind:null);setMessage("Roam area created. Add a bird or insect.");}});
+    void save([...areas,{id,x,y,width,height,creatures:[],...(scope==="world"?{contained:true}:{})}]).then(ok=>{if(ok){setSelected(id);setMode(worldView?kind:null);setMessage("Roam area created. Add a bird or insect.");}});
   };
   const changeCreature=(areaId:string,id:string,changes:Partial<RoamArea["creatures"][number]>)=>
     void save(areas.map(a=>a.id===areaId?{...a,creatures:a.creatures.map(c=>c.id===id?{...c,...changes}:c)}:a));
@@ -148,38 +149,41 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     const next={...(geometry??active),...changes};
     next.x=Math.max(min,Math.min(max-ROAM_MIN_AREA_FRACTION,next.x));next.y=Math.max(min,Math.min(max-ROAM_MIN_AREA_FRACTION,next.y));
     next.width=Math.max(ROAM_MIN_AREA_FRACTION,Math.min(next.width,max-next.x));next.height=Math.max(ROAM_MIN_AREA_FRACTION,Math.min(next.height,max-next.y));
-    setDraftGeometry(next);
+    setDraftGeometry(resizeRoamAreaPreservingPerches(active,next)??next);
   };
   const saveGeometry=async(area:RoamArea,bounds:Pick<RoamArea,"x"|"y"|"width"|"height">)=>{
     const adjusted=resizeRoamAreaPreservingPerches(area,bounds);
     if(!adjusted){setMessage("The roam area must contain each perch and starting spot. Move the marker before shrinking its area.");return false;}
     return save(areas.map(a=>a.id===area.id?adjusted:a));
   };
-  const resize=useRef<{id:number;corner:string;area:RoamArea}|null>(null);
+  const resize=useRef<{id:number;index:number;area:RoamArea}|null>(null);
   const cornerBounds=(e:ReactPointerEvent<HTMLButtonElement>)=>{
     const drag=resize.current;
-    if(!drag||drag.id!==e.pointerId)return;
-    const q=point(e),a=drag.area,right=a.x+a.width,bottom=a.y+a.height;
-    const left=drag.corner.includes("w")?Math.min(q.x,right-ROAM_MIN_AREA_FRACTION):a.x;
-    const top=drag.corner.includes("n")?Math.min(q.y,bottom-ROAM_MIN_AREA_FRACTION):a.y;
-    return {x:left,y:top,width:(drag.corner.includes("e")?Math.max(q.x,left+ROAM_MIN_AREA_FRACTION):right)-left,
-      height:(drag.corner.includes("s")?Math.max(q.y,top+ROAM_MIN_AREA_FRACTION):bottom)-top};
+    if(!drag||drag.id!==e.pointerId)return null;
+    return reshapeRoamArea(drag.area,drag.index,point(e),scope);
   };
   const draft=drawing?{x:Math.min(drawing.startX,drawing.x),y:Math.min(drawing.startY,drawing.y),width:Math.abs(drawing.x-drawing.startX),height:Math.abs(drawing.y-drawing.startY)}:null;
   const areaSurface=(<div ref={surface} data-testid="roam-editor-surface" className={worldView?"absolute touch-none":"relative mx-auto w-full max-w-[360px] overflow-hidden rounded border border-amber-400/50 bg-[#1a3928]"}
       style={worldView?{width:worldView.width,height:worldView.height,left:worldView.x,top:worldView.y,touchAction:"none"}:{aspectRatio:Math.max(.35,Math.min(3,aspect)),touchAction:mode==="area"||placingPerch?"none":"auto"}}
       onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={()=>{setDrawing(null);perchPointer.current=null;}} onLostPointerCapture={()=>{setDrawing(null);perchPointer.current=null;}}>
-      {!worldView&&<div data-testid="roam-editor-reference" className="pointer-events-none absolute" style={{left:position(0),top:position(0),width:length(1),height:length(1)}}>
+      {(!worldView||scope==="world")&&<div data-testid="roam-editor-reference" className="pointer-events-none absolute" style={{left:position(0),top:position(0),width:length(1),height:length(1)}}>
         {scope.startsWith("decor-")&&<div className="absolute inset-0 border border-amber-200/30"/>}
         {imageUrl&&<img src={imageUrl} alt="Scene preview" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-fill"/>}
         {scene.data&&<SceneRoamArtwork scope={scope} sceneId={sceneId} admin editing data={{...scene.data,areas:previewAreas}}/>}
       </div>}
       {previewAreas.map((area,i)=>{
         const g=active?.id===area.id&&draftGeometry?draftGeometry:area;
-        return <SwimEditorButton key={area.id} type="button" aria-label={"Select roam area "+(i+1)}
-          className={"absolute border-2 border-dashed "+(active?.id===area.id?"border-amber-200":"border-cyan-200/60")}
-          style={{left:position(g.x),top:position(g.y),width:length(g.width),height:length(g.height),background:"rgba(32,95,87,.09)",pointerEvents:mode==="area"||placingPerch?"none":"auto"}}
-          onClick={()=>{setSelected(area.id);setSelectedCreature(null);setSelecting(true);}}/>;
+        const corners=roamCorners(g).map(p=>({x:(p.x-g.x)/g.width*100,y:(p.y-g.y)/g.height*100}));
+        const shape=corners.map(p=>p.x+"% "+p.y+"%").join(",");
+        const bounds={left:position(g.x),top:position(g.y),width:length(g.width),height:length(g.height)};
+        return <div key={area.id} className="pointer-events-none absolute" style={bounds}>
+          <SwimEditorButton type="button" aria-label={"Select roam area "+(i+1)}
+            className="absolute inset-0 h-full w-full" style={{clipPath:"polygon("+shape+")",background:"rgba(32,95,87,.09)",pointerEvents:mode==="area"||placingPerch?"none":"auto"}}
+            onClick={()=>{setSelected(area.id);setSelectedCreature(null);setSelecting(true);}}/>
+          <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <polygon points={corners.map(p=>p.x+","+p.y).join(" ")} fill="none" stroke={active?.id===area.id?"#fef3c7":"#a5f3fc"} strokeWidth="2" strokeDasharray="5 4" vectorEffect="non-scaling-stroke"/>
+          </svg>
+        </div>;
       })}
       {previewAreas.flatMap(area=>area.creatures.filter(c=>!worldView||!kind||c.kind===kind).map(c=>{
         const q=roamCreatureAnchor(area,c), isSelected=active?.id===area.id&&activeCreature?.id===c.id;
@@ -197,13 +201,13 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
           <span className={"h-4 w-4 rounded-full border-[3px] shadow "+(isSelected?"border-amber-100 bg-[#153c2a] ring-2 ring-amber-300/40":"border-cyan-200 bg-[#153c2a]/85")}/>
         </button>;
       }))}
-      {active&&geometry&&mode!=="area"&&!placingPerch&&["nw","ne","sw","se"].map(corner=><button key={corner}
+      {active&&geometry&&mode!=="area"&&!placingPerch&&["nw","ne","se","sw"].map((corner,index)=><button key={corner}
         type="button" aria-label={"Resize roam area "+corner} disabled={busy}
         className="absolute z-20 h-7 w-7 -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-amber-100 bg-[#21422c]"
-        style={{left:position(geometry.x+(corner.includes("e")?geometry.width:0)),top:position(geometry.y+(corner.includes("s")?geometry.height:0))}}
-        onPointerDown={e=>{if(!e.isPrimary||e.button!==0)return;e.stopPropagation();resize.current={id:e.pointerId,corner,area:active};safeSetPointerCapture(e.currentTarget,e.pointerId);}}
+        style={{left:position(roamCorners(geometry)[index].x),top:position(roamCorners(geometry)[index].y)}}
+        onPointerDown={e=>{if(!e.isPrimary||e.button!==0)return;e.stopPropagation();e.preventDefault();resize.current={id:e.pointerId,index,area:active};safeSetPointerCapture(e.currentTarget,e.pointerId);}}
         onPointerMove={e=>{const next=cornerBounds(e);if(next)setDraftGeometry(next);}}
-        onPointerUp={e=>{const next=cornerBounds(e);if(!next)return;resize.current=null;void saveGeometry(active,next).finally(()=>setDraftGeometry(null));}}
+        onPointerUp={e=>{const next=cornerBounds(e);resize.current=null;if(!next){setDraftGeometry(null);setMessage("Keep the four corners in order without crossing.");return;}void save(areas.map(a=>a.id===active.id?next:a)).finally(()=>setDraftGeometry(null));}}
         onLostPointerCapture={()=>{if(resize.current){resize.current=null;setDraftGeometry(null);}}}/>)}
       {draft&&<div className="pointer-events-none absolute border-2 border-dashed border-amber-300 bg-amber-200/10" style={{left:position(draft.x),top:position(draft.y),width:length(draft.width),height:length(draft.height)}}/>}
     </div>);
@@ -230,7 +234,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
       <SwimEditorButton className={button} disabled={busy} onClick={()=>{const area=movingPerch?areas.find(a=>a.id===movingPerch.areaId):active;void placeCreature(area?{x:area.x+area.width/2,y:area.y+area.height/2}:{x:.5,y:.5});}}>Use center</SwimEditorButton>
       <SwimEditorButton className={button} disabled={busy} onClick={()=>{resetPlacement();setMessage("");}}>Cancel placement</SwimEditorButton>
     </div>}
-    {mode==="area"&&<p className="text-xs">Drag a rectangle across the scene to create a new roam area.</p>}
+    {mode==="area"&&<p className="text-xs">Drag a rectangle to create a roam area, then adjust each corner independently.</p>}
     {(mode==="bird"||mode==="insect")&&<div className="space-y-2">
       <p className="text-xs">{mode==="bird"?"Choose a bird, then tap its perch. A nearby roaming area will be created if needed.":"Choose an insect, then tap its starting spot. A nearby roaming area will be created if needed."}</p>
       {mode==="bird"&&<SwimEditorButton className={button+" w-full"} aria-pressed={birdPerchOnly} disabled={busy} onClick={()=>setBirdPerchOnly(v=>!v)}>{birdPerchOnly?"Perch only · no flights":"Perch & occasional flights"}</SwimEditorButton>}
@@ -248,7 +252,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     {(!worldView||selecting)&&!placingPerch&&mode!=="area"&&active&&activeCreature&&<div className="space-y-2 rounded border border-amber-300/60 bg-black/25 p-2 text-xs">
       <strong>Selected {activeCreature.kind} · {scene.data?.catalog[activeCreature.kind+":"+activeCreature.assetId]?.name??"Missing catalog asset"}</strong>
       <div className="flex flex-wrap gap-1">
-        <SwimEditorButton className={button} disabled={busy||disabled} onClick={()=>{setPendingCreature(null);setMovingPerch({areaId:active.id,id:activeCreature.id});setMode(null);setMessage("Tap its new location, inside or outside the current roam area.");}}>{activeCreature.kind==="bird"?"Move perch":"Move starting spot"}</SwimEditorButton>
+        <SwimEditorButton className={button} disabled={busy||disabled} onClick={()=>{setPendingCreature(null);setMovingPerch({areaId:active.id,id:activeCreature.id});setMode(null);setMessage(roamIsContained(active)?"Tap its new location inside the enclosure.":"Tap its new location, inside or outside the current roam area.");}}>{activeCreature.kind==="bird"?"Move perch":"Move starting spot"}</SwimEditorButton>
         {activeCreature.kind==="bird"&&<SwimEditorButton className={button} aria-pressed={activeCreature.perchOnly===true} disabled={busy||disabled} onClick={()=>changeCreature(active.id,activeCreature.id,{perchOnly:activeCreature.perchOnly!==true})}>{activeCreature.perchOnly?"Perch only":"Occasional flights"}</SwimEditorButton>}
       </div>
       <div className="flex items-center gap-2">
@@ -265,6 +269,8 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
     </div>}
     {(!worldView||selecting)&&!placingPerch&&active&&geometry&&<div className="space-y-2 rounded border border-amber-400/40 p-2 text-xs">
       <strong>Edit selected roam area</strong>
+      <SwimEditorButton className={button+" w-full"} aria-pressed={roamIsContained(active)} disabled={busy||!!active.corners||scope==="world"} onClick={()=>void save(areas.map(a=>a.id===active.id?{...a,contained:!roamIsContained(a)}:a))}>{roamIsContained(active)?"✓ Keep creatures inside":"Keep creatures inside"}</SwimEditorButton>
+      <p className="opacity-75">Drag any corner to fit a cage. World and shaped areas always keep creatures inside.</p>
       <div className="grid grid-cols-2 gap-2">{(["x","y","width","height"] as const).map(axis=><label key={axis} className="space-y-1">{axis==="x"?"Left":axis==="y"?"Top":axis==="width"?"Width":"Height"} (%)
         <input className="block w-full rounded bg-[#183b28] p-2 text-base text-amber-100" aria-label={"Roam "+axis} type="number" min={(axis==="x"||axis==="y"?min:ROAM_MIN_AREA_FRACTION)*100} max={(axis==="x"||axis==="y"?max:span)*100} step={0.1} value={Number((geometry[axis]*100).toFixed(1))} disabled={busy} onChange={e=>updateGeometry({[axis]:Math.max(axis==="x"||axis==="y"?min:ROAM_MIN_AREA_FRACTION,Math.min(axis==="x"||axis==="y"?max:span,Number(e.target.value)/100))})}/></label>)}</div>
       {draftGeometry&&<div className="flex gap-2"><SwimEditorButton className={button} onClick={()=>setDraftGeometry(null)} disabled={busy}>Discard Bounds</SwimEditorButton><SwimEditorButton className={button} disabled={busy} onClick={()=>{void saveGeometry(active,geometry).then(ok=>{if(ok)setDraftGeometry(null);});}}>Save Bounds</SwimEditorButton></div>}

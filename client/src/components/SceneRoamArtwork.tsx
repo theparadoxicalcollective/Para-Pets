@@ -1,7 +1,8 @@
 import {useQuery} from "@tanstack/react-query";
 import {apiRequest} from "@/lib/queryClient";
-import type {CSSProperties} from "react";
-import { roamArtworkView, roamInsectFlightViews, roamInsectFlightMotion, roamInsectHeading, type RoamPayload, type RoamScope } from "@shared/sceneRoam";
+import {useLayoutEffect,useRef,useState,type CSSProperties} from "react";
+import {enclosureStyle} from "@/lib/roamContainment";
+import { roamArtworkView, roamInsectFlightViews, roamInsectFlightMotion, roamInsectHeading, roamIsContained, type RoamPayload, type RoamScope } from "@shared/sceneRoam";
 import { insectVariant } from "@shared/animatedInsects";
 import SceneBirdArtwork from "./SceneBirdArtwork";
 import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
@@ -14,13 +15,29 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing
   const url=(admin?"/api/admin":"/api")+ "/scene-roam/"+scope+"/"+sceneId;
   const result=useQuery<RoamPayload>({queryKey:[url],queryFn:async()=>(await apiRequest("GET",url)).json(),enabled:!data&&!!sceneId,staleTime:30_000,refetchOnWindowFocus:false});
   const scene=data??result.data;
+  const root=useRef<HTMLDivElement>(null);
+  const [layout,setLayout]=useState({width:0,height:0});
+  const hasAreas=!!scene?.areas?.length;
+  const hasEnclosures=!!scene?.areas?.some(a=>scope==="world"||roamIsContained(a));
+  useLayoutEffect(()=>{
+    if(!hasAreas||!hasEnclosures||!root.current)return;
+    const el=root.current;
+    const measure=()=>{const width=el.clientWidth,height=el.clientHeight;setLayout(old=>old.width===width&&old.height===height?old:{width,height});};
+    measure();
+    const observer=new ResizeObserver(measure);observer.observe(el);
+    return ()=>observer.disconnect();
+  },[hasAreas,hasEnclosures]);
   if(!Array.isArray(scene?.areas)||!scene.areas.length||!scene.catalog)return null;
-  return <div className="pointer-events-none absolute inset-0" data-testid="scene-roam-artwork" data-roam-editing={editing||undefined} aria-hidden="true">
-    {scene.areas.filter(area=>!worldWindow||admin||editing||worldRoamAreaNearby(area,scene.catalog,worldWindow)).map(area=><div key={area.id} data-roam-area={area.id} className="scene-roam-area pointer-events-none absolute"
-      style={{left:(area.x*100)+"%",top:(area.y*100)+"%",width:(area.width*100)+"%",height:(area.height*100)+"%"}}>
+  return <div ref={root} className="pointer-events-none absolute inset-0" data-testid="scene-roam-artwork" data-roam-editing={editing||undefined} aria-hidden="true">
+    {scene.areas.filter(area=>!worldWindow||admin||editing||worldRoamAreaNearby(area,scene.catalog,worldWindow)).map(area=>{
+      const contained=scope==="world"||roamIsContained(area);
+      const enclosure=contained?{area,width:layout.width*area.width,height:layout.height*area.height}:undefined;
+      if(contained&&(!layout.width||!layout.height))return null;
+      return <div key={area.id} data-roam-area={area.id} className="scene-roam-area pointer-events-none absolute"
+      style={{left:(area.x*100)+"%",top:(area.y*100)+"%",width:(area.width*100)+"%",height:(area.height*100)+"%",...(contained?{clipPath:area.corners?"polygon("+area.corners.map(p=>p.x*100+"% "+p.y*100+"%").join(",")+")":"inset(0)"}:{})}}>
       {area.creatures.filter(c=>c.kind==="bird").map(c=>{
         const asset=scene.catalog["bird:"+c.assetId];
-        return asset?<SceneBirdArtwork key={c.id+":"+(c.perchOnly===true)+":"+(c.perch?.x??.5)+":"+(c.perch?.y??.5)} creature={c} bird={asset} admin={admin}/>:null;
+        return asset?<SceneBirdArtwork key={c.id+":"+(c.perchOnly===true)+":"+(c.perch?.x??.5)+":"+(c.perch?.y??.5)} creature={c} bird={asset} admin={admin} enclosure={enclosure}/>:null;
       })}
       <div className={"pointer-events-none absolute inset-0 "+(area.creatures.some(c=>c.kind==="insect"&&(c.start||c.size>40))?"overflow-visible":"overflow-hidden")}>
       {area.creatures.filter(c=>c.kind==="insect").map(c=>{
@@ -57,9 +74,17 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing
           "--roam-phase":c.start?"0s":"-"+(motion?.phase ?? phase/17)+"s",
           ...(c.start?{"--roam-start-x":(c.start.x-.5)*100+"cqw","--roam-start-y":(c.start.y-.5)*100+"cqh"}:{}),
         } as CSSProperties;
-        return <div key={c.id} data-roam-creature={c.id} data-roam-kind={c.kind} data-roam-large={c.size>40||undefined}
+        const safeStyle=enclosureStyle(enclosure,aspect,c.size,plan=>{
+          const start=c.start??{x:.5,y:.5},end={x:heading>0?.93:.07,y:motion?.y&&motion.y>0?.42:.58};
+          const p0=plan.waypoint(start.x,start.y),p1=plan.waypoint(end.x,end.y);
+          if(!motion)return [p0,p1];
+          const at=(t:number,y:number)=>plan.waypoint(start.x+(end.x-start.x)*t,y);
+          const high=motion.y>0?.08:.92,low=motion.y>0?.92:.08;
+          return [p0,p1,at(.22,high),at(.60,high),at(.78,end.y),at(.73,low),at(.38,low),at(.15,start.y)];
+        });
+        return <div key={c.id} data-roam-contained={!!safeStyle||undefined} data-roam-creature={c.id} data-roam-kind={c.kind} data-roam-large={c.size>40||undefined}
           className={"pointer-events-none absolute "+(flying?"roam-flying-insect":"roam-insect")}
-          style={style}>
+          style={{...style,...safeStyle}}>
           {
             flightViews ? <div className="roam-insect-flight-track absolute inset-0" data-roam-flight-track>
               <div className={"roam-insect-airborne absolute inset-0 "+(sameAir?"roam-insect-air-both":"roam-insect-air-first")}
@@ -89,6 +114,6 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing
         </div>;
       })}
       </div>
-    </div>)}
+    </div>;})}
   </div>;
 }

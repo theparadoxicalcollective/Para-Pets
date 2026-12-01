@@ -116,3 +116,34 @@
 [data-roam-editing="true"] .scene-bird-flight {animation:none!important;}
 [data-roam-editing="true"] .scene-bird-perched {opacity:1;visibility:visible;}
 [data-roam-editing="true"] .scene-bird-flight {opacity:0;visibility:hidden;}
+
+.scene-bird[data-roam-contained="true"] {
+  transform:translate3d(var(--roam-p0),0);
+}
+.scene-bird-roaming[data-roam-contained="true"] {
+  animation-name:contained-bird;
+}
+.scene-bird-roaming[data-roam-contained="true"][data-bird-swirl="true"] {
+  animation-name:contained-bird-swirl;
+}
+.scene-bird[data-roam-contained="true"] .scene-bird-track {
+  animation:none!important;transform:none!important;
+}
+@keyframes contained-bird {
+  0%,44%,82%,100% {transform:translate3d(var(--roam-p0),0);}
+  51% {transform:translate3d(var(--roam-p2),0);}
+  60%,64% {transform:translate3d(var(--roam-p1),0);}
+  71% {transform:translate3d(var(--roam-p6),0);}
+}
+@keyframes contained-bird-swirl {
+  0%,44%,82%,100% {transform:translate3d(var(--roam-p0),0);}
+  50% {transform:translate3d(var(--roam-p2),0);}
+  56%,58% {transform:translate3d(var(--roam-p1),0);}
+  61%,63% {transform:translate3d(var(--roam-p3),0);}
+  66%,68% {transform:translate3d(var(--roam-p4),0);}
+  73%,75% {transform:translate3d(var(--roam-p5),0);}
+  78% {transform:translate3d(var(--roam-p6),0);}
+}
+@media(prefers-reduced-motion:reduce) {
+  .scene-bird[data-roam-contained="true"] {transform:translate3d(var(--roam-p0),0)!important;}
+}

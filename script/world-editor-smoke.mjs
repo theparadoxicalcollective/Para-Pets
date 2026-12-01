@@ -193,6 +193,8 @@ try {
         return route.fulfill({ json: record.draft });
       if (req.method() === "GET" && tail === "scene")
         return route.fulfill({ json: record.scene });
+      if (req.method() === "GET" && /^buildings\/[^/]+\/buttons$/.test(tail))
+        return route.fulfill({ json: { revision: 0, buttons: [] } });
       if (req.method() === "GET" && tail === "legacy-pages")
         return route.fulfill({ json: legacyPages });
       if (req.method() === "GET" && tail === "shop-catalog") {
@@ -559,6 +561,15 @@ try {
       name + ": shop artwork pans like an ordinary room");
     assert.deepEqual(await shopAddButton.boundingBox(), shopButtonBefore,
       name + ": shop Add Item stays onscreen while artwork pans");
+    await page.getByRole("button",{name:"Add Button",exact:true}).click();
+    const roomButtons=page.getByTestId("world-room-button-editor");
+    await roomButtons.getByRole("textbox",{name:"Button name"}).waitFor();
+    const hotSpotPanStart=await shopArt.boundingBox();
+    await page.mouse.move(width*.22,height*.32);await page.mouse.down();
+    await page.mouse.move(width*.75,height*.32,{steps:6});await page.mouse.up();
+    assert.ok((await shopArt.boundingBox()).x>hotSpotPanStart.x+30,
+      name+": room can pan while editing hotspot regions");
+    await roomButtons.getByRole("button",{name:"Done",exact:true}).click();
     await page.getByRole("button", { name: "Exit Room" }).click();
 
     // Model a link already saved before the UI was removed. Refresh the real
@@ -1504,3 +1515,6 @@ try {
   await browser.close();
   await server.close();
 }
+
+// Also exercise the isolated room tools and full-sprite enclosure paths.
+await import("./world-room-tools-smoke.mjs");

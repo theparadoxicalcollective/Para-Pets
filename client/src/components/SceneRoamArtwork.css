@@ -131,3 +131,37 @@
 [data-roam-editing="true"] .roam-ground-out {animation:none!important;opacity:1;}
 [data-roam-editing="true"] .roam-ground-return {animation:none!important;opacity:0;}
 [data-roam-editing="true"] .roam-insect-direction {transform:none!important;}
+
+/* Contained paths interpolate both axes with the same easing inside the
+ * eroded polygon. Keep the animation entirely on the compositor. */
+.roam-insect[data-roam-contained="true"] {
+  animation-name:contained-ground;
+}
+.roam-flying-insect[data-roam-contained="true"] {
+  animation-name:contained-insect-flight;
+}
+.roam-flying-insect[data-roam-contained="true"] .roam-insect-flight-track {
+  animation:none;transform:none;
+}
+@keyframes contained-ground {
+  0%,84%,100% {transform:translate3d(var(--roam-p0),0);}
+  34%,48% {transform:translate3d(var(--roam-p1),0);}
+}
+@keyframes contained-insect-flight {
+  0%,86%,100% {transform:translate3d(var(--roam-p0),0);}
+  8% {transform:translate3d(var(--roam-p2),0);}
+  20% {transform:translate3d(var(--roam-p3),0);}
+  28% {transform:translate3d(var(--roam-p4),0);}
+  36%,50% {transform:translate3d(var(--roam-p1),0);}
+  58% {transform:translate3d(var(--roam-p5),0);}
+  70% {transform:translate3d(var(--roam-p6),0);}
+  80% {transform:translate3d(var(--roam-p7),0);}
+}
+[data-roam-editing="true"] [data-roam-contained="true"] {
+  animation:none!important;transform:translate3d(var(--roam-p0),0)!important;
+}
+@media(prefers-reduced-motion:reduce) {
+  .roam-insect[data-roam-contained="true"],.roam-flying-insect[data-roam-contained="true"] {
+    animation:none!important;transform:translate3d(var(--roam-p0),0)!important;
+  }
+}
