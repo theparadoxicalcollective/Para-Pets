@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useId, type CSSProperties } from "react";
+import { useState, useCallback, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { getNextZ } from "@/lib/layerManager";
@@ -133,54 +133,21 @@ function homeNavPosition(index: number, hudHeight: number): CSSProperties {
   } as CSSProperties;
 }
 
-const ICON_SIZE   = 50;
+const ICON_SIZE   = 34;
 const BUTTON_SIZE = 58;
 const NAV_RIGHT   = 12;
 
 function calcSpacing(hudWidth: number): number {
   // The floating menu lives in #game-viewport-hud, not the old 390px stage.
-  // Keep existing fan spacing limits while measuring the actual HUD owner.
+  // Fit the bottom tiles to the HUD without changing the book anchor.
   const available = hudWidth - NAV_RIGHT - BUTTON_SIZE - 4;
   return Math.min(62, Math.max(34, Math.floor(available / LEFT_ITEMS.length)));
 }
 
-/** One translucent L follows the measured fan spacing, including its labels,
- * without stacking two dark fills at the book or dimming the rest of the scene. */
-function NavFanBacking({ spacing }: { spacing: number }) {
-  const fadeId = useId();
-  const padding = 6;
-  const labelHeight = 14;
-  // The upward rail leaves space for its labels beside the icons, so
-  // compact-phone spacing never puts text beneath a neighboring icon.
-  const columnWidth = ICON_SIZE + 72 + padding * 2;
-  const rowHeight = ICON_SIZE + labelHeight + padding * 2;
-  const width = spacing * LEFT_ITEMS.length + ICON_SIZE + padding * 2;
-  const height = spacing * RIGHT_ITEMS.length + ICON_SIZE + padding * 2;
-  const x = width - columnWidth;
-  const y = height - rowHeight;
-  const r = 10;
-  const path = `M ${x + r} 0 H ${width - r} Q ${width} 0 ${width} ${r}
-    V ${height - r} Q ${width} ${height} ${width - r} ${height}
-    H ${r} Q 0 ${height} 0 ${height - r}
-    V ${y + r} Q 0 ${y} ${r} ${y}
-    H ${x - r} Q ${x} ${y} ${x} ${y - r}
-    V ${r} Q ${x} 0 ${x + r} 0 Z`;
-  return (
-    <svg
-      data-testid="floating-nav-fan-backing"
-      aria-hidden="true" focusable="false"
-      width={width} height={height} viewBox={`0 0 ${width} ${height}`}
-      className="absolute pointer-events-none"
-      style={{ right: -padding, bottom: -padding, zIndex: 95, overflow: "visible" }}
-    >
-      <defs>
-        <filter id={fadeId} x="-25%" y="-25%" width="150%" height="150%" colorInterpolationFilters="sRGB">
-          <feGaussianBlur stdDeviation="15" />
-        </filter>
-      </defs>
-      <path d={path} fill="rgba(5,17,12,0.88)" filter={`url(#${fadeId})`} />
-    </svg>
-  );
+// Measure the upward rail independently: wide tablets shouldn't spread it
+// farther up the artwork, and shorter phones can tighten the gaps.
+function calcVerticalSpacing(hudHeight: number): number {
+  return Math.min(52, Math.max(44, Math.floor((hudHeight - BUTTON_SIZE - 40) / RIGHT_ITEMS.length)));
 }
 
 function QuestRewardBadge({ style, testId }: { style?: CSSProperties; testId?: string }) {
@@ -437,6 +404,8 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   const anyPanelOpen = showQuest || showPvpNote || showAquarium;
   // Move Home's larger book into the former Map slot; other pages stay put.
   const mainButtonSize = isHome ? HOME_BUTTON_SIZE : BUTTON_SIZE;
+  const tileWidth = Math.max(44, Math.min(54, spacing - 4));
+  const verticalSpacing = calcVerticalSpacing(hudHeight);
   return (
     <>
       <ViewportHudPortal>
@@ -488,9 +457,8 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
           </nav>
         )}
 
-        {/* Non-Home pages retain the original left/up fan and its existing
-            icon positioning, badges and route actions unchanged. */}
-        {!isHome && isOpen && <NavFanBacking spacing={spacing} />}
+        {/* Non-Home pages retain the left/up fan, with self-contained tiles
+            instead of a large dark backing across the scene. */}
         {!isHome && LEFT_ITEMS.map((item, i) => (
           <NavButton
             key={item.id}
@@ -498,8 +466,9 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
             label={item.label}
             isOpen={isOpen}
             delay={i * 45}
-            translateX={-(spacing * (i + 1))}
+            translateX={-(BUTTON_SIZE + 4 + spacing * i)}
             translateY={0}
+            tileWidth={tileWidth}
             fillIcon={!!(item as any).fill}
             badge={item.id === "quest" && questRewardReady ? "quest" : null}
             onClick={() => handleLeft(item.id)}
@@ -517,7 +486,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
               isOpen={isOpen}
               delay={i * 45}
               translateX={0}
-              translateY={-(spacing * (i + 1))}
+              translateY={-(verticalSpacing * (i + 1) + 10)}
               labelSide="left"
               locked={isLocked}
               onClick={() => handleRight(item.id)}
@@ -895,7 +864,7 @@ const SPARK_COLORS = ["#f0c040", "#ffd966", "#ffe599", "#f0c040", "#ffcc00", "#f
 
 // ── Individual nav icon button ────────────────────────────────────────────────
 function NavButton({
-  icon, label, isOpen, delay, translateX, translateY, labelSide = "top", fillIcon = false, badge = null, locked = false, onClick, testId,
+  icon, label, isOpen, delay, translateX, translateY, labelSide = "top", tileWidth = 54, fillIcon = false, badge = null, locked = false, onClick, testId,
 }: {
   icon: string;
   label: string;
@@ -904,6 +873,7 @@ function NavButton({
   translateX: number;
   translateY: number;
   labelSide?: "top" | "left";
+  tileWidth?: number;
   fillIcon?: boolean;
   badge?: "green" | "gold" | "quest" | null;
   locked?: boolean;
@@ -922,41 +892,38 @@ function NavButton({
 
   return (
     <button
+      type="button"
       data-testid={testId}
+      aria-label={label}
+      aria-hidden={!isOpen}
+      aria-disabled={locked || undefined}
+      tabIndex={isOpen ? 0 : -1}
       onClick={handleClick}
-      className="absolute flex flex-col items-center justify-center rounded-full"
+      className={`realm-nav-tile realm-nav-tile--${labelSide === "left" ? "rail" : "dock"}`}
       style={{
-        width: ICON_SIZE,
-        height: ICON_SIZE,
+        width: labelSide === "left" ? 116 : tileWidth,
+        height: labelSide === "left" ? 44 : 56,
         bottom: 0,
         right: 0,
-        background: locked
-          ? "radial-gradient(circle at 38% 35%, rgba(40,40,40,0.4) 0%, rgba(12,12,12,0.92) 75%)"
-          : "radial-gradient(circle at 38% 35%, rgba(60,130,80,0.3) 0%, rgba(12,22,12,0.73) 75%)",
-        border: locked
-          ? "1.5px solid rgba(80,80,80,0.55)"
-          : "1px solid rgba(212,160,23,0.42)",
-        boxShadow: locked
-          ? "0 2px 12px rgba(0,0,0,0.7), 0 0 10px rgba(0,0,0,0.15)"
-          : "0 2px 8px rgba(0,0,0,0.55)",
         cursor: locked ? "not-allowed" : "pointer",
         overflow: "visible",
         transform: isOpen ? `translate(${translateX}px, ${translateY}px) scale(1)` : "translate(0,0) scale(0.5)",
         opacity: isOpen ? 1 : 0,
         pointerEvents: isOpen ? "auto" : "none",
-        transition: `transform 0.28s cubic-bezier(0.34,1.56,0.64,1) ${delay}ms, opacity 0.22s ease ${delay}ms`,
+        transition: `transform 0.24s ease-out ${delay}ms, opacity 0.20s ease ${delay}ms`,
         zIndex: 96,
       }}
     >
-      <span style={fillIcon ? { display: "block", width: ICON_SIZE, height: ICON_SIZE, borderRadius: "50%", overflow: "hidden", flexShrink: 0 } : undefined}>
+      <span className="realm-nav-tile__art" style={fillIcon ? { borderRadius: "50%", overflow: "hidden" } : undefined}>
         <img
           src={icon}
-          alt={label}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
           style={{
-            width: fillIcon ? ICON_SIZE : ICON_SIZE - 10,
-            height: fillIcon ? ICON_SIZE : ICON_SIZE - 10,
+            width: ICON_SIZE,
+            height: ICON_SIZE,
             objectFit: fillIcon ? "cover" : "contain",
-            borderRadius: fillIcon ? 0 : "50%",
             filter: locked
               ? "grayscale(0.85) brightness(0.5) drop-shadow(0 2px 4px rgba(0,0,0,0.7))"
               : "drop-shadow(0 2px 4px rgba(0,0,0,0.7))",
@@ -987,22 +954,7 @@ function NavButton({
       ) : null}
 
       {/* Icon label */}
-      <span data-nav-label style={{
-        position: "absolute",
-        top: labelSide === "left" ? "50%" : -14,
-        left: labelSide === "top" ? "50%" : undefined,
-        right: labelSide === "left" ? "calc(100% + 5px)" : undefined,
-        transform: labelSide === "left" ? "translateY(-50%)" : "translateX(-50%)",
-        fontSize: 10,
-        fontFamily: "'Cinzel', 'Palatino Linotype', serif",
-        fontWeight: 600,
-        letterSpacing: "0.05em",
-        color: "#f0c040",
-        whiteSpace: "nowrap",
-        textShadow: "0 1px 4px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.8)",
-        pointerEvents: "none",
-        lineHeight: 1,
-      }}>
+      <span data-nav-label className="realm-nav-tile__label">
         {label}
       </span>
 

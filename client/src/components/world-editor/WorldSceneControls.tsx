@@ -18,6 +18,7 @@ import WorldDecorEffectEditor from "./WorldDecorEffectEditor";
 import DecorSurfaceSelector from "@/components/DecorSurfaceSelector";
 import { decorRole, decorRoleUpdate, type DecorRole } from "@shared/decorSurface";
 import WorldSceneCreateForm from "./WorldSceneCreateForm";
+import "./WorldSceneControls.css";
 import { useWorldLegacyPages } from "./WorldLegacyPagePicker";
 import { useWorldNpcCatalog, type WorldNpcCatalogEntry } from "./WorldNpcCatalog";
 import type {
@@ -330,20 +331,19 @@ export default function WorldSceneControls(props: Props) {
       props.selectedInterior?.effectType?.replaceAll("_", " ") ?? "Interior object"
     : props.scene.assets.find(asset => asset.id === props.selected?.assetId)?.name ??
       props.selected?.questItem?.name ?? selectedNpc?.name ?? selectedMiniPet?.name ?? selectedEnemy?.name ?? (props.selected?.kind === "enemy" ? "Missing enemy" : null) ?? props.selected?.effectType?.replaceAll("_", " ") ?? "World object";
+  const roomQuickButton = "min-h-11 min-w-0 rounded-lg border border-[#b99a4c]/65 bg-[#10291d]/95 px-1 py-1 text-[11px] leading-tight font-semibold text-[#ffe2a0] shadow-sm disabled:opacity-40";
   const quickButton = "min-h-12 rounded-xl border border-[#b99a4c]/65 bg-[#10291d]/95 px-2 py-2 text-xs font-semibold text-[#f5d77b] shadow-lg disabled:opacity-40";
   const quickAccent = "min-h-12 rounded-xl border border-[#b99a4c]/65 bg-[#20442e]/95 px-2 py-2 text-xs font-semibold text-[#f5d77b] shadow-lg disabled:opacity-40";
 
   return <>
     {!expanded && !props.roomToolsHidden && !selectedItem && !props.shopItemEditing && <div
       data-testid="world-scene-controls" aria-label="World editing toolbar"
-      className={`pointer-events-auto absolute inset-x-3 z-30 mx-auto grid max-w-lg gap-1.5 ${props.activeBuilding ? "grid-cols-2" : "grid-cols-3 min-[360px]:grid-cols-4"}`}
-      style={{ bottom: "max(64px, env(safe-area-inset-bottom, 0px))" }}
+      className={`pointer-events-auto absolute inset-x-3 z-30 mx-auto grid ${props.activeBuilding ? "max-w-sm grid-cols-4 gap-1" : "max-w-lg gap-1.5 grid-cols-3 min-[360px]:grid-cols-4"}`}
+      style={{ bottom: props.activeBuilding ? "max(12px, env(safe-area-inset-bottom, 0px))" : "max(64px, env(safe-area-inset-bottom, 0px))" }}
       onPointerDown={event => event.stopPropagation()}>
       {props.activeBuilding ? <>
-        <div className="col-span-full flex flex-col gap-1 rounded-lg border border-[#b99a4c]/45 bg-[#153523] px-3 py-2 text-xs">
-          <span className="flex justify-between text-[#f0d69d]">
-            <span>Interior darkness</span><span className="tabular-nums">{props.interiorDarkness}%</span>
-          </span>
+        <div className="col-span-full grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg border border-[#b99a4c]/55 bg-[#153523]/95 px-2 py-1 text-[11px] text-[#f6dfa8]">
+          <span>Interior darkness</span>
           <input type="range" min={0} max={90} step={5}
             data-testid="world-editor-interior-darkness-slider"
             aria-label="Interior darkness"
@@ -356,24 +356,25 @@ export default function WorldSceneControls(props: Props) {
                 props.onInteriorDarknessCommit();
             }}
             onBlur={props.onInteriorDarknessCommit}
-            className="w-full accent-[#dcb970]" />
-          <span className="mt-1 flex items-center gap-1.5 text-[11px] text-[#f0d69d]">
+            className="world-room-darkness-slider" />
+          <span className="tabular-nums">{props.interiorDarkness}%</span>
+          <span className="col-span-full flex items-center gap-1 text-[11px]">
             <span className="mr-auto">Preview</span>
             {(["live", "day", "night"] as const).map(mode => <button key={mode} type="button"
               aria-label={`Preview ${mode} world interior lighting`} aria-pressed={props.interiorPreviewClock === mode}
               onClick={() => props.onInteriorPreviewClockChange(mode)}
-              className={`rounded border px-2 py-1 capitalize ${props.interiorPreviewClock === mode
+              className={`min-h-9 rounded-md border px-3 py-1 font-semibold capitalize ${props.interiorPreviewClock === mode
                 ? "border-[#f5cf64] bg-[#245037]" : "border-[#b99a4c]/40 bg-[#112c20]"}`}>{mode}</button>)}
           </span>
         </div>
-        <button type="button" className={quickButton} onClick={() => openCreator("library", "decor")}>+ Decor</button>
-        <button type="button" className={quickButton} onClick={() => openCreator("effects")}>+ Effects</button>
-        <button type="button" className={quickButton} onClick={props.onFish}>+ Fish</button>
-        <button type="button" className={quickButton} onClick={() => openCreator("miniPet")}>+ Mini Pet</button>
-        <button type="button" className={quickButton} onClick={()=>props.onRoam("bird")}>+ Bird</button>
-        <button type="button" className={quickButton} onClick={()=>props.onRoam("insect")}>+ Insect</button>
-        <button type="button" className={quickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
-        <button type="button" className={quickButton} onClick={props.onRoomButtons}>Add Button</button>
+        <button type="button" className={roomQuickButton} onClick={() => openCreator("library", "decor")}>+ Decor</button>
+        <button type="button" className={roomQuickButton} onClick={() => openCreator("effects")}>+ Effects</button>
+        <button type="button" className={roomQuickButton} onClick={props.onFish}>+ Fish</button>
+        <button type="button" className={roomQuickButton} onClick={() => openCreator("miniPet")}>+ Mini Pet</button>
+        <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("bird")}>+ Bird</button>
+        <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("insect")}>+ Insect</button>
+        <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
+        <button type="button" className={roomQuickButton} onClick={props.onRoomButtons}>Add Button</button>
       </> : <>
         <button type="button" className={quickButton} onClick={() => openCreator("library", "building")}>+ Building</button>
         <button type="button" className={quickButton} onClick={() => openCreator("npc")}>+ NPC</button>

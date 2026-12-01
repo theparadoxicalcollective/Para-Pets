@@ -11,7 +11,7 @@ import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation, useSearch } from "wouter";
-import armorIcon from "@assets/accessory_swamp_armor.png";
+import armorIcon from "@/assets/world-armor-helmet.svg";
 import ClearingEquipmentModal from "@/components/ClearingEquipmentModal";
 import { ClearingInventoryPanel } from "@/components/ClearingEquipmentPanels";
 import { useClearingEquipment } from "@/hooks/useClearingEquipment";
