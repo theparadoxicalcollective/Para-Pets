@@ -2,7 +2,7 @@ import type { SceneMiniPet } from "./miniPet";
 import { isParkEffect, isValidParkLightColor, type ParkEffectType } from "./petParkEffects";
 import { HOUSE_INTERIOR_DARKNESS_MAX, HOUSE_INTERIOR_DARKNESS_MIN } from "./housing";
 import { validPosition, validSize, validWorldSceneRotation } from "./worlds/worldSceneContent";
-import { validSwimAreas, type WorldSwimArea, type WorldSwimScene } from "./worlds/worldSwimAreas";
+import { validSwimAreas, swimFishPlacement, type WorldSwimArea, type WorldSwimScene } from "./worlds/worldSwimAreas";
 
 export const TRANQUIL_SCENE_LIMIT = 24;
 export const TRANQUIL_ITEM_LIMIT = 120;
@@ -56,7 +56,7 @@ export function parseTranquilAreas(value: unknown): WorldSwimArea[] | null {
   return value.map(({id,buildingId,groundLevel,x,y,width,height,corners,fish}) => ({
     id,buildingId,groundLevel,x,y,width,height,
     ...(corners && {corners:corners.map(({x,y})=>({x,y})) as WorldSwimArea["corners"]}),
-    fish:fish.map(({id,fishId,x,y})=>({id,fishId,x,y})),
+    fish:fish.map(swimFishPlacement),
   }));
 }
 /** Private decor can only be added by the upload endpoint, never by referencing

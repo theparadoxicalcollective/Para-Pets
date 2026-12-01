@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fishArtFacingScale, fishRarityScale, fishSchoolKey, fishSeed } from "../client/src/lib/fishSwimMotion";
+import { fishArtFacingScale, fishRarityScale, fishSchoolKey, fishSeed, fishRandom } from "../client/src/lib/fishSwimMotion";
 import { planWorldFishMotion } from "../client/src/lib/worldFishMotion";
 import { aquariumFishBounds, aquariumFishSize, confineAquariumFish, makeSwimmer, stepAquariumFish, type AqFishEntry } from "../client/src/lib/aquariumFishMotion";
-import { containsSwimAreaPoint, swimShapePoint, type SwimCorners, type WorldFishCatalogEntry } from "../shared/worlds/worldSwimAreas";
+import { containsSwimAreaPoint, swimShapePoint, validSwimCorners, type SwimCorners, type WorldFishCatalogEntry } from "../shared/worlds/worldSwimAreas";
 
 const entry = (id: string, starRarity: number, zone = "full", facing = "right"): WorldFishCatalogEntry => ({
   id, name: id, imageUrl: "/fish.png", starRarity, fishSwimZone: zone, facingDirection: facing,
@@ -288,4 +288,94 @@ test("many identical aquarium fish make small independent schools, not one overl
   fish = stepAquariumFish(fish, tick + 300, 390, 844, fixedRandom);
   assert.equal(fish[5].schoolFollowing, false);
   assert.equal(fish[6].schoolFollowing, true);
+});
+
+test("mixed scene species school intermittently regardless of rarity or custom size", () => {
+  const input = [
+    {...placed("rare-a","large",.1,.2),sizePercent:75},
+    {...placed("rare-b","large",.9,.8),sizePercent:150},
+    placed("common-a","minnow",.15,.65),placed("common-b","minnow",.8,.3),
+    placed("solo","goldfish",.5,.5),
+  ];
+  for (const corners of [undefined, [{x:0,y:0},{x:1,y:.24},{x:.96,y:1},{x:.02,y:.76}] as SwimCorners]) {
+    const w=500,h=300,b={x:0,y:0,width:w,height:h};
+    const tracks=planWorldFishMotion(input,catalog,w,h,1,corners);
+    const [a,big,c,d,solo]=tracks;
+    assert.ok(big.size>a.size*1.5);
+    assert.equal(a.duration,big.duration);
+    assert.equal(c.duration,d.duration);
+    assert.notEqual(a.duration,c.duration);
+    assert.notEqual(c.duration,solo.duration);
+    for (const [first,second] of [[a,big],[c,d]]) {
+      const distance=(i:number)=>Math.hypot(first.points[i].x+first.size/2-second.points[i].x-second.size/2,
+        first.points[i].y+first.size/2-second.points[i].y-second.size/2);
+      assert.ok(distance(0)>w*.4,"authored starts remain independent");
+      for (let i=3;i<=5;i++) assert.ok(distance(i)>1&&distance(i)<w*.22,"school has distinct, close centers");
+      for (let i=3;i<5;i++) assert.equal(first.facing[i],second.facing[i],"same-species school travels together");
+      assert.notDeepEqual(first.points.slice(6),second.points.slice(6),"school disperses");
+    }
+    for(const t of tracks) for (let i=0;i<t.points.length-1;i++) {
+      const p=t.points[i],next=t.points[i+1];
+      for (const u of [0,.25,.5,.75,1]) for(const dx of [0,t.size])for(const dy of [0,t.size])
+        assert.ok(containsSwimAreaPoint({corners},b,{x:p.x+(next.x-p.x)*u+dx,y:p.y+(next.y-p.y)*u+dy}));
+    }
+  }
+});
+
+test("scene routes vary both heading order and middle excursions, without losing the outer water", () => {
+  const inputs=Array.from({length:20},(_,i)=>placed("varied-"+i,"goldfish",.5,.5));
+  const orders=new Set<string>();
+  let sameSideTurn=false;
+  for(const f of inputs) {
+    const [t]=planWorldFishMotion([f],catalog,400,240,1);
+    const outer=[1,2,6,7].map(i=>t.points[i]);
+    const sides=outer.map(p=>p.x>(400-t.size)/2?1:0);
+    const quadrants=outer.map(p=>(p.x>(400-t.size)/2?1:0)+(p.y>(240-t.size)/2?2:0));
+    assert.equal(new Set(quadrants).size,4);
+    orders.add(sides.join(""));
+    if(sides.some((x,i)=>i>0&&x===sides[i-1]))sameSideTurn=true;
+    assert.deepEqual(t.points[0],t.points[8]);
+  }
+  assert.ok(orders.size>=4,"fish follow genuinely different heading sequences");
+  assert.ok(sameSideTurn,"fish can turn along a wall instead of crossing on every leg");
+});
+
+test("per-fish size is proportional, independent of neighbors, and safely capped in tiny or skewed water", () => {
+  const f=placed("one","minnow"), neighbor=placed("two","huge",.8,.96);
+  for (const corners of [undefined,[{x:0,y:0},{x:1,y:.24},{x:.96,y:1},{x:.02,y:.76}] as SwimCorners]) {
+    for(const [width,height,scale] of [[400,240,1],[48,24,.3],[320,35,.6]]) {
+      const b={x:0,y:0,width,height};
+      const plan=(percent?:number)=>planWorldFishMotion([{...f,sizePercent:percent},neighbor],catalog,width,height,scale,corners);
+      const [normal,unchanged]=plan(),[small]=plan(50),[large,other]=plan(200);
+      assert.equal(plan(100)[0].size,normal.size);
+      assert.ok(small.size<normal.size&&large.size>normal.size);
+      assert.equal(other.size,unchanged.size);
+      for(const t of [small,normal,large]) for(const p of t.points) {
+        for(const dx of [0,t.size])for(const dy of [0,t.size])
+          assert.ok(containsSwimAreaPoint({corners},b,{x:p.x+dx,y:p.y+dy}));
+      }
+      const [scaled]=planWorldFishMotion([{...f,sizePercent:200},neighbor],catalog,width*2,height*2,scale*2,corners);
+      assert.ok(Math.abs(scaled.size/2-large.size)<1e-8);
+    }
+  }
+});
+
+test("school formations remain aligned and in-bounds in strongly skewed, narrow and crowded tanks", () => {
+  const random=fishRandom("school-fuzz");
+  const species=catalog.get("large")!;
+  for(let k=0;k<100;k++) {
+    const corners: SwimCorners=[{x:random()*.5,y:0},{x:1,y:random()*.5},{x:.5+random()*.5,y:1},{x:0,y:.5+random()*.5}];
+    assert.ok(validSwimCorners(corners));
+    const width=20+random()*500,height=20+random()*500,n=2+Math.floor(random()*4);
+    const b={x:0,y:0,width,height};
+    const fish=Array.from({length:n},(_,i)=>({...placed(k+"-"+i,species.id,random(),random()),sizePercent:50+Math.floor(random()*7)*25}));
+    const tracks=planWorldFishMotion(fish,catalog,width,height,1,corners);
+    for(let i=3;i<5;i++)assert.ok(tracks.every(t=>t.facing[i]===tracks[0].facing[i]),"school members share their heading");
+    for(let i=3;i<=5;i++){
+      const centers=tracks.map(t=>({x:t.points[i].x+t.size/2,y:t.points[i].y+t.size/2}));
+      assert.equal(new Set(centers.map(p=>JSON.stringify(p))).size,n);
+    }
+    for(const t of tracks)for(const p of t.points)for(const dx of [0,t.size])for(const dy of [0,t.size])
+      assert.ok(containsSwimAreaPoint({corners},b,{x:p.x+dx,y:p.y+dy}));
+  }
 });

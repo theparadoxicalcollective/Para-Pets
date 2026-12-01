@@ -1036,7 +1036,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       {fishMode && (!activeBuilding || roomArtworkReady) && <WorldFishEditor
         key={worldId + ":" + (activeBuilding?.id ?? "outdoors")}
         worldId={worldId} worldName={world.defaultName} buildingId={activeBuilding?.id ?? null} groundLevel={groundLevel}
-        areas={content.swimAreas ?? []} width={activeBuilding ? interiorW : camera.sceneWidth} height={activeBuilding ? interiorH : camera.sceneHeight}
+        areas={content.swimAreas ?? []} swimFish={content.swimFish} width={activeBuilding ? interiorW : camera.sceneWidth} height={activeBuilding ? interiorH : camera.sceneHeight}
         panX={activeBuilding ? roomCamera.pan.x : actualPan.x} panY={activeBuilding ? 0 : actualPan.y}
         viewportWidth={size.width} viewportHeight={size.height} onClose={() => setFishMode(false)}
         onSaved={saved => {

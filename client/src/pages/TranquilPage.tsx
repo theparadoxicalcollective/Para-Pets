@@ -323,7 +323,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
       {!artworkReady&&<div role={artworkError?"alert":"status"} className="absolute inset-0 grid place-items-center bg-[#10291d] p-4 text-center">{artworkError?"Scene artwork could not be loaded. Return to your scenes and try again.":"Loading scene artwork…"}</div>}
     </div>
     {!viewing&&tool==="fish"&&artworkReady&&<WorldFishEditor worldId="tranquil" worldName={scene.name} sceneLabel="Private scene" buildingId={null} groundLevel={TRANQUIL_GROUND_LEVEL}
-      areas={scene.swimAreas} width={camera.width} height={camera.height} panX={camera.pan.x} panY={0} viewportWidth={size.width} viewportHeight={size.height}
+      areas={scene.swimAreas} swimFish={scene.swimFish} width={camera.width} height={camera.height} panX={camera.pan.x} panY={0} viewportWidth={size.width} viewportHeight={size.height}
       catalogUrl="/api/admin/decor-swim/fish-catalog" saveAreas={saveAreas} onSaved={()=>{}} onClose={()=>setTool(null)}/>}
     {!viewing&&(tool==="bird"||tool==="insect")&&artworkReady&&<SceneRoamEditor key={tool} scope="tranquil" sceneId={scene.id}
       initialMode={tool} worldView={{width:camera.width,height:camera.height,x:camera.pan.x,y:0,onClose:closeTool}}/>}

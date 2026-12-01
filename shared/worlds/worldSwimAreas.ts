@@ -5,7 +5,22 @@ export type SwimBounds = SwimPoint & { width: number; height: number };
 /** Corners in bounding-box fractions, clockwise from the upper-left. Fish
  * coordinates remain parametric within the shape; absent corners = rectangle. */
 export type SwimCorners = [SwimPoint, SwimPoint, SwimPoint, SwimPoint];
-export type WorldSwimFish = SwimPoint & { id: string; fishId: string };
+/** Percent of the rarity-based sprite size; omitted on legacy placements. */
+export const SWIM_FISH_SIZE_MIN = 50;
+export const SWIM_FISH_SIZE_MAX = 200;
+export const SWIM_FISH_SIZE_DEFAULT = 100;
+export const SWIM_FISH_SIZE_STEP = 25;
+export type WorldSwimFish = SwimPoint & { id: string; fishId: string; sizePercent?: number };
+export function validSwimFishSize(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= SWIM_FISH_SIZE_MIN && value <= SWIM_FISH_SIZE_MAX;
+}
+export function swimFishSizePercent(fish: WorldSwimFish): number {
+  return validSwimFishSize(fish.sizePercent) ? fish.sizePercent : SWIM_FISH_SIZE_DEFAULT;
+}
+/** Keep only authored layout fields, including an optional instance size. */
+export function swimFishPlacement({id,fishId,x,y,sizePercent}: WorldSwimFish): WorldSwimFish {
+  return {id,fishId,x,y,...(sizePercent !== undefined && {sizePercent})};
+}
 export type WorldSwimArea = SwimBounds & {
   id: string; buildingId: string | null; groundLevel: number; corners?: SwimCorners; fish: WorldSwimFish[];
 };
@@ -34,7 +49,8 @@ export function validSwimAreas(value: unknown): value is WorldSwimArea[] {
       !Array.isArray(a.fish) || a.fish.length > SWIM_FISH_PER_AREA) return false;
     seen.add(a.id);
     for (const f of a.fish) {
-      if (!record(f) || !id(f.id) || seen.has(f.id) || !id(f.fishId) || !fraction(f.x) || !fraction(f.y)) return false;
+      if (!record(f) || !id(f.id) || seen.has(f.id) || !id(f.fishId) || !fraction(f.x) || !fraction(f.y) ||
+        (f.sizePercent !== undefined && !validSwimFishSize(f.sizePercent))) return false;
       seen.add(f.id);
       if (++total > SWIM_FISH_LIMIT) return false;
     }

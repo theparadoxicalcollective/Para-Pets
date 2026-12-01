@@ -146,7 +146,7 @@ test("private scene API authenticates every read, image, edit and removal; saves
     assert.equal(added.status,201);
     const addedScene=await added.json(),decorId=addedScene.items[1].id;
     assert.equal((await call(path+"/artwork/"+decorId)).status,200);
-    const swimAreas=[{...area,fish:[{id:randomUUID(),fishId,x:.5,y:.5}]}];
+    const swimAreas=[{...area,fish:[{id:randomUUID(),fishId,x:.5,y:.5,sizePercent:150}]}];
     const fishSaved=await call(path+"/swim-areas","PUT",{revision:2,areas:swimAreas});
     assert.equal(fishSaved.status,200);
     const reopened=await (await call(path)).json();
