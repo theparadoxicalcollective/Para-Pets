@@ -1,13 +1,16 @@
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import PlayerCharacterRenderer, { type PlayerCharacterRendererProps } from "@/components/PlayerCharacterRenderer";
+import { preloadRearClothing } from "@/lib/playerAvatarWardrobe";
 import FloatingWalkJoystick from "@/components/FloatingWalkJoystick";
 type Point = { x: number; y: number };
-export type WorldWalkRigHandle = { setMoving: (moving: boolean) => void };
+export type WorldWalkRigHandle = { setMoving: (moving: boolean) => void; setRearFacing: (rear: boolean) => void };
 /** Movement changes only this rig, never the terrain/scenery React tree. */
 export const WorldWalkRig=forwardRef<WorldWalkRigHandle,PlayerCharacterRendererProps>(function WorldWalkRig(props,ref) {
   const [moving,setMoving]=useState(false);
-  useImperativeHandle(ref,()=>({setMoving}),[]);
-  return <PlayerCharacterRenderer {...props} motion={moving?"walk":"idle"} worldGait/>;
+  const [rearFacing,setRearFacing]=useState(false);
+  useImperativeHandle(ref,()=>({setMoving,setRearFacing}),[]);
+  useEffect(()=>preloadRearClothing(props.clothingLayers ?? []),[props.clothingLayers]);
+  return <PlayerCharacterRenderer {...props} motion={moving?"walk":"idle"} rearFacing={moving && rearFacing} worldGait/>;
 });
 export type WorldJoystickHandle = { show: (center: Point|null) => void; paintThumb: (offset: Point) => void };
 /** The small HUD updates independently of the world and owns its own thumb

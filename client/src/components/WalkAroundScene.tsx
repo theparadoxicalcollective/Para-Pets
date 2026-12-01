@@ -24,11 +24,12 @@ import PlayerCharacterRenderer from "@/components/PlayerCharacterRenderer";
 import {
   playerAvatarQueryKey,
   fetchPlayerAvatar,
-  wardrobeLayers,
+  wardrobeLayers, preloadRearClothing,
   type PlayerAvatarState,
 } from "@/lib/playerAvatarWardrobe";
 import ElysianClearingCombat from "@/components/ElysianClearingCombat";
 import { usePetWalkController } from "@/hooks/usePetWalkController";
+import { worldRearFacing } from "@/lib/worldWalkGait";
 import { type WalkAroundLocationConfig } from "@/lib/exploreLocations";
 import { cameraTarget, clearingWorldSize, insetMovementBounds } from "@/lib/elysianClearingCombatMath";
 import { clearingPetSize, CLEARING_PET_PRESENTATION } from "@/lib/clearingPetPresentation";
@@ -85,6 +86,7 @@ export default function WalkAroundScene({ config, petTemplateId, activePet, user
     () => walkingAvatar ? wardrobeLayers(walkingAvatar) : [],
     [walkingAvatar],
   );
+  useEffect(() => preloadRearClothing(equippedLayers), [equippedLayers]);
   const [clearingReady, setClearingReady] = useState(!config.features.combat);
   const [loadingComplete, setLoadingComplete] = useState(!config.features.combat);
 
@@ -229,11 +231,12 @@ export default function WalkAroundScene({ config, petTemplateId, activePet, user
           {walkingAvatar?.base ? (
             <div data-testid="walk-avatar-actor"
               className={`relative h-full w-full ${specialReady ? "clearing-avatar-special-ready" : ""}`}
-              style={{ transform: `scaleX(${facingLeft ? -1 : 1})` }}>
+              style={{ transform: `scaleX(${facingLeft && !(isMoving && worldRearFacing(aimDirection.dx, aimDirection.dy)) ? -1 : 1})` }}>
               <PlayerCharacterRenderer
                 parts={walkingAvatar.base.parts}
                 clothingLayers={equippedLayers}
                 motion={isMoving ? "walk" : "idle"}
+                rearFacing={isMoving && worldRearFacing(aimDirection.dx, aimDirection.dy)}
                 ariaLabel="Your player avatar exploring the clearing"
               />
             </div>

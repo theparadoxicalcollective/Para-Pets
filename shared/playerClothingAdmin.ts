@@ -85,19 +85,34 @@ const clothingBodyUploadSchema = z.object({
     partType: playerCharacterPartTypeSchema,
     renderPlane: playerClothingRenderPlaneSchema.optional(),
     imageData: uploadData,
+    backImageData: uploadData.optional(),
   }).strict()).max(13),
   keep: z.array(z.object({
     previousSlot: playerClothingSlotSchema,
     slot: playerClothingSlotSchema,
     partType: playerCharacterPartTypeSchema,
     renderPlane: playerClothingRenderPlaneSchema.optional(),
+    backImageData: uploadData.optional(),
+    removeBackImage: z.boolean().optional(),
   }).strict()).max(13),
 }).strict();
+
+function uploadedArtworkBytes(value: z.infer<typeof clothingBodyUploadSchema>) {
+  return value.images.reduce((total, item) => total + item.imageData.length + (item.backImageData?.length ?? 0), 0)
+    + value.keep.reduce((total, item) => total + (item.backImageData?.length ?? 0), 0);
+}
+function verifyRearArtwork(value: z.infer<typeof clothingBodyUploadSchema>, category: PlayerClothingCategory, ctx: z.RefinementCtx, path: (string | number)[]) {
+  if (category === "face" && [...value.images, ...value.keep].some(item => item.backImageData))
+    ctx.addIssue({ code: "custom", path, message: "Face expressions do not have rear artwork" });
+  if (value.keep.some(item => item.backImageData && item.removeBackImage))
+    ctx.addIssue({ code: "custom", path, message: "Cannot upload and remove the same rear image" });
+}
 
 function verifyClothingBodyUpload(
   value: z.infer<typeof clothingBodyUploadSchema>, category: PlayerClothingCategory,
   ctx: z.RefinementCtx, path: (string | number)[],
 ) {
+  verifyRearArtwork(value, category, ctx, path);
   const seen = new Set<string>();
   for (const entry of [...value.images, ...value.keep]) {
     if (seen.has(entry.slot))
@@ -136,12 +151,15 @@ export const saveUniversalClothingItemSchema = z.object({
     partType: playerCharacterPartTypeSchema,
     renderPlane: playerClothingRenderPlaneSchema.optional(),
     imageData: uploadData,
+    backImageData: uploadData.optional(),
   }).strict()).max(13),
   keep: z.array(z.object({
     previousSlot: playerClothingSlotSchema,
     slot: playerClothingSlotSchema,
     partType: playerCharacterPartTypeSchema,
     renderPlane: playerClothingRenderPlaneSchema.optional(),
+    backImageData: uploadData.optional(),
+    removeBackImage: z.boolean().optional(),
   }).strict()).max(13),
   shoesLayer: playerShoesLayerSchema.optional(),
   bodyVariants: z.object({
@@ -157,12 +175,13 @@ export const saveUniversalClothingItemSchema = z.object({
     for (const kind of PLAYER_CLOTHING_BODY_TYPES) {
       const parts = value.bodyVariants[kind];
       verifyClothingBodyUpload(parts, value.category, ctx, ["bodyVariants", kind]);
-      totalBytes += parts.images.reduce((total, item) => total + item.imageData.length, 0);
+      totalBytes += uploadedArtworkBytes(parts);
     }
     if (totalBytes > 40_000_000)
       ctx.addIssue({ code: "custom", path: ["bodyVariants"],
         message: "Combined Fem/Masc artwork exceeds 40 MB" });
   }
+  verifyRearArtwork(value, value.category, ctx, ["images"]);
   if (!!value.id !== (value.expectedRevision !== undefined))
     ctx.addIssue({ code: "custom", message: "Editing requires an item and revision" });
   const seen = new Set<string>();
@@ -188,7 +207,7 @@ export const saveUniversalClothingItemSchema = z.object({
     ctx.addIssue({ code: "custom", message: "Only shoes can choose pants layering" });
   if (!value.bodyVariants && value.images.length + value.keep.length < (value.category === "face" ? (value.id ? 3 : 4) : 1))
     ctx.addIssue({ code: "custom", message: "Upload all required clothing artwork" });
-  if (value.images.reduce((n, entry) => n + entry.imageData.length, 0) > 40_000_000)
+  if (uploadedArtworkBytes(value) > 40_000_000)
     ctx.addIssue({ code: "custom", message: "Clothing images together exceed 40 MB" });
 });
 

@@ -157,13 +157,16 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.match(page, /"--world-head-lean", pose.headLean \+ "deg"/);
   assert.match(css, /transform: scaleY\(var\(--world-head-inverse, 1\.19047619\)\) rotate\(var\(--world-head-lean, 0deg\)\)/);
   assert.doesNotMatch(css + page, /world-face-look/);
-  assert.match(page, /advanceWorldWalkGait\(gait.current, \(position.x - previous.x\) \* worldSize.width/);
+  assert.match(page, /const dx = \(position.x - previous.x\) \* worldSize.width, dy = \(position.y - previous.y\) \* worldSize.height/);
+  assert.match(page, /advanceWorldWalkGait\(gait.current, dx, dy\)/);
+  assert.match(page, /if \(rear !== rearFacing.current\)/);
+  assert.match(page, /movingRig.current\?\.setRearFacing\(rear\)/);
   assert.match(css, /transform: scaleY\(var\(--world-left-scale, 1\)\) skewX\(var\(--world-left-inward, 0deg\)\)/);
   assert.match(css, /transform: scaleY\(var\(--world-right-scale, 1\)\) skewX\(var\(--world-right-inward, 0deg\)\)/);
   assert.doesNotMatch(css, /--world-step-x|--world-step-y/);
   assert.doesNotMatch(page, /walk.facingLeft/);
   assert.match(page, /topTucked=\{avatar.topTucked\}/);
-  assert.match(readFileSync("client/src/components/world/WorldWalkVisuals.tsx","utf8"),/motion=\{moving\?"walk":"idle"\} worldGait/);
+  assert.match(readFileSync("client/src/components/world/WorldWalkVisuals.tsx","utf8"),/motion=\{moving\?"walk":"idle"\} rearFacing=\{moving && rearFacing\} worldGait/);
   assert.doesNotMatch(css, /pc-world-walk-squash/);
 });
 

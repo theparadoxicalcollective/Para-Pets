@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
-import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldHeadJoint, worldFeetAnchor } from "../client/src/lib/worldWalkGait";
+import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldHeadJoint, worldFeetAnchor, worldRearFacing } from "../client/src/lib/worldWalkGait";
 
 function travel(distance: number, dx = 1, dy = 0, samples = 8) {
   let pose = REST_WORLD_GAIT;
@@ -123,4 +123,22 @@ test("the entire head leans subtly toward travel, never a separate facial offset
     jitter=advanceWorldWalkGait(jitter,i%2===0?2:-2,0);
     assert.ok(Math.abs(jitter.headLean)<.06,"rapid tiny corrections do not rattle the head");
   }
+});
+
+test("upward movement uses a small increased inward swing and changes rear-facing only on meaningful direction", () => {
+  const q = WORLD_GAIT_CYCLE / 4;
+  const left = travel(q,0,-1), right = travel(q*3,0,-1);
+  assert.equal(left.leftInward,5);
+  assert.equal(left.rightInward,0);
+  assert.equal(right.rightInward,-5);
+  assert.equal(right.leftInward,0);
+  assert.equal(left.rightScale,1);
+  assert.equal(right.leftScale,1);
+  assert.equal(worldRearFacing(0,-1),true);
+  assert.equal(worldRearFacing(1,-1),true);
+  assert.equal(worldRearFacing(1,-.85,true),true);
+  assert.equal(worldRearFacing(1,-.85,false),false);
+  assert.equal(worldRearFacing(1,0,true),false);
+  assert.equal(worldRearFacing(0,1,true),false);
+  assert.equal(worldRearFacing(0,0,true),true);
 });

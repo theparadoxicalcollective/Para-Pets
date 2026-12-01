@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { armorArtworkKey, armorArtworkWriteSchema, armorLayerDepth, armorSegment, armorSegmentsForBody,
   emptyArmorArtwork, isArmorItemType, parseArmorArtwork } from "../shared/playerArmor";
+import { clothingImageForFacing } from "../shared/playerCharacterClothing";
 import { wardrobeLayers, type PlayerAvatarState } from "../client/src/lib/playerAvatarWardrobe";
 import { validateClearingEquipCandidate } from "../server/clearingEquipment";
 import { readFileSync } from "node:fs";
@@ -73,4 +74,51 @@ test("legacy catalog type values use Armor in item, market, prize, and world sho
   for (const path of ["client/src/components/world/WorldShopOverlay.tsx","client/src/pages/PetWorldPage.tsx"]) {
     assert.match(readFileSync(path,"utf8"), /clearing:"Armor", clearing_equipment:"Armor"/);
   }
+});
+
+test("armor artwork sizes persist per attachment with old saves defaulting to full size", () => {
+  assert.equal(head.fit.widthPct,100);
+  const resized=armorSegment("piece_1","left_foot","/api/media/boot",65);
+  assert.equal(resized.fit.widthPct,65);
+  assert.equal(resized.partType,"left_foot");
+  const artwork={...emptyArmorArtwork(),shared:[resized]};
+  assert.deepEqual(parseArmorArtwork(JSON.stringify(artwork)),artwork);
+  for (const sizePct of [10,65,150]) assert.equal(armorArtworkWriteSchema.safeParse({
+    expectedRevision:0,pieces:[{slot:"piece_1",partType:"left_foot",sizePct}]
+  }).success,true);
+  for (const sizePct of [0,9,151,Infinity]) assert.equal(armorArtworkWriteSchema.safeParse({
+    expectedRevision:0,pieces:[{slot:"piece_1",partType:"left_foot",sizePct}]
+  }).success,false);
+});
+
+test("armor supports optional rear artwork per attachment and body variant", () => {
+  const rearBoot=armorSegment("piece_1","left_foot","/api/media/boot",65,"/api/media/boot-back");
+  const artwork={...emptyArmorArtwork(),shared:[boot],fem:[rearBoot]};
+  const restored=parseArmorArtwork(JSON.stringify(artwork));
+  assert.deepEqual(restored,artwork);
+  const [fem]=armorSegmentsForBody(restored,"Fem");
+  const [masc]=armorSegmentsForBody(restored,"Masc");
+  assert.equal(clothingImageForFacing("accessories",fem,true),"/api/media/boot-back");
+  assert.equal(clothingImageForFacing("accessories",fem,false),"/api/media/boot");
+  assert.equal(clothingImageForFacing("accessories",masc,true),"/api/media/boot");
+  assert.equal(fem.fit.widthPct,65);
+  assert.equal(fem.partType,"left_foot");
+});
+
+test("armor rear uploads validate images, explicit removal and total payload size", () => {
+  const piece={slot:"piece_1",partType:"head",imageData:"data:image/png;base64,AAAA"};
+  const backImageData="data:image/webp;base64,AAAA";
+  const valid=(patch:object)=>armorArtworkWriteSchema.safeParse({expectedRevision:0,pieces:[{...piece,...patch}]}).success;
+  assert.equal(valid({backImageData}),true);
+  assert.equal(valid({removeBackImage:true}),true);
+  assert.equal(valid({backImageData,removeBackImage:true}),false);
+  assert.equal(valid({backImageData:"https://example.com/rear.png"}),false);
+  assert.equal(valid({backImageUrl:"/api/media/unowned"}),false);
+  const large="data:image/png;base64,"+"A".repeat(6_700_000);
+  assert.equal(armorArtworkWriteSchema.safeParse({expectedRevision:0,pieces:[1,2,3].map(i=>({
+    slot:"piece_"+i,partType:"head",imageData:large,backImageData:large
+  }))}).success,false);
+  const source=readFileSync("server/routes/playerArmor.routes.ts","utf8");
+  assert.match(source,/piece\.removeBackImage \? undefined : piece\.backImageData/);
+  assert.match(source,/await processImage\(piece\.backImageData,1000\) : retained\?\.backImageUrl/);
 });

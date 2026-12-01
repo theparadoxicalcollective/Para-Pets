@@ -190,3 +190,13 @@ export async function writePlayerAvatar(
   }
   return value as PlayerAvatarState;
 }
+
+/** Walking scenes warm optional rear artwork once per equipped wardrobe,
+ * keeping the renderer free of network work during direction changes. */
+export function preloadRearClothing(layers: readonly AvatarClothingLayer[]) {
+  for (const { segments } of layers) for (const segment of segments) {
+    if (!segment.backImageUrl) continue;
+    const image = new Image();
+    image.src = segment.backImageUrl;
+  }
+}

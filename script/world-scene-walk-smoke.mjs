@@ -51,8 +51,9 @@ const fullCanvasParts=parts.map(part=>({
   imageUrl:image(`<ellipse cx="${part.xPct*1.2}" cy="${part.yPct*1.2}" rx="${36*part.widthPct/100}" ry="${49*part.widthPct/100}" fill="#e3c57e"/>`),
 }));
 const fit={xPct:50,yPct:50,widthPct:100,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:5};
+const rearPants=image('<rect x="40" y="30" width="40" height="80" fill="#73b18a"/>');
 const outfit={category:"bottom",inventoryId:"pants-owned",shopItemId:"pants-shop",name:"Forest Pants",
-  imageUrl:art,segments:["left_leg","right_leg"].map(partType=>({partType,imageUrl:art,fit,
+  imageUrl:art,segments:["left_leg","right_leg"].map(partType=>({partType,imageUrl:art,backImageUrl:rearPants,fit,
     renderPlane:"with_part",canvasAligned:partType==="right_leg"}))};
 const shoes={category:"shoes",inventoryId:"shoes-owned",shopItemId:"shoes-shop",name:"Forest Boots",
   imageUrl:art,segments:["left_foot","right_foot"].map(partType=>({partType,imageUrl:art,fit,
@@ -87,7 +88,8 @@ try {
     let malformedBag = width === 320;
     let armorEquipped=false;
     const armorItem={inventoryId:"armor-owned",shopItemId:"armor-shop",stableKey:"armor",name:"Forest Armor",imageUrl:art,slot:"armor",stars:1,atkBonus:0,defBonus:3,hpBonus:0,quantity:1,eligibleForSale:true};
-    const armorArtwork={revision:1,shared:[{partType:"top",slot:"piece_1",imageUrl:art,fit,canvasAligned:true,renderPlane:"with_part"}],fem:[],masc:[]};
+    const rearArmor=image('<rect x="30" y="30" width="60" height="60" fill="#a7884e"/>');
+    const armorArtwork={revision:1,shared:[{partType:"top",slot:"piece_1",imageUrl:art,backImageUrl:rearArmor,fit,canvasAligned:true,renderPlane:"with_part"}],fem:[],masc:[]};
     const armorLoadout=()=>({helmet:null,weapon:null,armor:armorEquipped?{...armorItem,equipped:true}:null,boots:null,charm:null,totals:{atk:0,def:armorEquipped?3:0,hp:0},effectiveStats:null});
     const loadedRequests=[];
     let releaseEntryArt;
@@ -205,6 +207,15 @@ try {
       await armorDialog.getByRole("button",{name:"Close",exact:true}).tap();
       await armorDialog.waitFor({state:"hidden"});
       assert.deepEqual(writes.splice(0),["/api/clearing/loadout/equip","/api/clearing/loadout/unequip"],"armor changes only the existing owned loadout");
+      // Keep fitted armor equipped for the directional artwork regression.
+      await page.getByTestId("world-armor-button").tap();
+      await armorDialog.getByRole("button",{name:"Equip armor",exact:true}).tap();
+      await armorDialog.getByRole("button",{name:/Forest Armor/}).tap();
+      await rig.locator('[data-armor-slot="armor"]').waitFor({state:"visible"});
+      assert.equal(await rig.locator('[data-armor-slot="armor"] img').getAttribute("src"),art);
+      await armorDialog.getByRole("button",{name:"Close",exact:true}).tap();
+      await armorDialog.waitFor({state:"hidden"});
+      assert.deepEqual(writes.splice(0),["/api/clearing/loadout/equip"]);
     }
     const position=()=>page.evaluate(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
@@ -622,9 +633,19 @@ try {
       return direction==="above"?p>threshold:p<threshold;
     },{axis,direction,threshold});
     await start(0,-45);
+    await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-rear-facing="true"]'));
+    assert.equal(await rig.locator('[data-clothing-slot="face_open_eyes"]').count(),0,"face is hidden while walking away");
+    assert.equal(await rig.locator('[data-clothing-slot="hair_front"]').count(),0,"front-only hair is hidden");
+    assert.equal(await rig.locator('[data-clothing-slot="hair_back"]').count(),1,"back hair remains visible");
+    assert.ok(await rig.locator('[data-clothing-slot="hair_back"]').evaluate(el=>Number(getComputedStyle(el.closest(".player-character-renderer__world-head")).zIndex))>0,"back hair is in front of the head from behind");
+    assert.equal(await rig.locator('[data-clothing-part="right_leg"] img').getAttribute("src"),rearPants);
+    if(width===390) assert.equal(await rig.locator('[data-armor-slot="armor"] img').getAttribute("src"),rearArmor,"equipped armor uses its rear artwork");
     await waitFeet("y","below",.470);
     await touch("touchEnd",[]);
     await hiddenJoystick();
+    await rig.locator('[data-clothing-slot="face_open_eyes"]').waitFor({state:"attached"});
+    assert.equal(await rig.locator('[data-clothing-part="right_leg"] img').getAttribute("src"),art,"front art returns on stopping");
+    if(width===390) assert.equal(await rig.locator('[data-armor-slot="armor"] img').getAttribute("src"),art,"equipped armor restores its front artwork");
     await start(45,0);
     await waitFeet("x","above",.548);
     await touch("touchEnd",[]);

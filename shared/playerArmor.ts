@@ -31,20 +31,25 @@ export function parseArmorArtwork(value: string | null | undefined): ArmorArtwor
   try { return armorArtworkSchema.parse(JSON.parse(value ?? "null")); }
   catch { return emptyArmorArtwork(); }
 }
+const armorUploadData = z.string().max(8_000_000).regex(/^data:image\/(png|webp);base64,[A-Za-z0-9+/]+={0,2}$/);
 export const armorArtworkWriteSchema = z.object({
   expectedRevision: z.number().int().nonnegative(),
   pieces: z.array(z.object({
     slot: pieceKey,
     partType: playerCharacterPartTypeSchema,
-    imageData: z.string().max(8_000_000).regex(/^data:image\/(png|webp);base64,[A-Za-z0-9+/]+={0,2}$/).optional(),
+    sizePct: z.number().finite().min(10).max(150).optional(),
+    imageData: armorUploadData.optional(),
+    backImageData: armorUploadData.optional(),
+    removeBackImage: z.boolean().optional(),
   }).strict()).max(12),
 }).strict().refine(value =>
   new Set(value.pieces.map(piece => piece.slot)).size === value.pieces.length &&
-  value.pieces.reduce((total, piece) => total + (piece.imageData?.length ?? 0), 0) <= 40_000_000,
-"Duplicate pieces or too much artwork");
-export function armorSegment(slot: z.infer<typeof pieceKey>, partType: PlayerClothingSegment["partType"], imageUrl: string): PlayerClothingSegment {
+  !value.pieces.some(piece => piece.backImageData && piece.removeBackImage) &&
+  value.pieces.reduce((total, piece) => total + (piece.imageData?.length ?? 0) + (piece.backImageData?.length ?? 0), 0) <= 40_000_000,
+"Duplicate pieces, conflicting rear artwork changes, or too much artwork");
+export function armorSegment(slot: z.infer<typeof pieceKey>, partType: PlayerClothingSegment["partType"], imageUrl: string, sizePct = 100, backImageUrl?: string): PlayerClothingSegment {
   return savedPiece.parse({
-    slot, partType, imageUrl, canvasAligned: true, fit: canvasClothingFit(), renderPlane: "with_part",
+    slot, partType, imageUrl, ...(backImageUrl ? { backImageUrl } : {}), canvasAligned: true, fit: { ...canvasClothingFit(), widthPct: sizePct }, renderPlane: "with_part",
   });
 }
 export function armorSegmentsForBody(artwork: ArmorArtwork, name?: string | null): readonly PlayerClothingSegment[] {

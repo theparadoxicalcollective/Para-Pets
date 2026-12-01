@@ -52,6 +52,9 @@ type ClothingPart = {
   hairLayer?: "front" | "back";
   imageUrl?: string;
   imageData?: string;
+  backImageUrl?: string;
+  backImageData?: string;
+  removeBackImage?: boolean;
 };
 const FACE_SLOTS = PLAYER_FACE_SLOTS;
 const FACE_LABELS: Record<typeof FACE_SLOTS[number], string> = {
@@ -99,7 +102,7 @@ function partsFromDraft(
     used.add(slot);
     return {
       slot, previousSlot: clothingSegmentKey(segment) as PlayerClothingSlot,
-      partType: segment.partType, imageUrl: segment.imageUrl,
+      partType: segment.partType, imageUrl: segment.imageUrl, backImageUrl: segment.backImageUrl,
       hairLayer: segment.slot === "hair_back" || segment.renderPlane === "behind_character"
         ? "back" as const : "front" as const,
     };
@@ -126,6 +129,7 @@ export default function PlayerClothingAdminPanel({
     fem: [], masc: [],
   });
   const [previewBodyId, setPreviewBodyId] = useState<string | null>(null);
+  const [previewRear, setPreviewRear] = useState(false);
   const [closedEyes, setClosedEyes] = useState(false);
   const [openMouth, setOpenMouth] = useState(false);
   const [shoesLayer, setShoesLayer] = useState<PlayerShoesLayer>("under");
@@ -172,6 +176,7 @@ export default function PlayerClothingAdminPanel({
       const imageUrl = part.imageData ?? part.imageUrl;
       return imageUrl ? [{
         slot: part.slot, partType: part.partType, imageUrl,
+        backImageUrl: part.backImageData ?? part.backImageUrl,
         fit: canvasClothingFit(), canvasAligned: true as const,
         renderPlane: category === "hair" && part.hairLayer === "back"
           ? "behind_character" as const : "with_part" as const,
@@ -203,6 +208,7 @@ export default function PlayerClothingAdminPanel({
   const partUploads = (kind: PlayerClothingBodyType) => ({
     images: partsByBody[kind].filter(part => !!part.imageData).map(part => ({
       slot: part.slot, partType: part.partType, imageData: part.imageData,
+      ...(part.backImageData ? { backImageData: part.backImageData } : {}),
       ...(category === "hair" ? {
         renderPlane: part.hairLayer === "back" ? "behind_character" : "with_part",
       } : {}),
@@ -210,6 +216,8 @@ export default function PlayerClothingAdminPanel({
     keep: partsByBody[kind].filter(part =>
       !part.imageData && part.imageUrl && part.previousSlot).map(part => ({
         previousSlot: part.previousSlot!, slot: part.slot, partType: part.partType,
+        ...(part.backImageData ? { backImageData: part.backImageData } : {}),
+        ...(part.removeBackImage ? { removeBackImage: true } : {}),
         ...(category === "hair" ? {
           renderPlane: part.hairLayer === "back" ? "behind_character" : "with_part",
         } : {}),
@@ -288,7 +296,7 @@ export default function PlayerClothingAdminPanel({
     setEditingId(null); setName(""); setPrice(0); setShopImageData(null);
     setCategory("top"); setColorPickerEnabled(false); setPreviewTint(null);
     setPartsByBody({ fem: [], masc: [] });
-    setShoesLayer("under"); setClosedEyes(false); setOpenMouth(false); setChanged(false);
+    setShoesLayer("under"); setClosedEyes(false); setOpenMouth(false); setPreviewRear(false); setChanged(false);
     setScreen("create");
   };
   const openExisting = (draft: ClothingDraft) => {
@@ -308,7 +316,7 @@ export default function PlayerClothingAdminPanel({
         ? [] : partsFromDraft(draft, variants?.masc ?? shared),
     });
     setShoesLayer(draft.draftSegments.find(segment => segment.shoesLayer)?.shoesLayer ?? "under");
-    setClosedEyes(false); setOpenMouth(false); setChanged(false); setScreen("create");
+    setClosedEyes(false); setOpenMouth(false); setPreviewRear(false); setChanged(false); setScreen("create");
   };
   const selectCategory = (next: PlayerClothingCategory) => {
     if (busy || category === next) return;
@@ -318,7 +326,7 @@ export default function PlayerClothingAdminPanel({
       fem: next === "face" ? faceParts() : [],
       masc: [],
     });
-    setClosedEyes(false); setOpenMouth(false); setChanged(true);
+    setClosedEyes(false); setOpenMouth(false); setPreviewRear(false); setChanged(true);
   };
   const uploadShopImage = async (file?: File) => {
     if (!file) return;
@@ -337,7 +345,7 @@ export default function PlayerClothingAdminPanel({
         variant: "destructive" });
     } finally { setReadingParts(count => count - 1); }
   };
-  const upload = async (slot: PlayerClothingSlot, file?: File, replace = false) => {
+  const upload = async (slot: PlayerClothingSlot, file?: File, replace = false, rear = false) => {
     if (!file) return;
     if (!["image/png", "image/webp"].includes(file.type) || file.size > 5_000_000) {
       toast({ title: "Unsupported image", description: "Use a PNG or WebP smaller than 5 MB.",
@@ -347,14 +355,18 @@ export default function PlayerClothingAdminPanel({
     setReadingParts(count => count + 1);
     try {
       const data = await readImage(file);
-      const total = parts.reduce((n, part) => n + (part.imageData?.length ?? 0), 0)
-        + data.length;
+      const total = Object.entries(partsByBody).reduce((n, [kind, entries]) =>
+        n + entries.reduce((sum, part) => sum
+          + (kind === editedBodyKind && part.slot === slot && !rear ? 0 : part.imageData?.length ?? 0)
+          + (kind === editedBodyKind && part.slot === slot && rear ? 0 : part.backImageData?.length ?? 0), 0), 0) + data.length;
       if (total > 40_000_000) {
         toast({ title: "Clothing artwork is too large", description: "Use smaller images.",
           variant: "destructive" });
         return;
       }
       setParts(current => {
+        if (rear) return current.map(part => part.slot === slot
+          ? { ...part, backImageData: data, backImageUrl: undefined, removeBackImage: false } : part);
         if (replace) return current.map(part => part.slot === slot
           ? { ...part, imageData: data, imageUrl: undefined } : part);
         if (current.some(part => part.slot === slot)) return current;
@@ -552,6 +564,7 @@ export default function PlayerClothingAdminPanel({
                 <PlayerCharacterRenderer parts={bodyParts} clothingSegments={previewSegments}
                   previewClothingCategory={category}
                   previewClothingTint={category === "hair" || colorPickerEnabled ? previewTint : null}
+                  rearFacing={previewRear && category !== "face"}
                   previewEyesClosed={closedEyes}
                   previewMouthOpen={openMouth}
                   motion="static" ariaLabel="Universal clothing layered over chosen preview body" />
@@ -559,6 +572,10 @@ export default function PlayerClothingAdminPanel({
                 <p className="p-5 text-center text-sm">Save a complete Fem or Masc body to preview clothing.</p>
               )}
             </div>
+            {category !== "face" && <div role="group" aria-label="Preview clothing direction" className="mx-auto grid max-w-[360px] grid-cols-2 gap-2">
+              <button type="button" className={buttonClass} aria-pressed={!previewRear} onClick={() => setPreviewRear(false)}>Front view</button>
+              <button type="button" className={buttonClass} aria-pressed={previewRear} onClick={() => setPreviewRear(true)}>Back view</button>
+            </div>}
             {category === "face" && (
               <div className="mx-auto grid max-w-[360px] grid-cols-2 gap-2" role="group" aria-label="Face expression preview">
                 <button type="button" className={buttonClass} aria-pressed={!closedEyes}
@@ -646,7 +663,7 @@ export default function PlayerClothingAdminPanel({
                   </label>
                 )}
                 <p className="text-xs leading-relaxed text-[#d3c49a]">
-                  PNG or WebP on a transparent 1000 × 1000 canvas.
+                  PNG or WebP on a transparent 1000 × 1000 canvas. {category !== "face" && "Back images are optional and use the same body attachment."}
                   {category === "face"
                     ? legacyFace ? " Existing faces keep their original closed mouth; upload an open mouth whenever ready."
                       : " Open eyes, closed eyes, closed mouth and open mouth are required once for both bodies."
@@ -706,6 +723,21 @@ export default function PlayerClothingAdminPanel({
                           <option value="back">Behind Head</option>
                         </select>
                       )}
+                      {category !== "face" && <div className="flex items-center gap-1.5">
+                        {(part.backImageData || part.backImageUrl) && <img src={part.backImageData ?? part.backImageUrl} alt="Back artwork" className="h-8 w-8 shrink-0 rounded bg-[#234831] object-contain"/>}
+                        <label className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center justify-center rounded-lg border border-[#bba365]/60 px-1 text-center text-xs">
+                          {part.backImageData || part.backImageUrl ? "Replace back" : "+ Back image"}
+                          <input type="file" accept="image/png,image/webp" className="sr-only" aria-label={"Upload back of " + part.slot}
+                            data-testid={"avatar-clothing-back-" + part.slot} disabled={busy} onChange={event => {
+                              void upload(part.slot, event.currentTarget.files?.[0], true, true); event.currentTarget.value = "";
+                            }}/>
+                        </label>
+                        {(part.backImageData || part.backImageUrl) && <button type="button" className="min-h-10 px-2 text-sm" disabled={busy} aria-label={"Remove back of " + part.slot}
+                          onClick={() => {
+                            setParts(current => current.map(item => item.slot === part.slot ? { ...item, backImageData: undefined, backImageUrl: undefined, removeBackImage: true } : item));
+                            setChanged(true);
+                          }}>×</button>}
+                      </div>}
                     </div>
                     <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#8e7a50] text-xl text-[#f2d9a1]"
                       aria-label={"Remove " + (category === "face"

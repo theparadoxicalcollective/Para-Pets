@@ -145,6 +145,8 @@ export const playerClothingSegmentSchema = z.object({
   canvasAligned: z.boolean().optional(),
   shoesLayer: playerShoesLayerSchema.optional(),
   imageUrl: z.string().regex(/^\/api\/media\/[a-zA-Z0-9-]{1,80}$/),
+  /** Optional rear view of the same attachment; old artwork remains valid. */
+  backImageUrl: z.string().regex(/^\/api\/media\/[a-zA-Z0-9-]{1,80}$/).optional(),
   fit: playerCharacterTransformSchema,
   renderPlane: playerClothingRenderPlaneSchema.default("with_part"),
 }).strict().superRefine((segment, ctx) => {
@@ -207,3 +209,17 @@ export const playerClothingDefinitionSchema = z.object({
   });
 });
 export type PlayerClothingDefinition = z.infer<typeof playerClothingDefinitionSchema>;
+
+/** Rear view is a presentation choice, not a separate item or owned slot.
+ * Back hair follows the head in the foreground; front-only hair and face
+ * expressions must never show through the back of the head. */
+export function clothingImageForFacing(
+  category: PlayerClothingCategory, segment: PlayerClothingSegment, rearFacing: boolean,
+): string | null {
+  if (!rearFacing) return segment.imageUrl;
+  if (category === "face") return null;
+  if (segment.backImageUrl) return segment.backImageUrl;
+  if (category === "hair" && segment.slot !== "hair_back" &&
+      segment.renderPlane !== "behind_character") return null;
+  return segment.imageUrl;
+}

@@ -9,13 +9,15 @@ const fixtureId = "/__universal-clothing-fixture.tsx";
 const fixture = [
   'import React from "react";',
   'import {createRoot} from "react-dom/client";',
-  'import {QueryClientProvider} from "@tanstack/react-query";',
+  'import {QueryClientProvider,useQuery} from "@tanstack/react-query";',
   'import {queryClient} from "@/lib/queryClient";',
   'import PlayerClothingAdminPanel from "@/components/PlayerClothingAdminPanel";',
+  'import PlayerArmorAdminPanel from "@/components/PlayerArmorAdminPanel";',
+  'function ArmorFixture(){const {data}=useQuery({queryKey:["/api/admin/player-character/bases"]});return <PlayerArmorAdminPanel bases={data??[]} onDirtyChange={()=>{}}/>;}',
   'import "@/index.css";',
   'queryClient.setDefaultOptions({queries:{...queryClient.getDefaultOptions().queries,retry:false,refetchOnWindowFocus:false}});',
   'createRoot(document.getElementById("root")).render(<QueryClientProvider client={queryClient}>',
-  '<PlayerClothingAdminPanel />',
+  '{location.pathname==="/armor" ? <ArmorFixture/> : <PlayerClothingAdminPanel />}',
   '</QueryClientProvider>);',
 ].join("\n");
 const server = await createServer({
@@ -53,7 +55,7 @@ const bases = ["Fem", "Masc"].map((name, i) => ({
 const fit = { xPct: 50, yPct: 50, widthPct: 100,
   pivotXPct: 50, pivotYPct: 50, rotationDeg: 0, zIndex: 1 };
 await server.listen();
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, args:["--no-sandbox","--disable-dev-shm-usage"] } : {}) });
 try {
   for (const size of [
     { name: "compact phone", width: 320, height: 568 },
@@ -61,7 +63,8 @@ try {
     { name: "tablet", width: 820, height: 1180 },
   ]) {
     let rows = [], nextId = 5, nextMedia = 50;
-    const writes = [], errors = [];
+    const writes = [], armorWrites = [], errors = [];
+    let armorArtwork={revision:0,shared:[{slot:"piece_1",partType:"left_foot",imageUrl:mediaId(20),fit,renderPlane:"with_part",canvasAligned:true}],fem:[],masc:[]};
     const ctx = await browser.newContext({
       viewport: { width: size.width, height: size.height }, isMobile: true, hasTouch: true,
     });
@@ -73,6 +76,21 @@ try {
       const method = route.request().method();
       if (path === "/api/admin/player-character/bases" && method === "GET")
         return route.fulfill({ json: bases });
+      if (path === "/api/admin/player-character/armor" && method === "GET")
+        return route.fulfill({json:[{id:"armor-fixture",name:"Forest Boots",slot:"boots",imageUrl:mediaId(20),artwork:armorArtwork}]});
+      if(path==="/api/admin/player-character/armor/armor-fixture/shared" && method==="PUT"){
+        const body=route.request().postDataJSON();
+        assert.equal(body.expectedRevision,armorArtwork.revision);
+        armorWrites.push(body);
+        armorArtwork={...armorArtwork,revision:armorArtwork.revision+1,shared:body.pieces.map(piece=>{
+          const previous=armorArtwork.shared.find(saved=>saved.slot===piece.slot);
+          return {slot:piece.slot,partType:piece.partType,
+            imageUrl:piece.imageData?mediaId(nextMedia++):previous.imageUrl,
+            backImageUrl:piece.removeBackImage?undefined:piece.backImageData?mediaId(nextMedia++):previous?.backImageUrl,
+            fit:{...fit,widthPct:piece.sizePct},canvasAligned:true,renderPlane:"with_part"};
+        })};
+        return route.fulfill({json:armorArtwork});
+      }
       if (path === "/api/admin/player-character/clothing" && method === "GET")
         return route.fulfill({ json: rows });
       if (path === "/api/admin/player-character/clothing/item" && method === "POST") {
@@ -101,10 +119,12 @@ try {
               const previous = oldSegments.get(keep.previousSlot);
               assert.ok(previous, "retained media must exist for this art set");
               return { ...previous, slot: keep.slot, partType: keep.partType,
+                backImageUrl: keep.removeBackImage ? undefined : keep.backImageData ? mediaId(nextMedia++) : previous.backImageUrl,
                 renderPlane: keep.renderPlane ?? "with_part" };
             }),
             ...partSet.images.map(img => ({
               slot: img.slot, partType: img.partType, imageUrl: mediaId(nextMedia++),
+              ...(img.backImageData ? {backImageUrl:mediaId(nextMedia++)} : {}),
               fit, renderPlane: img.renderPlane ?? "with_part", canvasAligned: true,
               ...(body.category === "shoes" ? { shoesLayer: body.shoesLayer ?? "under" } : {}),
             })),
@@ -201,6 +221,11 @@ try {
     assert.equal(await page.getByTestId("avatar-clothing-composite").count(),0,
       size.name+": no composite until artwork is uploaded");
     await addPart("top"); await addPart("left_arm"); await addPart("right_arm");
+    await page.getByTestId("avatar-clothing-back-piece_1").setInputFiles({name:"back.png",mimeType:"image/png",buffer:png});
+    await page.getByAltText("Back artwork").waitFor();
+    await page.getByRole("button",{name:"Back view",exact:true}).click();
+    assert.equal(await page.getByTestId("player-character-renderer").getAttribute("data-rear-facing"),"true");
+    await page.getByRole("button",{name:"Front view",exact:true}).click();
     assert.equal(await page.locator('[data-clothing-slot]').count(), 3);
     assert.equal(await page.getByTestId("avatar-clothing-uploaded-parts")
       .locator('[data-testid^="clothing-part-"]').count(), 3);
@@ -220,6 +245,8 @@ try {
     await page.getByTestId("avatar-clothing-main-image-preview").waitFor({ state: "visible" });
     await saveItem();
     assert.equal(rows.at(-1).universal, true);
+    assert.ok(rows.at(-1).draftBodyVariants.fem[0].backImageUrl,"Fem has its own rear artwork");
+    assert.equal(rows.at(-1).draftBodyVariants.masc[0].backImageUrl,undefined,"Masc does not inherit Fem rear artwork");
     assert.equal(rows.at(-1).price, 0, size.name + ": free item auto-available");
     assert.equal(rows.at(-1).colorPickerEnabled,true,
       size.name+": colored blouse is opted-in on the item, not globally");
@@ -338,13 +365,25 @@ try {
       size.name+": editing an existing blouse restores its per-item color permission");
     assert.equal(await page.getByTestId("avatar-clothing-main-image-preview").count(), 1,
       size.name + ": main item image remains visible when editing");
+    await showBody("fem");
+    await page.getByAltText("Back artwork").waitFor();
+    // Add rear artwork to an existing sleeve without re-uploading its front.
+    await page.getByTestId("avatar-clothing-back-piece_2").setInputFiles({name:"back-sleeve.png",mimeType:"image/png",buffer:png});
+    await page.getByAltText("Back artwork").nth(1).waitFor();
+    // Remove a previously saved rear view; the front piece remains.
+    await page.getByRole("button",{name:"Remove back of piece_1"}).click();
     await page.getByTestId("avatar-new-clothing-name").fill("Blouse Updated");
     await saveItem();
+    assert.equal(writes.at(-1).bodyVariants.fem.keep.find(p=>p.slot==="piece_1").removeBackImage,true);
+    assert.ok(writes.at(-1).bodyVariants.fem.keep.find(p=>p.slot==="piece_2").backImageData);
     assert.equal(writes.at(-1).bodyVariants.fem.keep.length, 3);
     assert.equal(writes.at(-1).bodyVariants.masc.keep.length, 3);
     assert.equal(writes.at(-1).bodyVariants.fem.images.length, 0);
     assert.equal(writes.at(-1).bodyVariants.masc.images.length, 0);
     assert.equal(rows.length, 6);
+    const edited=rows.find(row=>row.name==="Blouse Updated");
+    assert.equal(edited.draftBodyVariants.fem[0].backImageUrl,undefined);
+    assert.ok(edited.draftBodyVariants.fem[1].backImageUrl);
     await page.getByTestId("avatar-clothing-view")
       .getByRole("button", { name: /Blouse Updated/ }).click();
     await page.getByTestId("avatar-delete-clothing-item").click();
@@ -357,6 +396,63 @@ try {
     assert.equal(rows.length, 5, size.name + ": delete retires the selected item");
     assert.equal(await page.getByRole("button", { name: /Blouse Updated/ }).count(), 0);
 
+    await page.goto("http://127.0.0.1:4299/armor");
+    await page.getByTestId("avatar-armor-item-armor-fixture").click();
+    const slider=page.getByRole("slider",{name:"Size of armor piece 1"});
+    assert.equal(await slider.inputValue(),"100");
+    await page.getByRole("button",{name:"Decrease armor piece 1 size"}).click();
+    assert.equal(await slider.inputValue(),"95");
+    await slider.fill("65");
+    const armor=page.locator('[data-armor-slot="boots"] img');
+    await page.waitForFunction(()=>document.querySelector('[data-armor-slot="boots"] img')?.style.transform==="scale(0.65)");
+    await page.getByRole("button",{name:"Preview walking"}).click();
+    const motion=await page.evaluate(()=>{
+      const base=document.querySelector('[data-character-part="left_foot"]');
+      const gear=document.querySelector('[data-armor-slot="boots"]');
+      return [getComputedStyle(base).animationName,getComputedStyle(gear).animationName];
+    });
+    assert.deepEqual(motion,["pc-walk-left","pc-walk-left"],"armor follows the selected foot in walking preview");
+    const uploadRear=page.getByLabel("Upload back of armor piece 1",{exact:true});
+    const direction=page.getByRole("group",{name:"Preview armor direction"});
+    const frontSrc=await armor.getAttribute("src");
+    await uploadRear.setInputFiles({name:"boot-back.png",mimeType:"image/png",buffer:png});
+    await direction.getByRole("button",{name:"Back",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-armor-slot="boots"] img')?.src.startsWith("data:image/png"));
+    assert.equal(await armor.evaluate(el=>el.style.transform),"scale(0.65)");
+    await direction.getByRole("button",{name:"Front",exact:true}).click();
+    assert.equal(await armor.getAttribute("src"),frontSrc);
+    const saveArmor=async()=>{
+      const reply=page.waitForResponse(r=>r.url().endsWith("/armor/armor-fixture/shared") && r.status()===200);
+      await page.getByTestId("save-avatar-armor").click();
+      await reply;
+      await page.waitForFunction(()=>document.querySelector('[data-testid="save-avatar-armor"]')?.disabled);
+    };
+    await saveArmor();
+    assert.equal(armorArtwork.shared[0].fit.widthPct,65);
+    assert.equal(armorArtwork.shared[0].partType,"left_foot");
+    assert.ok(armorWrites.at(-1).pieces[0].backImageData);
+    assert.equal(armorWrites.at(-1).pieces[0].imageData,undefined,"retained front need not be uploaded again");
+    const savedRear=armorArtwork.shared[0].backImageUrl;
+    await direction.getByRole("button",{name:"Back",exact:true}).click();
+    assert.equal(await armor.getAttribute("src"),savedRear);
+    await slider.fill("70");
+    await saveArmor();
+    assert.equal(armorArtwork.shared[0].backImageUrl,savedRear,"resize retains saved rear artwork");
+    assert.equal(armorWrites.at(-1).pieces[0].backImageData,undefined);
+    await uploadRear.setInputFiles({name:"replacement-back.png",mimeType:"image/png",buffer:png});
+    await saveArmor();
+    assert.notEqual(armorArtwork.shared[0].backImageUrl,savedRear,"replacement rear is saved");
+    await page.getByRole("button",{name:"Remove back of armor piece 1",exact:true}).click();
+    await saveArmor();
+    assert.equal(armorArtwork.shared[0].backImageUrl,undefined);
+    assert.equal(armorWrites.at(-1).pieces[0].removeBackImage,true);
+    assert.equal(await armor.getAttribute("src"),frontSrc,"rear preview falls back to front artwork");
+    await page.getByRole("button",{name:"+ Add armor piece",exact:true}).click();
+    await page.getByLabel("Upload armor piece 2",{exact:true}).setInputFiles({name:"boot-front.png",mimeType:"image/png",buffer:png});
+    await page.getByLabel("Upload back of armor piece 2",{exact:true}).setInputFiles({name:"boot-rear.png",mimeType:"image/png",buffer:png});
+    await saveArmor();
+    assert.equal(armorArtwork.shared.length,2);
+    assert.ok(armorArtwork.shared[1].imageUrl && armorArtwork.shared[1].backImageUrl,"new pieces accept both images");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 2, size.name + ": clothing editor does not overflow the device viewport");
     assert.deepEqual(errors, [], size.name + ": no browser errors");
