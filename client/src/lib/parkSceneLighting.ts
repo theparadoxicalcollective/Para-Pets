@@ -11,8 +11,13 @@ import { getHouseInteriorLightCutoutStrength } from "@shared/housing";
  * is unchanged, and the mask cannot become brighter than the original art.
  */
 export const PARK_SCENE_LAMP_MAX_REVEAL = 0.66;
-/** An individual firefly reveals only a tiny patch of the original scene. */
-export const PARK_SCENE_FIREFLY_MAX_REVEAL = 0.36;
+/** A soft pool of light around each tiny orb, much smaller/weaker than a
+ * lamp. Share the geometry and falloff with SVG and raster renderers. */
+export const PARK_SCENE_FIREFLY_MAX_REVEAL = 0.46;
+export const PARK_SCENE_FIREFLY_RADIUS = 14;
+export const PARK_SCENE_FIREFLY_ORB_RADIUS = 3.5;
+export const PARK_SCENE_FIREFLY_FALLOFF = [[0,1],[20,.93],[44,.65],[70,.24],[100,0]] as const;
+
 export function parkSceneFireflyMaskChannel(strength: number, falloff: number): number {
   const active = Number.isFinite(strength) ? Math.max(0, Math.min(1, strength)) : 0;
   const fade = Number.isFinite(falloff) ? Math.max(0, Math.min(1, falloff)) : 0;

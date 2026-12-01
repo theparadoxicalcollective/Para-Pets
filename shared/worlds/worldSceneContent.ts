@@ -138,10 +138,10 @@ export function worldSleepSpots<T extends SleepSceneItem>(items: readonly T[]): 
 }
 export function worldMiniPetSleeping(
   pet: Pick<SleepSceneItem, "kind" | "xPct" | "yPct">,
-  spots: readonly SleepSceneItem[], width: number, height: number, scale = 1,
+  spots: readonly SleepSceneItem[], width: number, height: number, scale = 1, scheduled = false,
 ): boolean {
   if (pet.kind !== "mini_pet" || width <= 0 || height <= 0 || scale <= 0) return false;
-  return spots.some(spot => spot.kind === "effect" && spot.effectType === "sleep" &&
+  return scheduled || spots.some(spot => spot.kind === "effect" && spot.effectType === "sleep" &&
     Math.abs((pet.xPct - spot.xPct) * width) <= spot.size * scale / 2 &&
     Math.abs((pet.yPct - spot.yPct) * height) <= spot.size * scale / 2);
 }

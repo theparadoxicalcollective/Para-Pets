@@ -184,3 +184,9 @@
   .bird-animated.bird-motion-flight :is(.bird-front-open,.bird-front-open-only) {opacity:1;}
   .bird-animated .bird-rig,.bird-animated .bird-legacy-wing,.bird-animated .bird-motion-tail,.bird-animated .bird-motion-head {animation:none!important;transform:none;}
 }
+
+/* Resting birds retain folded wings and closed eyes with a quiet breath. */
+[data-bird-sleeping="true"] .bird-rig {animation:bird-breathe 5.2s ease-in-out infinite;}
+@media (prefers-reduced-motion: reduce) {
+  [data-bird-sleeping="true"] .bird-rig {animation:none;}
+}

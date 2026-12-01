@@ -1,4 +1,4 @@
-import PetSleepZzz from "@/components/PetSleepZzz";
+import { PetHeadSleepZzz } from "@/components/PetSleepZzz";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -161,6 +161,9 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
   // authored layer set. The complete preview image remains the fallback only
   // when there are no usable authored parts.
   const useLayeredParts = renderParts.length > 0;
+  const sleepHead = renderParts.find(part => part.partType === "head")
+    ?? renderParts.find(part => part.partType === "eyes");
+  const sleepHeadRef=useRef<HTMLImageElement>(null);
 
   const scenery = scene || shopDisplay;
   const ArtworkContainer = scenery ? "span" : "div";
@@ -180,6 +183,7 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
           <img
             key={part.id}
             src={part.imageUrl}
+            ref={part.id === sleepHead?.id ? sleepHeadRef : undefined}
             alt=""
             draggable={false}
             data-mini-pet-part={part.partType}
@@ -211,7 +215,7 @@ export function MiniPetArtwork({ pet, animated = true, className = "", style, sc
           />
         ) : null}
       </ArtworkContainer>
-      {sleeping && animated && <PetSleepZzz />}
+      {sleeping && animated && <PetHeadSleepZzz imageUrl={sleepHead?.imageUrl} imageRef={sleepHeadRef} />}
     </ArtworkContainer>
   );
 }

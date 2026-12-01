@@ -3,7 +3,7 @@ import { Moon, Sun } from "lucide-react";
 import { getHouseInteriorLightCutoutStrength, isHouseInteriorLightEffectType, type HouseInteriorEffect } from "@shared/housing";
 import { parkOutdoorLightRadius, type ParkFireflyField } from "@shared/petParkAtmosphere";
 import { ParkFireflyParticles } from "@/components/ParkFireflySwarm";
-import { parkSceneLampMaskChannel, parkSceneFireflyMaskChannel } from "@/lib/parkSceneLighting";
+import { parkSceneLampMaskChannel, parkSceneFireflyMaskChannel, PARK_SCENE_FIREFLY_FALLOFF } from "@/lib/parkSceneLighting";
 import {
   getHomeOutdoorDarkness,
   getHomeOutdoorNightStrength,
@@ -14,6 +14,7 @@ import {
   getParkFireflyStrength,
   getParkLampStrength,
   isNightInteriorArtworkActive,
+  worldAnimalsSleepAt,
 } from "@/lib/homeOutdoorLighting";
 
 export function useHomeOutdoorLighting(mode: HomeOutdoorLightingMode, timeZone?: string | null) {
@@ -82,11 +83,13 @@ export function useHomeOutdoorLighting(mode: HomeOutdoorLightingMode, timeZone?:
   const lampStrength = useMemo(() => getParkLampStrength(mode, now, timeZone), [mode, now, timeZone]);
   const nightInteriorArtworkActive = useMemo(() => isNightInteriorArtworkActive(mode, now, timeZone), [mode, now, timeZone]);
 
+  const animalsSleeping = useMemo(() => worldAnimalsSleepAt(now, timeZone), [now, timeZone]);
+
   const transitionMs = mode === "auto"
     ? autoTransitionMs
     : HOME_OUTDOOR_OVERRIDE_TRANSITION_MS;
 
-  return { mode, nightStrength, daylightStrength: 1 - nightStrength, darkness, transitionMs, fireflyStrength, lampStrength, nightInteriorArtworkActive };
+  return { mode, nightStrength, daylightStrength: 1 - nightStrength, darkness, transitionMs, fireflyStrength, lampStrength, nightInteriorArtworkActive, animalsSleeping };
 }
 
 export function HomeDayNightToggle({
@@ -308,10 +311,10 @@ export function HomeOutdoorAtmosphereLayer({
         <defs>
           {activeFireflies.length > 0 && <>
             <radialGradient id={fireflyMaskId}>
-              {([[0, 1], [28, 0.72], [62, 0.26], [100, 0]] as const).map(([offset, falloff]) => {
+              {PARK_SCENE_FIREFLY_FALLOFF.map(([offset, falloff]) => {
                 const shade = parkSceneFireflyMaskChannel(fireflyStrength, falloff);
                 return <stop key={offset} offset={`${offset}%`}
-                  stopColor={`rgb(${shade}, ${shade}, ${shade})`}/>;
+                  stopColor="black" stopOpacity={(255 - shade) / 255}/>;
               })}
             </radialGradient>
             <radialGradient id={fireflyOrbId}>

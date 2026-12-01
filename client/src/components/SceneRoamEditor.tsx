@@ -8,8 +8,8 @@ import SwimEditorButton from "./SwimEditorButton";
 import SceneRoamArtwork from "./SceneRoamArtwork";
 
 const button="min-h-10 rounded-lg border border-[#c9a65e]/60 bg-[#153c2a] px-3 py-2 text-xs font-semibold text-[#f5d98e] disabled:opacity-40";
-type Props={scope:RoamScope;sceneId:string;imageUrl?:string|null;aspect?:number;disabled?:boolean;worldView?:{width:number;height:number;x:number;y:number;onClose:()=>void};initialMode?:"area"|"bird"|"insect"};
-export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disabled=false,initialMode,worldView}:Props){
+type Props={scope:RoamScope;sceneId:string;imageUrl?:string|null;aspect?:number;disabled?:boolean;worldView?:{width:number;height:number;x:number;y:number;onClose:()=>void};initialMode?:"area"|"bird"|"insect";sleeping?:boolean};
+export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disabled=false,initialMode,worldView,sleeping=false}:Props){
   const touchButton=useRef<HTMLButtonElement|null>(null);
   const [atTop,setAtTop]=useState(false);
   const [selecting,setSelecting]=useState(false);
@@ -169,7 +169,7 @@ export default function SceneRoamEditor({scope,sceneId,imageUrl,aspect=1,disable
       {(!worldView||scope==="world")&&<div data-testid="roam-editor-reference" className="pointer-events-none absolute" style={{left:position(0),top:position(0),width:length(1),height:length(1)}}>
         {scope.startsWith("decor-")&&<div className="absolute inset-0 border border-amber-200/30"/>}
         {imageUrl&&<img src={imageUrl} alt="Scene preview" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-fill"/>}
-        {scene.data&&<SceneRoamArtwork scope={scope} sceneId={sceneId} admin editing data={{...scene.data,areas:previewAreas}}/>}
+        {scene.data&&<SceneRoamArtwork scope={scope} sceneId={sceneId} admin editing sleeping={sleeping} data={{...scene.data,areas:previewAreas}}/>}
       </div>}
       {previewAreas.map((area,i)=>{
         const g=active?.id===area.id&&draftGeometry?draftGeometry:area;

@@ -3,15 +3,16 @@ import {apiRequest} from "@/lib/queryClient";
 import {useLayoutEffect,useRef,useState,type CSSProperties} from "react";
 import {enclosureStyle} from "@/lib/roamContainment";
 import { roamArtworkView, roamInsectFlightViews, roamInsectFlightMotion, roamInsectHeading, roamIsContained, type RoamPayload, type RoamScope } from "@shared/sceneRoam";
-import { insectVariant } from "@shared/animatedInsects";
+import PetSleepZzz from "./PetSleepZzz";
+import { insectVariant, insectLayerView } from "@shared/animatedInsects";
 import SceneBirdArtwork from "./SceneBirdArtwork";
 import AnimatedInsectArtwork from "./AnimatedInsectArtwork";
 import "./SceneRoamArtwork.css";
 import { worldRoamAreaNearby, type WorldRoamWindow } from "@/lib/worldRoamVisibility";
 
-type Props={scope:RoamScope;sceneId:string;data?:RoamPayload;admin?:boolean;editing?:boolean;worldWindow?:WorldRoamWindow};
+type Props={scope:RoamScope;sceneId:string;data?:RoamPayload;admin?:boolean;editing?:boolean;worldWindow?:WorldRoamWindow;sleeping?:boolean};
 /** Drop into the existing camera-transformed, scene-relative art layer. */
-export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing=false,worldWindow}:Props){
+export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing=false,worldWindow,sleeping=false}:Props){
   const url=(admin?"/api/admin":"/api")+ "/scene-roam/"+scope+"/"+sceneId;
   const result=useQuery<RoamPayload>({queryKey:[url],queryFn:async()=>(await apiRequest("GET",url)).json(),enabled:!data&&!!sceneId,staleTime:30_000,refetchOnWindowFocus:false});
   const scene=data??result.data;
@@ -37,7 +38,7 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing
       style={{left:(area.x*100)+"%",top:(area.y*100)+"%",width:(area.width*100)+"%",height:(area.height*100)+"%",...(contained?{clipPath:area.corners?"polygon("+area.corners.map(p=>p.x*100+"% "+p.y*100+"%").join(",")+")":"inset(0)"}:{})}}>
       {area.creatures.filter(c=>c.kind==="bird").map(c=>{
         const asset=scene.catalog["bird:"+c.assetId];
-        return asset?<SceneBirdArtwork key={c.id+":"+(c.perchOnly===true)+":"+(c.perch?.x??.5)+":"+(c.perch?.y??.5)} creature={c} bird={asset} admin={admin} enclosure={enclosure}/>:null;
+        return asset?<SceneBirdArtwork key={c.id+":"+(c.perchOnly===true)+":"+(c.perch?.x??.5)+":"+(c.perch?.y??.5)} creature={c} bird={asset} admin={admin} enclosure={enclosure} sleeping={sleeping}/>:null;
       })}
       <div className={"pointer-events-none absolute inset-0 "+(area.creatures.some(c=>c.kind==="insect"&&(c.start||c.size>40))?"overflow-visible":"overflow-hidden")}>
       {area.creatures.filter(c=>c.kind==="insect").map(c=>{
@@ -82,10 +83,14 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing
           const high=motion.y>0?.08:.92,low=motion.y>0?.92:.08;
           return [p0,p1,at(.22,high),at(.60,high),at(.78,end.y),at(.73,low),at(.38,low),at(.15,start.y)];
         });
-        return <div key={c.id} data-roam-contained={!!safeStyle||undefined} data-roam-creature={c.id} data-roam-kind={c.kind} data-roam-large={c.size>40||undefined}
+        const sleepView=flightViews?.firstLanding??view;
+        const head=asset.layers.find(l=>l.part==="head"&&insectLayerView(l)===sleepView);
+        const sleepAnchor=head?{x:Math.min(.88,head.x+head.width*.28),y:Math.max(.08,head.y-head.height*.34)}:undefined;
+        return <div key={c.id} data-world-animal-sleeping={sleeping||undefined} data-roam-contained={!!safeStyle||undefined} data-roam-creature={c.id} data-roam-kind={c.kind} data-roam-large={c.size>40||undefined}
           className={"pointer-events-none absolute "+(flying?"roam-flying-insect":"roam-insect")}
           style={{...style,...safeStyle}}>
           {
+            sleeping?<><AnimatedInsectArtwork insect={asset} view={sleepView} animated={false} publicArtwork={!admin}/><PetSleepZzz anchor={sleepAnchor}/></>:
             flightViews ? <div className="roam-insect-flight-track absolute inset-0" data-roam-flight-track>
               <div className={"roam-insect-airborne absolute inset-0 "+(sameAir?"roam-insect-air-both":"roam-insect-air-first")}
                 data-roam-pose="airborne" data-flight-view={flightViews.airborne} data-roam-facing={facing(flightViews.airborne,heading)}>

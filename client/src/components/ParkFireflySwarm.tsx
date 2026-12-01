@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { PARK_SCENE_FIREFLY_RADIUS, PARK_SCENE_FIREFLY_ORB_RADIUS } from "@/lib/parkSceneLighting";
 
 /** One set of trajectories is used for both moving visible orbs and the
  * corresponding holes in the OUTDOOR darkness mask. Distances are percentages
@@ -39,10 +40,10 @@ export function ParkFireflyParticles({ mode, gradientId, reducedMotion = false }
           dur={`${particle.duration}s`} begin={`${particle.delay}s`}
           repeatCount="indefinite" calcMode="linear" />}
         {mode === "mask"
-          ? <circle data-testid="park-firefly-light-cutout" cx={0} cy={0} r={5.5}
-              fill={`url(#${gradientId})`} style={{ mixBlendMode: "darken" }}/>
+          ? <circle data-testid="park-firefly-light-cutout" cx={0} cy={0} r={PARK_SCENE_FIREFLY_RADIUS}
+              fill={`url(#${gradientId})`}/>
           : <>
-            <circle r={3.5} fill={`url(#${gradientId})`}/>
+            <circle r={PARK_SCENE_FIREFLY_ORB_RADIUS} fill={`url(#${gradientId})`}/>
             <circle r={1.05} fill="#fff4a3" opacity={0.82}/>
             <circle r={0.63} fill="#fffbd9"/>
           </>}

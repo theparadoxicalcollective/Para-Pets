@@ -22,13 +22,13 @@ const fixture = [
   ' const effects=mode==="off"||mode==="day"||mode==="fireflies"?[]:mode==="two"?[lamp("left",0.42),lamp("right",0.58)]:[lamp("one",0.5)];',
   ' const panX=mode==="pan"?32:0;',
   ' return <><div style={{display:"flex",gap:8}}>',
-  '  {["off","one","two","pan","day",...(raster?["fireflies"]:[])].map(key=><button key={key} data-testid={"mode-"+key} onClick={()=>setMode(key)}>{key}</button>)}',
+  '  {["off","one","two","pan","day","fireflies"].map(key=><button key={key} data-testid={"mode-"+key} onClick={()=>setMode(key)}>{key}</button>)}',
   ' </div><div data-testid="scene-lamp-fixture" data-scene-lamp-mode={mode} style={{position:"relative",width:360,height:360,background:"#91be9d",overflow:"hidden"}}>',
   ' {raster?<WorldOutdoorAtmosphere darkness={parkSceneDarkness(night)} nightStrength={night} lampStrength={night}',
   '   effects={effects} fireflies={mode==="fireflies"?[{id:"swarm",x:.5,y:.5,size:50}]:[]} fireflyStrength={mode==="fireflies"?1:0} panX={panX} panY={0} imgWidth={360} sceneHeight={360}',
   '   sceneWindow={{x:0,y:0,width:360,height:360}} sceneMaskRef={null} transitionMs={0} zIndex={2}/>:',
-  ' <HomeOutdoorAtmosphereLayer parkLampFalloff darkness={parkSceneDarkness(night)} nightStrength={night} lampStrength={night}',
-  '   effects={effects} panX={panX} panY={0} imgWidth={360} sceneHeight={360} transitionMs={0} zIndex={2} />}',
+  ' <HomeOutdoorAtmosphereLayer parkLampFalloff reducedMotion darkness={parkSceneDarkness(night)} nightStrength={night} lampStrength={night}',
+  '   effects={effects} fireflies={mode==="fireflies"?[{id:"swarm",x:.5,y:.5,size:50}]:[]} fireflyStrength={mode==="fireflies"?1:0} panX={panX} panY={0} imgWidth={360} sceneHeight={360} transitionMs={0} zIndex={2} />}',
   ' </div></>;',
   '}',
   'createRoot(document.getElementById("root")).render(<Fixture/>);',
@@ -53,7 +53,7 @@ const server = await createServer({
 await server.listen();
 
 const engine = process.env.SCENE_LIGHT_BROWSER === "webkit" ? webkit : chromium;
-const browser = await engine.launch({ headless: true });
+const browser = await engine.launch({ headless: true, ...(engine === chromium && process.env.CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH, args: ["--no-sandbox"] } : {}) });
 const point = (image, x, y) => {
   const at = (Math.round(y) * image.info.width + Math.round(x)) * image.info.channels;
   const [r,g,b] = [image.data[at], image.data[at+1], image.data[at+2]];
@@ -100,12 +100,14 @@ try {
     assert.ok(extra > center + 3 && extra < daylight, name+": overlapping real lamps combine without turning into flat daytime");
     assert.ok(Math.abs(moved - center) < 4, name+": illumination stays registered to the camera pan");
     assert.ok(daylight > center + 15, name+": nighttime lights do not erase day/night contrast");
-    if(renderer==="raster"){
+    {
       const fireflies=await take("fireflies");
       // Reduced motion retains the first authored particle at 13%,36%
       // of the 180px field, with a small neutral hole surrounding its orb.
       assert.ok(point(fireflies,113,155)>point(off,113,155)+35,"visible firefly orb");
       assert.ok(point(fireflies,120,155)>point(off,120,155)+2,"firefly illuminates the scenery around its tiny orb");
+      assert.ok(point(fireflies,128,155)>point(off,128,155)+8,"wider glow actually reveals the dark artwork outside the orb");
+      assert.ok(point(fireflies,128,155)<center,"firefly pool is softer than a full lamp");
       assert.ok(Math.abs(point(fireflies,20,20)-point(off,20,20))<3,"unlit areas remain dark");
     }
     assert.deepEqual(errors,[],name+": no JavaScript errors");

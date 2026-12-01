@@ -8,10 +8,10 @@ import "./SceneBirdArtwork.css";
 /** Position the bottom center of the bird at its saved perch. A single
  * positive-delay CSS clock drives the resting poses, sleep and flight.
  * All movement is relative to the authored area, with no per-frame React. */
-export default function SceneBirdArtwork({creature,bird,admin=false,enclosure}:{creature:RoamCreature;bird:AnimatedScenery;admin?:boolean;enclosure?:RoamEnclosure}){
+export default function SceneBirdArtwork({creature,bird,admin=false,enclosure,sleeping=false}:{creature:RoamCreature;bird:AnimatedScenery;admin?:boolean;enclosure?:RoamEnclosure;sleeping?:boolean}){
   const perch=birdPerch(creature), motion=roamBirdMotion(creature.id,creature.speed,perch.x), views=roamBirdViews(bird);
   const aspect=Number.isFinite(bird.aspect)&&bird.aspect>0?bird.aspect:1;
-  const perchOnly=creature.perchOnly===true;
+  const perchOnly=creature.perchOnly===true||sleeping;
   // A front-only bird keeps its simple flight. Side flight circles and
   // reuses the two poses on alternating legs, facing the travel direction.
   const frontFlightLayered=hasBirdFrontFlightArtwork(bird.layers);
@@ -47,10 +47,10 @@ export default function SceneBirdArtwork({creature,bird,admin=false,enclosure}:{
     plan.waypoint((perch.x+motion.loopFarX)/2,motion.returnY),
   ]);
   return <div className={"scene-bird pointer-events-none absolute "+(perchOnly?"scene-bird-perch-only":"scene-bird-roaming")}
-    data-roam-kind="bird" data-roam-creature={creature.id} data-bird-perch-only={perchOnly} data-bird-swirl={swirl||undefined} data-roam-large={creature.size>40||undefined} data-roam-contained={!!safeStyle||undefined} style={{...style,...safeStyle}}>
+    data-roam-kind="bird" data-roam-creature={creature.id} data-bird-perch-only={creature.perchOnly===true} data-world-animal-sleeping={sleeping||undefined} data-bird-swirl={swirl||undefined} data-roam-large={creature.size>40||undefined} data-roam-contained={!!safeStyle||undefined} style={{...style,...safeStyle}}>
     <div className="scene-bird-track absolute inset-0" data-bird-track>
     <div className="scene-bird-perched absolute inset-0" data-bird-pose="perched">
-      <AnimatedBirdArtwork bird={bird} view={views.perched} motion="idle" stillOnly={!views.frontLayered} publicArtwork={!admin} scene/>
+      <AnimatedBirdArtwork bird={bird} view={views.perched} motion="idle" sleeping={sleeping} stillOnly={!views.frontLayered} publicArtwork={!admin} scene/>
     </div>
     {!perchOnly&&<>
       <div className={"scene-bird-flight absolute inset-0 "+(sameFlight?"scene-bird-flight-both":"scene-bird-flight-out")} data-bird-pose="flight-out" data-bird-facing={facing(views.outbound,motion.direction)}>

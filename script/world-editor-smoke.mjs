@@ -1400,6 +1400,12 @@ try {
     assert.equal(mini.idleAnimation,"breath");
     const miniSprite = page.getByTestId("world-scene-placement-"+mini.id);
     await miniSprite.getByTestId("scene-mini-pet").waitFor({state:"visible"});
+    await miniSprite.locator('[data-mini-pet-sleeping="true"]').waitFor();
+    assert.equal(await miniSprite.getByTestId("pet-sleep-zzz").count(),1,"world editor uses the nighttime rest schedule");
+    await page.clock.setFixedTime(new Date("2026-11-13T05:00:00.000Z"));
+    await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+    await miniSprite.locator('[data-mini-pet-sleeping="true"]').waitFor({state:"detached"});
+
     assert.equal(await miniSprite.locator('[data-mini-pet-part="closed_eyes"]').count(),1);
     const miniIdleSave = page.waitForResponse(r => r.url().endsWith("/placements/"+mini.id) && r.request().method()==="PATCH");
     await page.getByTestId("scene-idle-animation").selectOption("float");
@@ -1411,6 +1417,9 @@ try {
     assert.equal(await miniSprite.locator(".world-scene-roaming").evaluate(el=>getComputedStyle(el).animationName),"worldSceneRoam");
     assert.equal(worlds.haunted_woods.scene.miniPets[0].animationStyle,"breath");
     assert.deepEqual(apiWrites.find(w=>w.tail==="placements/"+mini.id && w.body.idleAnimation==="float").body,{idleAnimation:"float"});
+
+    await page.clock.setFixedTime(new Date("2026-11-13T23:00:00.000Z"));
+    await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
 
     // The new enemy picker is outdoors only and edits a unique catalog reference.
     assert.equal(await page.getByTestId("button-world-settings").count(),0);

@@ -190,6 +190,14 @@ try{
     const janson=page.getByTestId("player-new-world-object-janson");
     await janson.locator(".scene-npc-float").waitFor({state:"visible"});
     const mini=page.getByTestId("player-new-world-object-mini-wisp");
+    const clock=async iso=>{
+      await page.clock.setFixedTime(new Date(iso));
+      await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+    };
+    await mini.locator('[data-mini-pet-sleeping="true"]').waitFor();
+    assert.equal(await mini.locator(".world-scene-roaming").count(),0,"overnight sleep without a spot");
+    await clock("2026-11-27T05:00:00Z");
+
     await mini.locator(".world-scene-roaming").waitFor({state:"visible"});
     assert.equal(await mini.evaluate(el=>el.tagName),"DIV","scenery Mini Pets are passive artwork, not buttons");
     assert.equal(await mini.locator(".scene-npc-breath").evaluate(el=>getComputedStyle(el).animationName),"sceneNpcBreath");
@@ -258,7 +266,12 @@ try{
     scene.placements=scene.placements.filter(item=>item.id!=="outdoor-sleep");
     await page.evaluate(()=>window.refreshScene());
     await mini.locator(".world-scene-roaming").waitFor();
-    assert.equal(await mini.getByTestId("pet-sleep-zzz").count(),0,"removing the spot wakes the pet");
+    assert.equal(await mini.getByTestId("pet-sleep-zzz").count(),0,"removing the spot wakes the pet during the day");
+    await clock("2026-11-27T20:00:00Z");
+    await mini.locator('[data-mini-pet-sleeping="true"]').waitFor();
+    assert.equal(await mini.locator(".world-scene-roaming").count(),0,"night begins exactly at 20:00");
+    assert.equal(await mini.getByTestId("pet-sleep-zzz").count(),1);
+    await clock("2026-11-27T23:00:00Z");
     assert.equal(await page.getByTestId("player-world-zoom-in").count(),0,"zoom buttons are hidden");
     assert.equal(await page.getByTestId("player-world-zoom-out").count(),0);
     // Without a created avatar, swiping the outdoors neither pans nor opens an action.
