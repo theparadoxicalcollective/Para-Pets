@@ -34,8 +34,8 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
   const left = Math.max(0,swing) ** 2, right = Math.max(0,-swing) ** 2;
   return {
     phase,
-    leftScale: 1 - .20 * left,
-    rightScale: 1 - .20 * right,
+    leftScale: 1 - .13 * left,
+    rightScale: 1 - .13 * right,
     leftInward: 3.2 * left,
     rightInward: right ? -3.2 * right : 0,
     armSwing: 1.25 * swing,

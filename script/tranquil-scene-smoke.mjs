@@ -268,7 +268,7 @@ try{
           });
         }
         const poses = views.map(pose=>pose.querySelector("[data-insect-view]").dataset.insectView);
-        const wingElements = [air.querySelector('[data-insect-part="frontWing"]'),returning.querySelector('[data-insect-part="leftWing"]'),first.querySelector('[data-insect-part="frontWing"]'),second.querySelector('[data-insect-part="leftWing"]')];
+        const wingElements = [air.querySelector('[data-insect-part="frontWing"]'),returning.querySelector('[data-insect-part="leftWing"]'),first.querySelector('[data-insect-part="leftWing"]'),second.querySelector('[data-insect-part="frontWing"]')];
         const wings = wingElements.map(wing=>Number.parseFloat(getComputedStyle(wing).animationDuration));
         // In both views, flex the wing at its authored joint. A transform
         // around this point must not translate the hinge itself.
@@ -292,7 +292,7 @@ try{
         return {samples,poses,wings,wingFlex,duration,facing,reflection:mirror.m11};
       });
       const points=track.samples;
-      assert.deepEqual(track.poses,["side","front","side","front"]);
+      assert.deepEqual(track.poses,["side","front","front","side"],"alternate front- and side-facing perches");
       assert.ok(track.duration>=20000 && track.duration<=24000,"default travel is slower");
       assert.ok(points.every(p=>p.determinants.every(d=>Math.abs(d-1)<.002) && p.inside),"banking stays full-width and within the authored area");
       assert.ok(points.every(p=>Math.abs(p.opacity.reduce((a,b)=>a+b,0)-1)<.02),"the insect never vanishes between poses");
@@ -304,9 +304,9 @@ try{
       assert.ok(points.slice(1,37).every((p,i)=>direction*(p.x-points[i].x)>=-.01),"outbound flight never moves backward");
       assert.ok(points.slice(51,87).every((p,i)=>direction*(p.x-points[i+50].x)<=.01),"return flight never reverses unexpectedly");
       const sameSpot = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<1;
-      assert.ok(sameSpot(points[36],points[43]) && sameSpot(points[43],points[50]),"side landing stays still");
-      assert.ok(sameSpot(points[86],points[93]) && sameSpot(points[93],points[100]),"front landing stays still");
-      assert.ok(points[20].opacity[0]>.99 && points[67].opacity[1]>.99 && points[43].opacity[2]>.99 && points[93].opacity[3]>.99,"both views are used in flight and on landing");
+      assert.ok(sameSpot(points[36],points[43]) && sameSpot(points[43],points[50]),"front landing stays still");
+      assert.ok(sameSpot(points[86],points[93]) && sameSpot(points[93],points[100]),"side landing stays still");
+      assert.ok(points[20].opacity[0]>.99 && points[67].opacity[1]>.99 && points[43].opacity[2]>.99 && points[93].opacity[3]>.99,"flight, front perch, flight, side perch");
       assert.ok(track.wings[2]>track.wings[0]*2 && track.wings[3]>track.wings[1]*2,"landed wing beats are much slower");
       assert.ok(track.wingFlex.every(p=>p.distance<.001 && p.determinant>.6 && p.determinant<.9),"wing flex keeps the authored pivot attached");
       assert.ok(sameSpot(points[0],points[100]),"the flight loops without jumping");

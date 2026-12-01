@@ -125,8 +125,10 @@ export function roamInsectFlightViews(asset: Pick<AnimatedScenery, "layers" | "v
   return {
     airborne,
     returnAirborne: frontFlight && sideFlight ? "front" : airborne,
-    firstLanding: sideBody ? "side" : airborne,
-    secondLanding: frontBody ? "front" : airborne,
+    // Face the player on the first perch, then use the side pose on the
+    // second. If a view has not been fully uploaded, reuse a complete one.
+    firstLanding: frontBody ? "front" : sideBody ? "side" : airborne,
+    secondLanding: sideBody ? "side" : frontBody ? "front" : airborne,
   };
 }
 

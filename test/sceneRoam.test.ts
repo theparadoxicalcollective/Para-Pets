@@ -152,7 +152,7 @@ test("scene creatures use uploaded side parts when front artwork is absent", () 
 test("flying insects use both authored poses in flight and while resting, preserving unfinished artwork", () => {
   const front = FLYING_INSECT_FRONT_PARTS.map(part => ({id:randomUUID(), ...p, ...initialInsectAttachment(part,p,"front")}));
   const side = FLYING_INSECT_SIDE_PARTS.map(part => ({id:randomUUID(), ...p, ...initialInsectAttachment(part,p,"side")}));
-  const both = {airborne:"side",returnAirborne:"front",firstLanding:"side",secondLanding:"front"};
+  const both = {airborne:"side",returnAirborne:"front",firstLanding:"front",secondLanding:"side"};
   const frontOnly = {airborne:"front",returnAirborne:"front",firstLanding:"front",secondLanding:"front"};
   const sideOnly = {airborne:"side",returnAirborne:"side",firstLanding:"side",secondLanding:"side"};
   assert.deepEqual(roamInsectFlightViews({layers:[...front,...side],variant:"flying"}), both);
@@ -161,7 +161,8 @@ test("flying insects use both authored poses in flight and while resting, preser
   assert.deepEqual(roamInsectFlightViews({layers:side,variant:"flying"}), sideOnly);
   assert.deepEqual(roamInsectFlightViews({layers:[...front,side[0]],variant:"flying"}), frontOnly);
   assert.deepEqual(roamInsectFlightViews({layers:[front[0],...side],variant:"flying"}), sideOnly);
-  assert.deepEqual(roamInsectFlightViews({layers:[...front,...side.filter(layer=>layer.part==="head"||layer.part==="body")],variant:"flying"}), {...frontOnly,firstLanding:"side"}, "a folded-wing resting pose does not replace airborne wings");
+  assert.deepEqual(roamInsectFlightViews({layers:[...front,...side.filter(layer=>layer.part==="head"||layer.part==="body")],variant:"flying"}), {...frontOnly,secondLanding:"side"}, "a folded-wing resting pose does not replace airborne wings");
+  assert.deepEqual(roamInsectFlightViews({layers:[...side,...front.filter(layer=>layer.part==="head"||layer.part==="body")],variant:"flying"}), {...sideOnly,firstLanding:"front"}, "front resting artwork still alternates when only the side has flight wings");
   assert.deepEqual(roamInsectFlightViews({layers:[],variant:"flying"}), frontOnly);
 });
 
