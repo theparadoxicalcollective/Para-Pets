@@ -238,11 +238,11 @@
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is(
   [data-character-part="left_arm"], [data-clothing-part="left_arm"]) {
-  translate: 0 calc(-1 * var(--world-arm-swing, 0px));
+  translate: 0 var(--world-arm-swing, 0px);
 }
 .world-scene-player-avatar [data-character-motion="walk"] :is(
   [data-character-part="right_arm"], [data-clothing-part="right_arm"]) {
-  translate: 0 var(--world-arm-swing, 0px);
+  translate: 0 calc(-1 * var(--world-arm-swing, 0px));
 }
 @media (prefers-reduced-motion: reduce) {
   .world-scene-player-avatar .player-character-renderer,

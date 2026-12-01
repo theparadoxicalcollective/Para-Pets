@@ -38,7 +38,8 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
     rightScale: 1 - .13 * right,
     leftInward: 3.2 * left,
     rightInward: right ? -3.2 * right : 0,
-    armSwing: 1.25 * swing,
+    // Give the arms a gentler swing that peaks after the lifted leg.
+    armSwing: .75 * swing * (1 - .35 * Math.sin(2 * angle)),
     // Rise on BOTH passing steps and return to the same resting height at
     // every footfall. The feet anchor stays fixed, so this reads as a
     // springy weight shift rather than a single stretch/compress per cycle.

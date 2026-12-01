@@ -26,7 +26,11 @@ test("front-facing steps alternate gentler shortening and mirrored inward foot m
   assert.equal(second.leftScale, 1);
   assert.equal(travel(quarter, 0, -1).leftScale, first.leftScale, "same gait for vertical travel");
   assert.equal(travel(quarter, -1, 0).leftScale, first.leftScale, "no mirrored gait on horizontal reversal");
-  assert.ok(first.armSwing > 1.2 && second.armSwing < -1.2);
+  assert.equal(first.armSwing, .75);
+  const afterLift = travel(WORLD_GAIT_CYCLE * .31);
+  assert.ok(afterLift.leftScale > first.leftScale && afterLift.armSwing > first.armSwing,
+    "arm swing continues after the leg starts to lower");
+  assert.ok(afterLift.armSwing < 1, "gentler arm travel");
   assert.ok(Math.abs(first.armSwing + second.armSwing) < 1e-9, "mirrored counter-swing");
   assert.equal(first.leftInward,3.2);
   assert.equal(second.rightInward,-3.2);
