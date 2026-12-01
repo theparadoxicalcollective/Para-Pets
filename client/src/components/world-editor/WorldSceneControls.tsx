@@ -66,6 +66,7 @@ type Props = {
   onRoam: (mode:"bird"|"insect"|"area")=>void;
   onFish: () => void;
   onRoomButtons: () => void;
+  onMoveBanker: () => void;
 };
 
 export default function WorldSceneControls(props: Props) {
@@ -376,7 +377,7 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("insect")}>+ Insect</button>
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
         <button type="button" className={roomQuickButton} onClick={props.onRoomButtons}>Add Button</button>
-        <WorldBankRoomTools key={props.worldId + ":" + props.activeBuilding.id} worldId={props.worldId} building={props.activeBuilding} buttonClass={roomQuickButton}/>
+        <WorldBankRoomTools key={props.worldId + ":" + props.activeBuilding.id} worldId={props.worldId} building={props.activeBuilding} buttonClass={roomQuickButton} onMoveBanker={props.onMoveBanker}/>
       </> : <>
         <button type="button" className={quickButton} onClick={() => openCreator("library", "building")}>+ Building</button>
         <button type="button" className={quickButton} onClick={() => openCreator("npc")}>+ NPC</button>

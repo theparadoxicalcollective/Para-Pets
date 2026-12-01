@@ -2,6 +2,8 @@ import { bankButtonAction, playerBankUrl, type BankAction } from "@shared/worlds
 import { usePlayerWorldBank } from "@/lib/worldBankApi";
 import { lockBoxTileBounds } from "@shared/worlds/worldBankLockBoxes";
 import { usePlayerLockBoxes } from "@/lib/worldBankApi";
+import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
+import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
 import WorldBankDialog from "@/components/world/WorldBankDialog";
 import { worldQuestItemPlacementView } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
@@ -1529,6 +1531,8 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
         sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldRoomCutouts />}
       {ready && (["decor", "effect"] as const).map(kind => <div key={kind}
         className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
+        {kind === "decor" && building.isBank && bank.data?.banker && <WorldBankerArtwork banker={bank.data.banker}
+          position={bank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={width} height={height}/>}
         {items.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep").map(item => {
           const asset = item.kind === "decor" && item.assetId ? assets.get(item.assetId) : null;
           const miniPet = item.kind === "mini_pet" ? miniPets.get(item.assetId ?? "") : undefined;

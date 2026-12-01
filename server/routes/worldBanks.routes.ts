@@ -1,8 +1,8 @@
 import type { Express, Request, RequestHandler, Response } from "express";
 import { isEditableWorldSceneId } from "@shared/worlds/worldSceneDraft";
 import { validSceneId } from "@shared/worlds/worldSceneContent";
-import { parseBankSettings, validBankAmount } from "@shared/worlds/worldBanks";
-import { bankBuildingFilter, bankConfig, BankError, getBankState, joinBank, saveBankConfig, transferBankCoins } from "../worldBanks";
+import { parseBankSettings, parseBankerPosition, validBankAmount } from "@shared/worlds/worldBanks";
+import { bankBuildingFilter, getAdminBankConfig, saveBankerPlacement, BankError, getBankState, joinBank, saveBankConfig, transferBankCoins } from "../worldBanks";
 import { validLockBoxNumber } from "@shared/worlds/worldBankLockBoxes";
 import { getLockBoxLayout, saveLockBoxLayout, getPlayerLockBoxState, getLockBoxContents, getLockBoxCandidates, purchaseLockBox, moveLockBoxItem } from "../worldBankLockBoxes";
 import { worldScenePlacements } from "@shared/schema";
@@ -35,7 +35,7 @@ export function registerWorldBankRoutes(app: Express, { db, isAdmin, isAuthentic
     const { worldId, buildingId } = ids(req);
     const [building] = await db.select({ id: worldScenePlacements.id }).from(worldScenePlacements).where(bankBuildingFilter(worldId, buildingId));
     if (!building) throw new BankError(404, "Building not found.");
-    return bankConfig(db, worldId, buildingId);
+    return getAdminBankConfig(db, worldId, buildingId);
   }));
   app.put(adminPath, isAdmin, handle(async req => {
     const { worldId, buildingId } = ids(req);
@@ -43,7 +43,17 @@ export function registerWorldBankRoutes(app: Express, { db, isAdmin, isAuthentic
     const settings = rawSettings === undefined ? undefined : parseBankSettings(rawSettings);
     if (typeof enabled !== "boolean" || !Number.isSafeInteger(revision) || revision < 0 || settings === null || (!enabled && settings))
       throw new BankError(400, "Invalid bank settings.");
-    return saveBankConfig(db, worldId, buildingId, enabled, revision, settings);
+    await saveBankConfig(db, worldId, buildingId, enabled, revision, settings);
+    return getAdminBankConfig(db, worldId, buildingId);
+  }));
+  app.put(adminPath + "/banker-placement", isAdmin, handle(async req => {
+    const { worldId, buildingId } = ids(req);
+    const { npcId, bankRevision, revision, position: raw } = req.body ?? {};
+    const position = parseBankerPosition(raw);
+    if (!validSceneId(npcId) || !Number.isSafeInteger(bankRevision) || bankRevision < 1 ||
+      !Number.isSafeInteger(revision) || revision < 0 || !position)
+      throw new BankError(400, "Invalid banker position.");
+    return saveBankerPlacement(db, worldId, buildingId, npcId, bankRevision, revision, position);
   }));
   app.get(playerPath, isAuthenticated, handle(async req => {
     const { worldId, buildingId } = ids(req);

@@ -10,15 +10,14 @@ import {QueryClientProvider} from "@tanstack/react-query";
 import {queryClient} from "@/lib/queryClient";
 import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
 import WorldRoomButtonEditor from "@/components/world-editor/WorldRoomButtonEditor";
-import {WorldBankRoomTools} from "@/components/world-editor/WorldBankAdminControls";
+import WorldSceneEditorPage from "@/pages/WorldSceneEditorPage";
+import {TooltipProvider} from "@/components/ui/tooltip";
 import "@/index.css";
-createRoot(document.getElementById("root")).render(<QueryClientProvider client={queryClient}>
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={queryClient}><TooltipProvider>
   {location.pathname==="/admin-boxes" ? <div className="absolute inset-0 bg-[#213d2a]">
     <WorldRoomButtonEditor worldId="swamp" buildingId="building" width={window.innerWidth} height={window.innerHeight} panX={0} viewportWidth={window.innerWidth} center={{xPct:.5,yPct:.5}} onClose={()=>{}}/>
-  </div> : location.pathname==="/admin-bank" ? <div className="absolute inset-x-3 bottom-3 flex">
-    <WorldBankRoomTools worldId="swamp" building={{id:"building"}} buttonClass="p-3 bg-green-900 text-white"/>
-  </div> : <WorldScenePlayerPage worldId="swamp" userId="qa"/>}
-</QueryClientProvider>);
+  </div> : location.pathname==="/admin-bank" ? <WorldSceneEditorPage worldId="swamp"/> : <WorldScenePlayerPage worldId="swamp" userId="qa"/>}
+</TooltipProvider></QueryClientProvider>);
 `;
 const server = await createServer({ server: { host: "127.0.0.1", port: 4206, strictPort: true },
   plugins: [{ name: "world-bank-fixture", resolveId: id => id === moduleId ? id : null, load: id => id === moduleId ? fixture : null,
@@ -54,7 +53,7 @@ try {
     let owned = [], stored = [], bagQuantity = 2;
     const item = {id:"8b000000-0000-4000-8000-000000000002",source:"inventory",name:"Moon Potion",imageUrl:art,category:"potions",quantity:2};
     const boxes = () => ({count:12,price:100,owned:owned.map(number=>({number,occupied:number===1?stored.length:0}))});
-    let coins = 2000, account = null, config = {revision:1, accountOpeningPrice:100, lockBoxPrice:100, lockBoxCount:12, bankerNpcId:null};
+    let coins = 2000, account = null, config = {revision:1, accountOpeningPrice:100, lockBoxPrice:100, lockBoxCount:12, bankerNpcId:"8b000000-0000-4000-8000-000000000001",bankerPlacement:{xPct:.5,yPct:.56,size:180,flipped:false,revision:0}};
     const balances = () => ({coins,account,openingFee:account?null:100});
     const banker = {id:"8b000000-0000-4000-8000-000000000001",name:"Sage",imageUrl:art,phases:{happy,talking_casual:talking}};
     await page.route("**/api/**", async route => {
@@ -62,7 +61,15 @@ try {
       if (path === "/api/worlds/swamp/player-scene") return route.fulfill({json:scene});
       if (path === "/api/auth/me") return route.fulfill({json:{id:"qa",username:"QA",coins,essence:1000}});
       if (path.includes("/api/player-character") || path.includes("/api/player-avatar")) return route.fulfill({json:{created:false,base:null,equipped:[],ownedClothing:[],unavailableEquipmentSlots:[]}});
-      if (path === bankPath) return route.fulfill({json:{...balances(),name:"Elysian Bank",buttons,banker}});
+      if (path === bankPath) return route.fulfill({json:{...balances(),name:"Elysian Bank",buttons,banker:config.bankerNpcId?banker:null,bankerPlacement:config.bankerNpcId?config.bankerPlacement:null}});
+      if (path === "/api/admin/world-editor/swamp/draft") return route.fulfill({json:{worldId,groundLevel:1,groundTheme:"swamp",hasSavedDraft:true,updatedAt:null}});
+      if (path === "/api/admin/world-editor/swamp/scene") return route.fulfill({json:scene});
+      if (path === adminPath + "/banker-placement") {
+        const body=req.postDataJSON(); assert.equal(body.npcId,banker.id);
+        assert.equal(body.bankRevision,config.revision); assert.equal(body.revision,config.bankerPlacement.revision);
+        config={...config,bankerPlacement:{...body.position,revision:body.revision+1}};
+        return route.fulfill({json:config.bankerPlacement});
+      }
       if (path === bankPath + "/lock-boxes") return route.fulfill({json:{layout,boxes:boxes()}});
       if (path === bankPath + "/lock-boxes/1/purchase") {
         assert.equal(req.postDataJSON().quotedPrice, 100);
@@ -92,7 +99,7 @@ try {
         coins -= delta; account.balance += delta; return route.fulfill({json:balances()});
       }
       if (path === adminPath) {
-        if (req.method() === "PUT") { const body=req.postDataJSON(); assert.equal(body.settings.bankerNpcId,banker.id); config={...body.settings,revision:2}; }
+        if (req.method() === "PUT") { const body=req.postDataJSON(); assert.equal(body.settings.bankerNpcId,banker.id); config={...config,...body.settings,revision:config.revision+1}; }
         return route.fulfill({json:config});
       }
       if (path === "/api/shop/__npc_catalog__") return route.fulfill({json:[{...banker,type:"npc",worldId:"__npc_catalog__"}]});
@@ -100,6 +107,14 @@ try {
     });
     await page.goto("http://127.0.0.1:4206/world/swamp");
     await page.getByTestId("player-new-world-object-building").tap();
+    const playerBanker=page.getByTestId("world-player-banker-artwork").locator("img");
+    await playerBanker.waitFor({state:"visible"});
+    assert.equal(await playerBanker.getAttribute("alt"),"Sage");
+    // Reduced motion is honored, and ordinary motion uses the existing NPC breath.
+    assert.equal(await playerBanker.evaluate(el=>getComputedStyle(el).animationName),"none");
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    assert.equal(await playerBanker.evaluate(el=>getComputedStyle(el).animationName),"sceneNpcBreath");
+    await page.emulateMedia({reducedMotion:"reduce"});
     const lockBox=page.getByTestId("world-bank-lockbox-1");
     await lockBox.waitFor();
     await lockBox.tap(); // Non-members must join before any bank service.
@@ -154,11 +169,54 @@ try {
     await page.getByRole("button",{name:"Close bank panel"}).tap();
     await page.getByTestId("world-bank-hotspot-exchange").tap();
     await page.getByText("We're preparing this part of the bank.",{exact:false}).waitFor();
+    // A newly assigned banker should appear immediately in the actual admin room.
+    config={...config,bankerNpcId:null};
     await page.goto("http://127.0.0.1:4206/admin-bank");
+    await page.getByTestId("world-scene-placement-building").waitFor({state:"visible"});
+    await page.getByTestId("world-scene-placement-building").focus();
+    await page.getByTestId("world-scene-placement-building").press("Enter");
+    await page.getByRole("button",{name:"Enter Building",exact:true}).tap();
     await page.getByRole("button",{name:"+ Add Banker",exact:true}).tap();
     await page.getByRole("combobox",{name:"Banker NPC"}).selectOption(banker.id);
     await page.getByRole("button",{name:"Save Banker"}).tap();
-    await page.getByRole("button",{name:"Edit Banker"}).waitFor();
+    await page.getByTestId("world-banker-placement-editor").waitFor();
+    const editorBanker=page.getByTestId("world-editor-banker-artwork").locator("img");
+    await editorBanker.waitFor({state:"visible"});
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    assert.equal(await editorBanker.evaluate(el=>getComputedStyle(el).animationName),"sceneNpcBreath");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    const handle=await page.getByTestId("world-banker-drag-handle").boundingBox();
+    assert.ok(handle);
+    await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x+handle.width/2+28,handle.y+handle.height/2-35,{steps:5});
+    await page.mouse.up();
+    await page.getByRole("button",{name:"Flip facing",exact:true}).tap();
+    await page.getByRole("slider",{name:"Banker size"}).focus();
+    await page.getByRole("slider",{name:"Banker size"}).press("ArrowRight");
+    await page.getByRole("button",{name:"Save placement",exact:true}).tap();
+    await page.getByRole("button",{name:"Move Banker",exact:true}).waitFor();
+    assert.ok(config.bankerPlacement.xPct>.5 && config.bankerPlacement.yPct<.56);
+    assert.equal(config.bankerPlacement.flipped,true);
+    assert.ok(config.bankerPlacement.size>180);
+    assert.equal(config.bankerPlacement.revision,1);
+    await page.getByTestId("world-editor-banker-artwork").waitFor({state:"visible"});
+    await page.getByRole("button",{name:"Move Banker",exact:true}).tap();
+    await page.getByTestId("world-banker-placement-editor").waitFor();
+    assert.equal(await page.getByRole("slider",{name:"Banker size"}).inputValue(),String(config.bankerPlacement.size));
+    await page.getByRole("button",{name:"Cancel",exact:true}).tap();
+    await page.goto("http://127.0.0.1:4206/world/swamp");
+    await page.getByTestId("player-new-world-object-building").tap();
+    await page.getByTestId("world-player-banker-artwork").locator("img").waitFor({state:"visible"});
+    const savedPosition=await page.getByTestId("world-player-banker-artwork").evaluate(el=>{
+      const room=el.closest('[data-testid="player-new-world-interior"]');
+      return {x:parseFloat(el.style.left)/room.clientWidth,y:parseFloat(el.style.top)/room.clientHeight,size:parseFloat(el.style.width)/room.clientWidth*850};
+    });
+    assert.ok(Math.abs(savedPosition.x-config.bankerPlacement.xPct)<.002);
+    assert.ok(Math.abs(savedPosition.y-config.bankerPlacement.yPct)<.002);
+    assert.ok(Math.abs(savedPosition.size-config.bankerPlacement.size)<.5);
+    await page.getByTestId("world-bank-hotspot-account").tap();
+    await page.getByRole("button",{name:"View account",exact:true}).waitFor();
     await page.goto("http://127.0.0.1:4206/admin-boxes");
     await page.getByRole("button",{name:"Edit numbered lock boxes"}).tap();
     await page.getByRole("combobox",{name:"Lock box number"}).selectOption("1");

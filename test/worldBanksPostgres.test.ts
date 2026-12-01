@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../shared/schema";
-import { saveBankConfig, getBankState, joinBank, transferBankCoins } from "../server/worldBanks";
-import { BANK_DEFAULTS } from "../shared/worlds/worldBanks";
+import { saveBankConfig, getBankState, getAdminBankConfig, saveBankerPlacement, joinBank, transferBankCoins } from "../server/worldBanks";
+import { BANK_DEFAULTS, DEFAULT_BANKER_PLACEMENT } from "../shared/worlds/worldBanks";
 import { roomButtonKey } from "../shared/worlds/worldRoomButtons";
 
 // Only use the explicitly disposable CI database. Every test owns a unique
@@ -51,6 +51,29 @@ test("real PostgreSQL bank migrations, membership progression, isolation and ide
     const state = await getBankState(db, "swamp", a, player);
     assert.equal(state?.openingFee, 100);
     assert.equal(state?.banker?.phases.happy, "/happy");
+    assert.deepEqual(state?.bankerPlacement, DEFAULT_BANKER_PLACEMENT);
+    assert.deepEqual((await getAdminBankConfig(db, "swamp", a))?.bankerPlacement, DEFAULT_BANKER_PLACEMENT);
+    const placement = { xPct: .73, yPct: .44, size: 222, flipped: true };
+    const placed = await saveBankerPlacement(db, "swamp", a, npc, 1, 0, placement);
+    assert.deepEqual(placed, { ...placement, revision: 1 });
+    assert.deepEqual((await getBankState(db, "swamp", a, player))?.bankerPlacement, placed);
+    assert.deepEqual((await getBankState(db, "swamp", a, other))?.bankerPlacement, placed);
+    assert.equal((await getBankState(db, "haunted_woods", b, player))?.bankerPlacement, null);
+    await assert.rejects(saveBankerPlacement(db, "swamp", a, npc, 1, 0, placement), /another editor/);
+    await assert.rejects(saveBankerPlacement(db, "haunted_woods", a, npc, 1, 1, placement), /Building not found/);
+    await assert.rejects(saveBankerPlacement(db, "swamp", b, npc, 1, 0, placement), /Building not found/);
+    await assert.rejects(saveBankerPlacement(db, "swamp", a, randomUUID(), 1, 1, placement), /bank settings have changed/);
+    // The same character can be another bank's teller with independent geometry.
+    await saveBankConfig(db, "haunted_woods", b, true, 1, { ...BANK_DEFAULTS, bankerNpcId: npc });
+    assert.deepEqual((await getBankState(db, "haunted_woods", b, player))?.bankerPlacement, DEFAULT_BANKER_PLACEMENT);
+    const otherPlacement = await saveBankerPlacement(db, "haunted_woods", b, npc, 2, 0, { ...placement, xPct: .14 });
+    await saveBankConfig(db, "haunted_woods", b, true, 2, BANK_DEFAULTS);
+    const emptyBanker = await getBankState(db, "haunted_woods", b, player);
+    assert.equal(emptyBanker?.banker, null);
+    assert.equal(emptyBanker?.bankerPlacement, null);
+    await saveBankConfig(db, "haunted_woods", b, true, 3, { ...BANK_DEFAULTS, bankerNpcId: npc });
+    assert.deepEqual((await getBankState(db, "haunted_woods", b, player))?.bankerPlacement, otherPlacement);
+    assert.deepEqual((await getBankState(db, "swamp", a, player))?.bankerPlacement, placed);
     assert.equal(state?.buttons.find(x => x.label === "Open Account")?.x, old.x);
     await assert.rejects(getBankState(db, "haunted_woods", a, player), /Building not found/);
     await assert.rejects(transferBankCoins(db, "swamp", a, player, "deposit", 1, randomUUID()), /Open an account/);

@@ -14,9 +14,9 @@ export async function bankRequest<T>(url: string, method = "GET", body?: unknown
   }
   return response.json();
 }
-export function useAdminWorldBank(worldId: string, buildingId: string) {
+export function useAdminWorldBank(worldId: string, buildingId: string, enabled = true) {
   const url = adminBankUrl(worldId, buildingId);
-  return useQuery<BankConfig | null>({ queryKey: [url], queryFn: ({ signal }) => bankRequest(url, "GET", undefined, signal), staleTime: 0 });
+  return useQuery<BankConfig | null>({ queryKey: [url], enabled, queryFn: ({ signal }) => bankRequest(url, "GET", undefined, signal), staleTime: 0 });
 }
 export function usePlayerWorldBank(worldId: string, buildingId: string, userId: string | undefined, enabled: boolean) {
   const url = playerBankUrl(worldId, buildingId);
