@@ -6,6 +6,7 @@ import { ensurePlayerClothingStorage } from "./ensurePlayerClothingStorage";
 import { ensurePlayerAvatarEquipmentStorage } from "./ensurePlayerAvatarEquipmentStorage";
 import { ensureWorldSceneDraftStorage } from "./ensureWorldSceneDraftStorage";
 import { ensureWorldSceneContentStorage } from "./ensureWorldSceneContentStorage";
+import { ensureWorldBankStorage } from "./ensureWorldBankStorage";
 import { ensureWorldScenePublicationStorage } from "./ensureWorldScenePublicationStorage";
 import { ensureWorldGardenStorage } from "./ensureWorldGardenStorage";
 import { db } from "../../db";
@@ -38,6 +39,7 @@ export async function runEssentialBoot(): Promise<void> {
   // Private world drafts must exist before admin endpoints begin serving.
   await ensureWorldSceneDraftStorage();
   await ensureWorldSceneContentStorage();
+  await ensureWorldBankStorage();
   await ensureWorldScenePublicationStorage();
   await ensureWorldGardenStorage();
   // Required by inventory/catalog reads: do not start with a partial schema.

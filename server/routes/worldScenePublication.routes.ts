@@ -10,7 +10,7 @@ import type { Express, RequestHandler } from "express";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   worldScenePublications, worldSceneDrafts, worldSceneAssets,
-  worldScenePlacements, worldSceneInteriorItems, shopItems, worldLocations, gameSettings,
+  worldScenePlacements, worldSceneInteriorItems, shopItems, worldLocations, gameSettings, worldBanks,
 } from "@shared/schema";
 import {
   WORLD_DEFINITION_LIST, isKnownWorldId,
@@ -194,7 +194,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         if (effectiveWorldLocked(worldId, lock?.value))
           return res.status(403).json({ message: "Coming Soon" });
       }
-      const [draft, assets, placements, interiorItems, entry] = await Promise.all([
+      const [draft, assets, placements, interiorItems, entry, banks] = await Promise.all([
         db.select().from(worldSceneDrafts).where(eq(worldSceneDrafts.worldId, worldId)).limit(1),
         db.select().from(worldSceneAssets).where(referencedWorldAssetFilter(worldId))
           .orderBy(asc(worldSceneAssets.createdAt)).limit(WORLD_SCENE_MAX_ASSETS + 1),
@@ -203,6 +203,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         db.select().from(worldSceneInteriorItems).where(eq(worldSceneInteriorItems.worldId, worldId))
           .orderBy(asc(worldSceneInteriorItems.createdAt)).limit(4501),
         db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1),
+        db.select({ buildingId: worldBanks.buildingId }).from(worldBanks).where(eq(worldBanks.worldId, worldId)),
       ]);
       if (assets.length > WORLD_SCENE_MAX_ASSETS || placements.length > 4500 ||
           interiorItems.length > 4500)
@@ -224,7 +225,9 @@ export function registerWorldScenePublicationRoutes(app: Express, {
           .from(worldLocations).where(and(eq(worldLocations.worldId, worldId), eq(worldLocations.type, "npc"))),
       ]);
       const retiredIds = new Set(npcs.filter(npc => isRetiredWorldNpc(npc.name)).map(npc => npc.id));
-      const visiblePlacements = placements.filter(p => p.kind !== "npc" || !retiredIds.has(p.npcId ?? ""));
+      const bankIds = new Set(banks.map(bank => bank.buildingId));
+      const visiblePlacements = placements.filter(p => p.kind !== "npc" || !retiredIds.has(p.npcId ?? ""))
+        .map(p => p.kind === "building" && bankIds.has(p.id) ? { ...p, isBank: true } : p);
       const connectedNpcs = npcs.filter(npc => !retiredIds.has(npc.id)).map(npc => ({
         ...npc, legacyLocationId: resolveLegacyNpcLocation(worldId, npc.name, localNpcLocations)?.id ?? null,
       }));

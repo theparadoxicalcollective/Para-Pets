@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, boolean, timestamp, integer, real, unique, uniqueIndex, index, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, boolean, timestamp, integer, real, unique, uniqueIndex, index, jsonb, foreignKey, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { isAdornmentSlotKey } from "./costumeFeature";
@@ -1731,6 +1731,38 @@ export const worldScenePlacements = pgTable("world_scene_placements", {
   shopItemPlacements: jsonb("shop_item_placements").$type<import("./petParkShopPlacements").ParkShopPlacement[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at").notNull().default(sql`now()`),
 });
+
+// Bank identity is the placed building, not its artwork or name. Accounts
+// and action receipts are player-owned and must outlive scene geometry edits.
+export const worldBanks = pgTable("world_banks", {
+  buildingId: varchar("building_id").primaryKey(),
+  worldId: text("world_id").notNull(),
+  accountOpeningPrice: integer("account_opening_price").notNull().default(100),
+  lockBoxPrice: integer("lock_box_price").notNull().default(100),
+  lockBoxCount: integer("lock_box_count").notNull().default(12),
+  bankerNpcId: varchar("banker_npc_id").references(() => shopItems.id, { onDelete: "set null" }),
+  revision: integer("revision").notNull().default(1),
+}, t => [foreignKey({ columns: [t.buildingId, t.worldId], foreignColumns: [worldScenePlacements.id, worldScenePlacements.worldId], name: "world_banks_building_fk" }).onDelete("cascade")]);
+
+export const worldBankAccounts = pgTable("world_bank_accounts", {
+  buildingId: varchar("building_id").notNull().references(() => worldBanks.buildingId, { onDelete: "restrict" }),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  balance: integer("balance").notNull().default(0),
+  openingFee: integer("opening_fee").notNull(),
+  openedAt: timestamp("opened_at").notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.buildingId, t.userId] }), index("world_bank_accounts_user_idx").on(t.userId)]);
+
+export const worldBankTransfers = pgTable("world_bank_transfers", {
+  userId: varchar("user_id").notNull(),
+  actionId: varchar("action_id").notNull(),
+  buildingId: varchar("building_id").notNull(),
+  kind: text("kind").$type<"deposit" | "withdraw">().notNull(),
+  amount: integer("amount").notNull(),
+  resultingCoins: integer("resulting_coins").notNull(),
+  resultingBalance: integer("resulting_balance").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.userId, t.actionId] }),
+  foreignKey({ columns: [t.buildingId, t.userId], foreignColumns: [worldBankAccounts.buildingId, worldBankAccounts.userId], name: "world_bank_transfers_account_fk" }).onDelete("cascade")]);
 
 export const worldSceneInteriorItems = pgTable("world_scene_interior_items", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

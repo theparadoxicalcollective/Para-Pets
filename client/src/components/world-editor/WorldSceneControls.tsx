@@ -17,6 +17,7 @@ import { PARK_WATER_EFFECT_OPTIONS, PARK_FIREFLIES_OPTION, DEFAULT_PARK_LIGHT_CO
 import WorldDecorEffectEditor from "./WorldDecorEffectEditor";
 import DecorSurfaceSelector from "@/components/DecorSurfaceSelector";
 import { decorRole, decorRoleUpdate, type DecorRole } from "@shared/decorSurface";
+import { WorldBankToggle, WorldBankRoomTools } from "./WorldBankAdminControls";
 import WorldSceneCreateForm from "./WorldSceneCreateForm";
 import "./WorldSceneControls.css";
 import { useWorldLegacyPages } from "./WorldLegacyPagePicker";
@@ -375,6 +376,7 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("insect")}>+ Insect</button>
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
         <button type="button" className={roomQuickButton} onClick={props.onRoomButtons}>Add Button</button>
+        <WorldBankRoomTools key={props.worldId + ":" + props.activeBuilding.id} worldId={props.worldId} building={props.activeBuilding} buttonClass={roomQuickButton}/>
       </> : <>
         <button type="button" className={quickButton} onClick={() => openCreator("library", "building")}>+ Building</button>
         <button type="button" className={quickButton} onClick={() => openCreator("npc")}>+ NPC</button>
@@ -775,6 +777,7 @@ export default function WorldSceneControls(props: Props) {
         <p className="text-[11px] text-amber-100/65">
           When Is Shop is ON, enter the building and use + Add Item to place merchandise and position price tags.
         </p>
+        <WorldBankToggle key={props.worldId + ":" + props.selected.id} worldId={props.worldId} building={props.selected}/>
       </div>}
             {props.activeBuilding && <p className="text-xs text-amber-100/80">
               Use the on-scene controls to move, resize or flip this interior object.

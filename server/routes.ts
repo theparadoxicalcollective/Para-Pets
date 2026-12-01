@@ -130,6 +130,7 @@ import { registerAnimatedPlantRoutes, registerAnimatedInsectRoutes, registerAnim
 import { registerWorldSwimAreasRoutes } from "./routes/worldSwimAreas.routes";
 import { registerWorldSceneDraftRoutes } from "./routes/worldSceneDraft.routes";
 import { registerWorldSceneContentRoutes } from "./routes/worldSceneContent.routes";
+import { registerWorldBankRoutes } from "./routes/worldBanks.routes";
 import { registerWorldScenePublicationRoutes } from "./routes/worldScenePublication.routes";
 import { registerWorldBagRoutes } from "./routes/worldBag.routes";
 import { registerGardenAdminRoutes } from "./routes/gardenAdmin.routes";
@@ -1621,6 +1622,7 @@ export async function registerRoutes(
   registerSceneRoamRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldSceneDraftRoutes(app, { db, isAdmin });
   registerWorldSceneContentRoutes(app, { db, isAdmin, processWorldImage });
+  registerWorldBankRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldScenePublicationRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldQuestItemRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldBagRoutes(app, { db, isAuthenticated });
