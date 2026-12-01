@@ -5,7 +5,7 @@ export type WorldRoamWindow = { x: number; y: number; width: number; height: num
 /** Keep authored play areas, perched artwork and banked flight sprites
  * visible even outside their nominal rectangles. The caller supplies the
  * same overscan used by the moving camera, so no per-frame visibility work. */
-export function worldRoamAreaNearby(area: RoamArea, catalog: RoamPayload["catalog"], window: WorldRoamWindow) {
+export function worldRoamAreaNearby(area: RoamArea, catalog: Readonly<Record<string, Pick<RoamPayload["catalog"][string], "aspect"> | undefined>>, window: WorldRoamWindow) {
   const width = area.width * window.sceneWidth, height = area.height * window.sceneHeight;
   let margin = 0;
   for (const creature of area.creatures) {
