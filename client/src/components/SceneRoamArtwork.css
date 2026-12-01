@@ -5,10 +5,12 @@
   0%,84%,100% {transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px)));}
   34%,48% {transform:translate(calc(-50% + var(--ground-end-x)),calc(-50% + var(--ground-end-y)));}
 }
-.roam-ground-out {animation:insect-ground-out var(--roam-duration) linear var(--roam-phase) infinite;}
-.roam-ground-return {animation:insect-ground-return var(--roam-duration) linear var(--roam-phase) infinite;}
-@keyframes insect-ground-out {0%,34%,100%{opacity:1;}48%,84%{opacity:0;}}
-@keyframes insect-ground-return {0%,34%,100%{opacity:0;}48%,84%{opacity:1;}}
+.roam-ground-out {animation:insect-ground-out var(--roam-duration) step-end var(--roam-phase) infinite;}
+.roam-ground-return {animation:insect-ground-return var(--roam-duration) step-end var(--roam-phase) infinite;}
+/* Turn at the midpoint of each stationary pause. A frame is either
+ * visible or hidden, so adjacent silhouettes never ghost into each other. */
+@keyframes insect-ground-out {0%,91%,100%{opacity:1;visibility:visible;}41%{opacity:0;visibility:hidden;}}
+@keyframes insect-ground-return {0%,91%,100%{opacity:0;visibility:hidden;}41%{opacity:1;visibility:visible;}}
 /* Independent, staggered horizontal/vertical curves create wandering
  * swoops instead of a fixed circle. Each creature has seeded variation
  * in direction, amplitude, pace, phase and banking. Both tracks stop at
@@ -54,7 +56,7 @@
   --bank-angle:var(--flight-bank);
   --air-visibility:insect-flight-visible;
   animation:insect-flight-bank var(--roam-duration) ease-in-out var(--roam-phase) infinite,
-    var(--air-visibility) var(--roam-duration) linear var(--roam-phase) infinite;
+    var(--air-visibility) var(--roam-duration) step-end var(--roam-phase) infinite;
 }
 .roam-insect-airborne[data-flight-view="front"] {--bank-angle:calc(1.6 * var(--flight-bank));}
 .roam-insect-air-first {--air-visibility:insect-flight-first;}
@@ -64,33 +66,36 @@
   11%,70% {transform:rotate(var(--bank-angle));}
   24%,59%,79% {transform:rotate(calc(-1 * var(--bank-angle)));}
 }
+/* All pose switches occur at the exact stationary waypoints of both
+ * flight paths (contained and uncontained). step-end preserves the prior
+ * frame until the next keyframe; visibility is discrete as well as opacity. */
 @keyframes insect-flight-first {
-  0%,34%,100% {opacity:1;visibility:visible;}
-  36%,98% {opacity:0;visibility:hidden;}
+  0%,100% {opacity:1;visibility:visible;}
+  36% {opacity:0;visibility:hidden;}
 }
 @keyframes insect-flight-second {
-  0%,48%,86%,100% {opacity:0;visibility:hidden;}
-  50%,84% {opacity:1;visibility:visible;}
+  0%,86%,100% {opacity:0;visibility:hidden;}
+  50% {opacity:1;visibility:visible;}
 }
 @keyframes insect-flight-visible {
-  0%,34%,50%,84%,100% {opacity:1;visibility:visible;}
-  36%,48%,86%,98% {opacity:0;visibility:hidden;}
+  0%,50%,100% {opacity:1;visibility:visible;}
+  36%,86% {opacity:0;visibility:hidden;}
 }
 .roam-insect-landed {opacity:0;visibility:hidden;}
-.roam-insect-land-first {animation:insect-land-first var(--roam-duration) linear var(--roam-phase) infinite;}
-.roam-insect-land-second {animation:insect-land-second var(--roam-duration) linear var(--roam-phase) infinite;}
-.roam-insect-land-both {animation:insect-land-both var(--roam-duration) linear var(--roam-phase) infinite;}
+.roam-insect-land-first {animation:insect-land-first var(--roam-duration) step-end var(--roam-phase) infinite;}
+.roam-insect-land-second {animation:insect-land-second var(--roam-duration) step-end var(--roam-phase) infinite;}
+.roam-insect-land-both {animation:insect-land-both var(--roam-duration) step-end var(--roam-phase) infinite;}
 @keyframes insect-land-first {
-  0%,34%,50%,100% {opacity:0;visibility:hidden;}
-  36%,48% {opacity:1;visibility:visible;}
+  0%,50%,100% {opacity:0;visibility:hidden;}
+  36% {opacity:1;visibility:visible;}
 }
 @keyframes insect-land-second {
-  0%,84%,100% {opacity:0;visibility:hidden;}
-  86%,98% {opacity:1;visibility:visible;}
+  0%,100% {opacity:0;visibility:hidden;}
+  86% {opacity:1;visibility:visible;}
 }
 @keyframes insect-land-both {
-  0%,34%,50%,84%,100% {opacity:0;visibility:hidden;}
-  36%,48%,86%,98% {opacity:1;visibility:visible;}
+  0%,50%,100% {opacity:0;visibility:hidden;}
+  36%,86% {opacity:1;visibility:visible;}
 }
 /* The flex is anchored to each uploaded wing's transform origin. The
  * landed poses use the same authored artwork with a much calmer beat. */
@@ -108,11 +113,12 @@
 @media (prefers-reduced-motion:reduce){
   .roam-insect,.roam-flying-insect{animation:none!important;transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px)))!important;}
   .roam-insect-flight-track {animation:none!important;transform:none!important;}
-  .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1;visibility:visible;}
-  .roam-insect-air-second {opacity:0;visibility:hidden;}
-  .roam-insect-landed {animation:none!important;opacity:0;visibility:hidden;}
-  .roam-ground-out {animation:none!important;opacity:1;}
-  .roam-ground-return {animation:none!important;opacity:0;}
+  .roam-insect-airborne,.roam-insect-landed {animation:none!important;transform:none!important;opacity:0;visibility:hidden;}
+  /* The resting sprite at the authored starting point is the side perch
+   * where available, or the original front pose for legacy artwork. */
+  .roam-insect-land-second,.roam-insect-land-both {opacity:1;visibility:visible;}
+  .roam-ground-out {animation:none!important;opacity:1;visibility:visible;}
+  .roam-ground-return {animation:none!important;opacity:0;visibility:hidden;}
   .roam-insect-direction {transform:none!important;}
 }
 
@@ -128,8 +134,8 @@
 [data-roam-editing="true"] .roam-insect-air-second,
 [data-roam-editing="true"] .roam-insect-landed {animation:none!important;opacity:0;visibility:hidden;}
 
-[data-roam-editing="true"] .roam-ground-out {animation:none!important;opacity:1;}
-[data-roam-editing="true"] .roam-ground-return {animation:none!important;opacity:0;}
+[data-roam-editing="true"] .roam-ground-out {animation:none!important;opacity:1;visibility:visible;}
+[data-roam-editing="true"] .roam-ground-return {animation:none!important;opacity:0;visibility:hidden;}
 [data-roam-editing="true"] .roam-insect-direction {transform:none!important;}
 
 /* Contained paths interpolate both axes with the same easing inside the

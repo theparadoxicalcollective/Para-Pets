@@ -252,6 +252,8 @@ try{
         const base = duration*(Math.ceil(Math.abs(delay)/duration)+1)+delay;
         for (const animation of animations) animation.pause();
         await Promise.all(animations.map(animation=>animation.ready));
+        for (const animation of animations) animation.currentTime=0;
+        const startsPerched = Number(getComputedStyle(second).opacity)===1 && second.querySelector("[data-insect-view]").dataset.insectView==="side";
         const samples = [];
         const inside = rect => rect.left>=area.left-1 && rect.right<=area.right+1 && rect.top>=area.top-1 && rect.bottom<=area.bottom+1;
         const opacity = pose => Number.parseFloat(getComputedStyle(pose).opacity);
@@ -267,6 +269,10 @@ try{
             inside:views.every(pose=>opacity(pose)<.001||inside(pose.getBoundingClientRect())),
           });
         }
+        const handoffs = [35.99,36.01,49.99,50.01,85.99,86.01,99.99,.01].map(pct=>{
+          for (const animation of animations) animation.currentTime=base+duration*pct/100;
+          return views.map(opacity);
+        });
         const poses = views.map(pose=>pose.querySelector("[data-insect-view]").dataset.insectView);
         const wingElements = [air.querySelector('[data-insect-part="frontWing"]'),returning.querySelector('[data-insect-part="leftWing"]'),first.querySelector('[data-insect-part="leftWing"]'),second.querySelector('[data-insect-part="frontWing"]')];
         const wings = wingElements.map(wing=>Number.parseFloat(getComputedStyle(wing).animationDuration));
@@ -289,13 +295,15 @@ try{
         for (const animation of animations) animation.play();
         const facing=air.dataset.roamFacing;
         const mirror=new DOMMatrix(getComputedStyle(air.querySelector(".roam-insect-direction")).transform);
-        return {samples,poses,wings,wingFlex,duration,facing,reflection:mirror.m11};
+        return {samples,poses,wings,wingFlex,duration,facing,reflection:mirror.m11,startsPerched,handoffs};
       });
       const points=track.samples;
       assert.deepEqual(track.poses,["side","front","front","side"],"alternate front- and side-facing perches");
+      assert.equal(track.startsPerched,true,"a newly placed insect begins at its side-facing perch");
+      assert.deepEqual(track.handoffs,[[1,0,0,0],[0,0,1,0],[0,0,1,0],[0,1,0,0],[0,1,0,0],[0,0,0,1],[0,0,0,1],[1,0,0,0]],"solid one-frame handoffs before and after every pose switch");
       assert.ok(track.duration>=20000 && track.duration<=24000,"default travel is slower");
       assert.ok(points.every(p=>p.determinants.every(d=>Math.abs(d-1)<.002) && p.inside),"banking stays full-width and within the authored area");
-      assert.ok(points.every(p=>Math.abs(p.opacity.reduce((a,b)=>a+b,0)-1)<.02),"the insect never vanishes between poses");
+      assert.ok(points.every(p=>p.opacity.every(o=>o===0||o===1) && p.opacity.reduce((a,b)=>a+b,0)===1),"exactly one fully opaque insect pose throughout the entire cycle, including frame switches");
       assert.ok(Math.max(...points.map(p=>p.x))-Math.min(...points.map(p=>p.x))>4 && Math.max(...points.map(p=>p.y))-Math.min(...points.map(p=>p.y))>4,"wandering flight covers both axes");
       assert.ok(points.some(p=>p.angles.some(a=>Math.abs(a)>.1)) && points.every(p=>p.angles.every(a=>Math.abs(a)<Math.PI/4)),"the insect gently banks without flipping upside down");
       const direction=track.facing==="right"?1:-1;
@@ -442,7 +450,8 @@ try{
       }
       await page.emulateMedia({reducedMotion:"reduce"});
       assert.equal(await flight.evaluate(el=>getComputedStyle(el).animationName),"none");
-      assert.equal(await flight.locator('[data-roam-pose="airborne"]').evaluate(el=>getComputedStyle(el).opacity),"1");
+      assert.equal(await flight.locator('[data-roam-pose="airborne"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+      assert.equal(await flight.locator('[data-roam-pose="land-second"]').evaluate(el=>getComputedStyle(el).opacity),"1");
       assert.equal(await flight.locator('[data-roam-pose="land-first"]').evaluate(el=>getComputedStyle(el).opacity),"0");
       assert.equal(await flight.locator('[data-roam-pose="airborne-return"]').evaluate(el=>getComputedStyle(el).opacity),"0");
       assert.equal(await perchedBird.evaluate(el=>getComputedStyle(el).animationName),"none");

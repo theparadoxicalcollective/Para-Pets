@@ -60,7 +60,7 @@ try {
   let buttons={revision:0,buttons:[]};
   const bodyParts=(parts,view)=>parts.map(part=>({id:randomUUID(),part,view,x:.5,y:.5,width:.6,height:.6,pivotX:.5,pivotY:.5}));
   const bird={id:randomUUID(),name:"Cage Bird",aspect:1,revision:0,layers:[...bodyParts(["body","head","openEyes","closedEyes","leftWingUp","rightWingUp","leftWingDown","rightWingDown"],"front"),...bodyParts(["body","head","backWingUp","frontWingUp","backWingDown","frontWingDown"],"side")]};
-  const moth={id:randomUUID(),name:"Cage Moth",aspect:1,variant:"flying",layers:bodyParts(["body","head","leftWing","rightWing"],"front")};
+  const moth={id:randomUUID(),name:"Cage Moth",aspect:1,variant:"flying",layers:[...bodyParts(["body","head","leftWing","rightWing"],"front"),...bodyParts(["body","head","frontWing"],"side")]};
   let roam={revision:0,areas:[{id:randomUUID(),x:.29,y:.14,width:.25,height:.34,creatures:[
     {id:randomUUID(),kind:"bird",assetId:bird.id,size:75,speed:1,perch:{x:.5,y:.7}},
     {id:randomUUID(),kind:"insect",assetId:moth.id,size:50,speed:1,start:{x:.6,y:.4}},
@@ -139,6 +139,27 @@ try {
     return {ok:true,name:el.dataset.roamKind};
   }));
   assert.equal(samples.length,2);assert.ok(samples.every(s=>s.ok),JSON.stringify(samples));
+  // World-area paths share the same discrete pose timeline, even when the
+  // track is constrained by the admin's custom polygon.
+  const poses=await page.locator('[data-roam-kind="insect"]').evaluate(async el=>{
+    const animations=el.getAnimations({subtree:true}).filter(a=>a.animationName==="contained-insect-flight"||/^insect-(flight|land)-/.test(a.animationName));
+    const duration=animations[0].effect.getTiming().duration,delay=animations[0].effect.getTiming().delay;
+    for(const a of animations)a.pause();
+    await Promise.all(animations.map(a=>a.ready));
+    const frames=[...el.querySelectorAll("[data-roam-pose]")];
+    const sample=time=>{
+      for(const a of animations)a.currentTime=time;
+      return frames.map(p=>Number(getComputedStyle(p).opacity));
+    };
+    const initial=sample(0);
+    const base=duration*2+delay;
+    return {initial,views:frames.map(p=>p.querySelector("[data-insect-view]").dataset.insectView),
+      switches:[35.99,36.01,49.99,50.01,85.99,86.01,99.99,.01].map(pct=>sample(base+duration*pct/100))};
+  });
+  assert.deepEqual(poses.initial,[0,0,0,1],"insect starts visibly side-perched");
+  assert.deepEqual(poses.views,["side","front","front","side"]);
+  assert.deepEqual(poses.switches,[[1,0,0,0],[0,0,1,0],[0,0,1,0],[0,1,0,0],[0,1,0,0],[0,0,0,1],[0,0,0,1],[1,0,0,0]]);
+
   // Same scene clock as the editor/player, without any live data. Cross
   // both boundaries in-place; the existing timer's pageshow path resyncs.
   await page.clock.setFixedTime(new Date("2026-11-27T19:59:59Z"));
