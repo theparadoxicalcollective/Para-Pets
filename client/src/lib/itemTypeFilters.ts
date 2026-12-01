@@ -2,7 +2,8 @@ export const itemTypeLabel = (type: unknown): string => {
   const value = typeof type === "string" && type.trim() ? type.trim() : "item";
   const known: Record<string, string> = {
     accessory: "Gear",
-    clearing: "Clearing Gear",
+    clearing: "Armor",
+    clearing_equipment: "Armor",
     costume: "Adornments",
     edibles: "Edibles",
     fishing: "Fishing",

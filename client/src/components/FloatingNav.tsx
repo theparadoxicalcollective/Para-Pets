@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, type CSSProperties } from "react";
+import { useState, useCallback, useEffect, useId, type CSSProperties } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { getNextZ } from "@/lib/layerManager";
@@ -147,6 +147,7 @@ function calcSpacing(hudWidth: number): number {
 /** One translucent L follows the measured fan spacing, including its labels,
  * without stacking two dark fills at the book or dimming the rest of the scene. */
 function NavFanBacking({ spacing }: { spacing: number }) {
+  const fadeId = useId();
   const padding = 6;
   const labelHeight = 14;
   // The upward rail leaves space for its labels beside the icons, so
@@ -172,7 +173,12 @@ function NavFanBacking({ spacing }: { spacing: number }) {
       className="absolute pointer-events-none"
       style={{ right: -padding, bottom: -padding, zIndex: 95, overflow: "visible" }}
     >
-      <path d={path} fill="rgba(5,17,12,0.72)" stroke="rgba(197,166,95,0.22)" />
+      <defs>
+        <filter id={fadeId} x="-25%" y="-25%" width="150%" height="150%" colorInterpolationFilters="sRGB">
+          <feGaussianBlur stdDeviation="15" />
+        </filter>
+      </defs>
+      <path d={path} fill="rgba(5,17,12,0.88)" filter={`url(#${fadeId})`} />
     </svg>
   );
 }
@@ -926,13 +932,13 @@ function NavButton({
         right: 0,
         background: locked
           ? "radial-gradient(circle at 38% 35%, rgba(40,40,40,0.4) 0%, rgba(12,12,12,0.92) 75%)"
-          : "radial-gradient(circle at 38% 35%, rgba(60,130,80,0.3) 0%, rgba(12,22,12,0.92) 75%)",
+          : "radial-gradient(circle at 38% 35%, rgba(60,130,80,0.3) 0%, rgba(12,22,12,0.73) 75%)",
         border: locked
           ? "1.5px solid rgba(80,80,80,0.55)"
-          : "1.5px solid rgba(212,160,23,0.55)",
+          : "1px solid rgba(212,160,23,0.42)",
         boxShadow: locked
           ? "0 2px 12px rgba(0,0,0,0.7), 0 0 10px rgba(0,0,0,0.15)"
-          : "0 2px 12px rgba(0,0,0,0.7), 0 0 10px rgba(212,160,23,0.15)",
+          : "0 2px 8px rgba(0,0,0,0.55)",
         cursor: locked ? "not-allowed" : "pointer",
         overflow: "visible",
         transform: isOpen ? `translate(${translateX}px, ${translateY}px) scale(1)` : "translate(0,0) scale(0.5)",

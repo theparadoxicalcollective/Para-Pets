@@ -403,7 +403,7 @@ function PrizeEditor({
                     </div>
                     <div className="min-w-0">
                       <div className="truncate text-[10px] font-semibold text-amber-50">{item.name}</div>
-                      <div className="mt-1 text-[8px] uppercase tracking-wide text-amber-100/45">{kind === "egg" ? `${Math.max(1, item.rarity)}★ egg` : item.type}</div>
+                      <div className="mt-1 text-[8px] uppercase tracking-wide text-amber-100/45">{kind === "egg" ? `${Math.max(1, item.rarity)}★ egg` : item.type === "clearing" || item.type === "clearing_equipment" ? "Armor" : item.type}</div>
                     </div>
                     {shopItemId === item.id && <Check className="absolute right-2 top-2 h-3.5 w-3.5 text-emerald-300" />}
                   </button>

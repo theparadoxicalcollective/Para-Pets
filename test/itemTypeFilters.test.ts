@@ -5,7 +5,8 @@ import { itemTypeLabel, itemTypeOptions } from "../client/src/lib/itemTypeFilter
 
 test("item type filters label known and future catalog types",()=>{
   assert.equal(itemTypeLabel("accessory"),"Gear");
-  assert.equal(itemTypeLabel("clearing"),"Clearing Gear");
+  assert.equal(itemTypeLabel("clearing"),"Armor");
+  assert.equal(itemTypeLabel("clearing_equipment"),"Armor");
   assert.equal(itemTypeLabel("quest_reward"),"Quest Reward");
   assert.deepEqual(itemTypeOptions([{type:"potion"},{type:"gift"},{type:"potion"},{type:null}]),["gift","item","potion"]);
 });

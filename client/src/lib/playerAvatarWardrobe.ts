@@ -8,6 +8,9 @@ import {
   playerClothingCanRecolor,
 } from "@shared/playerCharacterClothing";
 
+import { armorSegmentsForBody, type EquippedAvatarArmor } from "@shared/playerArmor";
+import type { ClearingEquipmentSlot } from "@shared/clearingEquipment";
+
 export const PLAYER_AVATAR_QUERY_KEY = ["/api/player-avatar"] as const;
 
 /** All avatar UI (Home, walking and wardrobe) must cache owned artwork by
@@ -35,6 +38,7 @@ export async function fetchPlayerAvatar(signal?: AbortSignal): Promise<PlayerAva
       !("ownedClothing" in data) || !Array.isArray(data.ownedClothing) ||
       !("unavailableEquipmentSlots" in data) || !Array.isArray(data.unavailableEquipmentSlots) ||
       ("availableBases" in data && !Array.isArray(data.availableBases)) ||
+      ("equippedArmor" in data && !Array.isArray(data.equippedArmor)) ||
       !("base" in data) ||
       (data.base !== null && (
         !data.base || typeof data.base !== "object" ||
@@ -98,6 +102,7 @@ export interface PlayerAvatarState {
   } | null;
   ownedClothing: OwnedAvatarClothing[];
   equipped: EquippedAvatarClothing[];
+  equippedArmor?: EquippedAvatarArmor[];
   unavailableEquipmentSlots: PlayerClothingCategory[];
 }
 
@@ -110,6 +115,7 @@ export interface AvatarClothingLayer {
   category: PlayerClothingCategory;
   inventoryId: string;
   colorTint?: string | null;
+  armorSlot?: ClearingEquipmentSlot;
   segments: readonly PlayerClothingSegment[];
 }
 
@@ -154,9 +160,13 @@ export function wardrobeLayers(
     });
   }
 
-  return equipped.sort((a, b) =>
+  const armor: AvatarClothingLayer[] = clearEquipped ? [] : (avatar.equippedArmor ?? []).map<AvatarClothingLayer>(item => ({
+    category: "accessories", inventoryId: item.inventoryId, armorSlot: item.slot,
+    segments: armorSegmentsForBody(item.artwork, selectedBodyName),
+  })).filter(item => item.segments.length > 0);
+  return [...equipped.sort((a, b) =>
     PLAYER_CLOTHING_CATEGORIES.indexOf(a.category) -
-    PLAYER_CLOTHING_CATEGORIES.indexOf(b.category));
+    PLAYER_CLOTHING_CATEGORIES.indexOf(b.category)), ...armor];
 }
 
 export async function writePlayerAvatar(

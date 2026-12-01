@@ -25,7 +25,7 @@ test("shared item taxonomy follows Pets, Fish, Home, Avatar, Items in the reques
   );
   assert.equal(GAME_ITEM_CATEGORY_LABELS.costumes, "Adornments");
   assert.equal(GAME_ITEM_CATEGORY_LABELS.clothing, "Avatar Clothing");
-  assert.equal(GAME_ITEM_CATEGORY_LABELS.clearing, "Clearing Equipment");
+  assert.equal(GAME_ITEM_CATEGORY_LABELS.clearing, "Armor");
   assert.equal(GAME_ITEM_CATEGORY_LABELS.homes, "Homes");
   assert.deepEqual(GAME_ITEM_CATEGORY_ORDER, GAME_ITEM_GROUPS.flatMap(group => [...group.categories]));
 });

@@ -11,6 +11,8 @@ import {
   type PlayerClothingSegment,
 } from "@shared/playerCharacterClothing";
 import type { AvatarClothingLayer } from "@/lib/playerAvatarWardrobe";
+import { armorLayerDepth } from "@shared/playerArmor";
+import type { ClearingEquipmentSlot } from "@shared/clearingEquipment";
 import { mouthFrameVisible } from "@shared/faceFrames";
 import "./PlayerCharacterRenderer.css";
 
@@ -88,6 +90,7 @@ export default function PlayerCharacterRenderer({
       segment,
       key: `draft:${clothingSegmentKey(segment)}`,
       category: previewClothingCategory,
+      armorSlot: undefined as ClearingEquipmentSlot | undefined,
       colorTint: previewClothingTint,
       itemKey: `draft:${previewClothingCategory}`,
       categoryOrder: 0,
@@ -96,6 +99,7 @@ export default function PlayerCharacterRenderer({
       segment,
       key: `${outfit.category}:${outfit.inventoryId}:${clothingSegmentKey(segment)}`,
       category: outfit.category,
+      armorSlot: outfit.armorSlot,
       // Server and wardrobe gate opt-in recoloring by catalog SKU.
       // Non-recolorable garments never receive a tint from old saved data.
       colorTint: outfit.colorTint ?? null,
@@ -150,6 +154,7 @@ export default function PlayerCharacterRenderer({
     layer.category === "back" ||
     (layer.category === "hair" && layer.segment.renderPlane === "behind_character");
   const garmentDepth = (layer: (typeof layers)[number]) => {
+    if (layer.armorSlot) return bodyMaxDepth + 140 + armorLayerDepth(layer.armorSlot);
     const slot = layer.category === "hair" && isBackArtwork(layer)
       ? "hair_back" : layer.segment.slot;
     return (isBackArtwork(layer) ? bodyMinDepth - 140 : bodyMaxDepth + 140)
@@ -252,6 +257,7 @@ export default function PlayerCharacterRenderer({
       <div key={layer.key}
         data-character-motion-part={layer.segment.partType}
         data-clothing-part={layer.segment.partType}
+        data-armor-slot={layer.armorSlot}
         data-clothing-slot={layer.segment.slot ?? layer.segment.partType}
         data-clothing-plane={layer.segment.renderPlane}
         data-clothing-key={layer.key}

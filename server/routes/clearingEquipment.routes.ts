@@ -15,7 +15,7 @@ export function registerClearingEquipmentRoutes(app: Express, deps: { db: any; s
   const respondError = (res: any, error: unknown) => {
     if (error instanceof ClearingEquipmentError) return res.status(error.code === "not_found" ? 404 : 400).json({ message: error.message });
     console.error("Clearing equipment error:", error);
-    return res.status(500).json({ message: "Clearing equipment operation failed" });
+    return res.status(500).json({ message: "Armor operation failed" });
   };
 
   app.get("/api/clearing/inventory", isAuthenticated, async (req, res) => {

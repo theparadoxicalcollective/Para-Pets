@@ -52,6 +52,7 @@ import { registerSupportRoutes } from "./routes/support.routes";
 import { registerHubNoticeRoutes } from "./routes/hubNotice.routes";
 import { registerAvatarRoutes } from "./routes/avatar.routes";
 import { registerPlayerCharacterRoutes } from "./routes/playerCharacter.routes";
+import { registerPlayerArmorRoutes } from "./routes/playerArmor.routes";
 import { registerPlayerClothingAdminRoutes } from "./routes/playerClothingAdmin.routes";
 import { registerPlayerAvatarRoutes } from "./routes/playerAvatar.routes";
 import { playerClothingDefinitionSchema } from "@shared/playerCharacterClothing";
@@ -884,6 +885,7 @@ export async function registerRoutes(
   registerMiniPetRoutes(app, data => processWorldImage(data, 1000));
   registerPlayerCharacterRoutes(app, { db, isAdmin, isAuthenticated, processImage: processWorldImage });
   registerPlayerClothingAdminRoutes(app, { db, isAdmin, processImage: processWorldImage });
+  registerPlayerArmorRoutes(app, { db, isAdmin, processImage: processWorldImage });
   registerPlayerAvatarRoutes(app, { db, isAuthenticated });
   registerEmailChangeRoutes(app, { db, isAuthenticated });
   registerRedeemCodeRoutes(app);

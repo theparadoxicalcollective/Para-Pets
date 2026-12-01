@@ -152,6 +152,7 @@ function stars(value?: number | null) {
 }
 
 function itemTypeLabel(type: string) {
+  if (type === "clearing" || type === "clearing_equipment") return "Armor";
   return type
     .replace(/_/g, " ")
     .replace(/\b\w/g, character => character.toUpperCase());

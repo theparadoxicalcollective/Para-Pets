@@ -65,7 +65,8 @@ test("combat sessions retain the featured pet as the canonical combat actor", ()
   assert.match(scene, /onGameplayBlockedChange=\{setGameplayBlocked\}/);
   assert.match(combat, /data\.pet\.inventoryId!==activePetInventoryId/);
   assert.match(combat, /session\.pet\.inventoryId!==activePetInventoryId/);
-  assert.doesNotMatch(combat, /playerAvatar|PlayerCharacterRenderer/);
+  assert.doesNotMatch(combat, /PlayerCharacterRenderer|writePlayerAvatar/);
+  assert.match(scene, /avatar=\{walkingAvatar\}/);
 });
 
 test("uncreated or failed-avatar read safely falls back to legacy pet without a fake avatar", () => {

@@ -1,6 +1,7 @@
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { shopItems, userClearingLoadouts, userInventory } from "@shared/schema";
 import { CLEARING_EQUIPMENT_SALE_VALUES, type ClearingEquipmentSlot, type ClearingInventoryItem, type ClearingLoadout, type ClearingStatTotals, type EffectiveClearingStats } from "@shared/clearingEquipment";
+import { ARMOR_ITEM_TYPES, isArmorItemType, armorSlotSchema } from "@shared/playerArmor";
 import { resolveClearingAttackStyle } from "@shared/clearingCombat";
 
 export const BASIC_SWORD_ID = "a1b2c3d4-0011-4000-8000-000000000012";
@@ -62,12 +63,14 @@ const emptyTotals = (): ClearingStatTotals => ({ atk: 0, def: 0, hp: 0 });
 
 function toInventoryItem(row: any, equippedIds: Set<string>): ClearingInventoryItem {
   const equipped=equippedIds.has(row.inventoryId);
+  const stars = Number(row.stars);
+  const validStars = Number.isInteger(stars) && stars >= 1 && stars <= 5;
   return {
     inventoryId: row.inventoryId, shopItemId: row.shopItemId, name: row.name,
     stableKey: row.shopItemId === BASIC_SWORD_ID ? BASIC_SWORD_SLUG : `clearing-item:${row.shopItemId}`,
-    imageUrl: row.imageUrl ?? null, slot: row.slot, stars: Number(row.stars),
+    imageUrl: row.imageUrl ?? null, slot: row.slot, stars: validStars ? stars : 1,
     atkBonus: Number(row.atkBonus ?? 0), defBonus: Number(row.defBonus ?? 0), hpBonus: Number(row.hpBonus ?? 0),
-    quantity: Number(row.quantity ?? 1), acquiredAt: row.acquiredAt, equipped, eligibleForSale: isClearingEquipmentEligibleForSale({equipped,isListed:Boolean(row.isListed)}), attackStyle:resolveClearingAttackStyle({attackStyle:row.attackStyle,name:row.name}),
+    quantity: Number(row.quantity ?? 1), acquiredAt: row.acquiredAt, equipped, isListed: Boolean(row.isListed), eligibleForSale: validStars && isClearingEquipmentEligibleForSale({equipped,isListed:Boolean(row.isListed)}), attackStyle:resolveClearingAttackStyle({attackStyle:row.attackStyle,name:row.name}),
   };
 }
 
@@ -88,8 +91,8 @@ export async function getClearingInventory(executor: any, userId: string): Promi
   const loadout = await getLoadoutRow(executor, userId);
   const equippedIds = new Set<string>([loadout?.helmetInventoryId, loadout?.weaponInventoryId, loadout?.armorInventoryId, loadout?.bootsInventoryId, loadout?.charmInventoryId].filter(Boolean));
   const rows = await executor.select(selection).from(userInventory).innerJoin(shopItems, eq(userInventory.shopItemId, shopItems.id))
-    .where(and(eq(userInventory.userId, userId), eq(shopItems.type, "clearing")));
-  return rows.map((row: any) => toInventoryItem(row, equippedIds));
+    .where(and(eq(userInventory.userId, userId), inArray(shopItems.type, [...ARMOR_ITEM_TYPES])));
+  return rows.filter((row: any) => armorSlotSchema.safeParse(row.slot).success && Number(row.quantity) > 0).map((row: any) => toInventoryItem(row, equippedIds));
 }
 
 export async function getClearingLoadout(executor: any, userId: string): Promise<ClearingLoadout> {
@@ -98,7 +101,7 @@ export async function getClearingLoadout(executor: any, userId: string): Promise
   const items = equippedIds.size ? await executor.select(selection).from(userInventory).innerJoin(shopItems, eq(userInventory.shopItemId, shopItems.id))
     .where(and(eq(userInventory.userId, userId), or(...[...equippedIds].map(id => eq(userInventory.id, id))))) : [];
   const byId = new Map<string, ClearingInventoryItem>(items
-    .filter((item: any) => item.itemType === "clearing")
+    .filter((item: any) => isArmorItemType(item.itemType) && !item.isListed && Number(item.quantity) > 0)
     .map((item: any) => [item.inventoryId, toInventoryItem(item, equippedIds)]));
   const validEquipped = (inventoryId: string | null | undefined, expectedSlot: ClearingEquipmentSlot) => {
     const item = inventoryId ? byId.get(inventoryId) : null;
@@ -124,6 +127,7 @@ export async function equipClearingItem(database: any, userId: string, inventory
     const [item] = await tx.select(selection).from(userInventory).innerJoin(shopItems, eq(userInventory.shopItemId, shopItems.id))
       .where(and(eq(userInventory.id, inventoryId), eq(userInventory.userId, userId))).for("update");
     if (!item) throw new ClearingEquipmentError("not_found", "Inventory item was not found");
+    if (item.isListed || Number(item.quantity) < 1) throw new ClearingEquipmentError("invalid_item", "Only owned, unlisted armor can be equipped");
     const slot = validateClearingEquipCandidate(item);
     const field = `${slot}InventoryId` as "helmetInventoryId"|"weaponInventoryId"|"armorInventoryId"|"bootsInventoryId"|"charmInventoryId";
     const values = { userId, [field]: inventoryId };
@@ -134,7 +138,7 @@ export async function equipClearingItem(database: any, userId: string, inventory
 }
 
 export async function unequipClearingItem(database: any, userId: string, slot: ClearingEquipmentSlot): Promise<ClearingLoadout> {
-  if (!["helmet", "weapon", "armor", "boots", "charm"].includes(slot)) throw new ClearingEquipmentError("invalid_slot", "Clearing slot is invalid");
+  if (!["helmet", "weapon", "armor", "boots", "charm"].includes(slot)) throw new ClearingEquipmentError("invalid_slot", "Armor slot is invalid");
   return database.transaction(async (tx: any) => {
     await lockClearingEquipmentMutation(tx,userId);
     const field = `${slot}InventoryId`;
@@ -148,8 +152,8 @@ export function calculateClearingStats(base: EffectiveClearingStats, bonuses: Cl
 }
 
 export function validateClearingEquipCandidate(item: { itemType: string; slot: unknown }): ClearingEquipmentSlot {
-  if (item.itemType !== "clearing" || !["helmet", "weapon", "armor", "boots", "charm"].includes(String(item.slot))) {
-    throw new ClearingEquipmentError("invalid_item", "Item is not valid clearing equipment");
+  if (!isArmorItemType(item.itemType) || !armorSlotSchema.safeParse(item.slot).success) {
+    throw new ClearingEquipmentError("invalid_item", "Item is not valid armor");
   }
   return item.slot as ClearingEquipmentSlot;
 }
@@ -163,7 +167,7 @@ export async function sellClearingEquipment(database:any,userId:string,inventory
     if(inventoryIds.some(id=>equipped.has(id)))throw new ClearingEquipmentError("equipped","Unequip items before selling them");
     const rows=await tx.select(selection).from(userInventory).innerJoin(shopItems,eq(userInventory.shopItemId,shopItems.id)).where(and(eq(userInventory.userId,userId),or(...inventoryIds.map(id=>eq(userInventory.id,id))))).for("update");
     if(rows.length!==inventoryIds.length)throw new ClearingEquipmentError("not_found","One or more equipment items were not found");
-    let essence=0; for(const row of rows){const stars=Number(row.stars) as keyof typeof CLEARING_EQUIPMENT_SALE_VALUES;if(row.itemType!=="clearing"||!isClearingEquipmentEligibleForSale({equipped:equipped.has(row.inventoryId),isListed:Boolean(row.isListed)})||!CLEARING_EQUIPMENT_SALE_VALUES[stars])throw new ClearingEquipmentError("invalid_item","A selected item is not eligible for sale");essence+=CLEARING_EQUIPMENT_SALE_VALUES[stars]*Number(row.quantity??1);}
+    let essence=0; for(const row of rows){const stars=Number(row.stars) as keyof typeof CLEARING_EQUIPMENT_SALE_VALUES;if(!isArmorItemType(row.itemType)||!isClearingEquipmentEligibleForSale({equipped:equipped.has(row.inventoryId),isListed:Boolean(row.isListed)})||!CLEARING_EQUIPMENT_SALE_VALUES[stars])throw new ClearingEquipmentError("invalid_item","A selected item is not eligible for sale");essence+=CLEARING_EQUIPMENT_SALE_VALUES[stars]*Number(row.quantity??1);}
     // Removal and server-calculated credit share this transaction, preventing partial sales.
     await tx.delete(userInventory).where(and(eq(userInventory.userId,userId),or(...inventoryIds.map(id=>eq(userInventory.id,id)))));
     const updated=await tx.execute(sql`UPDATE users SET essence=essence+${essence} WHERE id=${userId} RETURNING essence`);

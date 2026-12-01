@@ -2975,7 +2975,7 @@ export default function PetWorldPage({ user, onClose }: PetWorldPageProps) {
             {door.isShop && (() => {
               const sortedDoorItems = [...doorShopItems].sort((a, b) => a.price - b.price);
               const TYPE_ORDER = ["pet","edibles","power_up","potion","special","accessory","item","fishing","gift"];
-              const TYPE_LABELS: Record<string,string> = { pet:"Pets", edibles:"Edibles", power_up:"Power-Ups", potion:"Potions", special:"Special", accessory:"Accessories", item:"Items", fishing:"Fishing", gift:"Gifts" };
+              const TYPE_LABELS: Record<string,string> = { pet:"Pets", edibles:"Edibles", power_up:"Power-Ups", potion:"Potions", special:"Special", accessory:"Accessories", item:"Items", fishing:"Fishing", gift:"Gifts", clearing:"Armor", clearing_equipment:"Armor" };
               const allPresentTypes = [...new Set(sortedDoorItems.map(i => i.type))];
               const presentTypes = [...TYPE_ORDER.filter(t => allPresentTypes.includes(t)), ...allPresentTypes.filter(t => !TYPE_ORDER.includes(t))];
               const getDoorItemDescription = (item: KCShopItem): string[] => {
