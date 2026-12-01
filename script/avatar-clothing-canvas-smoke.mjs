@@ -360,6 +360,7 @@ try {
       size.name+": editing an existing blouse restores its per-item color permission");
     assert.equal(await page.getByTestId("avatar-clothing-main-image-preview").count(), 1,
       size.name + ": main item image remains visible when editing");
+    await showBody("fem");
     await page.getByAltText("Back artwork").waitFor();
     // Add rear artwork to an existing sleeve without re-uploading its front.
     await page.getByTestId("avatar-clothing-back-piece_2").setInputFiles({name:"back-sleeve.png",mimeType:"image/png",buffer:png});
