@@ -33,7 +33,7 @@ export type WorldScenePlacement = {
   interiorNightDarkness: number | null;
   xPct: number; yPct: number; size: number; flipped: boolean; rotation?: number; layer: number;
   decorEffects: ParkDecorEffect[]; isWaterSource: boolean; decorSurface: DecorSurface;
-  isShop: boolean; legacyLocationId: string | null;
+  isShop: boolean; isBank?: boolean; legacyLocationId: string | null;
   shopItemIds: string[]; shopItemPlacements: ParkShopPlacement[];
 };
 

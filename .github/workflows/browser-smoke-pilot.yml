@@ -143,6 +143,7 @@ jobs:
           node script/world-scene-haunted-spin-smoke.mjs
           node script/world-scene-haunted-fishing-smoke.mjs
           node script/world-scene-soul-exchange-smoke.mjs
+          node script/world-bank-smoke.mjs
           node script/park-world-scene-lamp-pixels-smoke.mjs
           node script/world-interior-light-pixels-smoke.mjs
       - name: Exercise essential park-story browser regressions

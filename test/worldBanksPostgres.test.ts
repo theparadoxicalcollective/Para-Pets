@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import pg from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import * as schema from "../shared/schema";
+import { saveBankConfig, getBankState, joinBank, transferBankCoins } from "../server/worldBanks";
+import { BANK_DEFAULTS } from "../shared/worlds/worldBanks";
+import { roomButtonKey } from "../shared/worlds/worldRoomButtons";
+
+// Only use the explicitly disposable CI database. Every test owns a unique
+// schema in that database; never connect to a deployed game database.
+const connectionString = process.env.PURCHASE_TEST_DATABASE_URL;
+test("real PostgreSQL bank migrations, membership progression, isolation and idempotent transfers", {
+  skip: !connectionString && "Requires disposable PostgreSQL (PURCHASE_TEST_DATABASE_URL)",
+}, async () => {
+  const root = new pg.Pool({ connectionString });
+  const namespace = "bank_test_" + randomUUID().replaceAll("-", "");
+  await root.query("CREATE SCHEMA " + namespace);
+  const pool = new pg.Pool({ connectionString, options: "-c search_path=" + namespace, max: 5 });
+  const db = drizzle(pool, { schema });
+  const a = randomUUID(), b = randomUUID(), c = randomUUID(), asset = randomUUID(), otherAsset = randomUUID(), npc = randomUUID();
+  try {
+    await pool.query(`
+      CREATE TABLE users (id varchar PRIMARY KEY, coins integer NOT NULL);
+      CREATE TABLE game_settings (key text PRIMARY KEY, value text NOT NULL);
+      CREATE TABLE shop_items (id varchar PRIMARY KEY, type text, world_id text, name text, image_url text);
+      CREATE TABLE npc_phases (npc_id varchar REFERENCES shop_items(id), phase text, image_url text);
+      CREATE TABLE world_scene_placements (id varchar PRIMARY KEY, world_id text NOT NULL, kind text, is_shop boolean, legacy_location_id varchar, asset_id varchar, UNIQUE(id, world_id));
+      CREATE TABLE world_scene_assets (id varchar PRIMARY KEY, world_id text, name text, interior_image_url text);
+    `);
+    const source = readFileSync("server/startup/migrations/ensureWorldBankStorage.ts", "utf8");
+    const sql = source.match(/await db\.execute\(sql`([\s\S]*?)`\);/)?.[1];
+    assert.ok(sql);
+    await pool.query(sql);
+    await pool.query(sql);
+    await pool.query("INSERT INTO users VALUES ('player', 2000), ('other-player', 500)");
+    await pool.query("INSERT INTO world_scene_assets VALUES ($1,'swamp','Elysian Bank','/interior'),($2,'haunted_woods','Haunted Bank','/other')", [asset, otherAsset]);
+    await pool.query("INSERT INTO world_scene_placements VALUES ($1,'swamp','building',false,NULL,$4),($2,'haunted_woods','building',false,NULL,$5),($3,'swamp','building',false,NULL,$4)", [a,b,c,asset,otherAsset]);
+    await pool.query("INSERT INTO shop_items VALUES ($1,'npc','__npc_catalog__','Teller','/base')", [npc]);
+    await pool.query("INSERT INTO npc_phases VALUES ($1,'happy','/happy'),($1,'talking_casual','/talk')", [npc]);
+    await pool.query("INSERT INTO game_settings VALUES ('world-locked:swamp','false'),('world-locked:haunted_woods','false')");
+    const old = { id: randomUUID(), label: "Open Account", x: .2, y: .4, width: .17, height: .11 };
+    await pool.query("INSERT INTO game_settings VALUES ($1,$2)", [roomButtonKey("swamp", a), JSON.stringify({ revision: 1, buttons: [old] })]);
+    assert.equal(await getBankState(db, "swamp", a, { id: "player" }), null);
+    await saveBankConfig(db, "swamp", a, true, 0, { ...BANK_DEFAULTS, bankerNpcId: npc });
+    await saveBankConfig(db, "haunted_woods", b, true, 0);
+    await saveBankConfig(db, "swamp", c, true, 0);
+    const player = { id: "player" }, other = { id: "other-player" };
+    const state = await getBankState(db, "swamp", a, player);
+    assert.equal(state?.openingFee, 100);
+    assert.equal(state?.banker?.phases.happy, "/happy");
+    assert.equal(state?.buttons.find(x => x.label === "Open Account")?.x, old.x);
+    await assert.rejects(getBankState(db, "haunted_woods", a, player), /Building not found/);
+    await assert.rejects(transferBankCoins(db, "swamp", a, player, "deposit", 1, randomUUID()), /Open an account/);
+    // Concurrent duplicate joins spend only once; second bank's quote advances.
+    const joined = await Promise.all([joinBank(db, "swamp", a, player, 100), joinBank(db, "swamp", a, player, 100)]);
+    assert.deepEqual(joined.map(s => s.coins), [1900, 1900]);
+    assert.equal((await getBankState(db, "haunted_woods", b, player))?.openingFee, 300);
+    const simultaneous = await Promise.allSettled([joinBank(db, "haunted_woods", b, player, 300), joinBank(db, "swamp", c, player, 300)]);
+    assert.equal(simultaneous.filter(result => result.status === "fulfilled").length, 1);
+    const remaining = await getBankState(db, "swamp", c, player);
+    const remainingWorld = remaining?.account ? "haunted_woods" : "swamp";
+    const remainingBank = remaining?.account ? b : c;
+    assert.equal((await getBankState(db, remainingWorld, remainingBank, player))?.openingFee, 500);
+    await joinBank(db, remainingWorld, remainingBank, player, 500);
+    const action = randomUUID();
+    const deposited = await Promise.all([transferBankCoins(db, "swamp", a, player, "deposit", 600, action),
+      transferBankCoins(db, "swamp", a, player, "deposit", 600, action)]);
+    assert.deepEqual(deposited.map(s => [s.coins, s.account?.balance]), [[500,600], [500,600]]);
+    assert.equal((await getBankState(db, "haunted_woods", b, player))?.account?.balance, 0);
+    assert.equal((await getBankState(db, "swamp", a, other))?.account, null);
+    await assert.rejects(transferBankCoins(db, "swamp", a, player, "withdraw", 601, randomUUID()), /balance/);
+    await assert.rejects(transferBankCoins(db, "swamp", a, player, "deposit", 1, action), /reference/);
+    const withdrawals = await Promise.allSettled([transferBankCoins(db, "swamp", a, player, "withdraw", 400, randomUUID()), transferBankCoins(db, "swamp", a, player, "withdraw", 400, randomUUID())]);
+    assert.equal(withdrawals.filter(x => x.status === "fulfilled").length, 1);
+    assert.deepEqual(await getBankState(db, "swamp", a, player).then(s => [s?.coins,s?.account?.balance]), [900,200]);
+    await assert.rejects(saveBankConfig(db, "swamp", a, false, 1), /members/);
+    await assert.rejects(pool.query("DELETE FROM world_scene_placements WHERE id=$1", [a]), /foreign key constraint/);
+    await pool.query("UPDATE game_settings SET value='true' WHERE key='world-locked:haunted_woods'");
+    await assert.rejects(getBankState(db, "haunted_woods", b, player), /Coming Soon/);
+  } finally {
+    await pool.end();
+    await root.query("DROP SCHEMA " + namespace + " CASCADE");
+    await root.end();
+  }
+});

@@ -1,3 +1,4 @@
+import { bankConfig, BankError, hasBankMembers } from "../worldBanks";
 import {roomButtonKey} from "@shared/worlds/worldRoomButtons";
 import {registerWorldRoomButtonRoutes} from "./worldRoomButtons.routes";
 import { loadWorldQuestItems } from "./worldQuestItems.routes";
@@ -13,7 +14,7 @@ import { isMiniPetAnimation, sceneIdleAnimation } from "@shared/miniPet";
 import type { Express, Request, RequestHandler } from "express";
 import { and, asc, count, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import {
-  gameSettings, shopItems, playerClothingDrafts, worldLocations, worldSceneAssets, worldSceneDrafts, worldScenePlacements, worldSceneInteriorItems,
+  gameSettings, shopItems, playerClothingDrafts, worldLocations, worldSceneAssets, worldSceneDrafts, worldScenePlacements, worldSceneInteriorItems, worldBanks,
 } from "@shared/schema";
 import { defaultWorldSceneDraft, isEditableWorldSceneId } from "@shared/worlds/worldSceneDraft";
 import {
@@ -230,15 +231,25 @@ export function registerWorldSceneContentRoutes(app: Express, {
       }
       if (!Object.keys(changes).length && swimAreas === undefined) return res.status(400).json({ message: "No changes supplied" });
       const updateAsset = async (tx: Pick<Store, "update" | "insert" | "select" | "delete">) => {
+        if (changes.interiorImageUrl === null) {
+          // Serialize with bank enablement on this same artwork row.
+          await tx.select({ id: worldSceneAssets.id }).from(worldSceneAssets)
+            .where(and(eq(worldSceneAssets.id, asset.id), eq(worldSceneAssets.worldId, worldId))).for("update");
+          const [bank] = await tx.select({ id: worldBanks.buildingId }).from(worldBanks)
+            .innerJoin(worldScenePlacements, eq(worldBanks.buildingId, worldScenePlacements.id))
+            .where(and(eq(worldScenePlacements.assetId, asset.id), eq(worldBanks.worldId, worldId))).limit(1);
+          if (bank) throw new BankError(409, "Replace the bank's interior artwork instead of removing it.");
+        }
         const [row] = Object.keys(changes).length ? await tx.update(worldSceneAssets).set(changes).where(
           and(eq(worldSceneAssets.id, asset.id), eq(worldSceneAssets.worldId, worldId))).returning() : [asset];
         await saveDecorSwimAreas(tx, "world", asset.id, swimAreas);
         return row;
       };
-      const updated = swimAreas === undefined ? await updateAsset(db) : await db.transaction(updateAsset);
+      const updated = swimAreas === undefined && changes.interiorImageUrl !== null ? await updateAsset(db) : await db.transaction(updateAsset);
       return res.json(updated);
     } catch (error) {
       if (error instanceof DecorSwimInputError) return res.status(400).json({message: error.message});
+      if (error instanceof BankError) return res.status(error.status).json({message: error.message});
       console.error("[world-editor] asset update failed", error);
       return res.status(500).json({ message: "Could not update artwork. Check that the image opens normally and retry." });
     }
@@ -491,6 +502,12 @@ export function registerWorldSceneContentRoutes(app: Express, {
       }
       if (!Object.keys(changes).length) return res.status(400).json({ message: "No changes supplied" });
       const updated = await db.transaction(async tx => {
+        if (changes.isShop === true || changes.legacyLocationId) {
+          await tx.select({ id: worldScenePlacements.id }).from(worldScenePlacements)
+            .where(and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).for("update");
+          if (await bankConfig(tx, worldId, saved.id))
+            throw new BankError(409, "Turn off Bank before changing this building into a shop or linking an old-world page.");
+        }
         const [placed] = await tx.update(worldScenePlacements).set(changes).where(
           and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).returning();
         // An asset is the decor type: synchronize role, water-source status
@@ -514,6 +531,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       });
       return res.json(updated);
     } catch (error) {
+      if (error instanceof BankError) return res.status(error.status).json({message: error.message});
       console.error("[world-editor] placement update failed", error);
       return res.status(500).json({ message: "Could not update placement" });
     }
@@ -526,6 +544,10 @@ export function registerWorldSceneContentRoutes(app: Express, {
     if (!validSceneId(id)) return res.status(404).json({ message: "Object not found" });
     try {
       const deleted = await db.transaction(async tx => {
+        const [placement] = await tx.select({ kind: worldScenePlacements.kind }).from(worldScenePlacements)
+          .where(and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, id))).for("update");
+        if (placement?.kind === "building" && await hasBankMembers(tx, id))
+          throw new BankError(409, "This bank has members and cannot be removed.");
         const removed = await tx.delete(worldScenePlacements).where(
           and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, id)))
           .returning({ id: worldScenePlacements.id, kind: worldScenePlacements.kind });
@@ -537,6 +559,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       });
       return deleted.length ? res.json({ deleted: true }) : res.status(404).json({ message: "Object not found" });
     } catch (error) {
+      if (error instanceof BankError) return res.status(error.status).json({message: error.message});
       console.error("[world-editor] placement delete failed", error);
       return res.status(500).json({ message: "Could not delete placement" });
     }

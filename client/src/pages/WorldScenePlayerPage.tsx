@@ -1,3 +1,6 @@
+import { bankButtonAction, playerBankUrl, type BankAction } from "@shared/worlds/worldBanks";
+import { usePlayerWorldBank } from "@/lib/worldBankApi";
+import WorldBankDialog from "@/components/world/WorldBankDialog";
 import { worldQuestItemPlacementView } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -1304,7 +1307,7 @@ export default function WorldScenePlayerPage({
         {interiorUrl ? <PlayerRoom key={activeBuilding.id + ":" + interiorUrl}
           imageUrl={interiorUrl}
           nightImageUrl={activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
-          worldId={worldId} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
+          worldId={worldId} userId={userId} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
           onTouchAction={() => { touchTapPending.current = true; }}
           items={(sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} miniPets={miniPetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
@@ -1393,8 +1396,8 @@ function RoomLeaveButton({ onClose }: { onClose: () => void }) {
 
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
-  worldId: string; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
+function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
+  worldId: string; userId?: string; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
   onTouchAction: () => void;
   items: WorldSceneInteriorItem[]; assets: Map<string, WorldSceneAsset>; miniPets: Map<string, SceneMiniPet>;
   lighting: ReturnType<typeof useHomeOutdoorLighting>;
@@ -1407,6 +1410,13 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
   const roomDrag = useRef<{ id: number; x: number; y: number; pan: Point; tapTarget: HTMLButtonElement | null } | null>(null);
   const roomMoved = useRef(false);
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
+  const [bankAction, setBankAction] = useState<BankAction | null>(null);
+  const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank);
+  useEffect(() => { if (bank.data === null || !building.isBank) setBankAction(null); }, [bank.data, building.isBank]);
+  const activateBank = (action: BankAction) => {
+    setBankAction(action);
+    void bank.refetch();
+  };
   const soulStoneRef = useRef<HTMLButtonElement>(null);
   const soulStone = items.find(item => item.id === soulStoneId &&
     resolveWorldSceneInteriorAction(worldId, item.kind, assets.get(item.assetId ?? "")) === "soul-exchange");
@@ -1453,7 +1463,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
       // React portal events (e.g. checkout) bubble here even though their DOM
       // is outside the room; they must never start or pan the room camera.
       if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-      if (!ready || soulStone || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      if (!ready || soulStone || bankAction || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       roomMoved.current = false;
       const tapTarget = event.target instanceof Element
         ? event.target.closest<HTMLButtonElement>("button:not(:disabled)") : null;
@@ -1463,7 +1473,7 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
       // The Soul Exchange stone uses the room's tap-versus-pan recognizer.
       // Capture its touch from the start so image decoding, iOS implicit
       // capture and small finger movements cannot swallow its release.
-      const stoneTouch = event.pointerType !== "mouse" && tapTarget?.dataset.worldInteriorAction === "soul-exchange";
+      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank");
       if (stoneTouch || !(event.target instanceof Element && event.target.closest("button, a, input, select, textarea, [data-interactive]"))) {
         safeSetPointerCapture(event.currentTarget, event.pointerId);
       }
@@ -1544,6 +1554,14 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
           </div>;
         })}
       </div>)}
+      {ready && bank.data?.buttons.map(button => {
+        const action = bankButtonAction(button.id);
+        return action && <button key={button.id} type="button" aria-label={button.label}
+          data-testid={"world-bank-hotspot-" + action} data-world-interior-action="bank"
+          className="absolute z-20 touch-none rounded-md border border-transparent bg-transparent focus-visible:border-[#f5cf79] focus-visible:bg-[#163a24]/30 hover:border-[#f5cf79]/50"
+          style={{ left: button.x * 100 + "%", top: button.y * 100 + "%", width: button.width * 100 + "%", height: button.height * 100 + "%" }}
+          onClick={() => activateBank(action)} />;
+      })}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}
         itemIds={building.shopItemIds} placements={building.shopItemPlacements}
@@ -1553,6 +1571,15 @@ function PlayerRoom({ worldId, imageUrl, nightImageUrl, building, shopName, onTo
     {!ready && <div role={artError ? "alert" : "status"} className="absolute inset-0 grid place-items-center p-6 text-center text-[#f1d899]">
       {artError ? "Room artwork could not be loaded. Close and reopen the room." : "Loading room artwork…"}
     </div>}
+    {ready && building.isBank && !bank.data && <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 flex justify-center">
+      <button type="button" disabled={bank.isFetching} onClick={() => void bank.refetch()}
+        className="rounded-lg border border-[#b99a4c]/60 bg-[#10291d]/95 px-3 py-2 text-xs text-amber-100">
+        {bank.isFetching ? "Opening bank services…" : bank.isError ? "Bank unavailable · retry" : "Bank services unavailable · retry"}
+      </button>
+    </div>}
+    {bankAction && bank.data && userId && <WorldBankDialog key={bankAction} url={playerBankUrl(worldId, building.id)}
+      userId={userId} initialAction={bankAction} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
+      onClose={() => setBankAction(null)}/>}
     {soulStone && <Suspense fallback={<div role="status" className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg border border-[#b99952] bg-[#122a20]/95 p-3 text-center text-amber-100">Opening Soul Exchange…</div>}>
       <WorldSceneSoulExchange key={soulStone.id} stoneRef={soulStoneRef}
         geometryKey={`${width}:${height}:${pan.x}:${pan.y}:${soulStone.xPct}:${soulStone.yPct}:${soulStone.size}:${soulStone.rotation ?? 0}`}
