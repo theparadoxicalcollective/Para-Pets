@@ -72,7 +72,9 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing
           } : {}),
           "--ground-end-x":heading*travel+"%","--ground-end-y":(phase%3===0?1:-1)*travelY*.8+"%",
           "--roam-duration":(motion?.duration ?? 8/c.speed)+"s",
-          "--roam-phase":c.start?"0s":"-"+(motion?.phase ?? phase/17)+"s",
+          // A newly placed flying insect begins visibly perched at its authored
+          // starting point (the return landing), not already in motion.
+          "--roam-phase":c.start?(motion?"-"+(motion.duration*.87)+"s":"0s"):"-"+(motion?.phase ?? phase/17)+"s",
           ...(c.start?{"--roam-start-x":(c.start.x-.5)*100+"cqw","--roam-start-y":(c.start.y-.5)*100+"cqh"}:{}),
         } as CSSProperties;
         const safeStyle=enclosureStyle(enclosure,aspect,c.size,plan=>{
@@ -83,7 +85,7 @@ export default function SceneRoamArtwork({scope,sceneId,data,admin=false,editing
           const high=motion.y>0?.08:.92,low=motion.y>0?.92:.08;
           return [p0,p1,at(.22,high),at(.60,high),at(.78,end.y),at(.73,low),at(.38,low),at(.15,start.y)];
         });
-        const sleepView=flightViews?.firstLanding??view;
+        const sleepView=flightViews?.secondLanding??view;
         const head=asset.layers.find(l=>l.part==="head"&&insectLayerView(l)===sleepView);
         const sleepAnchor=head?{x:Math.min(.88,head.x+head.width*.28),y:Math.max(.08,head.y-head.height*.34)}:undefined;
         return <div key={c.id} data-world-animal-sleeping={sleeping||undefined} data-roam-contained={!!safeStyle||undefined} data-roam-creature={c.id} data-roam-kind={c.kind} data-roam-large={c.size>40||undefined}

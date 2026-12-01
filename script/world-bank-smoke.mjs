@@ -131,6 +131,14 @@ try {
     await page.emulateMedia({reducedMotion:"reduce"});
     const lockBox=page.getByTestId("world-bank-lockbox-1");
     await lockBox.waitFor();
+    const sparkles=page.getByTestId("world-interior-sparkle");
+    assert.equal(await sparkles.count(),14,"two bank counters and twelve numbered lock boxes sparkle");
+    const sparkle=lockBox.getByTestId("world-interior-sparkle");
+    const sparkleStyle=()=>sparkle.evaluate(el=>({pointer:getComputedStyle(el).pointerEvents,animation:getComputedStyle(el,"::before").animationName,hidden:el.getAttribute("aria-hidden")}));
+    assert.deepEqual(await sparkleStyle(),{pointer:"none",animation:"none",hidden:"true"});
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    assert.equal((await sparkleStyle()).animation,"world-interior-sparkle-twinkle");
+    await page.emulateMedia({reducedMotion:"reduce"});
     await lockBox.tap(); // Non-members must join before any bank service.
     const dialog=page.getByRole("dialog",{name:"Join Bank",exact:true});
     await dialog.waitFor();
@@ -256,6 +264,20 @@ try {
     await page.getByRole("button",{name:"Edit numbered lock boxes"}).tap();
     await page.getByRole("combobox",{name:"Lock box number"}).selectOption("1");
     await page.getByRole("button",{name:"Reset grid"}).tap();
+    assert.equal(await page.locator('[data-testid^="bank-lockbox-marker-"]').count(),12);
+    await page.getByRole("button",{name:"Space targets"}).tap();
+    const marker=page.getByTestId("bank-lockbox-marker-1");
+    const markerBounds=await marker.boundingBox();
+    assert.ok(markerBounds);
+    await page.mouse.move(markerBounds.x+markerBounds.width/2,markerBounds.y+markerBounds.height/2);
+    await page.mouse.down();
+    await page.mouse.move(markerBounds.x+markerBounds.width/2+width*.21*.02,markerBounds.y+markerBounds.height/2+height*.18*.02,{steps:3});
+    await page.mouse.up();
+    await page.getByRole("button",{name:"Save",exact:true}).tap();
+    await page.getByText("Lock box layout saved.").waitFor();
+    assert.ok(layout.tiles[0].corners[0].x>.035&&layout.tiles[0].corners[0].y>1/3*.14,"dragging the number translates the whole box");
+    assert.equal(layout.tiles[0].number,1);
+    await page.getByRole("button",{name:"Fit corners"}).tap();
     const corner=await page.getByRole("button",{name:"Top right corner of lock box 1"}).boundingBox();
     assert.ok(corner);
     await page.mouse.move(corner.x+corner.width/2,corner.y+corner.height/2);
