@@ -4431,6 +4431,12 @@ img[data-interactive], button img, a img {
   transform: scaleX(var(--swim-face0));
   animation: world-swim-turn var(--swim-duration) step-end infinite;
 }
+/* Scheduled resting is limited to world habitats, not player aquariums. */
+[data-world-animal-sleeping="true"] .world-swim-track,
+[data-world-animal-sleeping="true"] .world-swim-sprite {
+  animation-play-state: paused;
+  --aquarium-fish-play-state: paused;
+}
 @keyframes world-swim-traverse {
   0% { transform: translate3d(var(--swim-x0),var(--swim-y0),0); }
   12.5% { transform: translate3d(var(--swim-x1),var(--swim-y1),0); }

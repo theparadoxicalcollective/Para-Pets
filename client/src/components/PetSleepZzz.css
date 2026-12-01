@@ -1,0 +1,28 @@
+@keyframes para-pet-sleep-z {
+  0% { transform: translate(0, 4px) scale(.76); opacity: 0; }
+  18% { opacity: 1; }
+  70% { opacity: .9; }
+  100% { transform: translate(8px, -11px) scale(1.04); opacity: 0; }
+}
+.pet-sleep-zzz {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  overflow: visible;
+  container-type: inline-size;
+}
+.pet-sleep-zzz-letter {
+  position: absolute;
+  color: #ffe49a;
+  -webkit-text-stroke: .5px #83551b;
+  paint-order: stroke fill;
+  font-family: Georgia, serif;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 0 2px #c28a35, 0 0 5px #ffc963, 0 0 9px #f5b545a0, 0 1px 2px #38200c;
+  animation: para-pet-sleep-z 2.35s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-sleep-zzz-letter { animation: none; opacity: .95; }
+}

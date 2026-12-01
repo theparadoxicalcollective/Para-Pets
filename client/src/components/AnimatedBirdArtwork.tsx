@@ -13,13 +13,17 @@ export type BirdPose = "up" | "down";
  * and the entire rig breathes around its fixed bottom-center perch. */
 export default function AnimatedBirdArtwork({
   bird,layers=bird.layers,animated=true,draftUrl,guide=false,publicArtwork=false,
-  view="front",previewPose="down",previewEyes="open",motion=view==="side"?"flight":"idle",stillOnly=false,scene=false,
+  view="front",previewPose="down",previewEyes="open",motion=view==="side"?"flight":"idle",stillOnly=false,scene=false,sleeping=false,
 }:{
   bird:AnimatedScenery;layers?:SceneryLayer[];animated?:boolean;draftUrl?:string;
   guide?:boolean;publicArtwork?:boolean;view?:BirdView;motion?:"idle"|"flight";stillOnly?:boolean;scene?:boolean;
-  previewPose?:BirdPose;previewEyes?:"open"|"closed";
+  previewPose?:BirdPose;previewEyes?:"open"|"closed";sleeping?:boolean;
 }){
   const [, refreshGeometry]=useState(0);
+  // Overnight sleep chooses the actual folded-wing and closed-eye pose,
+  // rather than pausing an arbitrary moment of a flight/blink animation.
+  if(sleeping){animated=false;previewPose="down";previewEyes="closed";}
+
   const artwork=(layer="still")=>publicArtwork?"/api/scene-roam/artwork/bird/"+bird.id+"/"+layer:sceneryArtworkUrl("bird",bird.id,layer);
   const uploaded=stillOnly?[]:resolvedJointLayers(birdDisplayParts(layers,view));
   const active=uploaded.filter(layer=>{
@@ -39,6 +43,7 @@ export default function AnimatedBirdArtwork({
   const headPivot=head
     ? `${(head.x-head.width/2+head.width*(head.pivotX??.5))*100}% ${(head.y-head.height/2+head.height*(head.pivotY??.5))*100}%`
     : "50% 50%";
+  const sleepAnchor=head ? {x:Math.min(.88,head.x+head.width*.28),y:Math.max(.08,head.y-head.height*.34)} : undefined;
   const explicit=active.some(layer=>layer.jointParentId);
   const stackFor=(part:string)=>birdLayerDepth(view,part);
   const renderLayer=(layer:SceneryLayer)=>{
@@ -97,7 +102,7 @@ export default function AnimatedBirdArtwork({
       style={{transformOrigin:jointOrigin(p),"--bird-wing-sweep":(p.part?.startsWith("leftWing")?38:p.part?.startsWith("rightWing")?-38:Number.parseFloat(sideSweep))+"deg"} as CSSProperties}>{child}</div>,image):image;
     return <div key={layer.id} className="absolute inset-0" style={{zIndex:stack}}>{wrapped}</div>;
   };
-  return <div className={"pointer-events-none absolute inset-0 bird-artwork "+(animated?"bird-animated bird-motion-"+motion:"bird-still")} data-testid="animated-bird-artwork" data-bird-view={view} data-bird-motion={animated?motion:"static"} aria-hidden="true">
+  return <div className={"pointer-events-none absolute inset-0 bird-artwork "+(animated?"bird-animated bird-motion-"+motion:"bird-still")} data-testid="animated-bird-artwork" data-bird-view={view} data-bird-motion={animated?motion:"static"} data-bird-sleeping={sleeping||undefined} aria-hidden="true">
     {(guide||flightMissing)&&active.length>0&&<img src={artwork()} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain opacity-25"/>}
     <div className="bird-rig absolute inset-0" data-bird-rig>
       {!active.length&&<img src={artwork()} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain"/>}
@@ -106,6 +111,6 @@ export default function AnimatedBirdArtwork({
         {active.filter(headPart).map(renderLayer)}
       </div>}
     </div>
-    {animated&&motion==="idle"&&<div className="bird-sleep-symbols absolute inset-0" data-bird-state="sleep"><PetSleepZzz/></div>}
+    {sleeping?<PetSleepZzz anchor={sleepAnchor}/>:animated&&motion==="idle"&&<div className="bird-sleep-symbols absolute inset-0" data-bird-state="sleep"><PetSleepZzz anchor={sleepAnchor}/></div>}
   </div>;
 }

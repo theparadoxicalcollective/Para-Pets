@@ -11,15 +11,33 @@ import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import WorldRoomButtonEditor from "@/components/world-editor/WorldRoomButtonEditor";
 import SceneRoamEditor from "@/components/SceneRoamEditor";
 import SceneRoamArtwork from "@/components/SceneRoamArtwork";
+import WorldSwimFish from "@/components/WorldSwimFish";
+import {MiniPetArtwork,SceneCharacterMotionStyles} from "@/components/MiniPetRenderer";
+import {useHomeOutdoorLighting} from "@/components/HomeOutdoorAtmosphere";
 import "@/index.css";
 const width=1000,height=600,panX=-220;
 const query=new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
+const headArt="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect x="30" y="18" width="28" height="27" fill="gold"/></svg>');
+const fishArt="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect x="25" y="25" width="50" height="50" fill="gold"/></svg>');
+const mini={name:"Mini Pet",imageUrl:headArt,animationStyle:"breath",parts:[{id:"head",partType:"head",imageUrl:headArt},{id:"open",partType:"eyes",imageUrl:headArt},{id:"closed",partType:"closed_eyes",imageUrl:headArt}]};
+const fish=[{id:"fixture-fish",name:"Fish",imageUrl:fishArt,facingDirection:"left",starRarity:1,fishSwimZone:"full",hasParts:false}];
+const areas=[{id:"fixture-swim",buildingId:null,groundLevel:1,x:.29,y:.66,width:.28,height:.25,fish:[{id:"fixture-swimmer",fishId:"fixture-fish",x:.5,y:.5}]}];
+function SleepingFixture(){
+  const lighting=useHomeOutdoorLighting("auto","UTC");
+  return <div style={{position:"absolute",width,height,left:panX,top:0}}>
+    <SceneCharacterMotionStyles/>
+    <div style={{position:"absolute",width:100,height:100,left:300,top:5}}><MiniPetArtwork pet={mini} scene worldRoam sleeping={lighting.animalsSleeping}/></div>
+    <SceneRoamArtwork scope="world" sceneId="fixture" sleeping={lighting.animalsSleeping}/>
+    <WorldSwimFish areas={areas} fish={fish} buildingId={null} groundLevel={1} sleeping={lighting.animalsSleeping}
+      width={width} height={height} scale={1} panX={panX} panY={0} viewportWidth={390} viewportHeight={844}/>
+  </div>;
+}
 function Fixture(){
   const [open,setOpen]=React.useState(true);
   const mode=location.search;
   return <div className="absolute inset-0 overflow-hidden bg-[#18412c]">
     {mode==="?roam"?<SceneRoamEditor scope="world" sceneId="fixture" initialMode="area" worldView={{width,height,x:panX,y:0,onClose:()=>setOpen(false)}}/>:
-    mode==="?player"?<div style={{position:"absolute",width,height,left:panX,top:0}}><SceneRoamArtwork scope="world" sceneId="fixture"/></div>:
+    mode==="?sleep"?<SleepingFixture/>:mode==="?player"?<div style={{position:"absolute",width,height,left:panX,top:0}}><SceneRoamArtwork scope="world" sceneId="fixture"/></div>:
     open?<WorldRoomButtonEditor worldId="swamp" buildingId="room" width={width} height={height} panX={panX} viewportWidth={390} center={{xPct:.415,yPct:.5}} onClose={()=>setOpen(false)}/>:<button onClick={()=>setOpen(true)}>Reopen room buttons</button>}
   </div>;
 }
@@ -41,7 +59,7 @@ try {
   page.setDefaultTimeout(10000);
   let buttons={revision:0,buttons:[]};
   const bodyParts=(parts,view)=>parts.map(part=>({id:randomUUID(),part,view,x:.5,y:.5,width:.6,height:.6,pivotX:.5,pivotY:.5}));
-  const bird={id:randomUUID(),name:"Cage Bird",aspect:1,revision:0,layers:[...bodyParts(["body","head","leftWingUp","rightWingUp","leftWingDown","rightWingDown"],"front"),...bodyParts(["body","head","backWingUp","frontWingUp","backWingDown","frontWingDown"],"side")]};
+  const bird={id:randomUUID(),name:"Cage Bird",aspect:1,revision:0,layers:[...bodyParts(["body","head","openEyes","closedEyes","leftWingUp","rightWingUp","leftWingDown","rightWingDown"],"front"),...bodyParts(["body","head","backWingUp","frontWingUp","backWingDown","frontWingDown"],"side")]};
   const moth={id:randomUUID(),name:"Cage Moth",aspect:1,variant:"flying",layers:bodyParts(["body","head","leftWing","rightWing"],"front")};
   let roam={revision:0,areas:[{id:randomUUID(),x:.29,y:.14,width:.25,height:.34,creatures:[
     {id:randomUUID(),kind:"bird",assetId:bird.id,size:75,speed:1,perch:{x:.5,y:.7}},
@@ -121,6 +139,43 @@ try {
     return {ok:true,name:el.dataset.roamKind};
   }));
   assert.equal(samples.length,2);assert.ok(samples.every(s=>s.ok),JSON.stringify(samples));
+  // Same scene clock as the editor/player, without any live data. Cross
+  // both boundaries in-place; the existing timer's pageshow path resyncs.
+  await page.clock.setFixedTime(new Date("2026-11-27T19:59:59Z"));
+  await goto("?sleep");
+  const miniPet=page.getByTestId("scene-mini-pet"), birdEl=page.locator('[data-roam-kind="bird"]'), mothEl=page.locator('[data-roam-kind="insect"]');
+  const fishEl=page.locator(".world-swim-track");
+  await birdEl.waitFor();await mothEl.waitFor();await fishEl.waitFor();
+  assert.equal(await miniPet.getAttribute("data-mini-pet-sleeping"),null);
+  assert.equal(await fishEl.evaluate(el=>getComputedStyle(el).animationPlayState),"running");
+  const setClock=async iso=>{
+    await page.clock.setFixedTime(new Date(iso));
+    await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  };
+  await setClock("2026-11-27T20:00:00Z");
+  await miniPet.locator('[data-mini-pet-part="closed_eyes"]').waitFor();
+  await page.waitForFunction(()=>document.querySelector('[data-testid="scene-mini-pet"]')?.getAttribute("data-mini-pet-sleeping")==="true");
+  await birdEl.locator('[data-bird-sleeping="true"]').waitFor();
+  assert.equal(await birdEl.locator('[data-bird-pose="flight-out"]').count(),0);
+  assert.equal(await birdEl.locator('[data-bird-part="closedEyes"]').count(),1);
+  assert.equal(await birdEl.locator('[data-bird-part="openEyes"]').count(),0);
+  assert.equal(await mothEl.locator('[data-roam-flight-track]').count(),0);
+  assert.equal(await fishEl.evaluate(el=>getComputedStyle(el).animationPlayState),"paused");
+  assert.equal(await miniPet.locator('[data-mini-pet-part="eyes"]').evaluate(el=>getComputedStyle(el).opacity),"0");
+  await page.waitForFunction(()=>{
+    const z=document.querySelector('[data-testid="scene-mini-pet"] [data-sleep-anchor-x]');
+    return z&&Number(z.getAttribute("data-sleep-anchor-x"))<.60&&Number(z.getAttribute("data-sleep-anchor-y"))<.25;
+  });
+  const zStyle=await miniPet.locator(".pet-sleep-zzz-letter").first().evaluate(el=>{
+    const s=getComputedStyle(el);return {color:s.color,weight:Number(s.fontWeight),stroke:s.webkitTextStrokeWidth,glow:s.textShadow};
+  });
+  assert.equal(zStyle.color,"rgb(255, 228, 154)");
+  assert.ok(zStyle.weight>=700&&parseFloat(zStyle.stroke)>0&&zStyle.glow!=="none");
+  await setClock("2026-11-28T05:00:00Z");
+  await miniPet.getByTestId("pet-sleep-zzz").waitFor({state:"detached"});
+  await birdEl.locator('[data-bird-pose="flight-out"]').waitFor({state:"attached"});
+  await mothEl.locator('[data-roam-flight-track]').waitFor({state:"attached"});
+  assert.equal(await fishEl.evaluate(el=>getComputedStyle(el).animationPlayState),"running");
   assert.deepEqual(errors,[]);
-  console.log("Room hotspots: panned drag, resize, reload, rename; roam: independent corners and both full-sprite animation paths contained.");
+  console.log("Room hotspots: panned drag, resize, reload, rename; roam: independent corners and both full-sprite animation paths contained; overnight animal sleep, dawn wake and gold head-anchored Zzz passed.");
 } finally {await browser.close();await server.close();}

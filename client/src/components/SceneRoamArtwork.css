@@ -165,3 +165,15 @@
     animation:none!important;transform:translate3d(var(--roam-p0),0)!important;
   }
 }
+
+/* At night insects return to the authored resting point, not an arbitrary
+ * airborne frame. Contained enclosures use their safe first waypoint. */
+.roam-insect[data-world-animal-sleeping="true"],
+.roam-flying-insect[data-world-animal-sleeping="true"] {
+  animation:none!important;
+  transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px)))!important;
+}
+[data-world-animal-sleeping="true"][data-roam-contained="true"].roam-insect,
+[data-world-animal-sleeping="true"][data-roam-contained="true"].roam-flying-insect {
+  transform:translate3d(var(--roam-p0),0)!important;
+}

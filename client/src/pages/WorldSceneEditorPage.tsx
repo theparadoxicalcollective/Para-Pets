@@ -818,10 +818,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         <div data-world-editor-artwork className="pointer-events-none absolute left-0 top-0 z-0 isolate"
           style={{ width: camera.sceneWidth, height: camera.sceneHeight,
             transform: `translate(${actualPan.x}px, ${actualPan.y}px)` }}>
-          <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={null} groundLevel={groundLevel}
+          <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={null} groundLevel={groundLevel} sleeping={worldLighting.animalsSleeping}
             width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale} panX={actualPan.x} panY={actualPan.y}
             viewportWidth={size.width} viewportHeight={size.height} />
-          {!roamMode&&<SceneRoamArtwork scope="world" sceneId={worldId} admin />}
+          {!roamMode&&<SceneRoamArtwork scope="world" sceneId={worldId} admin sleeping={worldLighting.animalsSleeping} />}
           {content.placements.map(p => {
             const position = objectPosition(p);
             // Only mount visible sprites. Large worlds may contain thousands of
@@ -836,7 +836,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             if (p.kind === "npc" && !npc) return null;
             const miniPet = p.kind === "mini_pet" && p.miniPetId ? miniPetsById.get(p.miniPetId) : undefined;
             if (p.kind === "mini_pet" && !miniPet) return null;
-            const sleeping = !!miniPet && worldMiniPetSleeping({ ...p, ...position }, outdoorSleepSpots, camera.worldWidth, camera.worldHeight);
+            const sleepingOnSpot = !!miniPet && worldMiniPetSleeping({ ...p, ...position }, outdoorSleepSpots, camera.worldWidth, camera.worldHeight);
+            const sleeping = !!miniPet && (sleepingOnSpot || worldLighting.animalsSleeping);
             const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;
             const artworkUrl = asset?.imageUrl ?? npc?.imageUrl ?? p.questItem?.imageUrl;
             const connected = p.kind === "terrain" && isParkConnectedPath(p.effectType);
@@ -855,7 +856,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               style={{
                 left: position.xPct * camera.sceneWidth, top: position.yPct * camera.sceneHeight,
                 width: p.size * camera.scale, height,
-                zIndex: sleeping ? 12_000_001 : p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
+                zIndex: sleepingOnSpot ? 12_000_001 : p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
                   kind: p.kind === "building" ? "building" : "item",
                   yPct: position.yPct, worldHeight: camera.worldHeight, size: p.size,
                   contact: 0.9,
@@ -890,8 +891,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                     ? { filter: "drop-shadow(1px 0 0 #efca79) drop-shadow(-1px 0 0 #efca79) drop-shadow(0 0 4px #e7ba70)" }
                     : undefined} />}
                 {p.questItem && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 rounded bg-[#10291d]/90 px-1 py-0.5 text-[10px] text-amber-100 whitespace-nowrap">{p.questItem.questKey ? "Quest item" : "Admin only"}{!artworkUrl ? " · "+p.questItem.name : ""}</span>}
-                {p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin />}
-                {p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={p.size * camera.scale} />}
+                {p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin sleeping={worldLighting.animalsSleeping} />}
+                {p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={p.size * camera.scale} sleeping={worldLighting.animalsSleeping} />}
                 {(p.kind === "decor" || p.kind === "building") && asset &&
                   <WorldDecorEffects effects={p.decorEffects}
                     sunlightStrength={worldLighting.daylightStrength}
@@ -951,10 +952,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           imageUrl={interiorAsset.nightInteriorImageUrl} visible={previewNightInteriorArtworkActive}
           width={interiorW} height={interiorH} effects={interiorLights}
           testId="world-editor-night-interior-image" />}
-        <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={activeBuilding.id} groundLevel={groundLevel}
+        <WorldSwimFish areas={content.swimAreas} fish={content.swimFish} buildingId={activeBuilding.id} groundLevel={groundLevel} sleeping={worldLighting.animalsSleeping}
           width={interiorW} height={interiorH} scale={interiorW / 850} panX={roomCamera.pan.x} panY={0}
           viewportWidth={size.width} viewportHeight={size.height} />
-        {!roamMode&&<SceneRoamArtwork scope="world" sceneId={worldId+"-"+activeBuilding.id} admin />}
+        {!roamMode&&<SceneRoamArtwork scope="world" sceneId={worldId+"-"+activeBuilding.id} admin sleeping={worldLighting.animalsSleeping} />}
         <HomeInteriorDarknessLayer
           darkness={interiorDarkness}
           effects={interiorLights}
@@ -968,7 +969,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             const pos = objectPosition(item);
             const asset = item.kind === "decor" ? assetFor(item.assetId) : undefined;
             const miniPet = item.kind === "mini_pet" ? miniPetsById.get(item.assetId ?? "") : undefined;
-            const sleeping = !!miniPet && worldMiniPetSleeping({ ...item, ...pos }, roomSleepSpots, interiorW, interiorH, interiorW / 850);
+            const sleepingOnSpot = !!miniPet && worldMiniPetSleeping({ ...item, ...pos }, roomSleepSpots, interiorW, interiorH, interiorW / 850);
+            const sleeping = !!miniPet && (sleepingOnSpot || worldLighting.animalsSleeping);
             const px = item.size * interiorW / 850;
             return <button key={item.id} type="button"
               data-testid={`world-interior-item-${item.id}`}
@@ -976,7 +978,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               style={{
                 left: pos.xPct * interiorW, top: pos.yPct * interiorH, width: px, height: px,
                 pointerEvents:buttonMode?"none":undefined,
-                transform: `translate(-50%, -50%)${worldSceneRotationCss(item.rotation)}`, zIndex: sleeping ? 20001 : item.effectType === "sleep" ? 20000 : Math.round(pos.yPct * 10000),
+                transform: `translate(-50%, -50%)${worldSceneRotationCss(item.rotation)}`, zIndex: sleepingOnSpot ? 20001 : item.effectType === "sleep" ? 20000 : Math.round(pos.yPct * 10000),
 
               }}
               aria-label={asset?.name ?? miniPet?.name ?? item.effectType ?? item.kind}
@@ -995,8 +997,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   } : undefined} draggable={false} />}
                 {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={item.id} sleeping={sleeping}
                   animated={selectedInteriorId !== item.id || sleeping} />}
-                {item.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin />}
-                {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={px} />}
+                {item.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin sleeping={worldLighting.animalsSleeping} />}
+                {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={px} sleeping={worldLighting.animalsSleeping} />}
                 {item.kind === "effect" && item.effectType &&
                   <span className="absolute inset-0" style={{
                     opacity: item.effectType === "warm_glow" ? previewSunlightStrength : 1,
@@ -1036,7 +1038,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         viewportWidth={size.width} center={roomPoint} onClose={()=>setButtonMode(false)}/>}
       {roamMode && (!activeBuilding || roomArtworkReady) && <SceneRoamEditor
         key={worldId+":"+(activeBuilding?.id??"outdoors")+":"+roamMode} scope="world"
-        sceneId={activeBuilding?worldId+"-"+activeBuilding.id:worldId} initialMode={roamMode}
+        sceneId={activeBuilding?worldId+"-"+activeBuilding.id:worldId} initialMode={roamMode} sleeping={worldLighting.animalsSleeping}
         worldView={{width:activeBuilding?interiorW:camera.sceneWidth,height:activeBuilding?interiorH:camera.sceneHeight,
           x:activeBuilding?roomCamera.pan.x:actualPan.x,y:activeBuilding?0:actualPan.y,onClose:()=>setRoamMode(null)}} />}
       {fishMode && (!activeBuilding || roomArtworkReady) && <WorldFishEditor

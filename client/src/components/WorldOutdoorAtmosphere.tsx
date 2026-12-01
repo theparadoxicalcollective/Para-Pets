@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type Ref } from "react";
 import { getHouseInteriorLightCutoutStrength, isHouseInteriorLightEffectType, type HouseInteriorEffect } from "@shared/housing";
 import { parkOutdoorLightRadius, type ParkFireflyField } from "@shared/petParkAtmosphere";
-import { parkSceneLampMaskChannel, parkSceneFireflyMaskChannel } from "@/lib/parkSceneLighting";
+import { parkSceneLampMaskChannel, parkSceneFireflyMaskChannel, PARK_SCENE_FIREFLY_RADIUS, PARK_SCENE_FIREFLY_ORB_RADIUS, PARK_SCENE_FIREFLY_FALLOFF } from "@/lib/parkSceneLighting";
 import { PARK_LAMP_FALLOFF_STOPS } from "./HomeOutdoorAtmosphere";
 import { PARK_FIREFLY_PARTICLES, FIREFLY_PATHS } from "./ParkFireflySwarm";
 import { worldOutdoorRasterBox } from "@/lib/worldOutdoorRaster";
@@ -60,21 +60,22 @@ export default function WorldOutdoorAtmosphere({
     }
     const motion=window.matchMedia("(prefers-reduced-motion: reduce)");
     const fields=safeFire>0?fireflies:[];
-    const fireStops:Stops=([[0,1],[28,.72],[62,.26],[100,0]] as const)
+    const fireStops:Stops=PARK_SCENE_FIREFLY_FALLOFF
       .map(([offset,falloff])=>[offset,(255-parkSceneFireflyMaskChannel(safeFire,falloff))/255] as const);
     // Cache the tiny gradients once per swarm size. Animation then needs
     // only one base copy and two tiny sprite blits per particle, not hundreds
     // of radial-gradient constructions every second.
     const stamps = fields.flatMap(field=>{
       const unit=Math.max(1,field.size/100*sceneHeight)/100;
-      const stampSize=Math.max(2,Math.min(128,Math.ceil(11*unit*Math.max(sx,sy))+2));
-      const diameter=11*unit, center=stampSize/2, radius=center-0.5, stampUnit=radius/5.5;
+      const diameter=2*PARK_SCENE_FIREFLY_RADIUS*unit;
+      const stampSize=Math.max(56,Math.min(128,Math.ceil(diameter*Math.max(sx,sy))+2));
+      const center=stampSize/2, radius=center-0.5, stampUnit=radius/PARK_SCENE_FIREFLY_RADIUS;
       const hole=document.createElement("canvas"), orb=document.createElement("canvas");
       hole.width=hole.height=orb.width=orb.height=stampSize;
       const holeCtx=hole.getContext("2d"), orbCtx=orb.getContext("2d");
       if(!holeCtx||!orbCtx)return [];
       cutout(holeCtx,center,center,radius,fireStops);
-      const r=3.5*stampUnit, gradient=orbCtx.createRadialGradient(center,center,0,center,center,r);
+      const r=PARK_SCENE_FIREFLY_ORB_RADIUS*stampUnit, gradient=orbCtx.createRadialGradient(center,center,0,center,center,r);
       gradient.addColorStop(0,"rgba(255,245,180,.48)");
       gradient.addColorStop(.45,"rgba(255,226,139,.17)");
       gradient.addColorStop(1,"rgba(255,224,139,0)");

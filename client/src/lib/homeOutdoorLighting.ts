@@ -12,6 +12,12 @@ export const HOME_OUTDOOR_NIGHT_START_MINUTE = 20 * 60;
  * background-darkness calculation. Only the appearance of these scene effects
  * changes; the existing nighttime shading stays smooth.
  */
+/** World scenery animals follow the same viewer-local clock as lighting.
+ * Rest starts at 20:00 and ends at 05:00, independent of lighting fades. */
+export function worldAnimalsSleepAt(date: Date, timeZone?: string | null): boolean {
+  const minute = localClockMinutes(date, timeZone);
+  return minute >= 20 * 60 || minute < 5 * 60;
+}
 export const PARK_LAMPS_OFF_MINUTE = 6 * 60;
 export const PARK_NIGHT_INTERIOR_START_MINUTE = 19 * 60;
 export const PARK_DAY_INTERIOR_START_MINUTE = 6 * 60;
