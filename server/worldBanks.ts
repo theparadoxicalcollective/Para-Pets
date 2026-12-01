@@ -1,18 +1,19 @@
-import { and, eq, max } from "drizzle-orm";
-import { gameSettings, npcPhases, shopItems, users, worldBankAccounts, worldBanks, worldBankTransfers, worldSceneAssets, worldScenePlacements } from "@shared/schema";
+import { and, eq, max, gt } from "drizzle-orm";
+import { gameSettings, npcPhases, shopItems, users, worldBankAccounts, worldBanks, worldBankTransfers, worldBankLockBoxes, worldSceneAssets, worldScenePlacements } from "@shared/schema";
 import { isNpcPhase } from "@shared/npcPhases";
 import { isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { EMPTY_ROOM_BUTTONS, parseRoomButtons, roomButtonKey, type RoomButtonScene } from "@shared/worlds/worldRoomButtons";
 import { BANK_DEFAULTS, bankButtonAction, bankOpeningFee, bankTransfer, installBankButtons, type BankBalances, type Banker, type BankSettings, type BankState, type BankTransferKind } from "@shared/worlds/worldBanks";
+import { lockBoxLayoutKey } from "@shared/worlds/worldBankLockBoxes";
 import { randomUUID } from "node:crypto";
 import type { db as database } from "./db";
 
-type Store = typeof database;
-type Tx = Parameters<Parameters<Store["transaction"]>[0]>[0];
-type Bank = typeof worldBanks.$inferSelect;
-type Viewer = { id: string; isAdmin?: boolean; isModerator?: boolean };
+export type Store = typeof database;
+export type Tx = Parameters<Parameters<Store["transaction"]>[0]>[0];
+export type Bank = typeof worldBanks.$inferSelect;
+export type Viewer = { id: string; isAdmin?: boolean; isModerator?: boolean };
 export class BankError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -64,6 +65,7 @@ export async function saveBankConfig(db: Store, worldId: string, buildingId: str
       // Keep the authored positions for a future bank but remove live action IDs.
       await saveButtons(tx, worldId, buildingId, { revision: scene.revision + 1,
         buttons: scene.buttons.map(b => bankButtonAction(b.id) ? { ...b, id: randomUUID() } : b) });
+      await tx.delete(gameSettings).where(eq(gameSettings.key, lockBoxLayoutKey(worldId, buildingId)));
       await tx.delete(worldBanks).where(eq(worldBanks.buildingId, buildingId));
       return null;
     }
@@ -72,6 +74,19 @@ export async function saveBankConfig(db: Store, worldId: string, buildingId: str
       throw new BankError(400, "Choose an existing NPC with artwork.");
     if (existing) {
       if (!settings) return existing;
+      if (settings.lockBoxCount < existing.lockBoxCount) {
+        const [owned] = await tx.select({ number: worldBankLockBoxes.number }).from(worldBankLockBoxes)
+          .where(and(eq(worldBankLockBoxes.buildingId, buildingId), gt(worldBankLockBoxes.number, settings.lockBoxCount))).limit(1);
+        if (owned) throw new BankError(409, "A member owns a lock box above that number. Increase the count to keep their box accessible.");
+      }
+      if (settings.lockBoxCount !== existing.lockBoxCount) {
+        const key = lockBoxLayoutKey(worldId, buildingId);
+        const [saved] = await tx.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, key));
+        if (saved) {
+          const revision = JSON.parse(saved.value).revision + 1;
+          await tx.update(gameSettings).set({ value: JSON.stringify({ revision, tiles: [] }) }).where(eq(gameSettings.key, key));
+        }
+      }
       const [bank] = await tx.update(worldBanks).set({ ...settings, revision: revision + 1 }).where(eq(worldBanks.buildingId, buildingId)).returning();
       return bank;
     }
@@ -88,7 +103,7 @@ export async function saveBankConfig(db: Store, worldId: string, buildingId: str
   });
 }
 
-async function resolveBank(tx: Tx, worldId: string, buildingId: string, viewer: Viewer, lock: boolean) {
+export async function resolveBank(tx: Tx, worldId: string, buildingId: string, viewer: Viewer, lock: boolean) {
   if (!isKnownWorldId(worldId)) throw new BankError(404, "Unknown world.");
   if (!canPreviewLockedWorld(viewer)) {
     const [row] = await tx.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, worldLockKey(worldId)));
@@ -105,7 +120,7 @@ async function resolveBank(tx: Tx, worldId: string, buildingId: string, viewer: 
     throw new BankError(409, "This bank's room is not ready.");
   return { bank, name: art.name };
 }
-async function balances(tx: Tx, bank: Bank, userId: string, lockUser: boolean): Promise<BankBalances> {
+export async function balances(tx: Tx, bank: Bank, userId: string, lockUser: boolean): Promise<BankBalances> {
   // Lock the player row across *all* banks before reading the fee history or
   // changing coins. This serializes simultaneous joins and transfers.
   const query = tx.select({ coins: users.coins }).from(users).where(eq(users.id, userId));

@@ -23,3 +23,10 @@ export function usePlayerWorldBank(worldId: string, buildingId: string, userId: 
   return useQuery<BankState | null>({ queryKey: [url, userId], queryFn: ({ signal }) => bankRequest(url, "GET", undefined, signal),
     enabled: enabled && !!userId, staleTime: 0, retry: false, refetchOnMount: "always" });
 }
+
+export function usePlayerLockBoxes(url: string, userId: string | undefined, enabled: boolean) {
+  return useQuery<{ layout: import("@shared/worlds/worldBankLockBoxes").LockBoxLayout; boxes: import("@shared/worlds/worldBankLockBoxes").LockBoxState }>({
+    queryKey: [url + "/lock-boxes", userId], queryFn: ({ signal }) => bankRequest(url + "/lock-boxes", "GET", undefined, signal),
+    enabled: enabled && !!userId, staleTime: 0, retry: false,
+  });
+}

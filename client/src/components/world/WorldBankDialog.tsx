@@ -6,6 +6,7 @@ import { PLAYER_CURRENCY_QUERY_KEY } from "@/hooks/usePlayerCurrencyBalances";
 import { BankRequestError, bankRequest } from "@/lib/worldBankApi";
 import { bankerPhaseImage, bankTransfer, validBankAmount, type BankAction, type BankBalances, type Banker, type BankState, type BankTransferKind } from "@shared/worlds/worldBanks";
 import type { NpcPhase } from "@shared/npcPhases";
+import WorldBankLockBoxPanel from "./WorldBankLockBoxPanel";
 import WorldBankPanel from "./WorldBankPanel";
 
 const button = "min-h-11 rounded-lg border border-[#b99a4c]/75 bg-[#244931] px-3 py-2 text-sm font-semibold text-[#ffe2a0] disabled:opacity-45";
@@ -40,14 +41,15 @@ function BankerPortrait({ banker, phase, children }: { banker: Banker | null; ph
     </div>
   </div>;
 }
-type View = "join" | "confirmJoin" | "joined" | "menu" | "account" | "amount" | "coming";
-export default function WorldBankDialog({ url, userId, initialAction, state, refresh, refreshing, onClose }: {
-  url: string; userId: string; initialAction: BankAction; state: BankState;
+type View = "join" | "confirmJoin" | "joined" | "menu" | "account" | "amount" | "coming" | "lockboxes";
+export default function WorldBankDialog({ url, userId, initialAction, initialNumber, state, refresh, refreshing, onClose }: {
+  url: string; userId: string; initialAction: BankAction; initialNumber?: number; state: BankState;
   refresh: () => Promise<unknown>; refreshing: boolean; onClose: () => void;
 }) {
   const cache = useQueryClient();
-  const [view, setView] = useState<View>(state.account ? initialAction === "account" ? "menu" : "coming" : "join");
-  const [coming, setComing] = useState<BankAction>(initialAction);
+  const [view, setView] = useState<View>(state.account ? initialAction === "account" ? "menu" : initialAction === "lockBoxes" ? "lockboxes" : "coming" : "join");
+  const coming = initialAction;
+  const [boxBusy, setBoxBusy] = useState(false);
   const [kind, setKind] = useState<BankTransferKind>("deposit");
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -94,7 +96,7 @@ export default function WorldBankDialog({ url, userId, initialAction, state, ref
   const title = actualView === "join" || actualView === "confirmJoin" ? "Join Bank" :
     actualView === "amount" ? kind === "deposit" ? "Deposit coins" : "Withdraw coins" :
     actualView === "account" ? "Your account" : state.name;
-  return <WorldBankPanel title={title} onClose={onClose} busy={busy}>
+  return <WorldBankPanel title={title} onClose={onClose} busy={busy || boxBusy}>
     <div className="space-y-3 pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#e4c990]">
         <span className="flex items-center gap-1">Coins on hand <Coins value={state.coins}/></span>
@@ -131,8 +133,8 @@ export default function WorldBankDialog({ url, userId, initialAction, state, ref
       {actualView === "menu" && <>
         <BankerPortrait banker={state.banker} phase="talking_casual">Welcome back! How may I look after your treasures today?</BankerPortrait>
         <button type="button" className={button + " flex w-full items-center justify-center gap-2"} onClick={() => show("account")}><Landmark size={17}/> View account</button>
-        <button type="button" className={secondary + " flex w-full items-center justify-between gap-2"} onClick={() => { setComing("lockBoxes"); show("coming"); }}>
-          <span className="flex items-center gap-2"><LockKeyhole size={16}/> Purchase lock box</span><span className="text-[10px]">Soon</span>
+        <button type="button" className={secondary + " flex w-full items-center justify-between gap-2"} onClick={() => show("lockboxes")}>
+          <span className="flex items-center gap-2"><LockKeyhole size={16}/> Purchase lock box</span>
         </button>
       </>}
       {actualView === "account" && state.account && <>
@@ -167,6 +169,7 @@ export default function WorldBankDialog({ url, userId, initialAction, state, ref
           <button type="submit" className={button} disabled={busy || refreshing || (!next && !uncertain)}>{busy ? "Working…" : uncertain ? "Retry transfer" : "Confirm"}</button>
         </div>
       </form>}
+      {actualView === "lockboxes" && state.account && <WorldBankLockBoxPanel url={url} userId={userId} coins={state.coins} initialNumber={initialNumber} onBack={() => show("menu")} onBusy={setBoxBusy}/>}
       {actualView === "coming" && <>
         <div className="flex items-center gap-2 text-sm">{coming === "exchange" ? <ArrowLeftRight/> : <LockKeyhole/>}<strong>{coming === "exchange" ? "Currency exchange" : "Lock boxes"}</strong></div>
         <BankerPortrait banker={state.banker} phase="talking_casual">We're preparing this part of the bank. Come visit us again soon!</BankerPortrait>

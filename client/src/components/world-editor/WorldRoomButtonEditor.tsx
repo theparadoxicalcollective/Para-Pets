@@ -4,6 +4,7 @@ import {apiRequest} from "@/lib/queryClient";
 import {safeSetPointerCapture} from "@/lib/homeCrossDevice";
 import {positionRoomButton,resizeRoomButton,ROOM_BUTTON_LIMIT,type RoomButton,type RoomButtonScene} from "@shared/worlds/worldRoomButtons";
 import { bankButtonAction } from "@shared/worlds/worldBanks";
+import WorldBankLockBoxEditor from "./WorldBankLockBoxEditor";
 import SwimEditorButton from "../SwimEditorButton";
 
 const button="min-h-10 rounded-lg border border-[#c9a65e]/60 bg-[#153c2a] px-3 py-2 text-xs font-semibold text-[#f5d98e] disabled:opacity-40";
@@ -12,6 +13,7 @@ export default function WorldRoomButtonEditor({worldId,buildingId,width,height,p
   const url="/api/admin/world-editor/"+worldId+"/buildings/"+buildingId+"/buttons";
   const cache=useQueryClient();
   const query=useQuery<RoomButtonScene>({queryKey:[url],queryFn:async()=>(await apiRequest("GET",url)).json(),staleTime:0});
+  const [editingBoxes,setEditingBoxes]=useState(false);
   const [selected,setSelected]=useState<string|null>(null);
   const [name,setName]=useState("");
   const [busy,setBusy]=useState(false);
@@ -23,6 +25,7 @@ export default function WorldRoomButtonEditor({worldId,buildingId,width,height,p
   const saving=useRef(false);
   const buttons=query.data?.buttons??[];
   const active=buttons.find(b=>b.id===selected);
+  const lockBoxes=buttons.find(b=>bankButtonAction(b.id)==="lockBoxes");
   const fixed=!!active&&!!bankButtonAction(active.id);
   const save=async(next:RoomButton[])=>{
     if(!query.data||saving.current)return false;
@@ -62,7 +65,7 @@ export default function WorldRoomButtonEditor({worldId,buildingId,width,height,p
   };
   const cancel=()=>{if(drag.current){drag.current=null;setDraft(null);}};
   return <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden" data-testid="world-room-button-editor">
-    <div ref={surface} className="pointer-events-none absolute" style={{width,height,left:panX,top:0}}>
+    {editingBoxes&&lockBoxes?<WorldBankLockBoxEditor worldId={worldId} buildingId={buildingId} parent={lockBoxes} width={width} height={height} panX={panX} onClose={()=>setEditingBoxes(false)}/>:<div ref={surface} className="pointer-events-none absolute" style={{width,height,left:panX,top:0}}>
       {buttons.map(b=>{
         const g=draft?.id===b.id?draft:b;
         return <div key={b.id} className="pointer-events-none absolute" style={{left:g.x*100+"%",top:g.y*100+"%",width:g.width*100+"%",height:g.height*100+"%"}}>
@@ -76,8 +79,8 @@ export default function WorldRoomButtonEditor({worldId,buildingId,width,height,p
             onPointerDown={e=>begin(e,b,true)} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel}/>}
         </div>;
       })}
-    </div>
-    <section className={"pointer-events-auto absolute inset-x-3 mx-auto max-h-[48%] max-w-sm space-y-2 overflow-y-auto rounded-xl border border-[#b99a4c]/55 bg-[#10291d]/95 p-3 text-amber-100 "+(atTop?"top-20":"bottom-[max(12px,env(safe-area-inset-bottom))]")}
+    </div>}
+    {!editingBoxes&&<section className={"pointer-events-auto absolute inset-x-3 mx-auto max-h-[48%] max-w-sm space-y-2 overflow-y-auto rounded-xl border border-[#b99a4c]/55 bg-[#10291d]/95 p-3 text-amber-100 "+(atTop?"top-20":"bottom-[max(12px,env(safe-area-inset-bottom))]")}
       onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()}>
       <div className="flex items-center gap-1">
         <strong className="mr-auto text-sm">Room Buttons</strong>
@@ -90,11 +93,12 @@ export default function WorldRoomButtonEditor({worldId,buildingId,width,height,p
           <input className="min-w-0 flex-1 rounded border border-amber-300/40 bg-[#183b28] p-2 text-base" aria-label="Button name" placeholder="e.g. Exchange" value={name} maxLength={80} disabled={busy||fixed} onChange={e=>setName(e.target.value)}/>
           <button type="submit" className={button} disabled={busy||fixed||!name.trim()||(!active&&buttons.length>=ROOM_BUTTON_LIMIT)}>{active?"Rename":"Add Button"}</button>
         </form>
+        {lockBoxes&&<SwimEditorButton className={button+" w-full"} disabled={busy} onClick={()=>setEditingBoxes(true)}>Edit numbered lock boxes</SwimEditorButton>}
         {active&&<div className="flex gap-1"><SwimEditorButton className={button+" flex-1"} disabled={busy||buttons.length>=ROOM_BUTTON_LIMIT} onClick={()=>{setSelected(null);setName("");}}>New Button</SwimEditorButton>
           <SwimEditorButton className={button+" text-red-200"} disabled={busy||fixed} onClick={()=>{if(window.confirm("Remove this room button?"))void save(buttons.filter(b=>b.id!==active.id)).then(ok=>{if(ok){setSelected(null);setName("");}});}}>Remove</SwimEditorButton></div>}
         {!!buttons.length&&<div className="flex flex-wrap gap-1">{buttons.map(b=><SwimEditorButton key={b.id} className={button+" max-w-full truncate"} aria-pressed={selected===b.id} disabled={busy} onClick={()=>select(b)}>{b.label}</SwimEditorButton>)}</div>}
       </>}
       {message&&<p role="status" className="text-xs">{message}</p>}
-    </section>
+    </section>}
   </div>;
 }

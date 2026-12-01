@@ -24,6 +24,8 @@ function useSaveBank({ worldId, building }: Props) {
       cache.setQueryData([url], saved);
       void cache.invalidateQueries({ queryKey: ["/api/admin/world-editor/" + worldId + "/buildings/" + building.id + "/buttons"] });
       void cache.invalidateQueries({ queryKey: [playerBankUrl(worldId, building.id)] });
+      void cache.invalidateQueries({ queryKey: [playerBankUrl(worldId, building.id) + "/lock-boxes"] });
+      void cache.invalidateQueries({ queryKey: [url + "/lock-boxes/layout"] });
       void cache.invalidateQueries({ queryKey: ["/api/worlds", worldId, "player-scene"] });
       return true;
     } catch (err) {
@@ -84,7 +86,7 @@ function WorldBankAdminForm({ mode, config, busy, error, onClose, onSave }: {
           <input aria-label="Lock box price" type="number" min={1} max={2147483647} step={1} required className={field} value={price} onChange={e => setPrice(e.target.value)}/></label>
         <label className="block space-y-1">Number of lock boxes
           <input aria-label="Number of lock boxes" type="number" min={1} max={100} step={1} required className={field} value={count} onChange={e => setCount(e.target.value)}/></label>
-        <p className="text-[11px] text-amber-100/70">Lock box settings are saved now; storage and exchange will unlock in later updates.</p>
+        <p className="text-[11px] text-amber-100/70">Changing the count resets the numbered grid (not ownership or contents). You cannot remove a box a player owns. Adjust its corners in Room Buttons. Exchange is coming later.</p>
       </> : <>
         <p>Choose an NPC already saved in Admin → NPCs. Their uploaded expressions will bring the teller's dialogue to life.</p>
         {catalog.isLoading ? <p role="status">Loading NPCs…</p> : catalog.isError ? <button type="button" className={button} onClick={() => void catalog.refetch()}>Retry loading NPCs</button>
