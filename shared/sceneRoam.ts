@@ -94,17 +94,18 @@ export function roamBirdMotion(id:string,speed:number,perchX=.5){
   // Fly toward the half of the rectangle with room to travel. Even an
   // oversized sprite has its center on that half at the turning point.
   const way=perchX<.5?1:perchX>.5?-1:randomWay;
-  const a=.13+next()*.15,b=.72+next()*.15;
+  const a=.035+next()*.075,b=.89+next()*.075;
   return {
-    duration:(32+next()*10)/speed,
+    // Rest, stretch, nap and then take a longer flight; retain the saved speed.
+    duration:(70+next()*18)/speed,
     delay:next()*2,
     direction:way,
     outboundX:way>0?b:a,
-    outboundY:.12+next()*.18,
-    turnY:.28+next()*.21,
-    returnY:.38+next()*.20,
-    wingDuration:.95+next()*.30,
-    tailDuration:5.0+next()*1.8,
+    outboundY:.035+next()*.115,
+    turnY:.13+next()*.15,
+    returnY:.27+next()*.16,
+    wingDuration:1.15+next()*.30,
+    tailDuration:6.5+next()*2,
     bank:way*(3+next()*5),
   };
 }

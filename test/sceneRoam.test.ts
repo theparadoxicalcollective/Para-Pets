@@ -254,9 +254,9 @@ test("bird cycles start perched, are independently varied, and respect the saved
   for(let i=0;i<birds.length;i++){
     const b=birds[i];
     assert.deepEqual(b,roamBirdMotion("bird-"+i,1));
-    assert.ok(b.duration>=32&&b.duration<=42&&b.delay>=0&&b.delay<2,"no negative delay can skip the initial perch");
-    assert.ok(b.wingDuration>=.95&&b.wingDuration<=1.25,"measured flight beats instead of rapid flapping");
-    assert.ok(b.tailDuration>=5&&b.tailDuration<=6.8,"relaxed tail follow-through");
+    assert.ok(b.duration>=70&&b.duration<=88&&b.delay>=0&&b.delay<2,"no negative delay can skip the initial perch");
+    assert.ok(b.wingDuration>=1.15&&b.wingDuration<=1.45,"measured flight beats instead of rapid flapping");
+    assert.ok(b.tailDuration>=6.5&&b.tailDuration<=8.5,"relaxed tail follow-through");
     assert.ok(Math.abs(b.bank)>=3&&Math.abs(b.bank)<=8);
     for(const n of [b.outboundX,b.outboundY,b.turnY,b.returnY])assert.ok(n>0&&n<1);
     const faster=roamBirdMotion("bird-"+i,2);
@@ -304,7 +304,9 @@ test("bird side-flight heading agrees with its actual departure from every perch
     assert.ok(motion.direction===1||motion.direction===-1);
     // Same center math as the CSS translation: the destination center
     // must be on the correct side of the saved perch, even at a boundary.
-    const destination=Math.max(0,1-width)*motion.outboundX+width/2;
-    assert.ok((destination-x)*motion.direction>=-1e-9);
+    const room=Math.max(.4,1-width);
+    const destination=.5-room/2+room*motion.outboundX;
+    assert.ok((destination-x)*motion.direction>=.15,"even full-width birds fly well away from the perch");
+    assert.ok(destination>=0&&destination<=1,"the flight center stays within its authored area");
   }
 });

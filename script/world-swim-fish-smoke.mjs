@@ -182,13 +182,13 @@ try {
     const samples=await sprite.evaluate(el=>{
       const area=el.parentElement.getBoundingClientRect(), animation=el.getAnimations()[0];
       animation.pause();const duration=Number(animation.effect.getTiming().duration);
-      return [0,.125,.25,.5,.75,.999].map(phase=>{
+      return Array.from({length:17},(_,i)=>i/16).map(phase=>{
         animation.currentTime=duration*phase+Math.abs(Number(animation.effect.getTiming().delay));
-        const r=el.getBoundingClientRect();return {x:r.x,inside:r.left>=area.left-.5&&r.right<=area.right+.5&&r.top>=area.top-.5&&r.bottom<=area.bottom+.5};
+        const r=el.getBoundingClientRect();return {x:r.x,areaWidth:area.width,inside:r.left>=area.left-.5&&r.right<=area.right+.5&&r.top>=area.top-.5&&r.bottom<=area.bottom+.5};
       });
     });
     assert.ok(samples.every(s=>s.inside));
-    assert.ok(Math.max(...samples.map(s=>s.x))-Math.min(...samples.map(s=>s.x))>30);
+    assert.ok(Math.max(...samples.map(s=>s.x))-Math.min(...samples.map(s=>s.x))>samples[0].areaWidth*.45,"fish cruises across its shaped swim area instead of staying near the center");
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.waitForFunction(()=>getComputedStyle(document.querySelector("[data-world-fish]")).animationName==="none");
     assert.equal(await sprite.locator(".world-swim-sprite").evaluate(el=>getComputedStyle(el).animationName),"none");

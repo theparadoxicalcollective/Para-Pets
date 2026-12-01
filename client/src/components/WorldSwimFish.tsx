@@ -27,6 +27,8 @@ export function WorldFishTracks({tracks}: {tracks: ReturnType<typeof planWorldFi
   return <>{tracks.map(track => {
       const style: Record<string, string | number> = {
         width: track.size, height: track.size, "--swim-duration": track.duration + "s",
+        // Free swimmers glide through waypoints instead of pausing at every one.
+        ...(track.entry.fishSwimZone !== "bottom" && { animationTimingFunction: "cubic-bezier(.32, .28, .68, .72)" }),
       };
       track.points.forEach((p, i) => {
         style["--swim-x" + i] = p.x + "px";

@@ -15,6 +15,28 @@ function decorFishBase(width: number, height: number, scale: number, species: nu
   const populationFactor = population <= 1 ? 1 : population === 2 ? .88 : .76 * Math.sqrt(3 / population);
   return spacious * Math.min(speciesFactor, populationFactor);
 }
+/** Clip a requested center only when its square sprite would cross an
+ * authored edge. Each edge is shifted inward by the sprite's support
+ * radius along that edge's normal. Unlike a uniform center inset, this
+ * preserves all reachable water, including the long ends of shallow tanks. */
+function fitFishCenter(polygon: SwimCorners, center: Point, target: Point, size: number): Point {
+  let t = 1;
+  for (let i = 0; i < polygon.length; i++) {
+    const a = polygon[i], b = polygon[(i + 1) % polygon.length];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const required = size * (.5 + 1e-8) * (Math.abs(dx) + Math.abs(dy));
+    const clearance = (p: Point) => dx * (p.y - a.y) - dy * (p.x - a.x);
+    const atTarget = clearance(target);
+    if (atTarget < required) {
+      const atCenter = clearance(center);
+      t = Math.min(t, (atCenter - required) / (atCenter - atTarget));
+    }
+  }
+  t = clampFish(t, 0, 1);
+  return { x: center.x + (target.x - center.x) * t - size / 2,
+    y: center.y + (target.y - center.y) * t - size / 2 };
+}
+
 type FishTrack = {
   id: string; entry: WorldFishCatalogEntry; size: number; duration: number;
   points: Point[]; facing: (1 | -1)[];
@@ -55,8 +77,12 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
     const b=polygon[(i+1)%4], dx=b.x-a.x,dy=b.y-a.y;
     return (dx*(center.y-a.y)-dy*(center.x-a.x))/(Math.abs(dx)+Math.abs(dy));
   })) : Infinity;
+  // Reserve room for excursions even in shallow/skewed water, retaining
+  // the rarity ladder rather than independently truncating larger fish.
+  // Five or more fish in one shaped area get a little extra swim room.
+  const maxRarity = Math.max(1, ...candidates.map(({entry}) => fishRarityScale(entry.starRarity)));
   const base = decor ? decorFishBase(width, height, scale, species, candidates.length, maxHalf)
-    : Math.min(width * .28, height * .45, 100 * scale);
+    : Math.min(width * .28, height * .45, 100 * scale, maxHalf * (candidates.length > 4 ? 1 : 1.25) / maxRarity);
   return candidates.map(({ placement, entry, key }) => {
     const random = fishRandom(placement.id);
     const allMembers = key ? groups.get(key)! : [];
@@ -65,7 +91,7 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
     const groupSize = Math.ceil(allMembers.length / Math.max(1, Math.ceil(allMembers.length / 5)));
     const groupIndex = allMembers.findIndex(f => f.id === placement.id);
     const groupStart = groupSize ? Math.floor(groupIndex / groupSize) * groupSize : 0;
-    const group = decor ? allMembers.slice(groupStart, groupStart + groupSize) : allMembers;
+    const group = allMembers.slice(groupStart, groupStart + groupSize);
     const schools = group.length > 1;
     // The base already reserves space for higher rarities in slanted ponds,
     // so even constrained areas retain the same size and population ladder.
@@ -88,10 +114,20 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
     // Independent excursions alternate between different sides, depths and
     // distances. IDs yield different durations and routes, not one uniform loop.
     const rightFirst = random() < .5;
-    const excursion = (right: boolean) => bottom ? {
-      x: clampFish(start.x + (right ? 1 : -1) * width * (decor ? .035 + random() * .055 : .025 + random() * .045), 0, travel),
-      y: clampFish(start.y + height * (random() - .5) * .025, Math.max(0, height * FISH_BOTTOM_MIN - size), verticalTravel),
-    } : point(right ? .58 + random() * .42 : random() * .42, random());
+    const upperFirst = !decor && !bottom && random() < .5;
+    let excursionIndex = 0;
+    const excursion = (right: boolean) => {
+      if (bottom) return {
+        x: clampFish(start.x + (right ? 1 : -1) * width * (decor ? .035 + random() * .055 : .025 + random() * .045), 0, travel),
+        y: clampFish(start.y + height * (random() - .5) * .025, Math.max(0, height * FISH_BOTTOM_MIN - size), verticalTravel),
+      };
+      if (decor) return point(right ? .58 + random() * .42 : random() * .42, random());
+      // Visit both sides in each depth band, rather than following just
+      // one diagonal across a sloping tank. IDs vary the lanes and timing.
+      const upper = [0,1,4].includes(excursionIndex++) === upperFirst;
+      return point(right ? .82 + random() * .18 : random() * .18,
+        upper ? .04 + random() * .19 : .77 + random() * .19);
+    };
     const points = [start, excursion(rightFirst), excursion(!rightFirst), excursion(rightFirst),
       excursion(!rightFirst), excursion(rightFirst), excursion(!rightFirst), excursion(rightFirst), start];
     let duration = decor
@@ -140,31 +176,44 @@ export function planWorldFishMotion(fish: readonly WorldSwimFish[], catalog: Rea
           points[joinAt+i] = point(margin+x*(1-2*margin)+dx,laneY+dy+(i%2 ? -.025 : .025));
         });
       } else {
-        groupX.forEach((x, i) => { points[3 + i] = point(x + xOffset, centerY + yOffset + (i === 1 ? -.045 : .045)); });
+        // Cruise through more of the tank together, reserving each member's
+        // space near the edges; then split for the independent excursions.
+        const margin = (columns - 1) * spacing / 2 + .035;
+        const cruise = right ? [0, .5, 1] : [1, .5, 0];
+        cruise.forEach((x, i) => {
+          points[3 + i] = point(margin + x * (1 - 2 * margin) + xOffset, centerY + yOffset + (i === 1 ? -.045 : .045));
+        });
       }
     }
-    // Map the rectangular swim cycle into the authored quadrilateral, then
-    // inset every waypoint enough to keep the complete upright sprite inside.
-    // Convexity guarantees the straight compositor segments stay inside too.
-    let spriteSize = size;
+    // The decor habitat compositor relies on its existing uniform inset.
+    // Scene tanks instead clip each center only as much as its own edges
+    // require. Convexity keeps every interpolated sprite inside as well.
     if (polygon && center) {
-      spriteSize = decor ? size : Math.min(size,maxHalf*1.6);
-      const inset = 1-spriteSize/(2*maxHalf);
-      points.forEach((p,i)=>{
-        // Decor paths use the full available parametric travel, then apply
-        // the safe polygon inset once; the old double inset left fish
-        // swimming in a tiny circle near the center of a slanted area.
-        const mapped=swimShapePoint(polygon,decor ? {x:p.x/travel,y:p.y/verticalTravel}
-          : {x:(p.x+size/2)/width,y:(p.y+size/2)/height});
-        points[i]={x:center.x+(mapped.x-center.x)*inset-spriteSize/2,
-          y:center.y+(mapped.y-center.y)*inset-spriteSize/2};
-      });
+      if (decor) {
+        const inset = 1 - size / (2 * maxHalf);
+        points.forEach((p,i) => {
+          const mapped = swimShapePoint(polygon, {x:p.x/travel,y:p.y/verticalTravel});
+          points[i] = {x:center.x+(mapped.x-center.x)*inset-size/2,
+            y:center.y+(mapped.y-center.y)*inset-size/2};
+        });
+      } else {
+        points.forEach((p,i) => {
+          const anchor = i === 0 || i === points.length - 1;
+          const q = bottom
+            ? {x:anchor ? placement.x : (p.x+size/2)/width,
+                y:anchor ? clampFish(placement.y,FISH_BOTTOM_MIN,1) : (p.y+size)/height}
+            : anchor ? {x:placement.x,y:placement.y} : {x:p.x/travel,y:p.y/verticalTravel};
+          const target = swimShapePoint(polygon,q);
+          if (bottom) target.y -= size/2; // floor coordinates refer to the fish's feet
+          points[i] = fitFishCenter(polygon,center,target,size);
+        });
+      }
     }
     const facing = points.slice(0, -1).map((p, i) => {
       const dx = points[i + 1].x - p.x;
       // For a vertical/stationary segment preserve the previous heading.
       return fishArtFacingScale(entry.facingDirection, dx === 0 ? (i > 0 ? p.x >= points[i - 1].x : entry.facingDirection !== "left") : dx > 0);
     });
-    return { id: placement.id, entry, size: spriteSize, duration, points, facing };
+    return { id: placement.id, entry, size, duration, points, facing };
   });
 }

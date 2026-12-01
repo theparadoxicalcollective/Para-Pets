@@ -1,6 +1,7 @@
 /* The perching point is an actual bottom-center anchor; the bird art is
  * not clipped by a small roam rectangle while sitting on a branch. Flight
- * waypoints, by contrast, account for the full sprite's width and height. */
+ * waypoints account for the full sprite when it fits. Oversized authored
+ * birds retain their size and can still travel across the airspace. */
 .scene-bird {
   --bird-width:min(var(--bird-size),calc(64cqh * var(--bird-aspect)));
   --bird-height:calc(var(--bird-width) / var(--bird-aspect));
@@ -8,10 +9,17 @@
   --bird-start-y:calc(var(--bird-perch-y) - 100%);
   --bird-room-x:max(0px,calc(100cqw - var(--bird-width)));
   --bird-room-y:max(0px,calc(100cqh - var(--bird-height)));
+  --bird-flight-origin-x:calc((100cqw - var(--bird-width) - var(--bird-room-x)) / 2);
   left:0;top:0;width:var(--bird-width);
   transform:translateX(var(--bird-start-x));
 }
-.scene-bird[data-roam-large="true"] {--bird-width:var(--bird-size);}
+.scene-bird[data-roam-large="true"] {
+  --bird-width:var(--bird-size);
+  /* A bird sized at 100% used to have no horizontal travel whatsoever.
+   * Reserve a modest center-to-center route even for oversized artwork,
+   * just as its perched sprite already extends beyond the roam outline. */
+  --bird-room-x:max(40cqw,calc(100cqw - var(--bird-width)));
+}
 .scene-bird-track {transform:translateY(var(--bird-start-y));}
 .scene-bird-roaming {
   animation:bird-perch-horizontal var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
@@ -24,7 +32,7 @@
  * track continues its arc, so a side-facing bird never flies backward. */
 @keyframes bird-perch-horizontal {
   0%,44%,82%,100% {transform:translateX(var(--bird-start-x));}
-  60%,64% {transform:translateX(calc(var(--bird-room-x) * var(--bird-out-x)));}
+  60%,64% {transform:translateX(calc(var(--bird-flight-origin-x) + var(--bird-room-x) * var(--bird-out-x)));}
 }
 @keyframes bird-perch-vertical {
   0%,44%,82%,100% {transform:translateY(var(--bird-start-y));}
