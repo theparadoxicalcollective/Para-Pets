@@ -72,9 +72,16 @@ test("small iOS viewport height changes keep the active gesture; rotation cancel
   assert.equal(worldIntentionalWalk(6, "mouse", false, false), true);
 });
 test("world frame catch-up preserves short stalls and bounds long stalls", () => {
-  assert.equal(worldWalkFrameSeconds(120), .055);
-  assert.equal(worldWalkFrameSeconds(5000), .055);
+  assert.equal(worldWalkFrameSeconds(120), .12);
+  assert.equal(worldWalkFrameSeconds(5000), 0);
   assert.equal(worldWalkFrameSeconds(-1), 0);
+  assert.equal(worldWalkFrameSeconds(200), .2);
+  assert.equal(worldWalkFrameSeconds(500), .25);
+  assert.equal(worldWalkFrameSeconds(NaN), 0);
+  for (const fps of [4,5,10,30,60]) {
+    const elapsed = Array.from({length:fps}, () => worldWalkFrameSeconds(1000/fps)).reduce((a,b)=>a+b,0);
+    assert.ok(Math.abs(elapsed - 1) < 1e-9, `full movement time at ${fps}fps`);
+  }
   assert.equal(worldWalkFrameSeconds(16), .016);
   assert.equal(worldWalkFrameSeconds(33), .033);
 });
