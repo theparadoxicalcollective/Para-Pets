@@ -10,6 +10,7 @@
   --bird-room-x:max(0px,calc(100cqw - var(--bird-width)));
   --bird-room-y:max(0px,calc(100cqh - var(--bird-height)));
   --bird-flight-origin-x:calc((100cqw - var(--bird-width) - var(--bird-room-x)) / 2);
+  --bird-flight-origin-y:calc((100cqh - var(--bird-height) - var(--bird-room-y)) / 2);
   left:0;top:0;width:var(--bird-width);
   transform:translateX(var(--bird-start-x));
 }
@@ -20,6 +21,11 @@
    * just as its perched sprite already extends beyond the roam outline. */
   --bird-room-x:max(40cqw,calc(100cqw - var(--bird-width)));
 }
+.scene-bird[data-roam-large="true"][data-bird-swirl="true"] {
+  /* An oversized sprite can overhang, but its center still traces a loop
+   * in the authored airspace instead of collapsing to a flat line. */
+  --bird-room-y:max(30cqh,calc(100cqh - var(--bird-height)));
+}
 .scene-bird-track {transform:translateY(var(--bird-start-y));}
 .scene-bird-roaming {
   animation:bird-perch-horizontal var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
@@ -27,9 +33,7 @@
 .scene-bird-roaming .scene-bird-track {
   animation:bird-perch-vertical var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
 }
-/* Each horizontal leg is monotonic and eases into the turn. Hold the
- * horizontal position during the pose crossfade while the vertical
- * track continues its arc, so a side-facing bird never flies backward. */
+/* Preserve the simple front-only route for artwork without a side pose. */
 @keyframes bird-perch-horizontal {
   0%,44%,82%,100% {transform:translateX(var(--bird-start-x));}
   60%,64% {transform:translateX(calc(var(--bird-flight-origin-x) + var(--bird-room-x) * var(--bird-out-x)));}
@@ -40,28 +44,49 @@
   59% {transform:translateY(calc(var(--bird-room-y) * var(--bird-turn-y)));}
   71% {transform:translateY(calc(var(--bird-room-y) * var(--bird-return-y)));}
 }
-.scene-bird-roaming .scene-bird-perched {animation:bird-perched-visible var(--bird-cycle) linear var(--bird-delay) infinite backwards;}
-.scene-bird-flight {opacity:0;visibility:hidden;--bird-flight-visibility:bird-flight-visible;
-  animation:var(--bird-flight-visibility) var(--bird-cycle) linear var(--bird-delay) infinite backwards,
-    bird-flight-bank var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
+/* Side flight: climb toward one end, arc around to the other,
+ * sweep outward again, then descend to the saved perch. Each horizontal
+ * turn has a short hold while vertical motion keeps tracing the curve. */
+.scene-bird-roaming[data-bird-swirl="true"] {animation-name:bird-swirl-horizontal;}
+.scene-bird-roaming[data-bird-swirl="true"] .scene-bird-track {animation-name:bird-swirl-vertical;}
+@keyframes bird-swirl-horizontal {
+  0%,44%,82%,100% {transform:translateX(var(--bird-start-x));}
+  56%,58% {transform:translateX(calc(var(--bird-flight-origin-x) + var(--bird-room-x) * var(--bird-out-x)));}
+  66%,68% {transform:translateX(calc(var(--bird-flight-origin-x) + var(--bird-room-x) * var(--bird-loop-near-x)));}
+  73%,75% {transform:translateX(calc(var(--bird-flight-origin-x) + var(--bird-room-x) * var(--bird-loop-far-x)));}
+}
+@keyframes bird-swirl-vertical {
+  0%,44%,82%,100% {transform:translateY(var(--bird-start-y));}
+  50%,70% {transform:translateY(calc(var(--bird-flight-origin-y) + var(--bird-room-y) * var(--bird-out-y)));}
+  56%,73% {transform:translateY(calc(var(--bird-flight-origin-y) + var(--bird-room-y) * var(--bird-turn-y)));}
+  61%,63% {transform:translateY(calc(var(--bird-flight-origin-y) + var(--bird-room-y) * var(--bird-loop-low-y)));}
+  67% {transform:translateY(calc(var(--bird-flight-origin-y) + var(--bird-room-y) * var(--bird-return-y)));}
+}
+/* Switch whole authored poses at the turns as well. Otherwise the wings
+ * would still ghost through one another during a body-pose crossfade. */
+.scene-bird-roaming .scene-bird-perched {animation:bird-perched-visible var(--bird-cycle) steps(1,end) var(--bird-delay) infinite backwards;}
+.scene-bird-flight {opacity:0;visibility:hidden;--bird-flight-visibility:bird-flight-visible;--bird-bank-animation:bird-flight-bank;
+  animation:var(--bird-flight-visibility) var(--bird-cycle) steps(1,end) var(--bird-delay) infinite backwards,
+    var(--bird-bank-animation) var(--bird-cycle) ease-in-out var(--bird-delay) infinite backwards;
 }
 .scene-bird-flight-out {--bird-flight-visibility:bird-flight-out-visible;}
 .scene-bird-flight-return {--bird-flight-visibility:bird-flight-return-visible;}
+.scene-bird[data-bird-swirl="true"] .scene-bird-flight {--bird-bank-animation:bird-swirl-bank;}
 @keyframes bird-perched-visible {
-  0%,44%,82%,100%{opacity:1;visibility:visible;}
-  46%,80%{opacity:0;visibility:hidden;}
+  0%,82%,100%{opacity:1;visibility:visible;}
+  44%{opacity:0;visibility:hidden;}
 }
 @keyframes bird-flight-visible {
-  0%,44%,82%,100%{opacity:0;visibility:hidden;}
-  46%,80%{opacity:1;visibility:visible;}
+  0%,82%,100%{opacity:0;visibility:hidden;}
+  44%{opacity:1;visibility:visible;}
 }
 @keyframes bird-flight-out-visible {
-  0%,44%,64%,100%{opacity:0;visibility:hidden;}
-  46%,60%{opacity:1;visibility:visible;}
+  0%,57%,74%,82%,100%{opacity:0;visibility:hidden;}
+  44%,67%{opacity:1;visibility:visible;}
 }
 @keyframes bird-flight-return-visible {
-  0%,60%,82%,100%{opacity:0;visibility:hidden;}
-  64%,80%{opacity:1;visibility:visible;}
+  0%,67%,82%,100%{opacity:0;visibility:hidden;}
+  57%,74%{opacity:1;visibility:visible;}
 }
 /* The authored side view is left-facing. Mirror the COMPLETE pose for a
  * rightward leg, leaving every feather joint and neck alignment intact. */
@@ -70,6 +95,11 @@
   0%,44%,82%,100% {transform:rotate(0deg);}
   53%,74% {transform:rotate(var(--bird-bank));}
   65% {transform:rotate(calc(-1 * var(--bird-bank)));}
+}
+@keyframes bird-swirl-bank {
+  0%,44%,56%,58%,66%,68%,73%,75%,82%,100% {transform:rotate(0deg);}
+  50%,70% {transform:rotate(var(--bird-bank));}
+  62%,78% {transform:rotate(calc(-1 * var(--bird-bank)));}
 }
 @media (prefers-reduced-motion:reduce){
    .scene-bird-roaming,.scene-bird-roaming .scene-bird-track,.scene-bird-roaming .scene-bird-perched,.scene-bird-flight {animation:none!important;}

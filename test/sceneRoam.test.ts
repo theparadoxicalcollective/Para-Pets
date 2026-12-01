@@ -152,7 +152,7 @@ test("scene creatures use uploaded side parts when front artwork is absent", () 
 test("flying insects use both authored poses in flight and while resting, preserving unfinished artwork", () => {
   const front = FLYING_INSECT_FRONT_PARTS.map(part => ({id:randomUUID(), ...p, ...initialInsectAttachment(part,p,"front")}));
   const side = FLYING_INSECT_SIDE_PARTS.map(part => ({id:randomUUID(), ...p, ...initialInsectAttachment(part,p,"side")}));
-  const both = {airborne:"side",returnAirborne:"front",firstLanding:"side",secondLanding:"front"};
+  const both = {airborne:"side",returnAirborne:"front",firstLanding:"front",secondLanding:"side"};
   const frontOnly = {airborne:"front",returnAirborne:"front",firstLanding:"front",secondLanding:"front"};
   const sideOnly = {airborne:"side",returnAirborne:"side",firstLanding:"side",secondLanding:"side"};
   assert.deepEqual(roamInsectFlightViews({layers:[...front,...side],variant:"flying"}), both);
@@ -161,7 +161,8 @@ test("flying insects use both authored poses in flight and while resting, preser
   assert.deepEqual(roamInsectFlightViews({layers:side,variant:"flying"}), sideOnly);
   assert.deepEqual(roamInsectFlightViews({layers:[...front,side[0]],variant:"flying"}), frontOnly);
   assert.deepEqual(roamInsectFlightViews({layers:[front[0],...side],variant:"flying"}), sideOnly);
-  assert.deepEqual(roamInsectFlightViews({layers:[...front,...side.filter(layer=>layer.part==="head"||layer.part==="body")],variant:"flying"}), {...frontOnly,firstLanding:"side"}, "a folded-wing resting pose does not replace airborne wings");
+  assert.deepEqual(roamInsectFlightViews({layers:[...front,...side.filter(layer=>layer.part==="head"||layer.part==="body")],variant:"flying"}), {...frontOnly,secondLanding:"side"}, "a folded-wing resting pose does not replace airborne wings");
+  assert.deepEqual(roamInsectFlightViews({layers:[...side,...front.filter(layer=>layer.part==="head"||layer.part==="body")],variant:"flying"}), {...sideOnly,firstLanding:"front"}, "front resting artwork still alternates when only the side has flight wings");
   assert.deepEqual(roamInsectFlightViews({layers:[],variant:"flying"}), frontOnly);
 });
 
@@ -258,11 +259,13 @@ test("bird cycles start perched, are independently varied, and respect the saved
     assert.ok(b.wingDuration>=1.15&&b.wingDuration<=1.45,"measured flight beats instead of rapid flapping");
     assert.ok(b.tailDuration>=6.5&&b.tailDuration<=8.5,"relaxed tail follow-through");
     assert.ok(Math.abs(b.bank)>=3&&Math.abs(b.bank)<=8);
-    for(const n of [b.outboundX,b.outboundY,b.turnY,b.returnY])assert.ok(n>0&&n<1);
+    for(const n of [b.outboundX,b.outboundY,b.turnY,b.returnY,b.loopNearX,b.loopFarX,b.loopLowY])assert.ok(n>0&&n<1);
     const faster=roamBirdMotion("bird-"+i,2);
     assert.equal(faster.duration,b.duration/2);
     assert.equal(faster.outboundX,b.outboundX);
     assert.equal(faster.wingDuration,b.wingDuration);
+    assert.equal(faster.loopNearX,b.loopNearX);
+    assert.equal(faster.loopLowY,b.loopLowY);
   }
 });
 
@@ -305,8 +308,14 @@ test("bird side-flight heading agrees with its actual departure from every perch
     // Same center math as the CSS translation: the destination center
     // must be on the correct side of the saved perch, even at a boundary.
     const room=Math.max(.4,1-width);
-    const destination=.5-room/2+room*motion.outboundX;
+    const center=(fraction:number)=>.5-room/2+room*fraction;
+    const destination=center(motion.outboundX);
+    const near=center(motion.loopNearX), far=center(motion.loopFarX);
     assert.ok((destination-x)*motion.direction>=.15,"even full-width birds fly well away from the perch");
-    assert.ok(destination>=0&&destination<=1,"the flight center stays within its authored area");
+    assert.ok((destination-near)*motion.direction>=.30,"the loop crosses most of its horizontal travel range");
+    assert.ok((far-near)*motion.direction>=.24,"the second outward arc travels in the expected direction");
+    assert.ok((far-x)*motion.direction>=.10,"return from the second turn faces the perch");
+    assert.ok([destination,near,far].every(p=>p>=0&&p<=1),"flight centers stay within the authored area");
+    assert.ok(motion.loopLowY-motion.outboundY>.5,"upper and lower arcs visit different depths");
   }
 });

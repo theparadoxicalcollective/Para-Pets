@@ -9,7 +9,7 @@ import "./AnimatedBirdArtwork.css";
 export type BirdPose = "up" | "down";
 
 /** Front-facing open wings flap around their saved shoulder joints; side
- * flight blends the two authored stroke poses. The head/eye assembly shares one neck pivot,
+ * flight switches between the two authored stroke poses. The head/eye assembly shares one neck pivot,
  * and the entire rig breathes around its fixed bottom-center perch. */
 export default function AnimatedBirdArtwork({
   bird,layers=bird.layers,animated=true,draftUrl,guide=false,publicArtwork=false,

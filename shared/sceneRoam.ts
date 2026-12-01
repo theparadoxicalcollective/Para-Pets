@@ -107,6 +107,11 @@ export function roamBirdMotion(id:string,speed:number,perchX=.5){
     wingDuration:1.15+next()*.30,
     tailDuration:6.5+next()*2,
     bank:way*(3+next()*5),
+    // Side flight circles across the airspace, then makes a smaller
+    // outward swoop before heading back to the original perch.
+    loopNearX:way>0?a:b,
+    loopFarX:.5+((way>0?b:a)-.5)*.72,
+    loopLowY:.67+next()*.17,
   };
 }
 
@@ -125,8 +130,10 @@ export function roamInsectFlightViews(asset: Pick<AnimatedScenery, "layers" | "v
   return {
     airborne,
     returnAirborne: frontFlight && sideFlight ? "front" : airborne,
-    firstLanding: sideBody ? "side" : airborne,
-    secondLanding: frontBody ? "front" : airborne,
+    // Face the player on the first perch, then use the side pose on the
+    // second. If a view has not been fully uploaded, reuse a complete one.
+    firstLanding: frontBody ? "front" : sideBody ? "side" : airborne,
+    secondLanding: sideBody ? "side" : frontBody ? "front" : airborne,
   };
 }
 

@@ -98,7 +98,7 @@ try {
         {id:"grass-art",name:"Walkable mat",kind:"decor",worldId,imageUrl:solid},
         {id:"room-art",name:"Shop",kind:"building",worldId,imageUrl:buildingArt,interiorImageUrl:room},...loadingArtwork],
       placements:[{...base,id:"fence",assetId:"fence-art",xPct:.56,yPct:.487,size:360},
-        {...base,id:"tree",assetId:"tree-art",xPct:.64,yPct:.51,size:300,isWaterSource:true},
+        {...base,id:"tree",assetId:"tree-art",xPct:.64,yPct:.51,size:300},
         {...base,id:"mat",assetId:"grass-art",xPct:.46,yPct:.5,decorSurface:"ground",size:150},
         {...base,id:"building",kind:"building",assetId:"room-art",xPct:.5,yPct:.45,size:180},
         {...base,id:"water",kind:"terrain",effectType:"water_path",xPct:.5,yPct:.58,size:300},
@@ -546,6 +546,7 @@ try {
     });
     assert.ok(new Set(gait.map(f=>f.pose["body-left_leg"])).size>3,"a visible step changes with movement");
     assert.ok(gait.some(f=>Number(f.pose["body-left_leg"].split("|")[1])<.95),"one leg visibly shortens");
+    assert.ok(gait.every(f=>["body-left_leg","body-right_leg"].every(key=>Number(f.pose[key].split("|")[1])>=.8699)),"steps no longer over-shorten the legs");
     for(const frame of gait){
       assert.ok(frame.headScales.length===5 && frame.headScales.every(scale=>Math.abs(scale-1)<.0001),"head, face, hair and headwear retain natural proportions during each step");
       assert.ok(frame.authoredNecks.every(neck=>neck>.27&&neck<.31&&neck===frame.authoredNecks[0]),
@@ -648,7 +649,7 @@ try {
     await hiddenJoystick();
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))>fenceDepth,"avatar paints in front when ahead of the base");
     // A tall tree has a raised canopy and a shallow ground-contact base.
-    // Unlike the explicit Barrier decoration, a player can traverse the trunk artwork
+    // Unlike a fence, the large tree can keep its Barrier role: the walk-behind footprint allows passage through raised artwork
     // behind its base, but cannot cross that base from either side.
     await start(45,0);
     await waitFeet("x","above",.638);

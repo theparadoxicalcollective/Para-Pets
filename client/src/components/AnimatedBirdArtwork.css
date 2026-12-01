@@ -1,5 +1,5 @@
 /* Front-facing open artwork flaps continuously around its shoulder. Folded
- * artwork is reserved for perching. Side flight still blends its two poses. */
+ * artwork is reserved for perching. Side flight swaps its two authored poses. */
 .bird-artwork {
   --bird-art-cycle:var(--bird-cycle,76s);
   --bird-art-delay:var(--bird-delay,0s);
@@ -12,23 +12,23 @@
 .bird-animated.bird-motion-flight .bird-rig {animation:bird-flight-lift var(--bird-art-flight) ease-in-out infinite;}
 .bird-animated.bird-motion-idle .bird-pose-up {
   animation:bird-idle-up var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards,
-    bird-idle-up-frame var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
+    bird-idle-up-frame var(--bird-art-cycle) steps(1,end) var(--bird-art-delay) infinite backwards;
 }
 .bird-animated.bird-motion-idle .bird-pose-down {
   animation:bird-idle-down var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards,
-    bird-idle-down-frame var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
+    bird-idle-down-frame var(--bird-art-cycle) steps(1,end) var(--bird-art-delay) infinite backwards;
 }
 /* Front-facing perch: keep folded art still. Only the open wing rotates
- * during a stretch; complementary visibility blends the resting transition. */
+ * during a stretch; the authored frames switch without translucent overlap. */
 .bird-animated.bird-motion-idle .bird-front-open {
   animation:bird-front-stretch var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards,
-    bird-idle-up-frame var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
+    bird-idle-up-frame var(--bird-art-cycle) steps(1,end) var(--bird-art-delay) infinite backwards;
 }
 .bird-animated.bird-motion-idle .bird-front-open-only {
   animation:bird-front-stretch var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
 }
 .bird-animated.bird-motion-idle .bird-front-folded {
-  animation:bird-idle-down-frame var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;
+  animation:bird-idle-down-frame var(--bird-art-cycle) steps(1,end) var(--bird-art-delay) infinite backwards;
 }
 /* Front-facing flight never paints the folded layer, even mid-stroke.
  * It may still be decoded to infer an old full-canvas shoulder joint. */
@@ -46,11 +46,11 @@
 .bird-animated.bird-motion-idle .bird-legacy-wing {animation:bird-legacy-stretch var(--bird-art-cycle) ease-in-out var(--bird-art-delay) infinite backwards;}
 .bird-animated.bird-motion-flight .bird-pose-up {
   animation:bird-flight-up var(--bird-art-flight) ease-in-out infinite,
-    bird-flight-up-frame var(--bird-art-flight) ease-in-out infinite;
+    bird-flight-up-frame var(--bird-art-flight) steps(1,end) infinite;
 }
 .bird-animated.bird-motion-flight .bird-pose-down {
   animation:bird-flight-down var(--bird-art-flight) ease-in-out infinite,
-    bird-flight-down-frame var(--bird-art-flight) ease-in-out infinite;
+    bird-flight-down-frame var(--bird-art-flight) steps(1,end) infinite;
 }
 .bird-animated.bird-motion-flight .bird-eyes-open {opacity:1;}
 .bird-animated.bird-motion-flight .bird-eyes-closed {opacity:0;}
@@ -59,8 +59,8 @@
 
 /* Idle: settle, stretch, breathe or nap, wake and stretch, then rest.
  * No wing movement during the 22–38% sleep window. The transform and
- * opacity are synchronized but separately eased so the stroke doesn't
- * stop in the middle of its frame handoff. */
+ * frame switch share the same clock, but the rotations remain continuously
+ * eased. At each handoff only one authored image is visible. */
 @keyframes bird-front-stretch {
   0%,8%,16%,38%,46%,87%,94%,100% {transform:rotate(0deg);}
   10.4%,40.4%,89.1% {transform:rotate(calc(-.65 * var(--bird-wing-sweep)));}
@@ -83,12 +83,12 @@
   11.5%,12.5%,41.5%,42.5%,90%,91% {transform:rotate(calc(2 * var(--bird-wing-sweep)));}
 }
 @keyframes bird-idle-up-frame {
-  0%,9.1%,14.9%,39.1%,44.9%,87.9%,93.1%,100% {opacity:0;}
-  10.4%,13.6%,40.4%,43.6%,89.1%,91.9% {opacity:1;}
+  0%,14.25%,44.25%,92.5%,100% {opacity:0;}
+  9.75%,39.75%,88.5% {opacity:1;}
 }
 @keyframes bird-idle-down-frame {
-  0%,9.1%,14.9%,39.1%,44.9%,87.9%,93.1%,100% {opacity:1;}
-  10.4%,13.6%,40.4%,43.6%,89.1%,91.9% {opacity:0;}
+  0%,14.25%,44.25%,92.5%,100% {opacity:1;}
+  9.75%,39.75%,88.5% {opacity:0;}
 }
 /* Keep ordinary blinks brief despite the longer resting clock. The
  * 22–38% nap remains a distinct, sustained closed-eye pose. */
@@ -136,13 +136,15 @@
   0%,24%,48%,100% {transform:rotate(0deg) scaleY(1);}
   12%,36%,60%,82% {transform:rotate(calc(2 * var(--bird-wing-sweep))) scaleY(.94);}
 }
+/* Switch at the middle of each old blend interval. The two rotations
+ * still travel through the shoulder-centered stroke; only one paints. */
 @keyframes bird-flight-up-frame {
-  0%,4.3%,19.7%,28.3%,43.7%,52.3%,93.5%,100% {opacity:0;}
-  7.7%,16.3%,31.7%,40.3%,55.7%,88.5% {opacity:1;}
+  0%,18%,42%,91%,100% {opacity:0;}
+  6%,30%,54% {opacity:1;}
 }
 @keyframes bird-flight-down-frame {
-  0%,4.3%,19.7%,28.3%,43.7%,52.3%,93.5%,100% {opacity:1;}
-  7.7%,16.3%,31.7%,40.3%,55.7%,88.5% {opacity:0;}
+  0%,18%,42%,91%,100% {opacity:1;}
+  6%,30%,54% {opacity:0;}
 }
 @keyframes bird-flight-lift {
   0%,24%,48%,100% {transform:translateY(0);}

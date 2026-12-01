@@ -268,7 +268,7 @@ try{
           });
         }
         const poses = views.map(pose=>pose.querySelector("[data-insect-view]").dataset.insectView);
-        const wingElements = [air.querySelector('[data-insect-part="frontWing"]'),returning.querySelector('[data-insect-part="leftWing"]'),first.querySelector('[data-insect-part="frontWing"]'),second.querySelector('[data-insect-part="leftWing"]')];
+        const wingElements = [air.querySelector('[data-insect-part="frontWing"]'),returning.querySelector('[data-insect-part="leftWing"]'),first.querySelector('[data-insect-part="leftWing"]'),second.querySelector('[data-insect-part="frontWing"]')];
         const wings = wingElements.map(wing=>Number.parseFloat(getComputedStyle(wing).animationDuration));
         // In both views, flex the wing at its authored joint. A transform
         // around this point must not translate the hinge itself.
@@ -292,7 +292,7 @@ try{
         return {samples,poses,wings,wingFlex,duration,facing,reflection:mirror.m11};
       });
       const points=track.samples;
-      assert.deepEqual(track.poses,["side","front","side","front"]);
+      assert.deepEqual(track.poses,["side","front","front","side"],"alternate front- and side-facing perches");
       assert.ok(track.duration>=20000 && track.duration<=24000,"default travel is slower");
       assert.ok(points.every(p=>p.determinants.every(d=>Math.abs(d-1)<.002) && p.inside),"banking stays full-width and within the authored area");
       assert.ok(points.every(p=>Math.abs(p.opacity.reduce((a,b)=>a+b,0)-1)<.02),"the insect never vanishes between poses");
@@ -304,9 +304,9 @@ try{
       assert.ok(points.slice(1,37).every((p,i)=>direction*(p.x-points[i].x)>=-.01),"outbound flight never moves backward");
       assert.ok(points.slice(51,87).every((p,i)=>direction*(p.x-points[i+50].x)<=.01),"return flight never reverses unexpectedly");
       const sameSpot = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<1;
-      assert.ok(sameSpot(points[36],points[43]) && sameSpot(points[43],points[50]),"side landing stays still");
-      assert.ok(sameSpot(points[86],points[93]) && sameSpot(points[93],points[100]),"front landing stays still");
-      assert.ok(points[20].opacity[0]>.99 && points[67].opacity[1]>.99 && points[43].opacity[2]>.99 && points[93].opacity[3]>.99,"both views are used in flight and on landing");
+      assert.ok(sameSpot(points[36],points[43]) && sameSpot(points[43],points[50]),"front landing stays still");
+      assert.ok(sameSpot(points[86],points[93]) && sameSpot(points[93],points[100]),"side landing stays still");
+      assert.ok(points[20].opacity[0]>.99 && points[67].opacity[1]>.99 && points[43].opacity[2]>.99 && points[93].opacity[3]>.99,"flight, front perch, flight, side perch");
       assert.ok(track.wings[2]>track.wings[0]*2 && track.wings[3]>track.wings[1]*2,"landed wing beats are much slower");
       assert.ok(track.wingFlex.every(p=>p.distance<.001 && p.determinant>.6 && p.determinant<.9),"wing flex keeps the authored pivot attached");
       assert.ok(sameSpot(points[0],points[100]),"the flight loops without jumping");
@@ -357,8 +357,9 @@ try{
               return {angle:Math.atan2(m.m12,m.m11),determinant:m.m11*m.m22-m.m12*m.m21};
             })};
           };
-          const before=sample(.03),middle=sample(.06),open=sample(.12),second=sample(.36),glide=sample(.72),end=sample(1);
-          wingFrames.push({closed,before,middle,open,second,glide,end,cycle:ani[0].effect.getTiming().duration});
+          const before=sample(.03),preSwitch=sample(.059),postSwitch=sample(.061),middle=sample(.06),open=sample(.12),second=sample(.36),glide=sample(.72),end=sample(1);
+          const stroke=Array.from({length:101},(_,i)=>sample(i/100).opacity);
+          wingFrames.push({closed,before,preSwitch,postSwitch,middle,open,second,glide,end,stroke,cycle:ani[0].effect.getTiming().duration});
           for(const a of ani)a.play();
         }
         // The front return flaps the same open art on every beat; the
@@ -388,7 +389,7 @@ try{
         seek(delay+duration*.30);const sleepBreath=breatheAt();
         breath.play();
         for(const a of animations)a.play();
-        return {initial,samples,linked,sideEyesLinked,tailName,viewNames,wingFrames,frontFrames,awakeBreath,sleepBreath,facing,mirrored,delay,duration,areaWidth:el.parentElement.getBoundingClientRect().width};
+        return {initial,samples,linked,sideEyesLinked,tailName,viewNames,wingFrames,frontFrames,awakeBreath,sleepBreath,facing,mirrored,delay,duration,areaWidth:el.parentElement.getBoundingClientRect().width,areaHeight:el.parentElement.getBoundingClientRect().height};
       });
       const bs=birdBehavior.samples;
       assert.deepEqual(birdBehavior.viewNames,["front","side","front"]);
@@ -399,9 +400,8 @@ try{
       assert.equal(birdBehavior.initial.eyes,1);
       assert.equal(birdBehavior.initial.sleep,0);
       assert.ok(Math.hypot(birdBehavior.initial.x-birdSpot.x,birdBehavior.initial.y-birdSpot.y)<3,"bird's feet start on the tapped perch");
-      assert.ok(bs.every(p=>Math.abs(p.poses.reduce((a,b)=>a+b,0)-1)<.02),"bird never vanishes between poses");
-      assert.ok(bs.every(p=>Math.abs(p.wings[0]+p.wings[1]-1)<.002&&Math.abs(p.wings[2]+p.wings[3]-1)<.002),"complementary wing blends preserve the authored poses");
-      assert.ok(bs.some(p=>p.wings[0]>.05&&p.wings[0]<.95),"idle stretch blends through intermediate frames rather than snapping");
+      assert.ok(bs.every(p=>p.poses.every(v=>v===0||v===1)&&p.poses.reduce((a,b)=>a+b,0)===1),"whole poses switch cleanly with no crossfade or disappearance");
+      assert.ok(bs.every(p=>p.wings.every(v=>v===0||v===1)&&p.wings[0]+p.wings[1]===1&&p.wings[2]+p.wings[3]===1),"idle wings switch without translucent overlap or a missing frame");
       assert.ok(sameSpot(bs[0],bs[40])&&sameSpot(bs[0],bs[80])&&sameSpot(bs[0],bs[164])&&sameSpot(bs[0],bs[200]),"idle and landing keep the exact same perch");
       assert.equal(bs[22].wings[0],1,"standing bird stretches its wings");
       assert.equal(bs[13].eyes,0,"the head's painted closed eyes show for a blink");
@@ -410,19 +410,27 @@ try{
       assert.equal(bs[78].eyes,1);assert.equal(bs[78].sleep,0);
       assert.ok(birdBehavior.linked&&bs[10].head!=="none"&&bs[10].head!==bs[0].head);
       assert.equal(birdBehavior.tailName,"bird-tail");
-      assert.ok(bs[108].poses[1]>.99&&bs[145].poses[2]>.99,"uses side flying artwork then the front-facing return");
+      assert.ok(bs[108].poses[1]===1&&bs[124].poses[2]===1&&bs[142].poses[1]===1&&bs[156].poses[2]===1,"side and front poses alternate during the swirl");
       const heading=birdBehavior.facing==="right"?1:-1;
-      assert.ok(heading*(bs[120].x-bs[88].x)>birdBehavior.areaWidth*.15,"side art faces a substantial flight away from its perch");
-      for(let i=89;i<=120;i++)assert.ok(heading*(bs[i].x-bs[i-1].x)>=-.05,"outbound side pose cannot move backward");
-      for(let i=121;i<=128;i++)assert.ok(Math.abs(bs[i].x-bs[120].x)<.1,"turn pose changes while horizontal travel is stationary");
-      for(let i=129;i<=164;i++)assert.ok(heading*(bs[i].x-bs[i-1].x)<=.05,"return only travels back toward the perch");
+      assert.ok(heading*(bs[112].x-bs[88].x)>birdBehavior.areaWidth*.15,"side art faces a substantial flight away from its perch");
+      assert.ok(heading*(bs[112].x-bs[132].x)>birdBehavior.areaWidth*.25,"crosses to the opposite side on the lower arc");
+      assert.ok(heading*(bs[146].x-bs[132].x)>birdBehavior.areaWidth*.20,"swoops outward a second time");
+      assert.ok(bs[122].y-Math.min(bs[100].y,bs[140].y)>birdBehavior.areaHeight*.12,"the path loops across upper and lower depths");
+      for(const [from,to,way] of [[88,112,heading],[116,132,-heading],[136,146,heading],[150,164,-heading]]){
+        for(let i=from+1;i<=to;i++)assert.ok(way*(bs[i].x-bs[i-1].x)>=-.05,"flight pose always matches its horizontal travel");
+      }
+      for(const [from,to] of [[112,116],[132,136],[146,150]]){
+        for(let i=from+1;i<=to;i++)assert.ok(Math.abs(bs[i].x-bs[from].x)<.1,"pose switches only while turning");
+      }
       assert.equal(birdBehavior.mirrored,heading===1?-1:1);
       assert.ok(!sameSpot(bs[0],bs[108])&&bs[108].inside&&bs[130].inside&&bs[145].inside);
       for(const frames of birdBehavior.wingFrames){
         assert.deepEqual(frames.closed,[0,1]);assert.deepEqual(frames.open.opacity,[1,0]);
         assert.deepEqual(frames.second.opacity,[1,0]);assert.deepEqual(frames.glide.opacity,[1,0]);assert.deepEqual(frames.end.opacity,[0,1]);
         assert.ok(frames.cycle>=4600&&frames.cycle<=5800,"three slower beats and a glide");
-        assert.ok(frames.middle.opacity.every(v=>v>.05&&v<.95),"mid-stroke frames blend instead of snapping");
+        assert.deepEqual(frames.preSwitch.opacity,[0,1],"down frame stays solid up to the switch");
+        assert.deepEqual(frames.postSwitch.opacity,[1,0],"open frame replaces it immediately");
+        assert.ok(frames.stroke.every(pair=>pair.every(v=>v===0||v===1)&&pair[0]+pair[1]===1),"no partial opacity, double-wing or missing-wing frame at any point");
         assert.ok(Math.abs(frames.before.matrix[1].angle)>.05,"folded wing begins rotating before the handoff");
         assert.ok(Math.abs(frames.middle.matrix[0].angle)>.2&&Math.abs(frames.middle.matrix[1].angle)>.2,"both authored wings travel through the intermediate stroke");
         assert.ok([frames.before,frames.middle,frames.open,frames.second,frames.glide,frames.end].every(f=>f.matrix.every(m=>m.determinant>.9)),"wing sweeps never mirror or collapse the artwork");
@@ -806,13 +814,32 @@ try{
       assert.equal(await leftFlight.getAttribute("data-bird-facing"),"left");
       assert.equal(await rightFlight.locator(".scene-bird-direction").evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).m11),-1);
       assert.equal(await leftFlight.locator(".scene-bird-direction").evaluate(el=>getComputedStyle(el).transform),"none");
+      const sideSwirl=await reversedBird.evaluate(async el=>{
+        const track=el.querySelector("[data-bird-track]");
+        const poses=[...el.querySelectorAll("[data-bird-pose]")];
+        const horizontal=el.getAnimations().find(a=>a.animationName==="bird-swirl-horizontal");
+        const {duration,delay}=horizontal.effect.getTiming();
+        const clocks=el.getAnimations({subtree:true}).filter(a=>Math.abs(a.effect.getTiming().duration-duration)<2);
+        for(const a of clocks)a.pause();
+        await Promise.all(clocks.map(a=>a.ready));
+        const seek=phase=>{
+          for(const a of clocks)a.currentTime=delay+duration*phase;
+          return track.getBoundingClientRect().left;
+        };
+        return [.52,.62,.71,.78].map(phase=>{
+          const a=seek(phase-.002),b=seek(phase+.002);
+          const visible=poses.filter(p=>Number(getComputedStyle(p).opacity)===1);
+          return {heading:Math.sign(b-a),facing:visible.length===1?visible[0].dataset.birdFacing:null};
+        });
+      });
+      assert.deepEqual(sideSwirl,[{heading:1,facing:"right"},{heading:-1,facing:"left"},{heading:1,facing:"right"},{heading:-1,facing:"left"}],"side-only birds face the actual direction on every loop leg");
       const largeFlight=await publicDecor.locator('[data-roam-creature="'+oversizedBirdId+'"]').evaluate(async el=>{
-        const animation=el.getAnimations().find(a=>a.animationName==="bird-perch-horizontal");
+        const animation=el.getAnimations().find(a=>a.animationName==="bird-swirl-horizontal");
         animation.pause();await animation.ready;
         const {duration,delay}=animation.effect.getTiming();
         const center=()=>{const r=el.getBoundingClientRect();return r.left+r.width/2;};
         animation.currentTime=0;const start=center();
-        animation.currentTime=delay+duration*.60;const away=center();
+        animation.currentTime=delay+duration*.56;const away=center();
         animation.currentTime=delay+duration*.82;const landed=center();
         return {travel:Math.abs(away-start)/el.parentElement.getBoundingClientRect().width,landingError:Math.abs(landed-start)};
       });

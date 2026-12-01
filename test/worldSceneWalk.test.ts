@@ -51,14 +51,18 @@ test("explicit barriers block the full visible silhouette rather than only the b
   assert.equal(loading(pointAt(p, .25, .85)), false, "unloaded art does not add an invisible rectangle");
 });
 
-test("elevated refill scenery keeps its walk-behind footprint; barrier trees use all opaque pixels", () => {
+test("large tree canopies and elevated refill scenery share a walk-behind footprint; solid rails remain opaque", () => {
   const p = placement({ size: 360 });
   const tree = worldWalkArtworkMask((u, v) =>
     (u > .1 && u < .9 && v > .1 && v < .45) || (u > .44 && u < .56 && v > .4 && v < .9));
-  const solid = worldWalkCollision([p], world, () => tree);
-  assert.ok(solid(pointAt(p, .2, .42)));
-  assert.ok(solid(pointAt(p, .5, .6)));
-  const blocked = worldWalkCollision([{ ...p, isWaterSource: true }], world, () => tree);
+  assert.equal(tree.elevatedCanopy, true);
+  const small = {...p,size:180};
+  const solid = worldWalkCollision([small], world, () => tree);
+  assert.ok(solid(pointAt(small, .2, .42)), "small explicit barriers remain fully solid");
+  const blocked = worldWalkCollision([p], world, () => tree);
+  assert.equal(blocked(pointAt(p,.2,.42)), false, "large canopy no longer blocks walk-behind");
+  const refill = worldWalkCollision([{ ...p, isWaterSource: true }], world, () => tree);
+  for(const [u,v] of [[.2,.42],[.5,.6],[.5,.88],[.5,.8]]) assert.equal(blocked(pointAt(p,u,v)),refill(pointAt(p,u,v)));
   assert.equal(blocked(pointAt(p, .2, .42)), false, "behind the overhanging canopy");
   assert.equal(blocked(pointAt(p, .5, .6)), false, "behind the trunk base");
   assert.equal(blocked(pointAt(p, .5, .88)), true);
@@ -86,6 +90,37 @@ test("elevated refill scenery keeps its walk-behind footprint; barrier trees use
   assert.ok(through.y > pointAt(p, .5, .9).y, "transparent gap can be traversed at full speed");
 });
 
+test("huge uneven tree crowns no longer catch feet; roots still obstruct and scenery keeps local depth", () => {
+  const tree = worldWalkArtworkMask((u,v) =>
+    ((u-.43)/.37)**2 + ((v-.27)/.25)**2 < 1 ||
+    ((u-.67)/.26)**2 + ((v-.30)/.23)**2 < 1 ||
+    (u>.44 && u<.56 && v>.38 && v<.93) ||
+    (u>.34 && u<.66 && v>.84 && v<.93));
+  assert.ok(tree.elevatedCanopy, "irregular connected crown qualifies, not only a rectangular tree fixture");
+  for(const transform of [{},{flipped:true},{rotation:35,flipped:true}]){
+    const p=placement({size:720,...transform});
+    const collision=worldWalkCollision([p],world,()=>tree);
+    const start=pointAt(p,.05,.30), finish=pointAt(p,.95,.30);
+    const attempt=(from:typeof start,to:typeof start)=>({
+      x:from.x+(to.x-from.x)*world.width/WORLD_WALK_SPEED,
+      y:from.y+(to.y-from.y)*world.height/WORLD_WALK_SPEED,
+    });
+    const walkBehind=worldWalkStep(start,attempt(start,finish),world,collision);
+    assert.ok(Math.hypot((walkBehind.x-finish.x)*world.width,(walkBehind.y-finish.y)*world.height)<.01,"travel beneath the whole canopy");
+    assert.equal(collision(pointAt(p,.5,.90)),true,"actual roots remain solid");
+    const behind=pointAt(p,.5,.72), root=pointAt(p,.5,.94);
+    const stop=worldWalkStep(behind,attempt(behind,root),world,collision);
+    assert.equal(collision(stop),false);
+    assert.ok(Math.hypot((stop.x-root.x)*world.width,(stop.y-root.y)*world.height)>10,"does not walk through the roots");
+    const retreat=worldWalkStep(stop,attempt(stop,behind),world,collision);
+    assert.ok(Math.hypot((retreat.x-behind.x)*world.width,(retreat.y-behind.y)*world.height)<.01,"can immediately walk away");
+    // Collision and draw depth use the same non-solid ground-contact profile.
+    const contact=tree.groundContact(p.rotation??0,!!p.flipped);
+    assert.equal(worldWalkPlacementDepth(p,world.height,tree),worldWalkPlacementDepth({...p,isWaterSource:true},world.height,tree));
+    assert.ok(contact!==undefined);
+  }
+});
+
 test("grounded wide barriers block every opaque pixel regardless of placement size, preserving transparent holes", () => {
   const mask = worldWalkArtworkMask((u, v) =>
     u > .12 && u < .88 && ((v > .25 && v < .30) || (v > .65 && v < .70)) ||
@@ -93,6 +128,7 @@ test("grounded wide barriers block every opaque pixel regardless of placement si
   for (const size of [120,299,300,600,1200]) for (const props of [{}, { flipped: true }, { rotation: 35 }, { rotation: 90, flipped: true }]) {
     const p = placement({ size, ...props });
     const blocks = worldWalkCollision([p], world, () => mask);
+    assert.equal(mask.elevatedCanopy,false,"fence rails are never classified as a tree canopy");
     assert.ok(blocks(pointAt(p, .5, .28)), "top rail");
     assert.equal(blocks(pointAt(p, .5, .45)), false, "transparent gap between rails");
     assert.ok(blocks(pointAt(p, .5, .68)), "bottom rail");
