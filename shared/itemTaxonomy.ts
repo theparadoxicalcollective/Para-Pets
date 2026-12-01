@@ -28,7 +28,7 @@ export const GAME_ITEM_CATEGORY_LABELS: Record<GameItemCategoryKey, string> = {
   gifts: "Gifts",
   ingredients: "Ingredients",
   recipes: "Recipes",
-  clearing: "Clearing Equipment",
+  clearing: "Armor",
   garden: "Garden",
 };
 

@@ -16,6 +16,7 @@ import {
   type PlayerCharacterPartType,
 } from "@shared/playerCharacter";
 
+const PlayerArmorAdminPanel = lazyWithRetry(() => import("./PlayerArmorAdminPanel"));
 const PlayerClothingAdminPanel = lazyWithRetry(() => import("./PlayerClothingAdminPanel"));
 
 interface CharacterBase {
@@ -25,6 +26,8 @@ interface CharacterBase {
   publishedParts: StoredPlayerCharacterPart[] | null;
   isDefault: boolean;
   revision: number;
+  publishedAt: string | null;
+  updatedAt: string;
 }
 type BodyKind = "Masc" | "Fem";
 type PendingImages = Partial<Record<PlayerCharacterPartType, string>>;
@@ -52,9 +55,10 @@ export default function PlayerCharacterAdminPanel() {
   const [bodyKind, setBodyKind] = useState<BodyKind>("Fem");
   const [pendingImages, setPendingImages] = useState<PendingImages>({});
   const [readingParts, setReadingParts] = useState(0);
-  const [editorTab, setEditorTab] = useState<"base" | "clothing">("base");
+  const [editorTab, setEditorTab] = useState<"base" | "clothing" | "armor">("base");
   const [clothingOpened, setClothingOpened] = useState(false);
   const [clothingDirty, setClothingDirty] = useState(false);
+  const [armorDirty, setArmorDirty] = useState(false);
 
   const query = useQuery<CharacterBase[]>({
     queryKey: LIST_KEY,
@@ -182,20 +186,23 @@ export default function PlayerCharacterAdminPanel() {
  
   return (
     <section data-testid="player-character-admin-panel" className="space-y-3 text-[#f3dfac]">
-      <div role="tablist" aria-label="Avatar administration" className="grid grid-cols-2 gap-2">
+      <div role="tablist" aria-label="Avatar administration" className="grid grid-cols-3 gap-1">
         <button type="button" role="tab" aria-selected={editorTab === "base"}
-          disabled={clothingDirty} className={buttonClass}
+          disabled={clothingDirty || armorDirty} className={buttonClass}
           onClick={() => setEditorTab("base")}
           style={{ borderColor: editorTab === "base" ? "#f1d18c" : "#816f43" }}>
           Base Body
         </button>
         <button type="button" role="tab" aria-selected={editorTab === "clothing"}
-          disabled={dirty || busy} className={buttonClass}
+          disabled={dirty || busy || armorDirty} className={buttonClass}
           data-testid="avatar-open-create-clothing"
           onClick={() => { setClothingOpened(true); setEditorTab("clothing"); }}
           style={{ borderColor: editorTab === "clothing" ? "#f1d18c" : "#816f43" }}>
           Create Clothing
         </button>
+        <button type="button" role="tab" aria-selected={editorTab === "armor"}
+          disabled={dirty || busy || clothingDirty} className={buttonClass}
+          onClick={() => setEditorTab("armor")} style={{borderColor: editorTab === "armor" ? "#f1d18c" : "#816f43"}}>Equipment</button>
       </div>
 
       {editorTab === "base" && (
@@ -285,6 +292,9 @@ export default function PlayerCharacterAdminPanel() {
         </div>
       )}
 
+      {editorTab === "armor" && <Suspense fallback={<p>Loading armor editor…</p>}>
+        <PlayerArmorAdminPanel bases={bases} onDirtyChange={setArmorDirty} />
+      </Suspense>}
       {clothingOpened && (
         <div className={editorTab === "clothing" ? "" : "hidden"}>
           <Suspense fallback={<p className="p-3 text-sm text-[#e3cc9a]">Loading clothing editor…</p>}>

@@ -35,7 +35,7 @@ test("ownership filtering reports another player's inventory item as missing", (
 });
 
 test("equip validation rejects non-clearing inventory items", () => {
-  assert.throws(() => validateClearingEquipCandidate({ itemType: "accessory", slot: "weapon" }), /not valid clearing equipment/);
+  assert.throws(() => validateClearingEquipCandidate({ itemType: "accessory", slot: "weapon" }), /not valid armor/);
 });
 
 test("replacing and unequipping only changes loadout references, not owned inventory", () => {

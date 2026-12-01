@@ -23,6 +23,7 @@ export interface ClearingInventoryItem {
   quantity: number;
   acquiredAt: Date;
   equipped: boolean;
+  isListed?: boolean;
   eligibleForSale: boolean;
   attackStyle?: import("./clearingCombat").ClearingAttackStyle;
 }

@@ -250,7 +250,7 @@ export default function WalkAroundScene({ config, petTemplateId, activePet, user
       )}
 
       {config.features.combat && petTemplateId && activePetInventoryId && (
-        <ElysianClearingCombat key={activePetInventoryId} activePetInventoryId={activePetInventoryId} petPos={petPos} petSize={petSize} activePet={activePet} facingLeft={facingLeft} aimDirection={aimDirection} onReturnToWorld={onBack} worldPixels={world} hudElement={hudElement} onGameplayBlockedChange={setGameplayBlocked} onEnemiesReady={() => setClearingReady(true)} onSpecialReadyChange={setSpecialReady} isAdmin={isAdmin} />
+        <ElysianClearingCombat key={activePetInventoryId} activePetInventoryId={activePetInventoryId} petPos={petPos} petSize={petSize} activePet={activePet} userId={userId} avatar={walkingAvatar} facingLeft={facingLeft} aimDirection={aimDirection} onReturnToWorld={onBack} worldPixels={world} hudElement={hudElement} onGameplayBlockedChange={setGameplayBlocked} onEnemiesReady={() => setClearingReady(true)} onSpecialReadyChange={setSpecialReady} isAdmin={isAdmin} />
       )}
       </div>
 

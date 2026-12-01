@@ -1480,7 +1480,7 @@ function AdminItemForm({
             <>
               {effectiveType === "clearing" && <>
                 <div>
-                  <label className="font-fantasy text-[#a89878] text-[10px] tracking-wider block mb-1">Clearing Equipment Slot</label>
+                  <label className="font-fantasy text-[#a89878] text-[10px] tracking-wider block mb-1">Armor Slot</label>
                   <select data-testid="select-clearing-slot" value={clearingSlot} onChange={(e) => setClearingSlot(e.target.value as typeof clearingSlot)} className="w-full px-3 py-2 rounded-md font-sans text-sm outline-none" style={inputStyle}>
                     <option value="helmet">Helm</option><option value="weapon">Weapon</option><option value="armor">Armor</option><option value="boots">Boots</option><option value="charm">Charm</option>
                   </select>
@@ -1508,7 +1508,7 @@ function AdminItemForm({
                 <label className="font-fantasy text-[#a89878] text-[10px] tracking-wider block mb-1">Health Boost (when equipped)</label>
                 <input data-testid="input-health-boost" type="number" value={healthBoost} onChange={(e) => setHealthBoost(e.target.value)} placeholder="0" min="0" className="w-full px-3 py-2 rounded-md font-sans text-sm outline-none" style={inputStyle} />
               </div>
-              <p className="font-fantasy text-[#7fbfb0] text-[8px] tracking-wider text-center">{effectiveType === "clearing" ? "Clearing equipment belongs to the player and applies to the active pet in clearings." : "Accessories are equippable — stats added when worn, removed when unequipped."}</p>
+              <p className="font-fantasy text-[#7fbfb0] text-[8px] tracking-wider text-center">{effectiveType === "clearing" ? "Armor is worn by the player character. Existing clearing combat bonuses still apply. Attach wearable artwork in Avatar → Equipment." : "Accessories are equippable — stats added when worn, removed when unequipped."}</p>
             </>
           )}
 

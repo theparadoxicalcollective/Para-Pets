@@ -57,7 +57,7 @@ test("the Clearing client lifecycle is keyed, abortable, identity checked, and b
   // a combat session that cannot exist without a hatched featured pet.
   assert.match(scene, /setClearingReady\(true\)/);
   assert.match(scene, /setLoadingComplete\(true\)/);
-  assert.match(combat, /\[activePetInventoryId,inventoryLoaded,sessionAttempt\]/);
+  assert.match(combat, /\[activePetInventoryId,inventoryLoaded,sessionAttempt,userId\]/);
   assert.match(combat, /data\.pet\.inventoryId!==activePetInventoryId/);
   assert.match(combat, /new AbortController\(\)/);
   assert.match(combat, /controller\.abort\(\)/);

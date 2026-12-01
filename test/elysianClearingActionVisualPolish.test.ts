@@ -14,7 +14,7 @@ test("routine Clearing actions avoid central success text and healing reveals th
   assert.doesNotMatch(combat, /Enemy defeated ·/);
   assert.doesNotMatch(combat, /Rewards collected/);
   assert.doesNotMatch(combat, /egg collected/);
-  assert.match(combat, /Equipment update failed/);
+  assert.match(combat, /Armor update failed/);
   assert.match(combat, /Combat temporarily unavailable/);
 });
 

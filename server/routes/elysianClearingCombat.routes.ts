@@ -127,7 +127,7 @@ export function registerElysianClearingCombatRoutes(app: Express, deps: { db: an
         });
         return res.status(500).json({
           code: migrationFailure ? "CLEARING_MIGRATION_REQUIRED" : "CLEARING_STARTER_WEAPON_FAILED",
-          message: "Unable to prepare Clearing equipment",
+          message: "Unable to prepare armor",
         });
       }
 

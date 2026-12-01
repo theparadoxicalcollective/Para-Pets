@@ -85,6 +85,10 @@ try {
     }));
     let outstanding=0,peakLoads=0;
     let malformedBag = width === 320;
+    let armorEquipped=false;
+    const armorItem={inventoryId:"armor-owned",shopItemId:"armor-shop",stableKey:"armor",name:"Forest Armor",imageUrl:art,slot:"armor",stars:1,atkBonus:0,defBonus:3,hpBonus:0,quantity:1,eligibleForSale:true};
+    const armorArtwork={revision:1,shared:[{partType:"top",slot:"piece_1",imageUrl:art,fit,canvasAligned:true,renderPlane:"with_part"}],fem:[],masc:[]};
+    const armorLoadout=()=>({helmet:null,weapon:null,armor:armorEquipped?{...armorItem,equipped:true}:null,boots:null,charm:null,totals:{atk:0,def:armorEquipped?3:0,hp:0},effectiveStats:null});
     const loadedRequests=[];
     let releaseEntryArt;
     const entryArtGate = new Promise(resolve => { releaseEntryArt = resolve; });
@@ -117,7 +121,11 @@ try {
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
       }
       if(path.endsWith("/exploration-bag")) return route.fulfill({json:malformedBag ? [{key:"coin",quantity:4}] : [{key:"coin",kind:"coin",assetId:"coin",quantity:4,name:"Coins",imageUrl:art}]});
-      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:width===390?fullCanvasParts:parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+      if(path==="/api/clearing/inventory")return route.fulfill({json:[{...armorItem,equipped:armorEquipped,eligibleForSale:!armorEquipped}]});
+      if(path==="/api/clearing/loadout")return route.fulfill({json:armorLoadout()});
+      if(path==="/api/clearing/loadout/equip"){assert.equal(req.postDataJSON().inventoryId,"armor-owned");armorEquipped=true;return route.fulfill({json:armorLoadout()});}
+      if(path==="/api/clearing/loadout/unequip"){assert.equal(req.postDataJSON().slot,"armor");armorEquipped=false;return route.fulfill({json:armorLoadout()});}
+      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,equippedArmor:armorEquipped?[{inventoryId:"armor-owned",shopItemId:"armor-shop",slot:"armor",name:"Forest Armor",artwork:armorArtwork}]:[],base:{id:"base",name:"Masc",parts:width===390?fullCanvasParts:parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
     });
@@ -156,7 +164,8 @@ try {
     const hud=await hudBacking.evaluate(el=>{
       const r=el.getBoundingClientRect(), world=el.closest('[data-testid="player-new-world"]');
       const w=world.getBoundingClientRect(), bag=world.querySelector('[aria-label="World bag"]');
-      const b=bag.getBoundingClientRect(), bagHit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);
+      const armor=world.querySelector('[data-testid="world-armor-button"]');
+      const armorRect=armor.getBoundingClientRect(), b=bag.getBoundingClientRect(), bagHit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);
       const viewport=world.querySelector('[data-testid="player-new-world-viewport"]');
       const groundHit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
       const css=getComputedStyle(el);
@@ -164,6 +173,8 @@ try {
         coversBag:r.top<=b.top&&r.bottom>=b.bottom,
         decorative:el.getAttribute("aria-hidden")==="true"&&css.pointerEvents==="none",
         translucent:css.backgroundImage.includes("rgba"),
+        fades:(css.backgroundImage.includes("rgba(0, 0, 0, 0)")||css.backgroundImage.includes("transparent"))&&parseFloat(css.borderTopWidth)===0,
+        armorLeftOfBag:armorRect.right<b.left&&b.width>=56,
         bagHit:bag===bagHit||bag.contains(bagHit),groundHit:viewport===groundHit||viewport.contains(groundHit)};
     });
     assert.ok(Object.values(hud).every(Boolean),"the bottom bar backs the bag and preserves world input: "+JSON.stringify(hud));
@@ -180,6 +191,21 @@ try {
     await bag.getByText("×4",{exact:true}).waitFor({state:"visible"});
     await bag.getByRole("button",{name:"Done",exact:true}).tap();
     await bag.waitFor({state:"hidden"});
+    if(width===390){
+      await page.getByTestId("world-armor-button").tap();
+      const armorDialog=page.getByRole("dialog",{name:"Armor",exact:true});
+      await armorDialog.getByTestId("armor-avatar-preview").waitFor({state:"visible"});
+      await armorDialog.getByRole("button",{name:"Equip armor",exact:true}).tap();
+      await armorDialog.getByRole("button",{name:/Forest Armor/}).tap();
+      await armorDialog.locator('[data-armor-slot="armor"]').waitFor({state:"visible"});
+      await rig.locator('[data-armor-slot="armor"]').waitFor({state:"visible"});
+      await armorDialog.getByRole("button",{name:"Equip armor",exact:true}).tap();
+      await armorDialog.getByRole("button",{name:"Unequip current item"}).tap();
+      await rig.locator('[data-armor-slot="armor"]').waitFor({state:"detached"});
+      await armorDialog.getByRole("button",{name:"Close",exact:true}).tap();
+      await armorDialog.waitFor({state:"hidden"});
+      assert.deepEqual(writes.splice(0),["/api/clearing/loadout/equip","/api/clearing/loadout/unequip"],"armor changes only the existing owned loadout");
+    }
     const position=()=>page.evaluate(()=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
       const w=document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect();

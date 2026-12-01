@@ -143,11 +143,12 @@ try {
             });
             return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,items,
               decorative:svg.getAttribute("aria-hidden")==="true"&&getComputedStyle(svg).pointerEvents==="none",
-              translucent:path.getAttribute("fill")==="rgba(5,17,12,0.72)",
+              translucent:path.getAttribute("fill")==="rgba(5,17,12,0.88)",
+              fades:!path.hasAttribute("stroke")&&!!path.getAttribute("filter")&&!!svg.querySelector("feGaussianBlur"),
               emptyCorner:!covers(r.left+10,r.top+10)};
           });
           assert.ok(fan.x>=0&&fan.y>=0&&fan.right<=width&&fan.bottom<=height,label+": fan backing fits viewport");
-          assert.ok(fan.decorative&&fan.translucent&&fan.emptyCorner,"only the icon rails are darkened");
+          assert.ok(fan.decorative&&fan.translucent&&fan.fades&&fan.emptyCorner,"only the icon rails are darkened");
           assert.equal(fan.items.length,12);
           for(const item of fan.items)assert.ok(item.icon&&item.label&&item.labelClear&&item.hit,
             label+": icon and label are backed without blocking taps: "+JSON.stringify(item));

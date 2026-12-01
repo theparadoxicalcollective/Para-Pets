@@ -16,7 +16,8 @@ test("ground rendering uses server stars, adds five-star motes, and omits names 
 });
 test("Clearing Inventory includes empty state, game grid, equipped detail, equip and unequip",()=>{
   const source=fs.readFileSync("client/src/components/ClearingEquipmentPanels.tsx","utf8");
-  for(const value of ["Clearing Equipment can be found","clearing-inventory-grid","Equipped","clearing-item-detail","onEquip","onUnequip","onOpenChange"])assert.match(source,new RegExp(value));
+  for(const value of ["Armor can be found","clearing-inventory-grid","Equipped","clearing-item-detail","onEquip","onOpenChange"])assert.match(source,new RegExp(value));
+  assert.match(fs.readFileSync("client/src/components/ClearingEquipmentModal.tsx","utf8"),/onUnequip/);
 });
 
 test("equipped Clearing gear keeps its state controls without the decorative gold frame",()=>{

@@ -19,6 +19,8 @@ import {
   savePlayerAvatarEquipmentSchema, savePlayerAvatarTuckSchema,
 } from "@shared/playerAvatarEquipment";
 
+import { readEquippedAvatarArmor } from "./playerArmor.routes";
+
 type Db = typeof database;
 
 export interface PlayerAvatarRouteDependencies {
@@ -198,6 +200,7 @@ async function readPlayerAvatar(db: Db, userId: string) {
     topTucked: profile?.topTucked ?? false,
     ownedClothing,
     equipped,
+    equippedArmor: profile ? await readEquippedAvatarArmor(db, userId) : [],
     unavailableEquipmentSlots,
   };
 }

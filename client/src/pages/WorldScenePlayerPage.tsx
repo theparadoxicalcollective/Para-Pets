@@ -11,6 +11,10 @@ import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation, useSearch } from "wouter";
+import armorIcon from "@assets/accessory_swamp_armor.png";
+import ClearingEquipmentModal from "@/components/ClearingEquipmentModal";
+import { ClearingInventoryPanel } from "@/components/ClearingEquipmentPanels";
+import { useClearingEquipment } from "@/hooks/useClearingEquipment";
 import worldBagIcon from "@assets/generated_images/icon_powerup_bag.png";
 import { isWorldBagItems, sampleWorldRewardTrail, type WorldBagItem } from "@shared/worlds/worldBag";
 import { fetchAuthenticatedUser } from "@/lib/queryClient";
@@ -106,6 +110,19 @@ export default function WorldScenePlayerPage({
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
   const [bagOpen, setBagOpen] = useState(false);
+  const [armorOpen, setArmorOpen] = useState(false);
+  const [armorInventoryOpen, setArmorInventoryOpen] = useState(false);
+  const equipment = useClearingEquipment(userId, armorOpen || armorInventoryOpen);
+  const armorPending = equipment.equip.isPending || equipment.unequip.isPending || equipment.sell.isPending;
+  const armorLoading = equipment.inventory.isPending || equipment.loadout.isPending;
+  const armorError = equipment.inventory.isError || equipment.loadout.isError;
+  const changeArmor = async (action: () => Promise<unknown>) => {
+    try { await action(); toast({title:"Armor saved"}); }
+    catch (error) {
+      toast({title:"Could not update armor",description:error instanceof Error ? error.message : undefined, variant:"destructive"});
+      throw error;
+    }
+  };
   const bag = useQuery<WorldBagItem[]>({
     queryKey: ["world-exploration-bag", userId, worldId], enabled: !!userId,
     queryFn: async ({ signal }) => {
@@ -119,7 +136,7 @@ export default function WorldScenePlayerPage({
   });
   const trailNodes = useRef<HTMLDivElement>(null);
   const trail = useRef<Point[]>([]);
-  useLayoutEffect(() => { trail.current = []; setBagOpen(false); }, [userId, worldId]);
+  useLayoutEffect(() => { trail.current = []; setBagOpen(false); setArmorOpen(false); setArmorInventoryOpen(false); }, [userId, worldId]);
   const gait = useRef(REST_WORLD_GAIT);
   const notified = useRef(false);
   // Start unmeasured instead of flashing a legacy phone-sized scene on
@@ -493,7 +510,7 @@ export default function WorldScenePlayerPage({
     notified.current = true;
     readyCallback.current?.();
   }, [entryReady, scene.isError, scene.data]);
-  const walkEnabled = !!(entryReady && !bagOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
+  const walkEnabled = !!(entryReady && !bagOpen && !armorOpen && !armorInventoryOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
     !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction && !fishMarketOpen &&
     !beauWheel.state && !beauWheel.isOpening);
   const walk = usePetWalkController({
@@ -1232,19 +1249,32 @@ export default function WorldScenePlayerPage({
         </div>
         {/* Shared contrast strip behind the world bag and the portaled navigation
             book, above scenery but below the joystick. Never intercept world input. */}
-        {entryReady && userId && <div data-testid="world-bottom-hud-backing" aria-hidden="true"
+        {entryReady && userId && !activeBuilding && <div data-testid="world-bottom-hud-backing" aria-hidden="true"
           className="absolute inset-x-0 bottom-0 z-[19] pointer-events-none"
           style={{
-            height: "max(82px, calc(env(safe-area-inset-bottom, 0px) + 60px))",
-            background: "linear-gradient(180deg, rgba(5,17,12,0.36), rgba(5,17,12,0.65))",
-            borderTop: "1px solid rgba(197,166,95,0.20)",
+            height: "max(116px, calc(env(safe-area-inset-bottom, 0px) + 92px))",
+            background: "linear-gradient(to bottom, transparent 0%, rgba(5,17,12,.25) 30%, rgba(5,17,12,.82) 74%, rgba(5,17,12,.94) 100%)",
           }} />}
         {walkEnabled && <WorldJoystick ref={joystickVisual} worldId={worldId} />}
       </>}
     </div>
-    {entryReady && userId && !activeBuilding && <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); }}
-      className="absolute left-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-20 h-12 w-12 touch-manipulation">
-      <img src={worldBagIcon} alt="" className="h-full w-full object-contain"/></button>}
+    {entryReady && userId && !activeBuilding && <div className="absolute left-[max(12px,env(safe-area-inset-left))] bottom-[max(12px,env(safe-area-inset-bottom))] z-20 flex items-center gap-2">
+      <button type="button" aria-label="Open armor" data-testid="world-armor-button" onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
+        className="flex h-12 w-12 touch-manipulation items-center justify-center rounded-full border border-amber-400/65 bg-[#10291d]/90 shadow-[0_2px_9px_#0009] focus-visible:ring-2 focus-visible:ring-amber-300">
+        <img src={armorIcon} alt="" className="h-10 w-10 object-contain drop-shadow-[0_2px_3px_#000]"/>
+      </button>
+      <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); }}
+        className="h-14 w-14 touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
+        <img src={worldBagIcon} alt="" className="h-full w-full object-contain drop-shadow-[0_2px_4px_#000]"/>
+      </button>
+    </div>}
+    {userId && <ClearingEquipmentModal open={armorOpen} onOpenChange={setArmorOpen} onOpenInventory={()=>setArmorInventoryOpen(true)}
+      avatar={avatar} inventory={equipment.inventory.data} loadout={equipment.loadout.data}
+      pending={armorPending} loading={armorLoading} error={armorError} onRetry={()=>void equipment.refresh()}
+      onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onUnequip={slot=>changeArmor(()=>equipment.unequip.mutateAsync(slot))}/>}
+    {userId && armorInventoryOpen && <ClearingInventoryPanel open={armorInventoryOpen} onOpenChange={setArmorInventoryOpen} items={equipment.inventory.data}
+      loadout={equipment.loadout.data} actionPending={armorPending} loading={armorLoading} error={armorError} onRetry={()=>void equipment.refresh()}
+      onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onSell={ids=>equipment.sell.mutateAsync(ids)}/>}
     {bagOpen && <ViewportModalPortal><div className="absolute inset-0 z-[80] grid place-items-center bg-black/65 p-4">
       <section role="dialog" aria-modal="true" aria-label="World bag" className="max-h-[70%] w-full max-w-sm overflow-auto rounded-xl border border-amber-500/50 bg-[#10291d] p-4 text-amber-100">
         <div className="mb-3 flex items-center justify-between"><h2>World bag</h2><button type="button" onClick={() => setBagOpen(false)}>Done</button></div>
