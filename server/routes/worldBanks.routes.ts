@@ -5,6 +5,8 @@ import { parseBankSettings, parseBankerPosition, validBankAmount } from "@shared
 import { bankBuildingFilter, getAdminBankConfig, saveBankerPlacement, BankError, getBankState, joinBank, saveBankConfig, transferBankCoins } from "../worldBanks";
 import { validLockBoxNumber } from "@shared/worlds/worldBankLockBoxes";
 import { getLockBoxLayout, saveLockBoxLayout, getPlayerLockBoxState, getLockBoxContents, getLockBoxCandidates, purchaseLockBox, moveLockBoxItem } from "../worldBankLockBoxes";
+import { parseExchangeRate, parseExchangeOrder, WORLD_BANK_EXCHANGE_ADMIN_URL } from "@shared/worlds/worldBankExchange";
+import { loadExchangeRate, saveExchangeRate, getExchangeState, exchangeCurrency } from "../worldBankExchange";
 import { worldScenePlacements } from "@shared/schema";
 import type { db as database } from "../db";
 
@@ -31,6 +33,22 @@ export function registerWorldBankRoutes(app: Express, { db, isAdmin, isAuthentic
       else { console.error("[world-bank]", error); res.status(500).json({ message: "The banker could not complete your request. Please try again." }); }
     }
   };
+  app.get(WORLD_BANK_EXCHANGE_ADMIN_URL, isAdmin, handle(() => loadExchangeRate(db)));
+  app.put(WORLD_BANK_EXCHANGE_ADMIN_URL, isAdmin, handle(async req => {
+    const rate = parseExchangeRate(req.body);
+    if (!rate) throw new BankError(400, "Enter positive whole-number exchange units.");
+    return saveExchangeRate(db, rate);
+  }));
+  app.get(playerPath + "/exchange", isAuthenticated, handle(async req => {
+    const { worldId, buildingId } = ids(req);
+    return getExchangeState(db, worldId, buildingId, viewer(req));
+  }));
+  app.post(playerPath + "/exchange", isAuthenticated, handle(async req => {
+    const { worldId, buildingId } = ids(req);
+    const order = parseExchangeOrder(req.body);
+    if (!order) throw new BankError(400, "Invalid exchange request.");
+    return exchangeCurrency(db, worldId, buildingId, viewer(req), order);
+  }));
   app.get(adminPath, isAdmin, handle(async req => {
     const { worldId, buildingId } = ids(req);
     const [building] = await db.select({ id: worldScenePlacements.id }).from(worldScenePlacements).where(bankBuildingFilter(worldId, buildingId));

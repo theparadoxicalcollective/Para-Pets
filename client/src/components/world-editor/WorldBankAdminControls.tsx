@@ -6,6 +6,7 @@ import type { WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { bankRequest, useAdminWorldBank } from "@/lib/worldBankApi";
 import WorldBankPanel from "@/components/world/WorldBankPanel";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
+import WorldBankExchangeAdmin from "./WorldBankExchangeAdmin";
 import { useWorldNpcCatalog } from "./WorldNpcCatalog";
 
 const field = "min-h-10 w-full min-w-0 rounded-md border border-[#b99a4c]/60 bg-[#1c3a29] px-2 text-base text-amber-100";
@@ -52,7 +53,7 @@ export function WorldBankToggle(props: Props) {
 }
 export function WorldBankRoomTools(props: Props & { buttonClass: string; onMoveBanker?: () => void }) {
   const { query, save, busy, error } = useSaveBank(props);
-  const [mode, setMode] = useState<"settings" | "banker" | null>(null);
+  const [mode, setMode] = useState<"settings" | "banker" | "exchange" | null>(null);
   const config = query.data;
   if (!config) return null;
   return <>
@@ -60,13 +61,13 @@ export function WorldBankRoomTools(props: Props & { buttonClass: string; onMoveB
     <button type="button" className={props.buttonClass} onClick={() => setMode("banker")}>{config.bankerNpcId ? "Edit Banker" : "+ Add Banker"}</button>
     {config.bankerNpcId && props.onMoveBanker && <button type="button" className={props.buttonClass} onClick={props.onMoveBanker}>Move Banker</button>}
     {mode && <ViewportModalPortal>
-      <WorldBankAdminForm key={mode + ":" + config.revision} mode={mode} config={config} busy={busy} error={error}
-        onClose={() => setMode(null)} onSave={async settings => { if (await save(true, settings)) { setMode(null); if (mode === "banker" && settings.bankerNpcId) props.onMoveBanker?.(); } }} />
+      {mode === "exchange" ? <WorldBankExchangeAdmin onClose={() => setMode(null)}/> : <WorldBankAdminForm onExchange={() => setMode("exchange")} key={mode + ":" + config.revision} mode={mode} config={config} busy={busy} error={error}
+        onClose={() => setMode(null)} onSave={async settings => { if (await save(true, settings)) { setMode(null); if (mode === "banker" && settings.bankerNpcId) props.onMoveBanker?.(); } }} />}
     </ViewportModalPortal>}
   </>;
 }
-function WorldBankAdminForm({ mode, config, busy, error, onClose, onSave }: {
-  mode: "settings" | "banker"; config: BankConfig; busy: boolean; error: string; onClose: () => void; onSave: (settings: BankSettings) => Promise<void>;
+function WorldBankAdminForm({ mode, config, busy, error, onClose, onSave, onExchange }: {
+  mode: "settings" | "banker"; config: BankConfig; busy: boolean; error: string; onClose: () => void; onExchange: () => void; onSave: (settings: BankSettings) => Promise<void>;
 }) {
   const [opening, setOpening] = useState(String(config.accountOpeningPrice));
   const [price, setPrice] = useState(String(config.lockBoxPrice));
@@ -87,7 +88,8 @@ function WorldBankAdminForm({ mode, config, busy, error, onClose, onSave }: {
           <input aria-label="Lock box price" type="number" min={1} max={2147483647} step={1} required className={field} value={price} onChange={e => setPrice(e.target.value)}/></label>
         <label className="block space-y-1">Number of lock boxes
           <input aria-label="Number of lock boxes" type="number" min={1} max={100} step={1} required className={field} value={count} onChange={e => setCount(e.target.value)}/></label>
-        <p className="text-[11px] text-amber-100/70">Changing the count resets the numbered grid (not ownership or contents). You cannot remove a box a player owns. Adjust its corners in Room Buttons. Exchange is coming later.</p>
+        <p className="text-[11px] text-amber-100/70">Changing the count resets the numbered grid (not ownership or contents). You cannot remove a box a player owns. Adjust its corners in Room Buttons.</p>
+        <button type="button" disabled={busy} className={button + " w-full"} onClick={onExchange}>Exchange settings (all banks)</button>
       </> : <>
         <p>Choose an NPC already saved in Admin → NPCs. Their portrait will appear in the room with a breathing animation. After saving, drag it into place.</p>
         {catalog.isLoading ? <p role="status">Loading NPCs…</p> : catalog.isError ? <button type="button" className={button} onClick={() => void catalog.refetch()}>Retry loading NPCs</button>
