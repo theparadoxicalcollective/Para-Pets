@@ -1,3 +1,5 @@
+import {roomButtonKey} from "@shared/worlds/worldRoomButtons";
+import {registerWorldRoomButtonRoutes} from "./worldRoomButtons.routes";
 import { loadWorldQuestItems } from "./worldQuestItems.routes";
 import { DecorSwimInputError, prepareDecorSwimAreas, saveDecorSwimAreas, withDecorSwimScenes } from "../decorSwimAreas";
 import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
@@ -102,6 +104,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   db, isAdmin, processWorldImage,
 }: { db: Store; isAdmin: RequestHandler; processWorldImage: (data: string, size: number) => Promise<string> }): void {
   registerWorldEnemyPlacementRoutes(app, { db, isAdmin });
+  registerWorldRoomButtonRoutes(app, {db,isAdmin});
   // All scene reads and writes are private; no publication switch or Pet Park endpoint.
   app.get("/api/admin/world-editor/:worldId/scene", isAdmin, async (req, res) => {
     const worldId = worldFrom(req);
@@ -528,6 +531,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
           .returning({ id: worldScenePlacements.id, kind: worldScenePlacements.kind });
         if (removed[0]?.kind === "building") {
           await tx.delete(gameSettings).where(eq(gameSettings.key, worldRoomExitKey(worldId, id)));
+          await tx.delete(gameSettings).where(eq(gameSettings.key, roomButtonKey(worldId,id)));
         }
         return removed;
       });

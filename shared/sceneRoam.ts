@@ -1,3 +1,4 @@
+import { containsSwimAreaPoint, swimAreaCorners, validSwimCorners, type SwimCorners } from "./worlds/worldSwimAreas";
 import { birdDisplayParts, hasBirdFlightArtwork, hasBirdFrontFlightArtwork, hasInsectSideArtwork, insectLayerView, insectVariant, type AnimatedScenery, type BirdView, type InsectView } from "./animatedInsects";
 import { plantId } from "./animatedPlants";
 export const ROAM_MIN_AREA_FRACTION=.005;
@@ -12,7 +13,7 @@ export type RoamPoint={x:number;y:number};
 /** Perch coordinates are local to the flight area. Older bird records are
  * still valid and default to its center. Perch-only stays at that point. */
 export type RoamCreature={id:string;kind:RoamKind;assetId:string;size:number;speed:number;perch?:RoamPoint;perchOnly?:boolean;start?:RoamPoint};
-export type RoamArea={id:string;x:number;y:number;width:number;height:number;creatures:RoamCreature[]};
+export type RoamArea={id:string;x:number;y:number;width:number;height:number;corners?:SwimCorners;contained?:boolean;creatures:RoamCreature[]};
 export type RoamScene={revision:number;areas:RoamArea[]};
 export type RoamPayload=RoamScene & {catalog:Record<string,AnimatedScenery>};
 
@@ -50,9 +51,53 @@ export function defaultBirdRoamBounds(point:RoamPoint,decor:boolean):Pick<RoamAr
   return {x:Math.max(min,Math.min(max-width,point.x-width/2)),
     y:Math.max(min,Math.min(max-height,point.y-height*.72)),width,height};
 }
+/** A shaped enclosure is always contained; older rectangular roam areas remain
+ * compatible until the administrator enables containment or adjusts a corner. */
+export const roamIsContained=(area:RoamArea)=>area.contained===true||area.corners!==undefined;
+export const roamCorners=(area:RoamArea)=>swimAreaCorners(area,area);
+export const containsRoamPoint=(area:RoamArea,point:RoamPoint)=>{
+  const eps=1e-9;
+  if(point.x<area.x-eps||point.x>area.x+area.width+eps||point.y<area.y-eps||point.y>area.y+area.height+eps)return false;
+  return containsSwimAreaPoint(area,area,{x:Math.max(area.x,Math.min(area.x+area.width,point.x)),y:Math.max(area.y,Math.min(area.y+area.height,point.y))});
+};
+export function clampRoamPoint(area:RoamArea,point:RoamPoint):RoamPoint {
+  if(containsRoamPoint(area,point))return point;
+  const corners=roamCorners(area);
+  let best=corners[0],distance=Infinity;
+  for(let i=0;i<4;i++){
+    const a=corners[i],b=corners[(i+1)%4],dx=b.x-a.x,dy=b.y-a.y;
+    const t=clamp01(((point.x-a.x)*dx+(point.y-a.y)*dy)/(dx*dx+dy*dy));
+    const q={x:a.x+t*dx,y:a.y+t*dy},d=(q.x-point.x)**2+(q.y-point.y)**2;
+    if(d<distance){best=q;distance=d;}
+  }
+  // Nudge edge projections inward to avoid floating-point edge drift
+  // when converting the scene point back into local coordinates.
+  const center={x:corners.reduce((s,p)=>s+p.x,0)/4,y:corners.reduce((s,p)=>s+p.y,0)/4};
+  return {x:best.x+(center.x-best.x)*1e-8,y:best.y+(center.y-best.y)*1e-8};
+}
+function preserveContainedAnchors(area:RoamArea,next:RoamArea):RoamArea {
+  return {...next,creatures:area.creatures.map(c=>{
+    if(c.kind==="insect"&&!c.start)return c;
+    const anchor=birdPerchInArea(next,clampRoamPoint(next,roamCreatureAnchor(area,c)));
+    return c.kind==="bird"?{...c,perch:anchor}:{...c,start:anchor};
+  })};
+}
+export function reshapeRoamArea(area:RoamArea,index:number,point:RoamPoint,scope:RoamScope):RoamArea|null{
+  if(!Number.isInteger(index)||index<0||index>3||!Number.isFinite(point.x)||!Number.isFinite(point.y))return null;
+  const {min,max}=roamSceneExtent(scope);
+  const c=roamCorners(area);
+  c[index]={x:Math.max(min,Math.min(max,point.x)),y:Math.max(min,Math.min(max,point.y))};
+  const x=Math.min(...c.map(p=>p.x)),y=Math.min(...c.map(p=>p.y));
+  const width=Math.max(...c.map(p=>p.x))-x,height=Math.max(...c.map(p=>p.y))-y;
+  if(width<ROAM_MIN_AREA_FRACTION||height<ROAM_MIN_AREA_FRACTION)return null;
+  const corners=c.map(p=>({x:(p.x-x)/width,y:(p.y-y)/height})) as SwimCorners;
+  if(!validSwimCorners(corners))return null;
+  return preserveContainedAnchors(area,{...area,x,y,width,height,corners,contained:true});
+}
 /** Resizing preserves every explicit start/perch and legacy bird perch.
  * Legacy insects without an explicit start retain their usual roaming. */
 export function resizeRoamAreaPreservingPerches(area:RoamArea,bounds:Pick<RoamArea,"x"|"y"|"width"|"height">):RoamArea|null{
+  if(roamIsContained(area))return preserveContainedAnchors(area,{...area,...bounds});
   const anchors=area.creatures.map(c=>c.kind==="bird"||c.start?roamCreatureAnchor(area,c):null);
   if(anchors.some(p=>p&&(p.x<bounds.x-1e-8||p.x>bounds.x+bounds.width+1e-8||p.y<bounds.y-1e-8||p.y>bounds.y+bounds.height+1e-8)))return null;
   return {...area,...bounds,creatures:area.creatures.map((c,i)=>{
@@ -66,6 +111,10 @@ export function resizeRoamAreaPreservingPerches(area:RoamArea,bounds:Pick<RoamAr
 export function moveRoamCreatureAnchor(area:RoamArea,id:string,point:RoamPoint,scope:RoamScope):RoamArea {
   const {min,max}=roamSceneExtent(scope);
   const x=Math.max(min,Math.min(max,point.x)),y=Math.max(min,Math.min(max,point.y));
+  if(roamIsContained(area)){
+    const anchor=birdPerchInArea(area,clampRoamPoint(area,{x,y}));
+    return {...area,creatures:area.creatures.map(c=>c.id!==id?c:c.kind==="bird"?{...c,perch:anchor}:{...c,start:anchor})};
+  }
   const left=Math.min(area.x,x),top=Math.min(area.y,y);
   const bounds={x:left,y:top,width:Math.max(area.x+area.width,x)-left,height:Math.max(area.y+area.height,y)-top};
   const adjusted=resizeRoamAreaPreservingPerches(area,bounds)??area;
@@ -175,6 +224,7 @@ export function parseRoamAreas(value:unknown,scope:RoamScope="world"):RoamArea[]
   const result:RoamArea[]=[];
   for(const a of value){
     if(!a||typeof a!=="object"||!plantId(a.id)||ids.has(a.id)||!finite(a.x,min,max)||!finite(a.y,min,max)||!finite(a.width,ROAM_MIN_AREA_FRACTION,span)||!finite(a.height,ROAM_MIN_AREA_FRACTION,span)||a.x+a.width>max+1e-6||a.y+a.height>max+1e-6||!Array.isArray(a.creatures))return null;
+    if(a.corners!==undefined&&!validSwimCorners(a.corners)||a.contained!==undefined&&typeof a.contained!=="boolean")return null;
     const creatures:RoamCreature[]=[];
     for(const c of a.creatures){
       if(!c||typeof c!=="object"||!plantId(c.id)||creatureIds.has(c.id)||(c.kind!=="bird"&&c.kind!=="insect")||!plantId(c.assetId)||!finite(c.size,ROAM_MIN_CREATURE_SIZE,ROAM_MAX_CREATURE_SIZE)||!finite(c.speed,.3,3))return null;
@@ -187,7 +237,10 @@ export function parseRoamAreas(value:unknown,scope:RoamScope="world"):RoamArea[]
         ...(c.perchOnly!==undefined?{perchOnly:c.perchOnly}:{}),
         ...(c.start!==undefined?{start:{x:c.start.x,y:c.start.y}}:{})});
     }
-    ids.add(a.id);result.push({id:a.id,x:a.x,y:a.y,width:a.width,height:a.height,creatures});
+    const parsed:RoamArea={id:a.id,x:a.x,y:a.y,width:a.width,height:a.height,creatures,
+      ...(a.corners!==undefined?{corners:a.corners.map((p:RoamPoint)=>({x:p.x,y:p.y})) as SwimCorners}:{}),...(a.contained!==undefined?{contained:a.contained}:{})};
+    if(roamIsContained(parsed)&&creatures.some(c=>(c.kind==="bird"||c.start)&&!containsRoamPoint(parsed,roamCreatureAnchor(parsed,c))))return null;
+    ids.add(a.id);result.push(parsed);
   }
   return result;
 }
