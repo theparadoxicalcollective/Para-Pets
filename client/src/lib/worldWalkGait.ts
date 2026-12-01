@@ -16,7 +16,7 @@ export function worldGaitHip(part: PlayerCharacterPart | undefined, bounds?: Alp
 // contains two steps; at full world speed this is about 2.4 lively footfalls/second.
 export const WORLD_GAIT_CYCLE = 128;
 export const REST_WORLD_GAIT = {
-  phase: 0, leftScale: 1, rightScale: 1, armSwing: 0, squash: .84, leftInward: 0, rightInward: 0, headLean: 0,
+  phase: 0, leftScale: 1, rightScale: 1, squash: .84, leftInward: 0, rightInward: 0, headLean: 0,
 };
 export type WorldWalkGait = typeof REST_WORLD_GAIT;
 
@@ -34,11 +34,10 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
   const left = Math.max(0,swing) ** 2, right = Math.max(0,-swing) ** 2;
   return {
     phase,
-    leftScale: 1 - .13 * left,
-    rightScale: 1 - .13 * right,
-    leftInward: 3.2 * left,
-    rightInward: right ? -3.2 * right : 0,
-    armSwing: 1.25 * swing,
+    leftScale: 1 - .08 * left,
+    rightScale: 1 - .08 * right,
+    leftInward: 1.8 * left,
+    rightInward: right ? -1.8 * right : 0,
     // Rise on BOTH passing steps and return to the same resting height at
     // every footfall. The feet anchor stays fixed, so this reads as a
     // springy weight shift rather than a single stretch/compress per cycle.

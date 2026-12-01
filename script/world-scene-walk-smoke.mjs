@@ -613,7 +613,7 @@ try {
       await hiddenJoystick();
     }
     sameFeet(await position(),stopped,"repeated joystick reopen leaves feet still");
-    // A padded, narrow barrier blocks all of its opaque pixels. Walk around
+    // A padded barrier blocks its ground edge. Walk around
     // its upper edge, then try to enter the artwork from behind.
     const waitFeet = (axis, direction, threshold)=>page.waitForFunction(({axis,direction,threshold})=>{
       const a=document.querySelector('[data-testid="player-world-avatar"]').getBoundingClientRect();
@@ -634,9 +634,10 @@ try {
     const fenceDepth=await page.getByTestId("player-new-world-object-fence").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<fenceDepth,"fence paints in front of avatar behind it");
     await start(0,45);
+    await waitFeet("y","above",.498);
     await page.waitForTimeout(350);
     const rearBlocked=await position();
-    assert.ok(rearBlocked.y<.4723,"padded barrier blocks the entire silhouette from behind: "+JSON.stringify(rearBlocked));
+    assert.ok(rearBlocked.y>.498 && rearBlocked.y<.502,"padded barrier stops feet at ground level: "+JSON.stringify(rearBlocked));
     await touch("touchEnd",[]);
     await hiddenJoystick();
     await start(45,0);
@@ -660,10 +661,10 @@ try {
     const treeDepth=await page.getByTestId("player-new-world-object-tree").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<treeDepth,"tree paints in front of actor behind its base");
     await start(0,45);
-    await waitFeet("y","above",.535);
+    await waitFeet("y","above",.539);
     await page.waitForTimeout(350);
     const treeBlocked=await position();
-    assert.ok(treeBlocked.y>.535 && treeBlocked.y<.537,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
+    assert.ok(treeBlocked.y>.539 && treeBlocked.y<.544,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
     await touch("touchEnd",[]);
     await hiddenJoystick();
     await start(45,0);
@@ -757,8 +758,8 @@ try {
     // Saving the marker changes the initial ground contact on a NEW entry;
     // it is never rendered as an object in the player scene.
     scene.entryPoint = {xPct:.32,yPct:.72};
-    // Oversized fence has two visible rails and support posts; the old size
-    // rule allowed the actor through the first rail until reaching the base.
+    // Oversized fence has two visible rails and support posts; feet pass behind the upper rail
+    // and stop at the base.
     // A real transparent passage interrupts both rails on the right.
     const wideFence=image('<g fill="#856241"><rect x="12" y="30" width="64" height="6"/><rect x="90" y="30" width="18" height="6"/><rect x="12" y="78" width="64" height="6"/><rect x="90" y="78" width="18" height="6"/><rect x="12" y="30" width="7" height="54"/><rect x="101" y="30" width="7" height="54"/></g>');
     scene.assets.push({id:"wide-fence-art",name:"Wide fence",kind:"decor",worldId,imageUrl:wideFence});
@@ -777,10 +778,10 @@ try {
     const wideGround=await findEmptyPoint();
     assert.ok(wideGround);
     await start(0,45,wideGround.x,wideGround.y);
-    await waitFeet("y","above",.724);
+    await waitFeet("y","above",.764);
     await page.waitForTimeout(600);
     const wideStop=await position();
-    assert.ok(wideStop.y>.724&&wideStop.y<.729,"oversized fence stops at its first visible rail, not its distant base: "+JSON.stringify(wideStop));
+    assert.ok(wideStop.y>.764&&wideStop.y<.768,"oversized fence blocks at its ground footprint: "+JSON.stringify(wideStop));
     await touch("touchEnd",[]);await hiddenJoystick();
     await start(0,-45,wideGround.x,wideGround.y);
     await waitFeet("y","below",.722);

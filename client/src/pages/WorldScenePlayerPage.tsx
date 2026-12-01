@@ -11,7 +11,7 @@ import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation, useSearch } from "wouter";
-import armorIcon from "@assets/accessory_swamp_armor.png";
+import armorIcon from "@/assets/world-armor-helmet.svg";
 import ClearingEquipmentModal from "@/components/ClearingEquipmentModal";
 import { ClearingInventoryPanel } from "@/components/ClearingEquipmentPanels";
 import { useClearingEquipment } from "@/hooks/useClearingEquipment";
@@ -337,7 +337,6 @@ export default function WorldScenePlayerPage({
     node.style.setProperty("--world-right-scale", String(pose.rightScale));
     node.style.setProperty("--world-left-inward", pose.leftInward + "deg");
     node.style.setProperty("--world-right-inward", pose.rightInward + "deg");
-    node.style.setProperty("--world-arm-swing", pose.armSwing * WORLD_AVATAR_SIZE * geometry.scale / 100 + "px");
     const depth = String(playerWorldStableActorDepth(parkDepthIndex({
       yPct: position.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
     }), sceneDepths));
@@ -502,7 +501,7 @@ export default function WorldScenePlayerPage({
           trail.current = [];
           const current = latestCamera.current;
           const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
-          const next = { pan: worldWalkCameraPan(safe, current.pan, geometry, viewport), zoom: current.zoom };
+          const next = { pan: worldWalkCameraPan(safe, geometry, viewport), zoom: current.zoom };
           latestCamera.current = next;
           setPan(next.pan);
           return false;
@@ -535,7 +534,7 @@ export default function WorldScenePlayerPage({
       const current = latestCamera.current;
       const geometry = current.zoom === renderedCamera.current.zoom ? renderedCamera.current.geometry
         : worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
-      const next = worldWalkCameraPan(position, current.pan, geometry, viewport);
+      const next = worldWalkCameraPan(position, geometry, viewport);
       if (next.x === current.pan.x && next.y === current.pan.y) return;
       // Same animation tick as the character: don't queue a second camera RAF.
       latestCamera.current = { pan: next, zoom: current.zoom };
@@ -558,7 +557,7 @@ export default function WorldScenePlayerPage({
     paintActor(actorPosition.current);
     const current = latestCamera.current;
     const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
-    const next = { pan: worldWalkCameraPan(spawn, current.pan, geometry, viewport), zoom: current.zoom };
+    const next = { pan: worldWalkCameraPan(spawn, geometry, viewport), zoom: current.zoom };
     latestCamera.current = next;
     setPan(next.pan);
     // The collision callback reads the latest loaded masks, but a live edit
