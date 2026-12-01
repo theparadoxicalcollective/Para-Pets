@@ -40,7 +40,7 @@ function World(){
    <WorldSwimFish areas={scene.swimAreas} fish={scene.swimFish} buildingId={room} groundLevel={1}
     width={width} height={height} scale={1} panX={pan} panY={panY} viewportWidth={innerWidth} viewportHeight={innerHeight}/>
   </div>
-  {editing?<WorldFishEditor key={room??"outside"} areas={scene.swimAreas} worldId="haunted_woods" worldName="Haunted Woods"
+  {editing?<WorldFishEditor key={room??"outside"} areas={scene.swimAreas} swimFish={scene.swimFish} worldId="haunted_woods" worldName="Haunted Woods"
     buildingId={room} groundLevel={1} width={width} height={height} panX={pan} panY={panY}
     viewportWidth={innerWidth} viewportHeight={innerHeight} onSaved={setScene} onClose={()=>setEditing(false)}/>
     :<div style={{position:"absolute",top:10,left:10,zIndex:50,display:"flex",gap:8}}>
@@ -169,6 +169,16 @@ try {
     await page.getByText("Golden Fish added!").waitFor();
     assert.equal(writes.length,3);assert.equal(writes[2][0].fish[0].fishId,fishId);
     assert.deepEqual(writes[2][0].corners,writes[1][0].corners);
+    // The saved instance is adjustable without changing its species or placement.
+    await page.getByRole("button",{name:"Select area",exact:true}).tap();
+    const originalWidth=await page.locator("[data-world-fish]").evaluate(el=>el.getBoundingClientRect().width);
+    await page.getByRole("button",{name:"Increase fish size"}).tap();
+    await page.getByText("Fish size saved.",{exact:true}).waitFor();
+    assert.equal(writes.at(-1)[0].fish[0].sizePercent,125);
+    assert.ok(await page.locator("[data-world-fish]").evaluate(el=>el.getBoundingClientRect().width)>originalWidth);
+    await page.getByRole("button",{name:"Decrease fish size"}).tap();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-fish-size"]')?.textContent==="100%");
+    assert.equal(writes.at(-1)[0].fish[0].sizePercent,100);
     await page.getByRole("button",{name:"Done",exact:true}).tap();
     await page.getByTestId("world-fish-area-outline").first().waitFor({state:"detached"});
     const sprite=page.locator("[data-world-fish]");
@@ -237,9 +247,19 @@ try {
     await page.getByRole("button",{name:"Add Fish",exact:true}).tap();
     await choice.tap();
     await worldCatalog.waitFor({state:"detached"});
+    await page.getByRole("button",{name:"Decrease fish size"}).tap();
+    assert.equal(await page.getByTestId("world-fish-size").textContent(),"75%");
     await page.touchscreen.tap(lowerDrop.x,lowerDrop.y);
     await page.getByText("Golden Fish added!").waitFor();
     assert.equal(writes.at(-1)[1].fish.length,2);
+    assert.equal(writes.at(-1)[1].fish[1].sizePercent,75);
+    assert.equal(writes.at(-1)[1].fish[0].sizePercent,undefined);
+    await page.getByRole("button",{name:"Select area",exact:true}).tap();
+    await page.getByRole("combobox",{name:"Choose fish to resize"}).selectOption(writes.at(-1)[1].fish[0].id);
+    await page.getByRole("button",{name:"Increase fish size"}).tap();
+    await page.getByText("Fish size saved.",{exact:true}).waitFor();
+    assert.equal(writes.at(-1)[1].fish[0].sizePercent,125);
+    assert.equal(writes.at(-1)[1].fish[1].sizePercent,75);
     assert.equal(writes.at(-1)[0].fish.length,1,"independent outdoor population unchanged");
     await page.getByRole("button",{name:"Done",exact:true}).tap();
     assert.equal(await sprite.count(),2);
@@ -304,7 +324,13 @@ try {
       assert.ok(Math.abs(a.school[i].x-b.school[i].x)>1,"school does not stack identical sprites");
       assert.equal(a.school[i].flip,b.school[i].flip);
     }
-    assert.notEqual(animationReport["rare-one"].duration,animationReport["rare-two"].duration);
+    const r=animationReport["rare-one"],s=animationReport["rare-two"];
+    assert.equal(r.duration,s.duration,"higher-rarity duplicates school as well");
+    assert.notEqual(r.duration,a.duration,"different species do not synchronize");
+    for(let i=0;i<3;i++){
+      assert.ok(Math.abs(r.school[i].x-s.school[i].x)<r.areaWidth*.2);
+      assert.equal(r.school[i].flip,s.school[i].flip);
+    }
     const sizes=["school-one","rare-one","large","huge"].map(id=>animationReport[id].samples[0].a.width);
     assert.ok(sizes[0]<sizes[1]&&sizes[1]<sizes[2]&&sizes[2]<sizes[3],JSON.stringify(sizes));
     await page.goto("http://127.0.0.1:4197/fixture?decor");

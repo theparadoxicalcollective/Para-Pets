@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { containsSwimPoint, containsSwimAreaPoint, reshapeSwimArea, swimAreaCorners, swimAreaFishPoint, swimShapePoint, readSwimAreas, swimAreaBounds, validSwimAreas, swimAreaKey, type WorldSwimArea } from "../shared/worlds/worldSwimAreas";
+import { containsSwimPoint, containsSwimAreaPoint, reshapeSwimArea, swimAreaCorners, swimAreaFishPoint, swimShapePoint, readSwimAreas, swimAreaBounds, validSwimAreas, swimAreaKey, swimFishSizePercent, type WorldSwimArea } from "../shared/worlds/worldSwimAreas";
 import { loadWorldSwimScene, registerWorldSwimAreasRoutes } from "../server/routes/worldSwimAreas.routes";
 import { gameSettings, shopItems, worldScenePlacements } from "../shared/schema";
 
@@ -20,6 +20,19 @@ test("swim layouts reject invalid geometry, duplicated IDs, and excessive animat
   assert.deepEqual(readSwimAreas("true"),[]);
   assert.deepEqual(readSwimAreas("invalid"),[]);
   assert.deepEqual(readSwimAreas(JSON.stringify([area])),[area]);
+});
+test("legacy and explicitly resized fish validate and round-trip, invalid size fields do not", () => {
+  assert.equal(swimFishSizePercent(fish),100);
+  for(const sizePercent of [50,75,100,125,200]) {
+    const resized={...fish,sizePercent};
+    const layout=[{...area,fish:[resized]}];
+    assert.equal(swimFishSizePercent(resized),sizePercent);
+    assert.ok(validSwimAreas(layout));
+    assert.deepEqual(readSwimAreas(JSON.stringify(layout)),layout);
+  }
+  for(const sizePercent of [0,49,201,125.5,NaN,Infinity,"125",null]) {
+    assert.equal(validSwimAreas([{...area,fish:[{...fish,sizePercent}]}]),false);
+  }
 });
 test("expanded ground preserves swim areas in world units; room shapes never change", () => {
   const b = swimAreaBounds(area, 2);
@@ -90,8 +103,11 @@ test("only admin endpoints store world-local references, never inventory or arbi
     const res = {status(n: number){status=n;return this;},json(b: unknown){body=b;return this;}};
     await handler({params:{worldId},body:{areas}},res); return {status,body};
   }
-  const room = {...reshapeSwimArea(area,area,0,{x:.28,y:.32})!,buildingId};
-  assert.equal((await put([{...room, imageUrl:"not stored",fish:[{...fish,imageUrl:"not stored"}]}])).status,200);
+  const room = {...reshapeSwimArea(area,area,0,{x:.28,y:.32})!,buildingId,fish:[{...fish,sizePercent:150}]};
+  const resized = await put([{...room, imageUrl:"not stored",fish:[{...room.fish[0],imageUrl:"not stored"}]}]);
+  assert.equal(resized.status,200);
+  assert.deepEqual(resized.body.swimAreas,[room]);
+  assert.equal((await put([{...room,fish:[{...fish,sizePercent:201}]}])).status,400);
   assert.equal(writes.length,1);
   const written = writes[0] as {key: string; value: string};
   assert.equal(written.key,swimAreaKey("swamp"));
