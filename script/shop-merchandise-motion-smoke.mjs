@@ -126,6 +126,8 @@ try {
     const artwork = id => item(id).getByTestId(mode==="admin"?"world-shop-artwork":"pet-park-shop-artwork");
     const egg=artwork("egg").locator(".shop-egg-wiggle");
     await egg.waitFor({state:"visible"});
+    assert.equal(await item("egg").getByTestId("world-interior-sparkle").count(),mode==="world"?1:0,"only player world merchandise gets the new sparkle");
+    if(mode==="world")assert.equal(await item("egg").getByTestId("world-interior-sparkle").evaluate(el=>getComputedStyle(el).pointerEvents),"none");
     assert.equal(await egg.getAttribute("src"),stock[0].eggImageUrl);
     assert.equal(await artwork("egg").evaluate(el=>el.style.transform),"rotate(16deg) scaleX(-1)");
     const itemBox=await item("egg").boundingBox();

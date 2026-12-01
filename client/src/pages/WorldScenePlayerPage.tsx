@@ -2,6 +2,7 @@ import { bankButtonAction, playerBankUrl, type BankAction } from "@shared/worlds
 import { usePlayerWorldBank } from "@/lib/worldBankApi";
 import { lockBoxTileBounds } from "@shared/worlds/worldBankLockBoxes";
 import { usePlayerLockBoxes } from "@/lib/worldBankApi";
+import WorldInteriorSparkle from "@/components/world/WorldInteriorSparkle";
 import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
 import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
 import WorldBankDialog from "@/components/world/WorldBankDialog";
@@ -1552,6 +1553,7 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
               className="pointer-events-auto absolute inset-0 h-full w-full touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300"
               onClick={() => { if (!soulStone) setSoulStoneId(item.id); }}>
               <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
+              <WorldInteriorSparkle id={item.id} edge/>
             </button> : <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="h-full w-full object-contain" />)}
             {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={item.id} sleeping={sleeping} />}
             {item.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} sleeping={lighting.animalsSleeping} />}
@@ -1571,14 +1573,14 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
             {lockBoxes.data.layout.tiles.map(tile => { const g = lockBoxTileBounds(tile.corners); return <button key={tile.number} type="button" aria-label={"Lock box " + tile.number}
               data-testid={"world-bank-lockbox-" + tile.number} data-world-interior-action="bank"
               className="pointer-events-auto absolute touch-none bg-transparent hover:bg-[#f5cf79]/15 focus-visible:bg-[#f5cf79]/30"
-              style={{ left: g.x * 100 + "%", top: g.y * 100 + "%", width: g.width * 100 + "%", height: g.height * 100 + "%", clipPath: "polygon(" + g.polygon + ")" }} onClick={() => activateBank(action, tile.number)}/>; })}
+              style={{ left: g.x * 100 + "%", top: g.y * 100 + "%", width: g.width * 100 + "%", height: g.height * 100 + "%", clipPath: "polygon(" + g.polygon + ")" }} onClick={() => activateBank(action, tile.number)}><WorldInteriorSparkle id={button.id + tile.number} small/></button>; })}
           </div>;
         }
         return action && <button key={button.id} type="button" aria-label={button.label}
           data-testid={"world-bank-hotspot-" + action} data-world-interior-action="bank"
           className="absolute z-20 touch-none rounded-md border border-transparent bg-transparent focus-visible:border-[#f5cf79] focus-visible:bg-[#163a24]/30 hover:border-[#f5cf79]/50"
           style={{ left: button.x * 100 + "%", top: button.y * 100 + "%", width: button.width * 100 + "%", height: button.height * 100 + "%" }}
-          onClick={() => activateBank(action)} />;
+          onClick={() => activateBank(action)}><WorldInteriorSparkle id={button.id}/></button>;
       })}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}

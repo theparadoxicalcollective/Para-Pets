@@ -1,0 +1,40 @@
+/* A small golden glint on the authored artwork, rather than a second overlay
+ * or a large glowing button. Remains inside a clipped lock-box polygon. */
+.world-interior-sparkle {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  width: min(24px, 38%);
+  max-height: 64%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 3px #ffe8a8) drop-shadow(0 0 7px #d99c3c);
+}
+.world-interior-sparkle-small { width: min(13px, 36%); }
+.world-interior-sparkle-edge { left: 72%; top: 28%; }
+.world-interior-sparkle::before,
+.world-interior-sparkle::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  aspect-ratio: 1;
+  background: linear-gradient(145deg, #fff9de, #ffdf8b 60%, #df9d3d);
+  clip-path: polygon(50% 0%, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0% 50%, 39% 39%);
+  transform: translate(-50%, -50%);
+  animation: world-interior-sparkle-twinkle 3.6s ease-in-out var(--sparkle-delay, 0s) infinite;
+}
+.world-interior-sparkle::before { left: 47%; top: 48%; width: 67%; }
+.world-interior-sparkle::after { left: 85%; top: 19%; width: 30%; animation-delay: calc(var(--sparkle-delay, 0s) - 1.2s); }
+button:disabled > .world-interior-sparkle { display: none; }
+@keyframes world-interior-sparkle-twinkle {
+  0%, 100% { opacity: .45; transform: translate(-50%, -50%) scale(.76); }
+  45% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+  70% { opacity: .7; transform: translate(-50%, -50%) scale(.88); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .world-interior-sparkle::before,
+  .world-interior-sparkle::after { animation: none; opacity: .8; }
+}
