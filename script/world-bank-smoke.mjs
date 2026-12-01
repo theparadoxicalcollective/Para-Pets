@@ -44,7 +44,7 @@ await server.listen();
 let browser;
 try {
   browser = await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
-  for (const [width,height] of [[390,844],[834,1194]]) {
+  for (const [width,height] of [[320,568],[390,844],[834,1194]]) {
     const context = await browser.newContext({ viewport:{width,height}, isMobile:true, hasTouch:true, reducedMotion:"reduce" });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
@@ -144,6 +144,21 @@ try {
     await dialog.waitFor();
     assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),happy);
     const bounds=await dialog.boundingBox(); assert.ok(bounds && bounds.width<=340 && bounds.height<height*.85);
+    const figure=await dialog.getByTestId("banker-floating-portrait").boundingBox();
+    const heading=await dialog.getByRole("heading",{name:"Join Bank"}).boundingBox();
+    assert.ok(figure && heading && figure.y<bounds.y && figure.y+figure.height>bounds.y,"banker overlaps the panel edge");
+    assert.ok(figure.x+figure.width<heading.x,"banker never covers the heading");
+    await dialog.getByText("Our little tour · 1 of 3").waitFor();
+    assert.equal(writes.length,0,"the tour must not buy membership");
+    await dialog.getByRole("button",{name:"Tell me more"}).tap();
+    await dialog.getByText("Our little tour · 2 of 3").waitFor();
+    assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),talking);
+    await dialog.getByRole("button",{name:"Back"}).tap();
+    await dialog.getByText("Our little tour · 1 of 3").waitFor();
+    await dialog.getByRole("button",{name:"Tell me more"}).tap();
+    await dialog.getByRole("button",{name:"And the lock boxes?"}).tap();
+    await dialog.getByText("Our little tour · 3 of 3").waitFor();
+    await dialog.getByText("at least 200 coins more",{exact:false}).waitFor();
     await dialog.getByRole("button",{name:"Open my account"}).tap();
     assert.equal(writes.length,0);
     assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),talking);
