@@ -249,6 +249,14 @@
     translate: none !important;
   }
 }
+/* Legacy clearing locomotion has its own CSS step clock; keep the same
+   inward reach for upward movement without affecting front or arm motion. */
+[data-rear-facing="true"][data-character-motion="walk"]:not([data-world-gait]) :is([data-character-part="left_leg"], [data-clothing-part="left_leg"], [data-character-part="left_foot"], [data-clothing-part="left_foot"]) {
+  animation-name: pc-rear-walk-left;
+}
+[data-rear-facing="true"][data-character-motion="walk"]:not([data-world-gait]) :is([data-character-part="right_leg"], [data-clothing-part="right_leg"], [data-character-part="right_foot"], [data-clothing-part="right_foot"]) {
+  animation-name: pc-rear-walk-right;
+}
 @keyframes pc-walk-left {
   0%, 50%, 100% { translate: 0 0; }
   25% { translate: 0 calc(-1 * var(--walk-lift)); }
@@ -258,6 +266,17 @@
   0%, 50%, 100% { translate: 0 0; }
   25% { translate: 0 var(--walk-forward); }
   75% { translate: 0 calc(-1 * var(--walk-lift)); }
+}
+
+@keyframes pc-rear-walk-left {
+  0%, 50%, 100% { translate: 0 0; }
+  25% { translate: 1.5cqw calc(-1 * var(--walk-lift)); }
+  75% { translate: 0 var(--walk-forward); }
+}
+@keyframes pc-rear-walk-right {
+  0%, 50%, 100% { translate: 0 0; }
+  25% { translate: 0 var(--walk-forward); }
+  75% { translate: -1.5cqw calc(-1 * var(--walk-lift)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

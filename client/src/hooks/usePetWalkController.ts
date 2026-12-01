@@ -199,9 +199,9 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
 
       if (usingInput) {
         updateAim(dx, dy);
-        // Published world avatars remain front-facing (including asymmetric
-        // clothing). Tiny horizontal joystick jitter must not flip the rig
-        // or trigger a React commit. Legacy exploration retains its facing.
+        // Published world avatars select front/rear art from resolved motion
+        // in their own rig. Tiny joystick jitter must not flip the model or
+        // trigger a scene commit. Legacy exploration retains its facing.
         if (motionRef.current.renderMotion) {
           if (dx < 0 && !facingLeftRef.current) { facingLeftRef.current = true; setFacingLeft(true); }
           if (dx > 0 && facingLeftRef.current) { facingLeftRef.current = false; setFacingLeft(false); }

@@ -51,8 +51,9 @@ const fullCanvasParts=parts.map(part=>({
   imageUrl:image(`<ellipse cx="${part.xPct*1.2}" cy="${part.yPct*1.2}" rx="${36*part.widthPct/100}" ry="${49*part.widthPct/100}" fill="#e3c57e"/>`),
 }));
 const fit={xPct:50,yPct:50,widthPct:100,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:5};
+const rearPants=image('<rect x="40" y="30" width="40" height="80" fill="#73b18a"/>');
 const outfit={category:"bottom",inventoryId:"pants-owned",shopItemId:"pants-shop",name:"Forest Pants",
-  imageUrl:art,segments:["left_leg","right_leg"].map(partType=>({partType,imageUrl:art,fit,
+  imageUrl:art,segments:["left_leg","right_leg"].map(partType=>({partType,imageUrl:art,backImageUrl:rearPants,fit,
     renderPlane:"with_part",canvasAligned:partType==="right_leg"}))};
 const shoes={category:"shoes",inventoryId:"shoes-owned",shopItemId:"shoes-shop",name:"Forest Boots",
   imageUrl:art,segments:["left_foot","right_foot"].map(partType=>({partType,imageUrl:art,fit,
@@ -622,9 +623,17 @@ try {
       return direction==="above"?p>threshold:p<threshold;
     },{axis,direction,threshold});
     await start(0,-45);
+    await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-rear-facing="true"]'));
+    assert.equal(await rig.locator('[data-clothing-slot="face_open_eyes"]').count(),0,"face is hidden while walking away");
+    assert.equal(await rig.locator('[data-clothing-slot="hair_front"]').count(),0,"front-only hair is hidden");
+    assert.equal(await rig.locator('[data-clothing-slot="hair_back"]').count(),1,"back hair remains visible");
+    assert.ok(await rig.locator('[data-clothing-slot="hair_back"]').evaluate(el=>Number(getComputedStyle(el.closest(".player-character-renderer__world-head")).zIndex))>0,"back hair is in front of the head from behind");
+    assert.equal(await rig.locator('[data-clothing-part="right_leg"] img').getAttribute("src"),rearPants);
     await waitFeet("y","below",.470);
     await touch("touchEnd",[]);
     await hiddenJoystick();
+    await rig.locator('[data-clothing-slot="face_open_eyes"]').waitFor({state:"attached"});
+    assert.equal(await rig.locator('[data-clothing-part="right_leg"] img').getAttribute("src"),art,"front art returns on stopping");
     await start(45,0);
     await waitFeet("x","above",.548);
     await touch("touchEnd",[]);

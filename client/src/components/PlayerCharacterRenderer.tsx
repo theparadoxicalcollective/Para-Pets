@@ -6,6 +6,7 @@ import type { PlayerCharacterPart, PlayerCharacterPartType } from "@shared/playe
 import {
   PLAYER_CLOTHING_CATEGORIES,
   clothingLayerDepth,
+  clothingImageForFacing,
   clothingSegmentKey,
   type PlayerClothingCategory,
   type PlayerClothingSegment,
@@ -36,7 +37,9 @@ export interface PlayerCharacterRendererProps {
   /** Player-owned tuck option: only changes Tops versus Bottoms depth. */
   topTucked?: boolean;
   motion?: PlayerCharacterMotion;
-  /** Front-facing outdoor locomotion; never applied to Home or editor previews. */
+  /** Rear artwork is used by walking scenes and the clothing preview only. */
+  rearFacing?: boolean;
+  /** Distance-based outdoor locomotion; never applied to Home previews. */
   worldGait?: boolean;
   /** One shared head motion/pivot for animated character previews. */
   synchronizedIdleHead?: boolean;
@@ -55,6 +58,7 @@ export default function PlayerCharacterRenderer({
   skinTone = null,
   topTucked = false,
   motion = "static",
+  rearFacing = false,
   worldGait = false,
   synchronizedIdleHead = true,
   selectedPartType = null,
@@ -106,7 +110,10 @@ export default function PlayerCharacterRenderer({
       itemKey: `${outfit.category}:${outfit.inventoryId}`,
       categoryOrder: PLAYER_CLOTHING_CATEGORIES.indexOf(outfit.category),
     }))),
-  ];
+  ].flatMap(layer => {
+    const imageUrl = clothingImageForFacing(layer.category, layer.segment, rearFacing);
+    return imageUrl ? [{ ...layer, segment: { ...layer.segment, imageUrl } }] : [];
+  });
   const faceSlotsByItem = new Map<string, Set<string>>();
   for (const layer of layers) {
     if (layer.category !== "face" || !layer.segment.slot) continue;
@@ -151,10 +158,13 @@ export default function PlayerCharacterRenderer({
   const bodyMaxDepth = Math.max(0, ...parts.map(part => part.zIndex));
   const bodyMinDepth = Math.min(0, ...parts.map(part => part.zIndex));
   const isBackArtwork = (layer: (typeof layers)[number]) =>
-    layer.category === "back" ||
-    (layer.category === "hair" && layer.segment.renderPlane === "behind_character");
+    !rearFacing && (layer.category === "back" ||
+    (layer.category === "hair" && layer.segment.renderPlane === "behind_character"));
   const garmentDepth = (layer: (typeof layers)[number]) => {
     if (layer.armorSlot) return bodyMaxDepth + 140 + armorLayerDepth(layer.armorSlot);
+    if (rearFacing && layer.category === "hair") return bodyMaxDepth + 140 + clothingLayerDepth("hair");
+    // Back accessories (capes, packs, wings) cover the outfit when viewed from behind.
+    if (rearFacing && layer.category === "back") return bodyMaxDepth + 140 + 90;
     const slot = layer.category === "hair" && isBackArtwork(layer)
       ? "hair_back" : layer.segment.slot;
     return (isBackArtwork(layer) ? bodyMinDepth - 140 : bodyMaxDepth + 140)
@@ -253,6 +263,9 @@ export default function PlayerCharacterRenderer({
   const renderCanvas = (layer: (typeof layers)[number], grouped = false) => {
     const attachment = partByType.get(layer.segment.partType);
     const depth = grouped ? 1 : garmentDepth(layer);
+    const armorScale = layer.armorSlot ? layer.segment.fit.widthPct / 100 : 1;
+    const artBounds = armorScale !== 1 ? getAlphaBoundsSync(layer.segment.imageUrl) : null;
+    const armorOrigin = artBounds ? `${(artBounds.left + artBounds.width / 2) * 100}% ${(artBounds.top + artBounds.height / 2) * 100}%` : undefined;
     return gaitLayer(layer.segment.partType, layer.key, depth,
       <div key={layer.key}
         data-character-motion-part={layer.segment.partType}
@@ -268,7 +281,13 @@ export default function PlayerCharacterRenderer({
           filter: grouped ? undefined : tintFilter(layer.colorTint),
         }}>
         <img src={layer.segment.imageUrl} alt="" aria-hidden="true" draggable={false}
-          style={{ opacity: hiddenMouthFrame(layer) ? 0 : undefined }}
+          onLoad={layer.armorSlot ? event => {
+            if (!getAlphaBoundsSync(layer.segment.imageUrl))
+              void getAlphaBounds(layer.segment.imageUrl, event.currentTarget).then(() => refreshGeometry(value => value + 1));
+          } : undefined}
+          style={{ opacity: hiddenMouthFrame(layer) ? 0 : undefined,
+            transform: armorScale !== 1 ? `scale(${armorScale})` : undefined,
+            transformOrigin: armorOrigin }}
           className={`player-character-renderer__canvas-image${eyeFrameClass(layer)}`}/>
       </div>, layer.segment.partType === "head" || layer.category === "hair" || layer.category === "face"
     );
@@ -279,6 +298,7 @@ export default function PlayerCharacterRenderer({
     <div ref={rigRef} data-testid="player-character-renderer"
       data-coordinate-space="character-relative"
       data-character-motion={motion}
+      data-rear-facing={rearFacing || undefined}
       data-world-gait={worldGait || undefined}
       data-synchronized-idle-head={syncIdleHead || undefined}
       data-preview-eyes-closed={previewEyesClosed}

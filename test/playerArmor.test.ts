@@ -74,3 +74,18 @@ test("legacy catalog type values use Armor in item, market, prize, and world sho
     assert.match(readFileSync(path,"utf8"), /clearing:"Armor", clearing_equipment:"Armor"/);
   }
 });
+
+test("armor artwork sizes persist per attachment with old saves defaulting to full size", () => {
+  assert.equal(head.fit.widthPct,100);
+  const resized=armorSegment("piece_1","left_foot","/api/media/boot",65);
+  assert.equal(resized.fit.widthPct,65);
+  assert.equal(resized.partType,"left_foot");
+  const artwork={...emptyArmorArtwork(),shared:[resized]};
+  assert.deepEqual(parseArmorArtwork(JSON.stringify(artwork)),artwork);
+  for (const sizePct of [10,65,150]) assert.equal(armorArtworkWriteSchema.safeParse({
+    expectedRevision:0,pieces:[{slot:"piece_1",partType:"left_foot",sizePct}]
+  }).success,true);
+  for (const sizePct of [0,9,151,Infinity]) assert.equal(armorArtworkWriteSchema.safeParse({
+    expectedRevision:0,pieces:[{slot:"piece_1",partType:"left_foot",sizePct}]
+  }).success,false);
+});

@@ -80,7 +80,7 @@ import { useWorldEntryReady } from "@/hooks/useWorldEntryReady";
 import NewWorldLoadingOverlay from "@/components/world/NewWorldLoadingOverlay";
 import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkBarrierHint, worldWalkArtworkAffectsTraversal, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, createWorldWalkResolver } from "@/lib/worldSceneWalk";
 
-import { advanceWorldWalkGait, REST_WORLD_GAIT } from "@/lib/worldWalkGait";
+import { advanceWorldWalkGait, REST_WORLD_GAIT, worldRearFacing } from "@/lib/worldWalkGait";
 
 const WorldSceneSoulExchange = lazy(() => import("@/components/world/WorldSceneSoulExchange"));
 const WorldSceneFishingDialog = lazy(() => import("@/components/world/WorldSceneFishingDialog"));
@@ -147,6 +147,7 @@ export default function WorldScenePlayerPage({
   const trail = useRef<Point[]>([]);
   useLayoutEffect(() => { trail.current = []; setBagOpen(false); setArmorOpen(false); setArmorInventoryOpen(false); }, [userId, worldId]);
   const gait = useRef(REST_WORLD_GAIT);
+  const rearFacing = useRef(false);
   const notified = useRef(false);
   // Start unmeasured instead of flashing a legacy phone-sized scene on
   // tablets; actual viewport dimensions come from this page's ResizeObserver.
@@ -529,14 +530,19 @@ export default function WorldScenePlayerPage({
     bounds, spawn: WORLD_WALK_SPAWN, speed: 1, enabled: walkEnabled, keyboardEnabled: false,
     renderMotion: false, externalPointerLifecycle: true, onJoystickOffsetChange: paintThumb,
     onMovingChange: moving => {
-      if (!moving) { gait.current = REST_WORLD_GAIT; paintActor(actorPosition.current); }
+      if (!moving) { gait.current = REST_WORLD_GAIT; rearFacing.current = false; movingRig.current?.setRearFacing(false); paintActor(actorPosition.current); }
       movingRig.current?.setMoving(moving);
     },
     resolveStep: resolveWorldStep,
     onPositionChange: position => {
       const previous = actorPosition.current;
-      gait.current = advanceWorldWalkGait(gait.current, (position.x - previous.x) * worldSize.width,
-        (position.y - previous.y) * worldSize.height);
+      const dx = (position.x - previous.x) * worldSize.width, dy = (position.y - previous.y) * worldSize.height;
+      gait.current = advanceWorldWalkGait(gait.current, dx, dy);
+      const rear = Math.hypot(dx,dy) <= 32 && worldRearFacing(dx,dy,rearFacing.current);
+      if (rear !== rearFacing.current) {
+        rearFacing.current = rear;
+        movingRig.current?.setRearFacing(rear);
+      }
       actorPosition.current = position;
       paintActor(position);
       const current = latestCamera.current;

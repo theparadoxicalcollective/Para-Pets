@@ -20,6 +20,13 @@ export const REST_WORLD_GAIT = {
 };
 export type WorldWalkGait = typeof REST_WORLD_GAIT;
 
+/** Use resolved, scene-space motion, with a small diagonal dead band so
+ * tiny joystick corrections don't flash between front and rear art. */
+export function worldRearFacing(dx: number, dy: number, previous = false): boolean {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.hypot(dx,dy) < .0001) return previous;
+  return dy < 0 && -dy >= Math.abs(dx) * (previous ? .8 : 1);
+}
+
 export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: number): WorldWalkGait {
   const distance = Math.hypot(dx, dy);
   if (!Number.isFinite(distance) || distance > 32) return REST_WORLD_GAIT; // spawn/recovery, not a step
@@ -32,12 +39,15 @@ export function advanceWorldWalkGait(previous: WorldWalkGait, dx: number, dy: nu
   // contact. The planted foot remains full length. A tiny hip-anchored shear
   // draws the lifted foot toward center without translating either hip.
   const left = Math.max(0,swing) ** 2, right = Math.max(0,-swing) ** 2;
+  // A slightly stronger inward reach makes the upward step readable without
+  // moving the hip, planted foot or the attachment seam.
+  const inward = worldRearFacing(dx,dy) ? 5 : 1.8;
   return {
     phase,
     leftScale: 1 - .08 * left,
     rightScale: 1 - .08 * right,
-    leftInward: 1.8 * left,
-    rightInward: right ? -1.8 * right : 0,
+    leftInward: inward * left,
+    rightInward: right ? -inward * right : 0,
     // Rise on BOTH passing steps and return to the same resting height at
     // every footfall. The feet anchor stays fixed, so this reads as a
     // springy weight shift rather than a single stretch/compress per cycle.

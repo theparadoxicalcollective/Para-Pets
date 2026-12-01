@@ -73,16 +73,20 @@ export function registerPlayerClothingAdminRoutes(
     try {
       // Process uploads before opening a transaction; it holds only SQL locks.
       // Image processor is already responsible for bounding transparent media.
-      const uploads = await Promise.all(input.data.images.map(async image => ({
-        ...image, imageUrl: await processImage(image.imageData, 1000),
-      })));
+      const processBodyArtwork = async (body: Pick<typeof input.data, "images" | "keep">) => ({
+        images: await Promise.all(body.images.map(async image => ({
+          ...image, imageUrl: await processImage(image.imageData, 1000),
+          backImageUrl: image.backImageData ? await processImage(image.backImageData, 1000) : undefined,
+        }))),
+        keep: await Promise.all(body.keep.map(async item => ({
+          ...item,
+          backImageUrl: item.backImageData ? await processImage(item.backImageData, 1000) : undefined,
+        }))),
+      });
+      const uploads = await processBodyArtwork(input.data);
       const uploadedVariants = input.data.bodyVariants ? {
-        fem: await Promise.all(input.data.bodyVariants.fem.images.map(async image => ({
-          ...image, imageUrl: await processImage(image.imageData, 1000),
-        }))),
-        masc: await Promise.all(input.data.bodyVariants.masc.images.map(async image => ({
-          ...image, imageUrl: await processImage(image.imageData, 1000),
-        }))),
+        fem: await processBodyArtwork(input.data.bodyVariants.fem),
+        masc: await processBodyArtwork(input.data.bodyVariants.masc),
       } : null;
       // Keep a standalone catalog image even when an item is free.
       const uploadedShopImage = input.data.shopImageData
@@ -132,25 +136,26 @@ export function registerPlayerClothingAdminRoutes(
         // when the admin first converts it to separate artwork.
         const buildSegments = (
           existingSegments: readonly PlayerClothingSegment[],
-          keep: typeof input.data.keep,
           processed: typeof uploads,
         ): PlayerClothingSegment[] | null => {
           const old = new Map(existingSegments.map(segment =>
             [clothingSegmentKey(segment), segment] as const));
           const segments: PlayerClothingSegment[] = [];
-          for (const item of keep) {
+          for (const item of processed.keep) {
             const previous = old.get(item.previousSlot);
             if (!previous) return null;
             segments.push(playerClothingSegmentSchema.parse({
               ...previous, slot: item.slot, partType: item.partType,
+              backImageUrl: item.removeBackImage || input.data.category === "face" ? undefined : item.backImageUrl ?? previous.backImageUrl,
               canvasAligned: true, fit: canvasClothingFit(),
               renderPlane: input.data.category === "hair" ? item.renderPlane ?? "with_part" : "with_part",
               ...(input.data.category === "shoes"
                 ? { shoesLayer: input.data.shoesLayer ?? "under" } : { shoesLayer: undefined }),
             }));
           }
-          for (const image of processed) segments.push(playerClothingSegmentSchema.parse({
+          for (const image of processed.images) segments.push(playerClothingSegmentSchema.parse({
             slot: image.slot, partType: image.partType, imageUrl: image.imageUrl,
+            backImageUrl: image.backImageUrl,
             canvasAligned: true, fit: canvasClothingFit(),
             renderPlane: input.data.category === "hair" ? image.renderPlane ?? "with_part" : "with_part",
             ...(input.data.category === "shoes" ? { shoesLayer: input.data.shoesLayer ?? "under" } : {}),
@@ -163,8 +168,7 @@ export function registerPlayerClothingAdminRoutes(
           const output = {} as PlayerClothingBodyVariants;
           for (const kind of PLAYER_CLOTHING_BODY_TYPES) {
             const source = existing?.draftBodyVariants?.[kind] ?? existing?.draftSegments ?? [];
-            const resolved = buildSegments(source,
-              input.data.bodyVariants[kind].keep, uploadedVariants[kind]);
+            const resolved = buildSegments(source, uploadedVariants[kind]);
             if (!resolved) return { status: 409 as const,
               message: "A saved clothing piece changed. Reload this item before editing." };
             if (!validClothingPublication(input.data.name, input.data.category, resolved))
@@ -179,7 +183,7 @@ export function registerPlayerClothingAdminRoutes(
             isUniversalClothingCategory(input.data.category)
               ? (existing?.draftBodyVariants?.fem ?? existing?.draftSegments ?? [])
               : (existing?.draftSegments ?? []),
-            input.data.keep, uploads);
+            uploads);
           if (!resolved) return { status: 409 as const,
             message: "A saved clothing piece changed. Reload this item before editing." };
           segments = resolved;
@@ -440,6 +444,7 @@ export function registerPlayerClothingAdminRoutes(
           slot: image.slot,
           partType: clothingSlotPartType(image.slot),
           imageUrl,
+          backImageUrl: bySlot.get(image.slot)?.backImageUrl,
           canvasAligned: true,
           ...(draft.category === "shoes" ? { shoesLayer } : {}),
           fit: canvasClothingFit(),
@@ -504,7 +509,7 @@ export function registerPlayerClothingAdminRoutes(
         return res.status(400).json({ message: "Could not process this PNG/WebP. Please choose another image." });
       }
       const segment = playerClothingSegmentSchema.parse({
-        partType: partType.data, imageUrl,
+        partType: partType.data, imageUrl, backImageUrl: existing?.backImageUrl,
         fit: body.data.fit, renderPlane: body.data.renderPlane,
       });
       const draftSegments = upsertClothingSegment(draft.draftSegments, segment);

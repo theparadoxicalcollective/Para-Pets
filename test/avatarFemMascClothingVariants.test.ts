@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { saveUniversalClothingItemSchema } from "../shared/playerClothingAdmin";
 import {
-  clothingSegmentsForBody, playerClothingBodyVariantsSchema,
+  clothingSegmentsForBody, playerClothingBodyVariantsSchema, clothingImageForFacing,
   isUniversalClothingCategory,
   playerClothingDefinitionSchema, type PlayerClothingSegment,
 } from "../shared/playerCharacterClothing";
@@ -82,4 +82,41 @@ test("admin and client preserve one ownership item, switch only artwork", () => 
   assert.match(wardrobe, /clothingSegmentsForBody/);
   assert.match(migration, /ADD COLUMN IF NOT EXISTS published_body_variants jsonb/);
   assert.match(api, /shopItemId: item.shopItemId/);
+});
+
+test("optional back clothing is stored per body, keeps legacy art and hides faces and front-only hair", () => {
+  const femBack={...fem[0],backImageUrl:"/api/media/fem-back"};
+  const mascBack={...masc[0],backImageUrl:"/api/media/masc-back"};
+  const variants=playerClothingBodyVariantsSchema.parse({fem:[femBack],masc:[mascBack]});
+  assert.equal(clothingImageForFacing("top",variants.fem[0],true),femBack.backImageUrl);
+  assert.equal(clothingImageForFacing("top",variants.masc[0],true),mascBack.backImageUrl);
+  assert.equal(clothingImageForFacing("top",femBack,false),femBack.imageUrl);
+  assert.equal(clothingImageForFacing("top",fem[0],true),fem[0].imageUrl);
+  assert.equal(clothingImageForFacing("face",femBack,true),null);
+  assert.equal(clothingImageForFacing("hair",fem[0],true),null);
+  assert.equal(clothingImageForFacing("hair",{...fem[0],renderPlane:"behind_character"},true),fem[0].imageUrl);
+  assert.equal(clothingImageForFacing("hair",femBack,true),femBack.backImageUrl);
+  assert.equal(playerClothingBodyVariantsSchema.safeParse({fem:[{...femBack,backImageUrl:"https://invalid.example/back"}],masc}).success,false);
+});
+
+test("rear upload can be added to new or retained pieces, replaced or removed, without accepting arbitrary URLs", () => {
+  const front=request.bodyVariants.fem.images[0];
+  const rearUpload={...front,backImageData:imageData};
+  assert.equal(saveUniversalClothingItemSchema.safeParse({...request,bodyVariants:{
+    fem:{images:[rearUpload],keep:[]},masc:request.bodyVariants.masc,
+  }}).success,true);
+  const keep={previousSlot:"piece_1",slot:"piece_1",partType:"top"};
+  const edit={...request,id:"00000000-0000-4000-8000-000000000012",expectedRevision:2};
+  for(const change of [{backImageData:imageData},{removeBackImage:true},{}]){
+    assert.equal(saveUniversalClothingItemSchema.safeParse({...edit,bodyVariants:{
+      fem:{images:[],keep:[{...keep,...change}]},masc:request.bodyVariants.masc,
+    }}).success,true);
+  }
+  for(const change of [{backImageUrl:"/api/media/other"},{backImageData:imageData,removeBackImage:true}]){
+    assert.equal(saveUniversalClothingItemSchema.safeParse({...edit,bodyVariants:{
+      fem:{images:[],keep:[{...keep,...change}]},masc:request.bodyVariants.masc,
+    }}).success,false);
+  }
+  const faceImages=["face_open_eyes","face_closed_eyes","face_mouth","face_open_mouth"].map(slot=>({slot,partType:"head",imageData,backImageData:imageData}));
+  assert.equal(saveUniversalClothingItemSchema.safeParse({...request,category:"face",bodyVariants:undefined,images:faceImages}).success,false);
 });
