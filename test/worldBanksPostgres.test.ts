@@ -6,6 +6,8 @@ import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../shared/schema";
 import { saveBankConfig, getBankState, getAdminBankConfig, saveBankerPlacement, joinBank, transferBankCoins } from "../server/worldBanks";
+import { exchangeCurrency, getExchangeState, saveExchangeRate, loadExchangeRate } from "../server/worldBankExchange";
+import { DEFAULT_EXCHANGE_RATE } from "../shared/worlds/worldBankExchange";
 import { BANK_DEFAULTS, DEFAULT_BANKER_PLACEMENT } from "../shared/worlds/worldBanks";
 import { roomButtonKey } from "../shared/worlds/worldRoomButtons";
 
@@ -23,7 +25,7 @@ test("real PostgreSQL bank migrations, membership progression, isolation and ide
   const a = randomUUID(), b = randomUUID(), c = randomUUID(), asset = randomUUID(), otherAsset = randomUUID(), npc = randomUUID();
   try {
     await pool.query(`
-      CREATE TABLE users (id varchar PRIMARY KEY, coins integer NOT NULL);
+      CREATE TABLE users (id varchar PRIMARY KEY, coins integer NOT NULL, essence integer NOT NULL);
       CREATE TABLE game_settings (key text PRIMARY KEY, value text NOT NULL);
       CREATE TABLE shop_items (id varchar PRIMARY KEY, type text, world_id text, name text, image_url text);
       CREATE TABLE npc_phases (npc_id varchar REFERENCES shop_items(id), phase text, image_url text);
@@ -35,7 +37,7 @@ test("real PostgreSQL bank migrations, membership progression, isolation and ide
     assert.ok(sql);
     await pool.query(sql);
     await pool.query(sql);
-    await pool.query("INSERT INTO users VALUES ('player', 2000), ('other-player', 500)");
+    await pool.query("INSERT INTO users VALUES ('player', 2000, 1000), ('other-player', 500, 1000)");
     await pool.query("INSERT INTO world_scene_assets VALUES ($1,'swamp','Elysian Bank','/interior'),($2,'haunted_woods','Haunted Bank','/other')", [asset, otherAsset]);
     await pool.query("INSERT INTO world_scene_placements VALUES ($1,'swamp','building',false,NULL,$4),($2,'haunted_woods','building',false,NULL,$5),($3,'swamp','building',false,NULL,$4)", [a,b,c,asset,otherAsset]);
     await pool.query("INSERT INTO shop_items VALUES ($1,'npc','__npc_catalog__','Teller','/base')", [npc]);
@@ -99,6 +101,29 @@ test("real PostgreSQL bank migrations, membership progression, isolation and ide
     const withdrawals = await Promise.allSettled([transferBankCoins(db, "swamp", a, player, "withdraw", 400, randomUUID()), transferBankCoins(db, "swamp", a, player, "withdraw", 400, randomUUID())]);
     assert.equal(withdrawals.filter(x => x.status === "fulfilled").length, 1);
     assert.deepEqual(await getBankState(db, "swamp", a, player).then(s => [s?.coins,s?.account?.balance]), [900,200]);
+    assert.deepEqual(await loadExchangeRate(db), DEFAULT_EXCHANGE_RATE);
+    await assert.rejects(getExchangeState(db, "swamp", a, other), /Open an account/);
+    const order = { direction: "coins-to-essence" as const, amount: 100, revision: 0, actionId: randomUUID() };
+    await assert.rejects(exchangeCurrency(db, "swamp", a, player, order), /closed/);
+    const rate = await saveExchangeRate(db, { coins: 25, essence: 4, enabled: true, revision: 0 });
+    await assert.rejects(saveExchangeRate(db, { ...rate, revision: 0 }), /Another administrator/);
+    await assert.rejects(exchangeCurrency(db, "swamp", a, player, order), /rate has changed/);
+    const quoted = { ...order, revision: rate.revision };
+    const exchanged = await Promise.all([exchangeCurrency(db, "swamp", a, player, quoted), exchangeCurrency(db, "swamp", a, player, quoted)]);
+    assert.deepEqual(exchanged.map(s => [s.coins, s.essence]), [[800,1016],[800,1016]]);
+    await assert.rejects(exchangeCurrency(db, "haunted_woods", b, player, quoted), /reference/);
+    await assert.rejects(exchangeCurrency(db, "swamp", a, player, { ...quoted, amount: 25 }), /reference/);
+    const reverse = { direction: "essence-to-coins" as const, amount: 16, revision: rate.revision, actionId: randomUUID() };
+    assert.deepEqual(await exchangeCurrency(db, "haunted_woods", b, player, reverse), { coins: 900, essence: 1000, rate });
+    assert.equal((await getBankState(db, "swamp", a, player))?.account?.balance, 200);
+    await assert.rejects(exchangeCurrency(db, "swamp", a, player, { ...quoted, actionId: randomUUID(), amount: 1000 }), /wallet balance/);
+    const simultaneousExchanges = await Promise.allSettled([exchangeCurrency(db, "swamp", a, player, { ...quoted, amount: 900, actionId: randomUUID() }),
+      exchangeCurrency(db, "haunted_woods", b, player, { ...quoted, amount: 900, actionId: randomUUID() })]);
+    assert.equal(simultaneousExchanges.filter(result => result.status === "fulfilled").length, 1);
+    assert.deepEqual(await getExchangeState(db, "swamp", a, player), { coins: 0, essence: 1144, rate });
+    const paused = await saveExchangeRate(db, { ...rate, enabled: false });
+    assert.deepEqual(await exchangeCurrency(db, "swamp", a, player, quoted), { coins: 0, essence: 1144, rate: paused });
+    await assert.rejects(exchangeCurrency(db, "swamp", a, player, { ...reverse, actionId: randomUUID(), revision: paused.revision }), /closed/);
     await assert.rejects(saveBankConfig(db, "swamp", a, false, 1), /members/);
     await assert.rejects(pool.query("DELETE FROM world_scene_placements WHERE id=$1", [a]), /foreign key constraint/);
     await pool.query("UPDATE game_settings SET value='true' WHERE key='world-locked:haunted_woods'");

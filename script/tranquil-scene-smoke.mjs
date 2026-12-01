@@ -449,6 +449,20 @@ try{
         assert.ok(breath.scale>1.01&&breath.scale<1.025&&breath.anchor<.5,"subtle breathing keeps the perch stable throughout the nap");
       }
       await page.emulateMedia({reducedMotion:"reduce"});
+      // The Chromium compositor applies media-query and CSS animation
+      // changes asynchronously. Assert all four static frame styles in the
+      // same rendered frame, not a stale snapshot right after emulateMedia.
+      await page.waitForFunction(()=>{
+        const el=document.querySelector('[data-roam-kind="insect"]');
+        if(!el || !matchMedia("(prefers-reduced-motion: reduce)").matches || getComputedStyle(el).animationName!=="none")return false;
+        const names=["airborne","airborne-return","land-first","land-second"];
+        return names.every((name,i)=>{
+          const frame=el.querySelector('[data-roam-pose="'+name+'"]');
+          if(!frame)return false;
+          const style=getComputedStyle(frame);
+          return style.animationName==="none" && style.opacity===(i===3?"1":"0") && style.visibility===(i===3?"visible":"hidden");
+        });
+      });
       assert.equal(await flight.evaluate(el=>getComputedStyle(el).animationName),"none");
       assert.equal(await flight.locator('[data-roam-pose="airborne"]').evaluate(el=>getComputedStyle(el).opacity),"0");
       assert.equal(await flight.locator('[data-roam-pose="land-second"]').evaluate(el=>getComputedStyle(el).opacity),"1");

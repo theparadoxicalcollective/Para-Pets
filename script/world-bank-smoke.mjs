@@ -53,13 +53,14 @@ try {
     let owned = [], stored = [], bagQuantity = 2;
     const item = {id:"8b000000-0000-4000-8000-000000000002",source:"inventory",name:"Moon Potion",imageUrl:art,category:"potions",quantity:2};
     const boxes = () => ({count:12,price:100,owned:owned.map(number=>({number,occupied:number===1?stored.length:0}))});
+    let essence = 1000, rate = {coins:25,essence:4,enabled:true,revision:1}, exchanges = [];
     let coins = 2000, account = null, config = {revision:1, accountOpeningPrice:100, lockBoxPrice:100, lockBoxCount:12, bankerNpcId:"8b000000-0000-4000-8000-000000000001",bankerPlacement:{xPct:.5,yPct:.56,size:180,flipped:false,revision:0}};
     const balances = () => ({coins,account,openingFee:account?null:100});
     const banker = {id:"8b000000-0000-4000-8000-000000000001",name:"Sage",imageUrl:art,phases:{happy,talking_casual:talking}};
     await page.route("**/api/**", async route => {
       const req = route.request(), path = new URL(req.url()).pathname;
       if (path === "/api/worlds/swamp/player-scene") return route.fulfill({json:scene});
-      if (path === "/api/auth/me") return route.fulfill({json:{id:"qa",username:"QA",coins,essence:1000}});
+      if (path === "/api/auth/me") return route.fulfill({json:{id:"qa",username:"QA",coins,essence}});
       if (path.includes("/api/player-character") || path.includes("/api/player-avatar")) return route.fulfill({json:{created:false,base:null,equipped:[],ownedClothing:[],unavailableEquipmentSlots:[]}});
       if (path === bankPath) return route.fulfill({json:{...balances(),name:"Elysian Bank",buttons,banker:config.bankerNpcId?banker:null,bankerPlacement:config.bankerNpcId?config.bankerPlacement:null}});
       if (path === "/api/admin/world-editor/swamp/draft") return route.fulfill({json:{worldId,groundLevel:1,groundTheme:"swamp",hasSavedDraft:true,updatedAt:null}});
@@ -69,6 +70,19 @@ try {
         assert.equal(body.bankRevision,config.revision); assert.equal(body.revision,config.bankerPlacement.revision);
         config={...config,bankerPlacement:{...body.position,revision:body.revision+1}};
         return route.fulfill({json:config.bankerPlacement});
+      }
+      if (path === "/api/admin/world-bank-exchange") {
+        if (req.method()==="PUT") { const body=req.postDataJSON(); assert.equal(body.revision,rate.revision); rate={...body,revision:rate.revision+1}; }
+        return route.fulfill({json:rate});
+      }
+      if (path === bankPath + "/exchange") {
+        if (!account) return route.fulfill({status:403,json:{message:"Open an account first."}});
+        if (req.method()==="POST") {
+          const order=req.postDataJSON(); assert.equal(order.revision,rate.revision); exchanges.push(order);
+          if (order.direction==="coins-to-essence") { coins-=order.amount; essence+=order.amount/rate.coins*rate.essence; }
+          else { essence-=order.amount; coins+=order.amount/rate.essence*rate.coins; }
+        }
+        return route.fulfill({json:{coins,essence,rate}});
       }
       if (path === bankPath + "/lock-boxes") return route.fulfill({json:{layout,boxes:boxes()}});
       if (path === bankPath + "/lock-boxes/1/purchase") {
@@ -117,6 +131,14 @@ try {
     await page.emulateMedia({reducedMotion:"reduce"});
     const lockBox=page.getByTestId("world-bank-lockbox-1");
     await lockBox.waitFor();
+    const sparkles=page.getByTestId("world-interior-sparkle");
+    assert.equal(await sparkles.count(),14,"two bank counters and twelve numbered lock boxes sparkle");
+    const sparkle=lockBox.getByTestId("world-interior-sparkle");
+    const sparkleStyle=()=>sparkle.evaluate(el=>({pointer:getComputedStyle(el).pointerEvents,animation:getComputedStyle(el,"::before").animationName,hidden:el.getAttribute("aria-hidden")}));
+    assert.deepEqual(await sparkleStyle(),{pointer:"none",animation:"none",hidden:"true"});
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    assert.equal((await sparkleStyle()).animation,"world-interior-sparkle-twinkle");
+    await page.emulateMedia({reducedMotion:"reduce"});
     await lockBox.tap(); // Non-members must join before any bank service.
     const dialog=page.getByRole("dialog",{name:"Join Bank",exact:true});
     await dialog.waitFor();
@@ -168,7 +190,23 @@ try {
     assert.equal(bagQuantity,2);
     await page.getByRole("button",{name:"Close bank panel"}).tap();
     await page.getByTestId("world-bank-hotspot-exchange").tap();
-    await page.getByText("We're preparing this part of the bank.",{exact:false}).waitFor();
+    const exchange=page.getByRole("dialog",{name:"Currency exchange"});
+    await exchange.getByText("Today's rate:",{exact:false}).waitFor();
+    const exchangeBounds=await exchange.boundingBox(); assert.ok(exchangeBounds && exchangeBounds.width<=340 && exchangeBounds.height<=height*.88);
+    await exchange.getByRole("textbox",{name:"Exchange amount"}).fill("49");
+    assert.ok(await exchange.getByRole("button",{name:"Review exchange"}).isDisabled());
+    await exchange.getByRole("textbox",{name:"Exchange amount"}).fill("50");
+    await exchange.getByRole("button",{name:"Review exchange"}).tap();
+    assert.equal(exchanges.length,0);
+    await exchange.getByRole("button",{name:"Confirm exchange"}).tap();
+    await exchange.getByText("Exchange complete!",{exact:false}).waitFor();
+    assert.equal(coins,1550); assert.equal(essence,1008);
+    await exchange.getByRole("button",{name:"Switch exchange direction"}).tap();
+    await exchange.getByRole("textbox",{name:"Exchange amount"}).fill("8");
+    await exchange.getByRole("button",{name:"Review exchange"}).tap();
+    await exchange.getByRole("button",{name:"Confirm exchange"}).tap();
+    await exchange.getByText("Exchange complete!",{exact:false}).waitFor();
+    assert.equal(coins,1600); assert.equal(essence,1000); assert.equal(exchanges.length,2);
     // A newly assigned banker should appear immediately in the actual admin room.
     config={...config,bankerNpcId:null};
     await page.goto("http://127.0.0.1:4206/admin-bank");
@@ -176,7 +214,12 @@ try {
     await page.getByTestId("world-scene-placement-building").focus();
     await page.getByTestId("world-scene-placement-building").press("Enter");
     await page.getByRole("button",{name:"Enter Building",exact:true}).tap();
+    await page.getByRole("button",{name:"Bank Settings",exact:true}).tap();
+    await page.getByRole("button",{name:"Exchange settings (all banks)",exact:true}).tap();
+    await page.getByRole("spinbutton",{name:"Coins per exchange lot"}).fill("30");
+    await page.getByRole("button",{name:"Save exchange rate",exact:true}).tap();
     await page.getByRole("button",{name:"+ Add Banker",exact:true}).tap();
+    assert.equal(rate.coins,30); assert.equal(rate.revision,2);
     await page.getByRole("combobox",{name:"Banker NPC"}).selectOption(banker.id);
     await page.getByRole("button",{name:"Save Banker"}).tap();
     await page.getByTestId("world-banker-placement-editor").waitFor();
@@ -221,6 +264,20 @@ try {
     await page.getByRole("button",{name:"Edit numbered lock boxes"}).tap();
     await page.getByRole("combobox",{name:"Lock box number"}).selectOption("1");
     await page.getByRole("button",{name:"Reset grid"}).tap();
+    assert.equal(await page.locator('[data-testid^="bank-lockbox-marker-"]').count(),12);
+    await page.getByRole("button",{name:"Space targets"}).tap();
+    const marker=page.getByTestId("bank-lockbox-marker-1");
+    const markerBounds=await marker.boundingBox();
+    assert.ok(markerBounds);
+    await page.mouse.move(markerBounds.x+markerBounds.width/2,markerBounds.y+markerBounds.height/2);
+    await page.mouse.down();
+    await page.mouse.move(markerBounds.x+markerBounds.width/2+width*.21*.02,markerBounds.y+markerBounds.height/2+height*.18*.02,{steps:3});
+    await page.mouse.up();
+    await page.getByRole("button",{name:"Save",exact:true}).tap();
+    await page.getByText("Lock box layout saved.").waitFor();
+    assert.ok(layout.tiles[0].corners[0].x>.035&&layout.tiles[0].corners[0].y>1/3*.14,"dragging the number translates the whole box");
+    assert.equal(layout.tiles[0].number,1);
+    await page.getByRole("button",{name:"Fit corners"}).tap();
     const corner=await page.getByRole("button",{name:"Top right corner of lock box 1"}).boundingBox();
     assert.ok(corner);
     await page.mouse.move(corner.x+corner.width/2,corner.y+corner.height/2);

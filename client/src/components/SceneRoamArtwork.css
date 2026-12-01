@@ -113,12 +113,12 @@
 @media (prefers-reduced-motion:reduce){
   .roam-insect,.roam-flying-insect{animation:none!important;transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px)))!important;}
   .roam-insect-flight-track {animation:none!important;transform:none!important;}
-  .roam-insect-airborne,.roam-insect-landed {animation:none!important;transform:none!important;opacity:0;visibility:hidden;}
+  .roam-insect-airborne,.roam-insect-landed {animation:none!important;transform:none!important;opacity:0!important;visibility:hidden!important;}
   /* The resting sprite at the authored starting point is the side perch
    * where available, or the original front pose for legacy artwork. */
-  .roam-insect-land-second,.roam-insect-land-both {opacity:1;visibility:visible;}
-  .roam-ground-out {animation:none!important;opacity:1;visibility:visible;}
-  .roam-ground-return {animation:none!important;opacity:0;visibility:hidden;}
+  .roam-insect-land-second,.roam-insect-land-both {opacity:1!important;visibility:visible!important;}
+  .roam-ground-out {animation:none!important;opacity:1!important;visibility:visible!important;}
+  .roam-ground-return {animation:none!important;opacity:0!important;visibility:hidden!important;}
   .roam-insect-direction {transform:none!important;}
 }
 
@@ -130,12 +130,12 @@
   transform:translate(calc(-50% + var(--roam-start-x, 0px)),calc(-50% + var(--roam-start-y, 0px)))!important;
 }
 [data-roam-editing="true"] .roam-insect-flight-track {animation:none!important;transform:none!important;}
-[data-roam-editing="true"] .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1;visibility:visible;}
+[data-roam-editing="true"] .roam-insect-airborne {animation:none!important;transform:none!important;opacity:1!important;visibility:visible!important;}
 [data-roam-editing="true"] .roam-insect-air-second,
-[data-roam-editing="true"] .roam-insect-landed {animation:none!important;opacity:0;visibility:hidden;}
+[data-roam-editing="true"] .roam-insect-landed {animation:none!important;opacity:0!important;visibility:hidden!important;}
 
-[data-roam-editing="true"] .roam-ground-out {animation:none!important;opacity:1;visibility:visible;}
-[data-roam-editing="true"] .roam-ground-return {animation:none!important;opacity:0;visibility:hidden;}
+[data-roam-editing="true"] .roam-ground-out {animation:none!important;opacity:1!important;visibility:visible!important;}
+[data-roam-editing="true"] .roam-ground-return {animation:none!important;opacity:0!important;visibility:hidden!important;}
 [data-roam-editing="true"] .roam-insect-direction {transform:none!important;}
 
 /* Contained paths interpolate both axes with the same easing inside the

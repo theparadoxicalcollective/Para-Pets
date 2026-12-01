@@ -64,3 +64,24 @@ export function lockBoxTileBounds(corners: LockBoxCorners) {
   const relative = corners.map(p => ({ x: (p.x - x) / width, y: (p.y - y) / height })) as LockBoxCorners;
   return { x, y, width, height, polygon: lockBoxPolygon(relative) };
 }
+
+/** A convex box's average vertex position is always inside the target;
+ * use the same center for the numbered drag handle and sizing operation. */
+export function lockBoxCenter(corners: LockBoxCorners): LockBoxPoint {
+  return { x: corners.reduce((n, p) => n + p.x, 0) / 4, y: corners.reduce((n, p) => n + p.y, 0) / 4 };
+}
+/** Move the entire authored polygon, preserving its perspective and size,
+ * and keep all four corners inside the parent Lock Boxes button. */
+export function translateLockBoxCorners(corners: LockBoxCorners, dx: number, dy: number): LockBoxCorners {
+  const { x, y, width, height } = lockBoxTileBounds(corners);
+  const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
+  const shiftX = clamp(dx, -x, 1 - x - width), shiftY = clamp(dy, -y, 1 - y - height);
+  return corners.map(p => ({ x: clamp(p.x + shiftX, 0, 1), y: clamp(p.y + shiftY, 0, 1) })) as LockBoxCorners;
+}
+/** Free some room between a tightly packed default grid's buttons without
+ * replacing its numbering, centers or authored perspective. */
+export function insetLockBoxCorners(corners: LockBoxCorners): LockBoxCorners {
+  const center = lockBoxCenter(corners);
+  const smaller = corners.map(p => ({ x: center.x + (p.x - center.x) * .72, y: center.y + (p.y - center.y) * .72 })) as LockBoxCorners;
+  return validCorners(smaller) ? smaller : corners;
+}

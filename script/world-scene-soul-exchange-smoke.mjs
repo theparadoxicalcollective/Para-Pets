@@ -76,6 +76,9 @@ try{
     if(mobile)await building.tap();else await building.click();
     const stone=page.getByTestId("world-soul-exchange-stone"),tray=page.getByTestId("world-soul-exchange");
     await stone.waitFor({state:"visible"});
+    assert.equal(await stone.getByTestId("world-interior-sparkle").count(),1);
+    assert.equal(await page.getByTestId("world-interior-sparkle").count(),1,"ordinary decorative art is not marked clickable");
+    assert.equal(await stone.getByTestId("world-interior-sparkle").evaluate(el=>getComputedStyle(el).pointerEvents),"none");
     assert.equal(reads,0,"do not fetch pets when a room is entered");
     assert.equal(await tray.count(),0);
     assert.equal(await page.getByTestId("player-new-world-enter-linked-page").count(),0,"no old page is required");
