@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fishArtFacingScale, fishRarityScale, fishSchoolKey, fishSeed } from "../client/src/lib/fishSwimMotion";
 import { planWorldFishMotion } from "../client/src/lib/worldFishMotion";
 import { aquariumFishBounds, aquariumFishSize, confineAquariumFish, makeSwimmer, stepAquariumFish, type AqFishEntry } from "../client/src/lib/aquariumFishMotion";
-import type { WorldFishCatalogEntry } from "../shared/worlds/worldSwimAreas";
+import { containsSwimAreaPoint, swimShapePoint, type SwimCorners, type WorldFishCatalogEntry } from "../shared/worlds/worldSwimAreas";
 
 const entry = (id: string, starRarity: number, zone = "full", facing = "right"): WorldFishCatalogEntry => ({
   id, name: id, imageUrl: "/fish.png", starRarity, fishSwimZone: zone, facingDirection: facing,
@@ -66,6 +66,55 @@ test("all world waypoints stay in their area, with bottom dwelling anchors at 90
     for(const t of tracks) for(const p of t.points){
       assert.ok(p.x>=0&&p.x+t.size<=w+1e-8&&p.y>=0&&p.y+t.size<=h+1e-8);
       if(t.entry.fishSwimZone==="bottom") assert.ok(p.y+t.size>=h*.9-1e-8);
+    }
+  }
+});
+
+test("five scene fish use the full safe width and depth of a slanted tank", () => {
+  // Like a perspective aquarium: long sloping top/floor and narrow sides.
+  const corners: SwimCorners = [{x:0,y:0},{x:1,y:.24},{x:.96,y:1},{x:.02,y:.76}];
+  const input = Array.from({length:5}, (_,i) => placed("tank-"+i,"minnow",.43+i*.025,.48));
+  const width=320,height=155,b={x:0,y:0,width,height};
+  const tracks=planWorldFishMotion(input,catalog,width,height,1,corners);
+  for(const t of tracks){
+    const xs=t.points.map(p=>p.x+t.size/2), ys=t.points.map(p=>p.y+t.size/2);
+    assert.ok(Math.max(...xs)-Math.min(...xs)>width*.55, "fish reaches both ends of the tank");
+    assert.ok(Math.max(...ys)-Math.min(...ys)>height*.28, "fish changes swimming depth");
+    assert.deepEqual(t.points[0],t.points[8]);
+    assert.ok(t.duration>=68);
+    const anchor=swimShapePoint(corners,input.find(f=>f.id===t.id)!);
+    assert.ok(Math.hypot(xs[0]-anchor.x*width,ys[0]-anchor.y*height)<1e-7,"safe authored start is unchanged");
+    for(const [i,p] of t.points.slice(0,-1).entries()){
+      const next=t.points[i+1];
+      for(const u of [0,.25,.5,.75,1]) for(const x of [0,t.size]) for(const y of [0,t.size]){
+        assert.ok(containsSwimAreaPoint({corners},b,{x:p.x+(next.x-p.x)*u+x,y:p.y+(next.y-p.y)*u+y}),"whole fish remains inside its swim outline");
+      }
+    }
+  }
+  for(let i=3;i<5;i++){
+    assert.ok(tracks.every(t=>Math.sign(t.points[i+1].x-t.points[i].x)===Math.sign(tracks[0].points[i+1].x-tracks[0].points[i].x)));
+    assert.equal(new Set(tracks.map(t=>JSON.stringify(t.points[i]))).size,5,"school members remain distinct");
+  }
+  for(const zoom of [.3,2]){
+    const scaled=planWorldFishMotion(input,catalog,width*zoom,height*zoom,zoom,corners);
+    scaled.forEach((t,i)=>{
+      assert.equal(t.duration,tracks[i].duration);
+      assert.ok(Math.abs(t.size/zoom-tracks[i].size)<1e-7);
+      t.points.forEach((p,j)=>assert.ok(Math.hypot(p.x/zoom-tracks[i].points[j].x,p.y/zoom-tracks[i].points[j].y)<1e-7));
+    });
+  }
+});
+
+test("a separate sloping floor habitat does not become a free-swimming route", () => {
+  const corners: SwimCorners = [{x:0,y:0},{x:1,y:.2},{x:.98,y:1},{x:.02,y:.8}];
+  const w=320,h=60,b={x:0,y:0,width:w,height:h};
+  const t=planWorldFishMotion([placed("floor","loach",.5,.98)],catalog,w,h,1,corners)[0];
+  for(const p of t.points){
+    assert.ok(Math.abs(p.x-t.points[0].x)<w*.12,"bottom dweller roams locally");
+    const floorY=h*(.8+.2*(p.x+t.size/2)/w);
+    assert.ok(p.y+t.size>floorY-h*.17,"bottom dweller remains near the sloped floor");
+    for(const x of [0,t.size])for(const y of [0,t.size]){
+      assert.ok(containsSwimAreaPoint({corners},b,{x:p.x+x,y:p.y+y}));
     }
   }
 });
