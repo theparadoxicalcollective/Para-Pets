@@ -12,9 +12,10 @@ export function worldIntentionalWalk(distance: number, pointerType: string, visi
   return moving || distance >= (visible ? WORLD_JOYSTICK_DEAD_ZONE : pointerType === "mouse" ? WORLD_TAP_SLOP : WORLD_TOUCH_WALK_START);
 }
 
-/** Bound catch-up after a stall to about three 60Hz frames; do not jump the actor or camera after a dropped frame. */
+/** The swept solver covers missed frames without slowing walking with the
+ * display FPS. Bound work after a stall, and discard suspended-tab time. */
 export function worldWalkFrameSeconds(elapsedMs: number) {
-  return Math.max(0, Math.min(elapsedMs / 1000, .055));
+  return Number.isFinite(elapsedMs) && elapsedMs < 1000 ? Math.max(0, Math.min(elapsedMs / 1000, .25)) : 0;
 }
 
 /** Touch jitter is larger than mouse movement, especially on a busy phone. */

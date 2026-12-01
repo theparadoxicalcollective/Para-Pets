@@ -15,7 +15,7 @@ export const PARK_FIREFLY_PARTICLES = [
   { x: 45, y: 91, path: 3, duration: 8.3, delay: -4.1 },
   { x: 69, y: 49, path: 0, duration: 10.1, delay: -7 },
 ] as const;
-const FIREFLY_PATHS = [
+export const FIREFLY_PATHS = [
   "0 0;6 -5;2 3;-4 7;0 0",
   "0 0;-7 -2;-3 -8;5 1;0 0",
   "0 0;5 4;-5 6;-6 -3;0 0",

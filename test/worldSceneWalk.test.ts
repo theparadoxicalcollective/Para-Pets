@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWorldWalkResolver, WORLD_AVATAR_SIZE, worldWalkArtworkMask, worldWalkMaskCrosses, WORLD_WALK_MASK_SIZE, worldWalkBounds, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, worldWalkStep, worldWalkCameraPan, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
+import { createWorldWalkResolver, WORLD_AVATAR_SIZE, worldWalkArtworkMask, worldWalkBarrierHint, worldWalkMaskCrosses, WORLD_WALK_MASK_SIZE, worldWalkBounds, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, worldWalkStep, worldWalkCameraPan, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
+import { worldWalkFrameSeconds } from "../client/src/lib/worldSceneInput";
 import { worldEditorCameraGeometry } from "../client/src/lib/worldEditorCamera";
 import type { WorldScenePlacement } from "../shared/worlds/worldSceneContent";
 
@@ -457,4 +458,49 @@ test("local visual depth uses the adjacent visible artwork when feet are in a tr
     assert.equal(blocked(nearHigh),false);
     assert.equal(blocked(nearLow),false);
   }
+});
+
+test("named fences retain the full alpha mask even if their artwork resembles a canopy",()=>{
+  const mask=worldWalkArtworkMask((u,v)=>(u>.1&&u<.9&&v>.1&&v<.45)||(u>.44&&u<.56&&v>.4&&v<.9));
+  assert.ok(mask.elevatedCanopy);
+  for(const props of [{},{flipped:true},{rotation:35}]){
+    const p=placement({size:720,...props});
+    const fence=worldWalkCollision([p],world,()=>mask,undefined,()=>worldWalkBarrierHint("Canopy Fence"));
+    assert.equal(fence(pointAt(p,.25,.25)),true);
+    const tree=worldWalkCollision([p],world,()=>mask,undefined,()=>worldWalkBarrierHint("Forest Tree"));
+    assert.equal(tree(pointAt(p,.25,.25)),false);
+    assert.equal(tree(pointAt(p,.5,.88)),true);
+  }
+});
+test("large trees with broad roots allow crown passage but preserve real root collisions",()=>{
+  const mask=worldWalkArtworkMask((u,v)=>(u>.1&&u<.9&&v>.1&&v<.5)||
+    (u>.44&&u<.56&&v>.45&&v<.9)||(u>.15&&u<.85&&v>.85&&v<.95));
+  assert.equal(mask.elevatedCanopy,false);
+  assert.equal(mask.rootedCanopy,true);
+  for(const props of [{},{flipped:true},{rotation:35,flipped:true}]){
+    const p=placement({size:720,...props});
+    const blocks=worldWalkCollision([p],world,()=>mask,undefined,()=>worldWalkBarrierHint("Ancient Oak Tree"));
+    assert.equal(blocks(pointAt(p,.25,.25)),false);
+    assert.equal(blocks(pointAt(p,.25,.92)),true);
+    assert.equal(blocks(pointAt(p,.05,.92)),false);
+  }
+});
+test("4fps catch-up retains full speed on open ground and cannot tunnel through thin rotated fences",()=>{
+  const initial={x:.3,y:.4};
+  const path=(fps:number,blocks:ReturnType<typeof worldWalkCollision>,start=initial)=>{
+    let point=start;
+    for(let i=0;i<fps;i++)point=worldWalkStep(point,{x:point.x+worldWalkFrameSeconds(1000/fps),y:point.y},world,blocks);
+    return point;
+  };
+  const open=worldWalkCollision([],world,()=>undefined);
+  const fast=path(60,open),slow=path(4,open);
+  assert.ok(Math.abs((slow.x-fast.x)*world.width)<.01);
+  assert.ok(Math.abs((slow.x-initial.x)*world.width-WORLD_WALK_SPEED)<.01);
+  const p=placement({size:600,rotation:15});
+  const rail=worldWalkArtworkMask((u,v)=>u>.497&&u<.503&&v>.1&&v<.9);
+  const blocks=worldWalkCollision([p],world,()=>rail);
+  const start=pointAt(p,.4,.5);
+  const stop=path(4,blocks,start);
+  assert.ok(stop.x < p.xPct+.002);
+  assert.equal(blocks(stop),false);
 });

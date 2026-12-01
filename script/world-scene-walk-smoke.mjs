@@ -411,7 +411,7 @@ try {
       const box=art.getBoundingClientRect(), t=terrain.getBoundingClientRect(), m=mask.getBoundingClientRect();
       const baseWidth=parseFloat(art.style.width), baseHeight=parseFloat(art.style.height);
       const ratio=box.width/baseWidth;
-      const viewBox=mask.viewBox.baseVal;
+      const viewBox={x:Number(mask.dataset.maskX),y:Number(mask.dataset.maskY)};
       return { width:box.width,height:box.height,baseWidth,ratio,x:box.x,y:box.y,
         commits:window.worldSceneCommits,terrainCovered:t.left<=1&&t.top<=1&&t.right>=innerWidth-1&&t.bottom>=innerHeight-1,
         maskAligned:Math.abs(m.x-(box.x+viewBox.x*ratio))<1&&Math.abs(m.y-(box.y+viewBox.y*ratio))<1,

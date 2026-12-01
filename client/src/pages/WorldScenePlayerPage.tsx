@@ -38,7 +38,8 @@ import type { ParkEffectType } from "@shared/petParkEffects";
 import { chooseNpcMessage, getNpcQuestAssociations, parseNpcMetadata } from "@/lib/npcMetadata";
 import { ParkEffectVisual } from "@/components/ParkEffectVisual";
 import WorldDecorEffects from "@/components/world-editor/WorldDecorEffects";
-import { HomeOutdoorAtmosphereLayer as OutdoorAtmosphere, useHomeOutdoorLighting } from "@/components/HomeOutdoorAtmosphere";
+import { useHomeOutdoorLighting } from "@/components/HomeOutdoorAtmosphere";
+import OutdoorAtmosphere from "@/components/WorldOutdoorAtmosphere";
 import { parkOutdoorLightEffects, parkOutdoorFireflyFields } from "@shared/petParkAtmosphere";
 import { parkOutdoorEffectOpacity, parkSceneDarkness } from "@/lib/parkSceneLighting";
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
@@ -69,7 +70,7 @@ import { bindWorldPointerInput, worldGestureViewportInvalidated, WORLD_JOYSTICK_
 import { useWorldArtworkMasks } from "@/hooks/useWorldArtworkMasks";
 import { useWorldEntryReady } from "@/hooks/useWorldEntryReady";
 import NewWorldLoadingOverlay from "@/components/world/NewWorldLoadingOverlay";
-import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkArtworkAffectsTraversal, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, createWorldWalkResolver } from "@/lib/worldSceneWalk";
+import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkBarrierHint, worldWalkArtworkAffectsTraversal, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, createWorldWalkResolver } from "@/lib/worldSceneWalk";
 
 import { advanceWorldWalkGait, REST_WORLD_GAIT } from "@/lib/worldWalkGait";
 
@@ -80,7 +81,7 @@ const SellFishPage = lazy(() => import("@/pages/SellFishPage"));
 type Point = { x: number; y: number };
 const WalkingCharacter = memo(WorldWalkRig);
 const PetParkTerrain = memo(PetParkTerrainComponent);
-const HomeOutdoorAtmosphereLayer = memo(OutdoorAtmosphere);
+const WorldOutdoorAtmosphereLayer = memo(OutdoorAtmosphere);
 
 /** Player runtime, separate from admin editing. Garden actions use private player state.
  * All coordinates and terrain painting use the SAME ground/camera system as
@@ -97,7 +98,7 @@ export default function WorldScenePlayerPage({
   const viewportRef = useRef<HTMLDivElement>(null);
   const artworkRef = useRef<HTMLDivElement>(null);
   const terrainMotionRef = useRef<HTMLDivElement>(null);
-  const sceneMaskRef = useRef<SVGSVGElement>(null);
+  const sceneMaskRef = useRef<HTMLDivElement>(null);
   const actorRef = useRef<HTMLDivElement>(null);
   const placementNodes = useRef(new Map<string, HTMLDivElement>());
   const localDepthOverrides = useRef(new Map<string, HTMLDivElement>());
@@ -369,7 +370,7 @@ export default function WorldScenePlayerPage({
           py < p.yPct * worldSize.height - radius || py - WORLD_AVATAR_SIZE > p.yPct * worldSize.height + radius) continue;
       const url = assetsById.get(p.assetId ?? "")?.imageUrl;
       if (!url) continue;
-      const contact = worldWalkPlacementDepthAt(p, worldSize, position.x, artworkMasks.current.get(url), overlap);
+      const contact = worldWalkPlacementDepthAt(p, worldSize, position.x, artworkMasks.current.get(url), overlap, obstacleHints.get(p.assetId ?? ""));
       const normalDepth = placementDepths.get(p.id);
       if (contact === undefined || normalDepth === undefined) continue;
       const actorInFront = feetDepth >= contact;
@@ -413,6 +414,7 @@ export default function WorldScenePlayerPage({
     p.kind !== "terrain" || !isParkConnectedPath(p.effectType)), [placements]);
   const assetsById = useMemo(() => new Map((sceneContent?.assets ?? []).map(a => [a.id, a])),
     [sceneContent?.assets]);
+  const obstacleHints = useMemo(() => new Map([...assetsById].map(([id, asset]) => [id, worldWalkBarrierHint(asset.name)])), [assetsById]);
   const sceneActions = useMemo(() => new Map(placements.flatMap(p => {
     const asset = assetsById.get(p.assetId ?? "");
     const action = p.worldId === worldId
@@ -457,8 +459,8 @@ export default function WorldScenePlayerPage({
   const placementIndex = useMemo(() => playerWorldPlacementIndex(renderPlacements,worldSize), [renderPlacements,worldSize]);
   const placementDepths = useMemo(() => new Map(renderPlacements.map(p => {
     const url = assetsById.get(p.assetId ?? "")?.imageUrl ?? npcsById.get(p.npcId ?? "")?.imageUrl;
-    return [p.id, worldWalkPlacementDepth(p, worldSize.height, url ? artworkMasks.current.get(url) : undefined)];
-  })), [renderPlacements, worldSize.height, assetsById, npcsById, artworkMasks, maskRevision]);
+    return [p.id, worldWalkPlacementDepth(p, worldSize.height, url ? artworkMasks.current.get(url) : undefined, obstacleHints.get(p.assetId ?? ""))];
+  })), [renderPlacements, worldSize.height, assetsById, npcsById, artworkMasks, maskRevision, obstacleHints]);
   const sceneDepths = useMemo(() => [...new Set(renderPlacements.flatMap(p => {
     if (p.kind === "effect" || p.kind === "terrain" || decorDrawDepth(p, 1, 0) === 0) return [];
     return [placementDepths.get(p.id)!];
@@ -468,7 +470,7 @@ export default function WorldScenePlayerPage({
   const blocked = useMemo(() => worldWalkCollision(placements, worldSize, p => {
     const url = assetsById.get(p.assetId ?? "")?.imageUrl;
     return url ? artworkMasks.current.get(url) : undefined;
-  }, () => collisionRevision.current), [placements, worldSize, assetsById, collisionRevision]);
+  }, () => collisionRevision.current, p => obstacleHints.get(p.assetId ?? "")), [placements, worldSize, assetsById, collisionRevision, obstacleHints]);
   const resolveWorldStep = useMemo(() => createWorldWalkResolver(worldSize, blocked, () => collisionRevision.current), [worldId, userId, worldSize, blocked, collisionRevision]);
   const entryReady = useWorldEntryReady(viewportRef, JSON.stringify([worldId, userId]),
     !!(sceneContent && viewportReady && (!userId || !avatarQuery.isPending)), root => {
@@ -670,6 +672,8 @@ export default function WorldScenePlayerPage({
     width: viewport.width + 2 * (PLAYER_WORLD_CULL_CELL + PLAYER_WORLD_CAMERA_PADDING),
     height: viewport.height + 2 * (PLAYER_WORLD_CULL_CELL + PLAYER_WORLD_CAMERA_PADDING),
   }), [cullX, cullY, viewport.width, viewport.height]);
+  const roamWindow = useMemo(() => ({ ...sceneWindow, sceneWidth: camera.sceneWidth, sceneHeight: camera.sceneHeight }),
+    [sceneWindow, camera.sceneWidth, camera.sceneHeight]);
   // Synchronize the live transforms after a React anchor commit, asset
   // mount, or viewport/zoom change. Do not rewind a newer camera sample.
   useLayoutEffect(() => {
@@ -1221,7 +1225,7 @@ export default function WorldScenePlayerPage({
           width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
           panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
-        <SceneRoamArtwork scope="world" sceneId={worldId} />
+        <SceneRoamArtwork scope="world" sceneId={worldId} worldWindow={roamWindow} />
         {placementArtwork}
         <div ref={trailNodes} className="contents" aria-hidden="true">{bag.data?.map(item=>
           <img key={item.key} data-testid="world-reward-follower" src={item.imageUrl} alt="" draggable={false} className="invisible pointer-events-none absolute left-0 top-0 object-contain"
@@ -1238,7 +1242,7 @@ export default function WorldScenePlayerPage({
         {cropArtwork}
         </div>
         <div className="absolute inset-0 z-[14] pointer-events-none" data-testid="player-new-world-atmosphere">
-          <HomeOutdoorAtmosphereLayer parkLampFalloff darkness={parkSceneDarkness(lighting.nightStrength)}
+          <WorldOutdoorAtmosphereLayer darkness={parkSceneDarkness(lighting.nightStrength)}
             nightStrength={lighting.nightStrength} lampStrength={lighting.lampStrength}
             effects={lights} fireflies={fireflies}
             sceneWindow={sceneWindow} sceneMaskRef={sceneMaskRef}

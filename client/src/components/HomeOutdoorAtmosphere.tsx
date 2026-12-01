@@ -200,7 +200,7 @@ export function HomeDayNightToggle({
  * keeps an authored-size-proportional reach and neighboring lamps can
  * naturally combine. Fireflies and the campfire retain their own gradients.
  */
-const PARK_LAMP_FALLOFF_STOPS = [
+export const PARK_LAMP_FALLOFF_STOPS = [
   [0, 1], [15, 0.94], [32, 0.75], [52, 0.46],
   [72, 0.20], [88, 0.055], [100, 0],
 ] as const;
