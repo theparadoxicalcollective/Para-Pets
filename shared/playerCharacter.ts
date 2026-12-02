@@ -24,6 +24,16 @@ export const SIMPLE_AVATAR_BODY_ORDER = [
   "head", "top", "left_arm", "right_arm",
   "left_leg", "right_leg", "left_foot", "right_foot",
 ] as const satisfies readonly PlayerCharacterPartType[];
+/** Back artwork uses the same body anchor as its front counterpart. */
+export function supportsPlayerCharacterBack(
+  bodyName: string, type: PlayerCharacterPartType,
+): boolean {
+  const kind = bodyName.trim().toLowerCase();
+  return (kind === "masc" || kind === "fem") &&
+    (type === "head" || type === "left_arm" || type === "right_arm" ||
+      type === "left_foot" || type === "right_foot" || (kind === "masc" && type === "top"));
+}
+
 export const SIMPLE_AVATAR_BODY_Z_INDEX: Record<PlayerCharacterPartType, number> = {
   head: 80, top: 70, left_arm: 60, right_arm: 50,
   left_leg: 40, right_leg: 30, left_foot: 20, right_foot: 10,
@@ -83,9 +93,29 @@ export function canvasAlignedAvatarBodyTransform(
 const processedImageUrl = z.string().regex(/^\/api\/media\/[a-zA-Z0-9-]{1,80}$/);
 export const playerCharacterPartSchema = playerCharacterTransformSchema.extend({
   partType: playerCharacterPartTypeSchema,
-  imageUrl: processedImageUrl,
+  // A Masc torso may have back artwork without front artwork.
+  imageUrl: processedImageUrl.nullable(),
+  backImageUrl: processedImageUrl.optional(),
+}).superRefine((part, ctx) => {
+  if ((!part.imageUrl && !part.backImageUrl) ||
+      (part.backImageUrl && !supportsPlayerCharacterBack("Masc", part.partType))) {
+    ctx.addIssue({ code: "custom", message: "Invalid avatar body artwork" });
+  }
 });
 export type PlayerCharacterPart = z.infer<typeof playerCharacterPartSchema>;
+
+export type VisiblePlayerCharacterPart = PlayerCharacterPart & { imageUrl: string };
+
+/** Project the selected facing before rendering or measuring animation joints.
+ * Missing optional rear artwork falls back to the original front image. */
+export function playerCharacterPartsForFacing(
+  parts: readonly PlayerCharacterPart[], rearFacing: boolean,
+): VisiblePlayerCharacterPart[] {
+  return parts.flatMap(part => {
+    const imageUrl = (rearFacing && part.backImageUrl) || part.imageUrl;
+    return imageUrl ? [{ ...part, imageUrl }] : [];
+  });
+}
 
 export const playerCharacterLegacyPartSchema = playerCharacterTransformSchema.extend({
   partType: z.enum(LEGACY_PLAYER_CHARACTER_PART_TYPES),
@@ -126,6 +156,34 @@ export function resolvePlayerCharacterParts(
   }
   return modern.sort((a, b) => a.zIndex - b.zIndex ||
     PLAYER_CHARACTER_PART_TYPES.indexOf(a.partType) - PLAYER_CHARACTER_PART_TYPES.indexOf(b.partType));
+}
+
+/** Add/remove rear artwork on a matching front snapshot without changing its
+ * front assets, geometry, or clothing-fit version. Older, different front
+ * bodies retain their own snapshot. */
+export function mergeCompatiblePlayerCharacterBackParts(
+  snapshot: readonly StoredPlayerCharacterPart[],
+  current: readonly StoredPlayerCharacterPart[],
+  bodyName: string,
+): PlayerCharacterPart[] {
+  const original = resolvePlayerCharacterParts(snapshot);
+  const latest = resolvePlayerCharacterParts(current);
+  const front = (parts: PlayerCharacterPart[]) => parts.filter(part => part.imageUrl)
+    .map(({ backImageUrl: _back, ...part }) => part);
+  const sameFront = JSON.stringify(front(original)) === JSON.stringify(front(latest));
+  if (!sameFront) return original;
+  const result = original.flatMap(part => {
+    if (!supportsPlayerCharacterBack(bodyName, part.partType)) return [part];
+    const { backImageUrl: _back, ...rest } = part;
+    const replacement = latest.find(item => item.partType === part.partType);
+    if (!part.imageUrl) return replacement?.backImageUrl ? [replacement] : [];
+    return [{ ...rest, ...(replacement?.backImageUrl ? { backImageUrl: replacement.backImageUrl } : {}) }];
+  });
+  for (const part of latest) {
+    if (!part.imageUrl && part.backImageUrl && supportsPlayerCharacterBack(bodyName, part.partType) &&
+        !original.some(item => item.partType === part.partType)) result.push(part);
+  }
+  return resolvePlayerCharacterParts(result);
 }
 
 /** Completed saved Masc/Fem bodies work without an extra Publish action.
@@ -173,18 +231,25 @@ export const playerCharacterBodyWriteSchema = z.object({
   expectedRevision: z.number().int().min(0),
   parts: z.array(z.object({
     partType: playerCharacterPartTypeSchema,
-    imageData: playerCharacterPartWriteSchema.shape.imageData.unwrap(),
+    imageData: playerCharacterPartWriteSchema.shape.imageData,
+    backImageData: playerCharacterPartWriteSchema.shape.imageData,
+    removeBackImage: z.literal(true).optional(),
   // An empty list realigns an existing saved draft without reuploading art.
   // The route rejects this form for an entirely empty body.
   }).strict()).min(0).max(8),
 }).strict().superRefine(({ parts }, ctx) => {
   // Express's configured JSON limit is 50 MB; leave margin for encoding and
-  // request overhead rather than letting a full eight-image upload hit 413.
-  if (parts.reduce((sum, part) => sum + part.imageData.length, 0) > 40_000_000) {
+  // request overhead rather than letting a full front/back upload hit 413.
+  if (parts.reduce((sum, part) => sum + (part.imageData?.length ?? 0) + (part.backImageData?.length ?? 0), 0) > 40_000_000) {
     ctx.addIssue({ code: "custom", path: ["parts"], message: "Body images are too large together" });
   }
   const seen = new Set<PlayerCharacterPartType>();
   for (const [index, part] of parts.entries()) {
+    if ((!part.imageData && !part.backImageData && !part.removeBackImage) ||
+        (part.backImageData && part.removeBackImage) ||
+        ((part.backImageData || part.removeBackImage) && !supportsPlayerCharacterBack("Masc", part.partType))) {
+      ctx.addIssue({ code: "custom", path: ["parts", index], message: "Invalid body artwork change" });
+    }
     if (seen.has(part.partType)) {
       ctx.addIssue({ code: "custom", path: ["parts", index, "partType"], message: "Duplicate avatar body part" });
     }
@@ -219,7 +284,7 @@ export function upsertPlayerCharacterPart(
 }
 
 /** Masc bodies may omit the torso/top image; Fem still requires all eight.
- * The upload slots, layering and saved artwork format remain unchanged.
+ * The upload slots, layering and front artwork requirements remain unchanged.
  * Unknown/legacy body names continue to use the strict eight-part contract. */
 export function requiredPlayerCharacterPartsForBody(
   bodyName?: string,
@@ -237,7 +302,7 @@ export function completePlayerCharacterParts(
     const resolved = resolvePlayerCharacterParts(parts);
     const required = requiredPlayerCharacterPartsForBody(bodyName);
     // Do not reject a Masc body that DOES include the optional torso.
-    return required.every(type => resolved.some(part => part.partType === type));
+    return required.every(type => resolved.some(part => part.partType === type && !!part.imageUrl));
   } catch {
     return false;
   }

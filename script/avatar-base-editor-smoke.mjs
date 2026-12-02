@@ -80,16 +80,23 @@ try{
         assert.equal(body.expectedRevision,old.revision,sc.name+": revision matches saved state");
         const next=new Map(old.draftParts.map(p=>[p.partType,p]));
         for(const part of body.parts){
-          assert.ok(part.imageData.startsWith("data:image/png;base64,"));
+          if(part.imageData) assert.ok(part.imageData.startsWith("data:image/png;base64,"));
+          if(part.backImageData) assert.ok(part.backImageData.startsWith("data:image/png;base64,"));
           // Match the real processed-media URL contract. Raw anatomy names
           // contain underscores (left_arm, right_foot), which are NOT valid
           // processed asset IDs; otherwise completePlayerCharacterParts()
           // legitimately rejects the mock even though uploads succeeded.
           const imageUrl="/api/media/"+id+"-"+part.partType.replaceAll("_","-");
           assert.ok(imageUrl.startsWith("/api/media/") && /^[A-Za-z0-9-]{1,80}$/.test(imageUrl.slice(11)), "mock media IDs follow the production format");
+          const oldPart=next.get(part.partType);
+          const front=part.imageData ? imageUrl : oldPart?.imageUrl ?? null;
+          const back=part.backImageData ? imageUrl+"-back-"+(old.revision+1)
+            : part.removeBackImage ? undefined : oldPart?.backImageUrl;
+          if(!front && !back){next.delete(part.partType);continue;}
           next.set(part.partType,{
             partType:part.partType,
-            imageUrl,
+            imageUrl:front,
+            backImageUrl:back,
             xPct:50,yPct:50,widthPct:100,
             pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:zIndex[part.partType],
           });
@@ -117,6 +124,9 @@ try{
       sc.name+": Fem torso is required");
     assert.equal(await page.locator('[data-testid^="avatar-body-upload-tile-"]').count(),8,
       sc.name+": eight clearly labeled image uploads");
+    assert.deepEqual(await page.locator('[data-testid^="avatar-body-back-tile-"]').evaluateAll(els=>
+      els.map(el=>el.getAttribute("data-testid").replace("avatar-body-back-tile-",""))),
+      ["head","left_arm","right_arm","left_foot","right_foot"]);
     assert.equal(await page.getByText("Save Selected Part").count(),0);
     assert.equal(await page.getByTestId("avatar-save-body").isDisabled(),true);
     const preview=page.getByTestId("avatar-body-preview-box");
@@ -205,7 +215,34 @@ try{
       part.xPct===50 && part.yPct===50 && part.widthPct===100),
       sc.name+": corrected transforms persist in one draft update");
 
+    // Rear head can be selected and previewed without changing the front.
+    const frontHead=await page.locator('[data-character-part="head"] img').getAttribute("src");
+    await page.getByTestId("avatar-upload-back-head").setInputFiles({
+      name:"fem-head-back.png",mimeType:"image/png",buffer:png,
+    });
+    await page.getByTestId("avatar-body-back-tile-head").getByText("New").waitFor({state:"visible"});
+    assert.equal(await page.getByTestId("avatar-preview-back").getAttribute("aria-pressed"),"true");
+    assert.ok((await page.locator('[data-character-part="head"] img').getAttribute("src")).startsWith("data:image/png;"));
+    await page.getByTestId("avatar-preview-front").click();
+    assert.equal(await page.locator('[data-character-part="head"] img').getAttribute("src"),frontHead);
+    const rearSave=page.waitForResponse(r=>r.url().endsWith("/body")&&r.status()===200);
+    await page.getByTestId("avatar-save-body").click();
+    await rearSave;
+    await page.getByTestId("avatar-body-back-tile-head").getByText("New").waitFor({state:"detached"});
+    const rearPayload=requests.filter(x=>x.method==="PUT").at(-1).body.parts;
+    assert.equal(rearPayload.length,1);
+    assert.equal(rearPayload[0].imageData,undefined);
+    assert.ok(rearPayload[0].backImageData);
+    await page.getByTestId("avatar-preview-back").click();
+    const savedRear=await page.locator('[data-character-part="head"] img').getAttribute("src");
+    assert.notEqual(savedRear,frontHead);
+    await page.getByTestId("avatar-preview-front").click();
+    assert.equal(await page.locator('[data-character-part="head"] img').getAttribute("src"),frontHead);
+
     await page.getByTestId("avatar-body-masc").click();
+    assert.deepEqual(await page.locator('[data-testid^="avatar-body-back-tile-"]').evaluateAll(els=>
+      els.map(el=>el.getAttribute("data-testid").replace("avatar-body-back-tile-",""))),
+      ["head","top","left_arm","right_arm","left_foot","right_foot"]);
     assert.equal(await page.getByTestId("avatar-body-upload-tile-top").getByText("Optional for Masc").count(),1,
       sc.name+": Masc torso is clearly optional");
     assert.equal(await page.locator('[data-character-motion-part]').count(),0,
@@ -248,9 +285,33 @@ try{
     assert.equal(bases.find(b=>b.name==="Masc")?.draftParts.length,7,
       sc.name+": saved Masc body has seven actual images");
     await page.getByText("Complete body saved. Players can choose this body; no publishing step needed.").waitFor({state:"visible"});
+    await page.getByTestId("avatar-upload-back-top").setInputFiles({
+      name:"masc-torso-back.png",mimeType:"image/png",buffer:png,
+    });
+    await page.getByTestId("avatar-body-back-tile-top").getByText("New").waitFor({state:"visible"});
+    assert.equal(await page.locator('[data-character-motion-part]').count(),8);
+    await page.getByTestId("avatar-preview-front").click();
+    assert.equal(await page.locator('[data-character-motion-part]').count(),7);
+    const saveTorsoBack=page.waitForResponse(r=>r.url().endsWith("/body")&&r.status()===200);
+    await page.getByTestId("avatar-save-body").click();
+    await saveTorsoBack;
+    await page.getByTestId("avatar-body-back-tile-top").getByText("New").waitFor({state:"detached"});
+    assert.equal(bases.find(b=>b.name==="Masc")?.draftParts.find(p=>p.partType==="top")?.imageUrl,null);
+    await page.getByTestId("avatar-preview-back").click();
+    assert.equal(await page.locator('[data-character-motion-part]').count(),8);
+    await page.getByTestId("avatar-remove-back-top").click();
+    assert.equal(await page.locator('[data-character-motion-part]').count(),7);
+    const removeTorsoBack=page.waitForResponse(r=>r.url().endsWith("/body")&&r.status()===200);
+    await page.getByTestId("avatar-save-body").click();
+    await removeTorsoBack;
+    await page.waitForFunction(()=>document.querySelector('[data-testid="avatar-save-body"]')?.hasAttribute("disabled"));
+    assert.equal(bases.find(b=>b.name==="Masc")?.draftParts.length,7);
     await page.getByTestId("avatar-body-fem").click();
     assert.equal(await page.locator('[data-character-motion-part]').count(),8,
       sc.name+": Fem saved artwork remains separate and reloaded");
+    await page.getByTestId("avatar-preview-back").click();
+    assert.equal(await page.locator('[data-character-part="head"] img').getAttribute("src"),savedRear,
+      sc.name+": switching body type preserves independently saved rear artwork");
     assert.equal(errors.length,0,sc.name+": no browser UI errors: "+errors.join("; "));
     await ctx.close();
   }

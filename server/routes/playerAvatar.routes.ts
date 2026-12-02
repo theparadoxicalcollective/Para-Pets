@@ -7,7 +7,7 @@ import {
   playerClothingDrafts, shopItems, userInventory,
 } from "@shared/schema";
 import {
-  availablePlayerCharacterBody, resolvePlayerCharacterParts,
+  availablePlayerCharacterBody, resolvePlayerCharacterParts, mergeCompatiblePlayerCharacterBackParts,
 } from "@shared/playerCharacter";
 import {
   playerClothingDefinitionSchema, clothingSegmentsForBody, playerClothingCanRecolor,
@@ -68,9 +68,12 @@ async function readPlayerAvatar(db: Db, userId: string) {
       ?? availableBases[0]
       ?? (baseRow ? await loadPublishedBase(db, baseRow.id) : null)
     : null;
+  const latestBody = profile ? availableBases.find(base => base.id === profile.baseId) : undefined;
   const activeBase = profile
     ? { id: profile.baseId, name: baseRow?.name ?? "Player Avatar",
-        parts: resolvePlayerCharacterParts(profile.baseParts),
+        parts: latestBody
+          ? mergeCompatiblePlayerCharacterBackParts(profile.baseParts, latestBody.parts, latestBody.name)
+          : resolvePlayerCharacterParts(profile.baseParts),
         publishedAt: profile.basePublishedAt }
     : previewBase;
 

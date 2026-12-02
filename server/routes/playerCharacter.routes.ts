@@ -4,6 +4,9 @@ import type { db as database } from "../db";
 import { playerCharacterBases } from "@shared/schema";
 import {
   completePlayerCharacterParts,
+  availablePlayerCharacterBody,
+  supportsPlayerCharacterBack,
+  mergeCompatiblePlayerCharacterBackParts,
   PLAYER_CHARACTER_PART_TYPES,
   canvasAlignedAvatarBodyTransform,
   playerCharacterBodyWriteSchema,
@@ -106,6 +109,7 @@ export function registerPlayerCharacterRoutes(
       const next: PlayerCharacterPart = {
         partType: type.data,
         imageUrl,
+        ...(existing && "backImageUrl" in existing && existing.backImageUrl ? { backImageUrl: existing.backImageUrl } : {}),
         ...payload.data.transform,
       };
       const draftParts = upsertPlayerCharacterPart(current.draftParts, next);
@@ -140,20 +144,31 @@ export function registerPlayerCharacterRoutes(
       if (!payload.data.parts.length && !resolvePlayerCharacterParts(current.draftParts).length) {
         return res.status(400).json({ message: "Upload a body part before saving" });
       }
+      if (payload.data.parts.some(part => (part.backImageData || part.removeBackImage) &&
+          !supportsPlayerCharacterBack(current.name, part.partType))) {
+        return res.status(400).json({ message: "Back artwork is not supported for this body part" });
+      }
+      const rearOnly = payload.data.parts.length > 0 && payload.data.parts.every(part => !part.imageData);
       let draftParts = current.draftParts;
       for (const part of payload.data.parts) {
-        const imageUrl = await processImage(part.imageData, 1000);
+        const existing = resolvePlayerCharacterParts(draftParts).find(item => item.partType === part.partType);
+        const imageUrl = part.imageData ? await processImage(part.imageData, 1000) : existing?.imageUrl ?? null;
+        const backImageUrl = part.backImageData ? await processImage(part.backImageData, 1000)
+          : part.removeBackImage ? undefined : existing?.backImageUrl;
+        if (!imageUrl && !backImageUrl) {
+          draftParts = draftParts.filter(item => item.partType !== part.partType);
+          continue;
+        }
         draftParts = upsertPlayerCharacterPart(draftParts, {
-          ...canvasAlignedAvatarBodyTransform(part.partType),
+          ...(rearOnly && existing ? existing : canvasAlignedAvatarBodyTransform(part.partType)),
           partType: part.partType,
           imageUrl,
+          backImageUrl,
         });
       }
-      // Every native draft image is already a complete 1000×1000 transparent
-      // canvas. Align the previously saved pieces too (even when the request
-      // only uploads one replacement or just applies the alignment fix).
-      // Leave archived Body/Eyes and the published snapshot unchanged.
-      const orderedDraft = draftParts.map(part =>
+      // Front edits retain the existing full-canvas alignment behavior.
+      // Back-only edits do not realign old front art or change fitted clothing.
+      const orderedDraft = rearOnly ? draftParts : draftParts.map(part =>
         PLAYER_CHARACTER_PART_TYPES.some(type => type === part.partType)
           ? {
               ...part,
@@ -164,12 +179,23 @@ export function registerPlayerCharacterRoutes(
       const now = new Date();
       const isSelectableBody = ["masc", "fem"].includes(current.name.trim().toLowerCase());
       const completeBody = isSelectableBody && completePlayerCharacterParts(orderedDraft, current.name);
+      // Older complete drafts may already be selectable before an explicit
+      // publication exists. Preserve their effective fit version as well.
+      const previousBody = rearOnly ? availablePlayerCharacterBody(current) : null;
       const [updated] = await db.update(playerCharacterBases).set({
         draftParts: orderedDraft,
-        ...(completeBody ? {
-          publishedParts: resolvePlayerCharacterParts(orderedDraft).map(part => ({ ...part })),
-          publishedAt: now,
-        } : {}),
+        ...(completeBody ? (
+          previousBody
+            ? {
+                publishedParts: mergeCompatiblePlayerCharacterBackParts(
+                  previousBody.parts, orderedDraft, current.name),
+                publishedAt: previousBody.publishedAt,
+              }
+            : {
+                publishedParts: resolvePlayerCharacterParts(orderedDraft).map(part => ({ ...part })),
+                publishedAt: now,
+              }
+        ) : {}),
         revision: current.revision + 1,
         updatedAt: now,
       }).where(and(eq(playerCharacterBases.id, id),

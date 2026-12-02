@@ -6,6 +6,7 @@ interface Props {
   parts: readonly PlayerCharacterPart[];
   activePartType?: PlayerCharacterPart["partType"] | null;
   motion?: PlayerCharacterMotion;
+  rearFacing?: boolean;
   editable?: boolean;
   onMovePart?: (xPct: number, yPct: number) => void;
 }
@@ -16,7 +17,7 @@ interface Props {
  * modes do not interfere with pointer capture or re-save artwork.
  */
 export default function PlayerCharacterPartsPreview({
-  parts, activePartType, editable = false, onMovePart, motion = "static",
+  parts, activePartType, editable = false, onMovePart, motion = "static", rearFacing = false,
 }: Props) {
   const moveAtPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!editable || !onMovePart) return;
@@ -59,6 +60,7 @@ export default function PlayerCharacterPartsPreview({
     >
       <PlayerCharacterRenderer
         parts={parts}
+        rearFacing={rearFacing}
         motion={editable ? "static" : motion}
         selectedPartType={editable ? activePartType : null}
         ariaLabel="Avatar base preview"

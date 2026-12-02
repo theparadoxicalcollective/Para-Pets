@@ -43,7 +43,7 @@ test("the admin preview uses the same renderer, and editing stays still and touc
   assert.match(preview, /touchAction: editable \? "none" : "auto"/);
   // The shared preview still supports motion, but the base-upload editor
   // intentionally does not expose movement, pivot, or animation controls.
-  assert.match(panel, /<PlayerCharacterPartsPreview parts=\{previewParts\} \/>/);
+  assert.match(panel, /<PlayerCharacterPartsPreview parts=\{previewParts\} rearFacing=\{rearFacing\} \/>/);
   assert.match(panel, /data-testid="avatar-body-preview-box"/);
   assert.doesNotMatch(panel, /previewMotion|onMovePart|Save Selected Part|transformFields/);
 });
