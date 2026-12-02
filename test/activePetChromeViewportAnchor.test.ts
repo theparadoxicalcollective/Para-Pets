@@ -23,9 +23,9 @@ test("pet menu stays in native HUD corner with unframed icon buttons", () => {
   const petMenu = home.slice(home.indexOf("{/* Screen-relative Pet Menu:"), home.indexOf("{/* Daily quest hints follow"));
   assert.equal((petMenu.match(/border-0 bg-transparent p-0/g) || []).length, 5);
   assert.doesNotMatch(petMenu, /border-2|bg-\[#142819\]|shadow-\[0_0/);
-  assert.match(nav, /const BUTTON_SIZE = REALM_NAV_BOOK_SIZE/);
+  assert.match(nav, /const mainButtonSize = REALM_NAV_BOOK_SIZE/);
   const corner = readFileSync("client/src/lib/realmNavCorner.ts", "utf8");
-  assert.match(corner, /REALM_NAV_BOOK_SIZE = 58/);
-  assert.match(corner, /REALM_NAV_BOOK_BOTTOM = 16/);
+  assert.match(corner, /REALM_NAV_BOOK_SIZE = 54/);
+  assert.match(corner, /REALM_NAV_BOOK_BOTTOM = "max\(7px, env\(safe-area-inset-bottom/);
   assert.doesNotMatch(home, /getStageScale\(|clientToStage\(|DESIGN_W|DESIGN_H/);
 });

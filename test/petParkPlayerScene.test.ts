@@ -20,7 +20,7 @@ test("Pet Park is the only reachable Central nav destination; legacy page remain
 });
 
 test("Pet Park main-nav button checks live publishing state and shows only a themed message when closed", () => {
-  const navHandler = nav.split('const openPetPark = async () => {')[1]?.split('const handleRight = (id: string) => {')[0];
+  const navHandler = nav.split('const openPetPark = async () => {')[1]?.split('const selectDestination = (id: string) => {')[0];
   assert.ok(navHandler, "navigation should check access before changing route");
   assert.match(navHandler, /if \(user\.isAdmin\) \{ navigate\("\/pet-park"\); return; \}/);
   assert.match(navHandler, /queryClient\.fetchQuery<\{ enabledForPlayers: boolean; canEnterPark: boolean \}>/);

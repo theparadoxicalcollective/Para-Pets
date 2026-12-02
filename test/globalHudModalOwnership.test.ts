@@ -31,10 +31,11 @@ test("global HUD visibility responds when a popup mounts or changes visibility",
   assert.match(source, /"data-quest-guide-blocker"/);
 });
 
-test("FloatingNav already yields to the shared visibility store", () => {
+test("FloatingNav yields to the shared visibility store without unmounting its own Support dialog", () => {
   const source = read("client/src/components/FloatingNav.tsx");
   assert.match(source, /const navHidden = useNavHidden\(\)/);
-  assert.match(source, /if \(navHidden\) return null/);
+  assert.match(source, /if \(navHidden && !showSupport\) return null/);
+  assert.match(source, /!isHome && showSupport && <SupportMessageModal[^>]*[\s\S]*?\{!navHidden && <>/);
 });
 
 test("Active Pet TopBar hides only its chrome while a modal remains mounted", () => {

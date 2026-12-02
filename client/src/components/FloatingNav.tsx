@@ -27,6 +27,7 @@ import { AquariumPage } from "@/pages/AquariumPage";
 import ViewportHudPortal from "@/components/ViewportHudPortal";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import "./FloatingNavHome.css";
+import SupportMessageModal from "@/components/SupportMessageModal";
 import { REALM_NAV_BOOK_SIZE, REALM_NAV_BOOK_BOTTOM } from "@/lib/realmNavCorner";
 
 interface NavUser {
@@ -67,58 +68,45 @@ interface QuestResponse {
   hasUnseenCompletion: boolean;
 }
 
-// Shared destinations: both corners open left/up from the bottom-right book.
-const LEFT_ITEMS = [
-  { id: "badges",    label: "Badges",    icon: badgesIcon },
-  { id: "quest",     label: "Quest",     icon: questIcon  },
-  { id: "pvp",       label: "PvP",       icon: pvpIcon    },
-  { id: "inventory", label: "Pets",      icon: petsIcon   },
-  { id: "map",       label: "Map",       icon: mapIcon },
-];
-
-const RIGHT_ITEMS = [
-  { id: "cards",    label: "Cards",    icon: cardsIcon },
-  { id: "bag",      label: "Bag",      icon: bagNavIcon },
-  { id: "pethouse", label: "Home",    icon: petHouseIcon },
-  { id: "market",   label: "Market",   icon: marketIcon },
-  { id: "aquarium", label: "Aquarium", icon: fishbowlIcon },
-  { id: "keepers",  label: "Pet Park", icon: globeIcon },
-  { id: "home",     label: "Main",     icon: activePetIcon },
-];
-
-// Both strips are listed outward from the book.
-const HOME_NAV_ORDER = [
-  "inventory", "cards", "badges", "aquarium", "pethouse",
-  "support", "bag", "market", "keepers", "pvp", "quest", "map",
-] as const;
-const HOME_NAV_LEFT_COUNT = 5;
+// Both strips are listed outward from the book on every gameplay page.
 type NavItem = { id: string; label: string; icon: string };
-const ALL_ITEMS: NavItem[] = [...LEFT_ITEMS, ...RIGHT_ITEMS, { id: "support", label: "Support", icon: supportIcon }];
-const HOME_ITEMS = HOME_NAV_ORDER.map(id => ALL_ITEMS.find(item => item.id === id)!);
-
-const HOME_BUTTON_SIZE = 54;
-const BUTTON_SIZE = REALM_NAV_BOOK_SIZE;
+const NAV_ITEMS: NavItem[] = [
+  { id: "inventory", label: "Pets", icon: petsIcon },
+  { id: "cards", label: "Cards", icon: cardsIcon },
+  { id: "badges", label: "Badges", icon: badgesIcon },
+  { id: "aquarium", label: "Aquarium", icon: fishbowlIcon },
+  { id: "pethouse", label: "Home", icon: petHouseIcon },
+  { id: "support", label: "Support", icon: supportIcon },
+  { id: "bag", label: "Bag", icon: bagNavIcon },
+  { id: "market", label: "Market", icon: marketIcon },
+  { id: "keepers", label: "Pet Park", icon: globeIcon },
+  { id: "pvp", label: "PvP", icon: pvpIcon },
+  { id: "quest", label: "Quest", icon: questIcon },
+  { id: "map", label: "Map", icon: mapIcon },
+];
+const NAV_LEFT_COUNT = 5;
+const MAIN_ITEM: NavItem = { id: "home", label: "Main", icon: activePetIcon };
 const NAV_GAP = 4;
 const STRIP_PADDING = 2;
 const MIN_TILE = 44;
-const TILE_WIDTH = 48;
-const TILE_HEIGHT = 50;
-// Home has a compact bottom-right book, clear of device navigation gestures.
-const HOME_NAV_BOTTOM = "max(12px, env(safe-area-inset-bottom, 0px))";
-const HOME_TILE_HEIGHT = 46;
+const TILE_WIDTH = 62;
+const TILE_HEIGHT = 60;
+// Keep the taller bottom rail clear of the safe edge as the book moves down.
+const ROW_LIFT = 6;
 
-/** Fit both strips to the measured HUD. The tile dimensions are identical
- * in either direction; only overflow on short screens wraps to another strip. */
+/** Use the same geometry and ordered destinations everywhere. Only the extra
+ * return-to-Main shortcut on other routes affects fit on shorter screens. */
 function navLayout(isHome: boolean, hudWidth: number, hudHeight: number) {
-  const bookSize = isHome ? HOME_BUTTON_SIZE : BUTTON_SIZE;
-  const horizontal = isHome ? HOME_ITEMS.slice(0, HOME_NAV_LEFT_COUNT) : LEFT_ITEMS;
-  const vertical = isHome ? HOME_ITEMS.slice(HOME_NAV_LEFT_COUNT) : RIGHT_ITEMS;
+  const bookSize = REALM_NAV_BOOK_SIZE;
+  const horizontal = NAV_ITEMS.slice(0, NAV_LEFT_COUNT);
+  const vertical = NAV_ITEMS.slice(NAV_LEFT_COUNT);
+  if (!isHome) vertical.push(MAIN_ITEM);
   const widthAvailable = hudWidth - 12 - bookSize - NAV_GAP - 4 - STRIP_PADDING * 2;
-  // Leave clearance above and below Home's upward rail for viewport safe areas.
+  // Leave clearance above and below the upward rail for viewport safe areas.
   const heightAvailable = Math.max(MIN_TILE,
-    hudHeight - (isHome ? 64 : 16) - bookSize - NAV_GAP - 12 - STRIP_PADDING * 2);
+    hudHeight - 64 - bookSize - NAV_GAP - 12 - STRIP_PADDING * 2);
   const tileWidth = Math.max(MIN_TILE, Math.min(TILE_WIDTH, Math.floor(widthAvailable / horizontal.length)));
-  const tileHeight = Math.max(MIN_TILE, Math.min(isHome ? HOME_TILE_HEIGHT : TILE_HEIGHT, Math.floor(heightAvailable / vertical.length)));
+  const tileHeight = Math.max(MIN_TILE, Math.min(TILE_HEIGHT, Math.floor(heightAvailable / vertical.length)));
   const verticalCount = Math.max(1, Math.floor(heightAvailable / tileHeight));
   const columns = Array.from({ length: Math.ceil(vertical.length / verticalCount) }, (_, i) =>
     vertical.slice(i * verticalCount, (i + 1) * verticalCount));
@@ -188,6 +176,8 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   const [showQuest, setShowQuest]       = useState(false);
   const [showPvpNote, setShowPvpNote]   = useState(false);
   const [showAquarium, setShowAquarium] = useState(false);
+  const [showSupport, setShowSupport]   = useState(false);
+  useEffect(() => { setShowSupport(false); }, [location, user.id]);
   const [panelZ, setPanelZ]             = useState(300);
   const [claimingKey, setClaimingKey]   = useState<string | null>(null);
   const [hudWidth, setHudWidth] = useState(() => window.innerWidth);
@@ -220,6 +210,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
     setShowQuest(false);
     setShowPvpNote(false);
     setShowAquarium(false);
+    setShowSupport(false);
   };
 
   const NAV_DELAY = 360;
@@ -288,22 +279,6 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
 
   const friendRequestCount = friendReqData?.count ?? 0;
 
-  const handleLeft = (id: string) => {
-    closeAll();
-    if (id === "map")       { setTimeout(() => navigate("/map"), NAV_DELAY); return; }
-    if (id === "quest") {
-      setTimeout(() => {
-        openPanel(() => {
-          setShowQuest(true);
-        });
-      }, NAV_DELAY);
-      return;
-    }
-    if (id === "pvp")       { setTimeout(() => navigate("/pvp"), NAV_DELAY); return; }
-    if (id === "inventory") { setTimeout(() => navigate("/pets"), NAV_DELAY); return; }
-    if (id === "badges")    { setTimeout(() => navigate("/badges"), NAV_DELAY); return; }
-  };
-
   const openPetPark = async () => {
     // Administrators must always be able to preview and edit a closed park.
     if (user.isAdmin) { navigate("/pet-park"); return; }
@@ -325,11 +300,24 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
     }
   };
 
-  const handleRight = (id: string) => {
+  const selectDestination = (id: string) => {
     closeAll();
+    if (id === "map")       { setTimeout(() => navigate("/map"), NAV_DELAY); return; }
+    if (id === "quest") {
+      setTimeout(() => {
+        openPanel(() => {
+          setShowQuest(true);
+        });
+      }, NAV_DELAY);
+      return;
+    }
+    if (id === "pvp")       { setTimeout(() => navigate("/pvp"), NAV_DELAY); return; }
+    if (id === "inventory") { setTimeout(() => navigate("/pets"), NAV_DELAY); return; }
+    if (id === "badges")    { setTimeout(() => navigate("/badges"), NAV_DELAY); return; }
     if (id === "support")  {
-      // Reuse Home's existing forest/gold Support modal, not a second popup.
-      window.dispatchEvent(new Event("para-pets:open-support"));
+      // Home also dismisses its page-owned Watcher/chat controls.
+      if (isHome) window.dispatchEvent(new Event("para-pets:open-support"));
+      else setShowSupport(true);
       return;
     }
     if (id === "home")     { setTimeout(() => navigate("/"), NAV_DELAY); return; }
@@ -344,21 +332,18 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
     if (id === "bag")      { setTimeout(() => navigate("/bag"), NAV_DELAY); return; }
   };
 
-  if (navHidden) return null;
+  // A Support dialog owns the modal layer; hiding the HUD must not unmount it.
+  if (navHidden && !showSupport) return null;
 
   const anyPanelOpen = showQuest || showPvpNote || showAquarium;
   // The book stays in the same place; only the menu around it changes.
-  const mainButtonSize = isHome ? HOME_BUTTON_SIZE : BUTTON_SIZE;
+  const mainButtonSize = REALM_NAV_BOOK_SIZE;
   const { horizontal, columns, tileWidth, tileHeight } = navLayout(isHome, hudWidth, hudHeight);
   const panelId = isHome ? "home-realm-nav-panel" : "realm-nav-panel";
-  const selectDestination = (id: string) => {
-    if (LEFT_ITEMS.some(item => item.id === id)) handleLeft(id);
-    else handleRight(id);
-  };
   const renderStrip = (items: NavItem[], direction: "left" | "up", index = 0) => {
     const horizontalStrip = direction === "left";
     const position: CSSProperties = horizontalStrip
-      ? { right: mainButtonSize + NAV_GAP, top: (mainButtonSize - tileHeight - STRIP_PADDING * 2) / 2 }
+      ? { right: mainButtonSize + NAV_GAP, top: (mainButtonSize - tileHeight - STRIP_PADDING * 2) / 2 - ROW_LIFT }
       : {
         left: (mainButtonSize - tileWidth - STRIP_PADDING * 2) / 2 - index * (tileWidth + STRIP_PADDING * 2 + NAV_GAP),
         bottom: mainButtonSize + NAV_GAP,
@@ -372,6 +357,8 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   };
   return (
     <>
+      {!isHome && showSupport && <SupportMessageModal user={user} onClose={() => setShowSupport(false)} />}
+      {!navHidden && <>
       <ViewportHudPortal>
       {/* ── Backdrop (closes nav) ─────────────────────────────────────────── */}
       {isOpen && (
@@ -386,8 +373,8 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
       <div
         className="absolute"
         style={{
-          // Compact Home book, with the original non-Home corner unchanged.
-          bottom: isHome ? HOME_NAV_BOTTOM : REALM_NAV_BOOK_BOTTOM,
+          // Same compact book and safe-area anchor on every route.
+          bottom: REALM_NAV_BOOK_BOTTOM,
           right: 12,
           width: mainButtonSize,
           height: mainButtonSize,
@@ -401,7 +388,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
           aria-label="Realm navigation" aria-hidden={!isOpen}
           className="realm-nav-panel" data-open={isOpen}
           style={{ "--nav-tile-width": `${tileWidth}px`, "--nav-tile-height": `${tileHeight}px`,
-            "--nav-icon-size": `${isHome ? tileHeight - 12 : Math.min(34, tileHeight - 16)}px`, "--nav-strip-padding": `${STRIP_PADDING}px` } as CSSProperties}>
+            "--nav-icon-size": `${Math.min(tileWidth - 6, tileHeight - 13)}px`, "--nav-strip-padding": `${STRIP_PADDING}px` } as CSSProperties}>
           {renderStrip(horizontal, "left")}
           {columns.map((items, index) => renderStrip(items, "up", index))}
         </nav>}
@@ -755,7 +742,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
           </div>
         </ViewportModalPortal>
       )}
-
+      </>}
     </>
   );
 }

@@ -91,13 +91,9 @@
   max-width: 100%;
   white-space: nowrap;
   text-align: center;
-  font: 600 9.5px/12px system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font: 600 9px/11px system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   text-shadow: 0 1px 2px #000, 0 0 3px #000;
   pointer-events: none;
-}
-#home-realm-nav-panel .realm-nav-tile__label {
-  font-size: 9px;
-  line-height: 11px;
 }
 @media (prefers-reduced-motion: reduce) {
   .realm-nav-strip { animation: none !important; transition: none !important; }

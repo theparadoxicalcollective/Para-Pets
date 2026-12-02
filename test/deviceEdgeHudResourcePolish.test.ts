@@ -41,8 +41,11 @@ test("chat uses the device HUD while support uses the topmost modal layer", () =
 
   assert.match(home, /data-testid="viewport-hud-world-chat-layer"/);
   assert.match(home, /<ViewportHudPortal>[\s\S]*?<WorldChatPanel/);
-  assert.match(home, /\{showSupportModal && \([\s\S]*?<ViewportModalPortal>/);
-  assert.match(home, /aria-modal="true"/);
+  assert.match(home, /\{showSupportModal && <SupportMessageModal/);
+  const support = read("client/src/components/SupportMessageModal.tsx");
+  assert.match(support, /<ViewportModalPortal>/);
+  assert.match(read("client/src/components/FloatingNav.tsx"), /!isHome && showSupport && <SupportMessageModal/);
+  assert.match(support, /aria-modal="true"/);
   assert.match(home, /!showWorldChat && !showSupportModal/);
 });
 

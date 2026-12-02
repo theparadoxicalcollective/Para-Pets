@@ -11,7 +11,7 @@ const fixture = [
   'import {queryClient} from "@/lib/queryClient";',
   'import FloatingNav from "@/components/FloatingNav";',
   'import "@/index.css";',
-  'const user={id:"fixture",username:"Fixture",coins:0,profileImage:null,isAdmin:false,activePetId:null};',
+  'const user={id:"fixture",username:"Fixture",email:"fixture@example.invalid",coins:0,profileImage:null,isAdmin:false,activePetId:null};',
   'createRoot(document.getElementById("root")).render(<QueryClientProvider client={queryClient}><FloatingNav user={user}/></QueryClientProvider>);',
 ].join("\n");
 
@@ -45,9 +45,14 @@ try {
     try {
       const page = await context.newPage();
       const errors = [];
+      const supportRequests = [];
       page.on("pageerror",error=>errors.push(error.message));
       await page.route("**/api/**",route=>{
         const path=new URL(route.request().url()).pathname;
+        if(path==="/api/support-message" && route.request().method()==="POST"){
+          supportRequests.push(route.request().postDataJSON());
+          return route.fulfill({json:{success:true}});
+        }
         return route.fulfill({json:path==="/api/quests/daily"?{quests:[{
           id:"ready",quest_key:"feed_pet",title:"Feed a pet",description:"Feed a pet",
           target_count:1,progress:1,completed:true,reward_claimed:false,coin_reward:5,
@@ -70,16 +75,16 @@ try {
             "collapsed destinations cannot receive keyboard or touch input");
         }
       }
-      for (const route of ["/","/map"]) {
+      for (const route of ["/","/map","/world/swamp","/friends","/pet-house","/cards"]) {
         await page.goto("http://127.0.0.1:4196"+route);
         await checkBook(false);
         const before=await button.boundingBox();
-        if(route==="/") {
+        {
           assert.equal(before.width,54);
           assert.ok(Math.abs(before.x+before.width-width+12)<1 &&
-            Math.abs(before.y+before.height-height+12)<1,
-            label+": compact book stays at the bottom-right viewport edge");
-          for(const id of ["map","quest","pvp"])assert.equal(await page.getByTestId("nav-item-"+id).count(),0);
+            Math.abs(before.y+before.height-height+7)<1,
+            label+": compact book sits five pixels lower at the bottom-right viewport edge");
+          if(route==="/")for(const id of ["map","quest","pvp"])assert.equal(await page.getByTestId("nav-item-"+id).count(),0);
           await page.getByTestId("badge-quest-notification").waitFor({state:"visible"});
           await page.getByTestId("badge-friend-request-count").waitFor({state:"visible"});
           const quest=await page.getByTestId("badge-quest-notification").boundingBox();
@@ -120,23 +125,23 @@ try {
           return {tiles,strips};
         });
         const {tiles, strips:rails}=layout;
-        const expected=route==="/"
-          ? ["inventory","cards","badges","aquarium","pethouse","support","bag","market","keepers","pvp","quest","map"]
-          : ["badges","quest","pvp","inventory","map","cards","bag","pethouse","market","aquarium","keepers","home"];
+        const expected=["inventory","cards","badges","aquarium","pethouse","support","bag","market","keepers","pvp","quest","map"];
+        if(route!=="/")expected.push("home");
         assert.deepEqual(tiles.map(t=>t.id),expected.map(id=>"nav-item-"+id));
         const left=rails.find(s=>s.direction==="left");
         const vertical=rails.filter(s=>s.direction==="up");
         assert.equal(left.ids.length,5);
         assert.deepEqual(left.ids,expected.slice(0,left.ids.length).map(id=>"nav-item-"+id));
-        assert.ok(left.right<before.x&&Math.abs(left.y+left.h/2-before.y-before.height/2)<1);
-        if(route==="/"){
-          assert.equal(await page.getByTestId("nav-item-home").count(),0);
-          const idsByPosition=(ids, axis)=>tiles.filter(t=>ids.includes(t.id))
-            .sort((a,b)=>a[axis]-b[axis]).map(t=>t.id.replace("nav-item-",""));
-          assert.deepEqual(idsByPosition(left.ids,"x"),["pethouse","aquarium","badges","cards","inventory"]);
-          assert.deepEqual(idsByPosition(vertical.flatMap(rail=>rail.ids),"y"),["map","quest","pvp","keepers","market","bag","support"]);
-          assert.equal(await page.getByTestId("nav-item-pethouse").locator("[data-nav-label]").textContent(),"Home");
-        }
+        assert.ok(left.right<before.x&&Math.abs(left.y+left.h/2-before.y-before.height/2+6)<1);
+        assert.equal(await page.getByTestId("nav-item-home").count(),route==="/" ? 0 : 1);
+        const idsByPosition=(ids, axis)=>tiles.filter(t=>ids.includes(t.id))
+          .sort((a,b)=>a[axis]-b[axis]).map(t=>t.id.replace("nav-item-",""));
+        assert.deepEqual(idsByPosition(left.ids,"x"),["pethouse","aquarium","badges","cards","inventory"]);
+        const rightOrder=["map","quest","pvp","keepers","market","bag","support"];
+        if(route!=="/")rightOrder.unshift("home");
+        assert.deepEqual(idsByPosition(vertical.flatMap(rail=>rail.ids),"y"),rightOrder);
+        assert.equal(await page.getByTestId("nav-item-pethouse").locator("[data-nav-label]").textContent(),"Home");
+        if(route!=="/")assert.equal(await page.getByTestId("nav-item-home").locator("[data-nav-label]").textContent(),"Main");
         assert.ok(vertical.every(rail=>rail.bottom<=before.y));
         assert.equal(vertical.length,1,"all actions fit in one upward strip");
         for(const r of rails){
@@ -144,13 +149,18 @@ try {
             label+": strips and all children fit "+JSON.stringify(r));
           assert.equal(r.bg,"rgba(0, 0, 0, 0.62)");
           assert.equal(r.pointer,"none","backing does not intercept input");
-          assert.ok((r.direction==="left"?r.h:r.w)<=54,"thin strip, not a bulky card");
+          assert.ok((r.direction==="left"?r.h:r.w)<=66,"slim translucent strip, not a bulky card");
         }
         assert.ok(tiles.every(t=>t.w>=44&&t.h>=44&&t.hit&&t.labelBelow&&t.labelFits&&t.loaded&&t.direction==="column"&&
-          t.bg==="rgba(0, 0, 0, 0)"&&t.font===(route==="/"?"9px":"9.5px")&&t.color===tiles[0].color&&t.w===tiles[0].w&&t.h===tiles[0].h),
+          t.bg==="rgba(0, 0, 0, 0)"&&t.font==="9px"&&t.color===tiles[0].color&&t.w===tiles[0].w&&t.h===tiles[0].h),
           label+": matching icons, small centered labels and complete tappable areas: "+JSON.stringify(tiles));
-        if(route==="/")assert.ok(tiles.every(t=>t.w<=48&&t.h<=46&&t.art.h>=34&&t.art.h<=39),
-          label+": Home navigation artwork is larger with 44px minimum touch targets");
+        const expectedWidth=width===320 ? 48 : 62;
+        const expectedHeight=route!=="/" && height===568 ? 53 : 60;
+        const expectedArt=Math.min(expectedWidth-6,expectedHeight-13);
+        assert.ok(tiles.every(t=>t.w===expectedWidth&&t.h===expectedHeight&&
+          Math.abs(t.art.h-(t.id==="nav-item-map"?expectedArt*1.12:expectedArt))<.1),
+          label+": all routes use the same enlarged responsive artwork");
+        assert.ok(tiles.every(t=>t.bottom<=height-8),label+": bottom rail stays clear of the viewport edge");
         for(let i=0;i<tiles.length;i++)for(let j=i+1;j<tiles.length;j++){
           const a=tiles[i],b=tiles[j];
           assert.ok(a.right<=b.x||b.right<=a.x||a.bottom<=b.y||b.bottom<=a.y,label+": no overlap");
@@ -158,7 +168,7 @@ try {
         assert.ok(tiles.find(t=>t.id==="nav-item-map").art.w>tiles.find(t=>t.id==="nav-item-quest").art.w,"Map artwork padding compensation");
         assert.equal(await page.getByTestId("nav-item-quest").getByLabel("Quest reward ready to claim").count(),1);
         assert.equal(await page.getByTestId("badge-quest-notification").count(),0);
-        if(process.env.NAV_SMOKE_SCREENSHOTS)await page.screenshot({path:process.env.NAV_SMOKE_SCREENSHOTS+"/"+label.replaceAll(" ","-")+(route==="/"?"-home":"-map")+".png"});
+        if(process.env.NAV_SMOKE_SCREENSHOTS)await page.screenshot({path:process.env.NAV_SMOKE_SCREENSHOTS+"/"+label.replaceAll(" ","-")+(route==="/"?"-home":route.replaceAll("/","-"))+".png"});
         await button.tap(); await checkBook(false);
         await button.tap(); await checkBook(true);
         await page.touchscreen.tap(5,height/2); await checkBook(false);
@@ -173,7 +183,30 @@ try {
           await page.waitForURL(url=>url.pathname==="/pet-house");
           await checkBook(false);
         }
-        if(route==="/map") {
+        if(route!=="/") {
+          // The Support destination must open the very same Contact Support form
+          // on every non-Main route, and closing it must restore book input.
+          await button.tap(); await checkBook(true);
+          await page.getByTestId("nav-item-support").tap();
+          await page.getByTestId("input-support-subject").waitFor({state:"visible"});
+          assert.equal(await page.getByTestId("button-submit-support").isDisabled(),true);
+          await button.waitFor({state:"hidden"});
+          // Wait for the existing support slide-up animation to finish before
+          // tapping the moving close/submit controls on touch devices.
+          await page.waitForFunction(()=>document.querySelector('[aria-modal="true"]')
+            ?.getAnimations({subtree:true}).every(a=>a.playState==="finished"||a.playState==="idle"));
+          if(route==="/map" && width===390){
+            await page.getByTestId("input-support-subject").fill("Navigation fixture");
+            await page.getByTestId("input-support-message").fill("This is an intercepted test request.");
+            await page.getByTestId("button-submit-support").tap();
+            await page.getByTestId("button-support-done").waitFor({state:"visible"});
+            assert.deepEqual(supportRequests,[{username:"Fixture",email:"fixture@example.invalid",subject:"Navigation fixture",message:"This is an intercepted test request."}]);
+            await page.getByTestId("button-support-done").tap();
+          } else {
+            await page.getByTestId("button-close-support-modal").tap();
+          }
+          await checkBook(false);
+          assert.equal(await page.getByTestId("input-support-subject").count(),0);
           await button.tap(); await checkBook(true);
           await page.getByTestId("nav-item-home").tap();
           await page.waitForURL(url=>url.pathname==="/");

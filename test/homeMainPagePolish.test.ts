@@ -45,7 +45,7 @@ test("Home destinations use the original route delay and only appear inside the 
   const nav = read("client/src/components/FloatingNav.tsx");
   assert.doesNotMatch(nav, /activeHomeShortcut|handleHomeShortcut/);
   assert.match(nav, /\(!isHome \|\| isOpen\) && <nav/);
-  assert.match(nav, /if \(LEFT_ITEMS\.some\(item => item.id === id\)\) handleLeft\(id\);\s*else handleRight\(id\);/);
+  assert.match(nav, /const selectDestination = \(id: string\) =>/);
   assert.match(nav, /setTimeout\(\(\) => navigate\("\/map"\), NAV_DELAY\)/);
   assert.match(nav, /setTimeout\(\(\) => navigate\("\/pvp"\), NAV_DELAY\)/);
 });
