@@ -80,7 +80,7 @@ test("scene pans both axes with viewport clamping and uses existing pet artwork 
   assert.match(page, /drag\.panX \+ delta\.x/);
   assert.match(page, /drag\.panY \+ delta\.y/);
   assert.match(page, /petInventoryId=\{pet\.petInventoryId\}/);
-  assert.match(page, /isParkSleepPosition\(position, scene\.items/);
+  assert.match(page, /parkSleepSpotAtPosition\(position, scene\.items/);
   assert.match(page, /sleeping \? "sleep" : "idle"/);
   assert.match(page, /const animateOutdoor = animateParkOutdoorPet\(zoom, reduceMotion, isMine\)/);
   assert.match(page, /mode=\{!animateOutdoor \? "static" : sleeping \? "sleep" : "idle"\}/,

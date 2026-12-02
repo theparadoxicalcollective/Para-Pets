@@ -1,10 +1,17 @@
+import type { ParkDecorEffect } from "@shared/petParkDecorEffects";
+
 /** Rest interactions use saved park-world coordinates, not the device viewport. */
 export interface ParkSleepArea {
+  id?: string;
   kind: "decor" | "sleep_spot" | "effect" | "terrain" | "mini_pet";
   effectType?: string | null;
   xPct: number;
   yPct: number;
   size: number;
+  flipped?: boolean;
+  imageUrl?: string | null;
+  decorEffects?: readonly ParkDecorEffect[];
+  attachedDecorId?: string;
 }
 
 /** Return the authored spot footprint rather than inventing a second pet-size setting.
@@ -15,20 +22,39 @@ export function parkSleepSpotAtPosition(
   items: readonly ParkSleepArea[],
   world: { width: number; height: number },
 ): ParkSleepArea | null {
-  if (!(world.width > 0 && world.height > 0)) return null;
+  if (!(world.width > 0 && world.height > 0) ||
+      !Number.isFinite(world.width) || !Number.isFinite(world.height)) return null;
   let closest: ParkSleepArea | null = null;
   let distance = Infinity;
-  for (const item of items) {
-    if (item.kind !== "sleep_spot" && !(item.kind === "effect" && item.effectType === "sleep")) continue;
-    if (!Number.isFinite(item.size) || item.size <= 0) continue;
-    const dx = (position.x - item.xPct) * world.width;
-    const dy = (position.y - item.yPct) * world.height;
-    const half = item.size / 2;
-    if (Math.abs(dx) > half || Math.abs(dy) > half) continue;
+  const consider = (area: ParkSleepArea) => {
+    if (!Number.isFinite(area.size) || area.size <= 0) return;
+    const dx = (position.x - area.xPct) * world.width;
+    const dy = (position.y - area.yPct) * world.height;
+    const half = area.size / 2;
+    if (Math.abs(dx) > half || Math.abs(dy) > half) return;
     const nextDistance = dx * dx + dy * dy;
     if (nextDistance < distance) {
-      closest = item;
+      closest = area;
       distance = nextDistance;
+    }
+  };
+  for (const item of items) {
+    if (item.kind === "sleep_spot" || (item.kind === "effect" && item.effectType === "sleep")) {
+      consider(item);
+    } else if (item.kind === "decor" && item.imageUrl !== null && Number.isFinite(item.size) && item.size > 0) {
+      // PetParkDecorEffects places its square inside the decoration's square
+      // artwork wrapper, which mirrors horizontally with the parent. Keep the
+      // true center even near the world edge; clipping does not move the zone.
+      for (const effect of item.decorEffects ?? []) {
+        if (effect.type !== "sleep") continue;
+        consider({
+          kind: "sleep_spot",
+          attachedDecorId: item.id,
+          xPct: item.xPct + (item.flipped ? 0.5 - effect.x : effect.x - 0.5) * item.size / world.width,
+          yPct: item.yPct + (effect.y - 0.5) * item.size / world.height,
+          size: effect.size / 100 * item.size,
+        });
+      }
     }
   }
   return closest;
