@@ -131,7 +131,7 @@ try{
   assert.ok(Math.abs(icons[0].height-icons[1].height)<3,"visible armor and bag are equally sized");
   assert.ok(icons[1].elementHeight<56,"the bag is smaller than before");
   assert.equal(await attack.innerText(),"");
-  assert.equal(await attack.locator("svg.lucide-sword").count(),1);
+  assert.equal(await attack.locator("svg.lucide-sword").count(),0);
   await attack.tap();
   const hint=page.getByTestId("world-weapon-hint");
   await hint.waitFor({state:"visible"});
@@ -214,6 +214,9 @@ try{
   await hint.waitFor({state:"visible"});
   assert.equal(await rig.getAttribute("data-character-motion"),"idle");
   assert.deepEqual(commands,["attack","attack","open","pickup"]);
+  await page.goto("http://127.0.0.1:4299/world?world=haunted_woods",{waitUntil:"domcontentloaded"});
+  await attack.locator("svg.lucide-sword").waitFor({state:"visible"});
+  assert.equal(await attack.locator("img").count(),0);
   assert.deepEqual(errors,[]);
   console.log("PASS exploration attack, closed chest, animated scatter, walk pickup, touch reorder, trail toggle and overflow");
   await context.close();
