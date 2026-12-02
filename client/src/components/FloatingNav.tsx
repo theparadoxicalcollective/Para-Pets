@@ -104,8 +104,11 @@ const MIN_TILE = 44;
 const TILE_WIDTH = 48;
 const TILE_HEIGHT = 50;
 // Home has a compact bottom-right book, clear of device navigation gestures.
-const HOME_NAV_BOTTOM = "max(12px, env(safe-area-inset-bottom, 0px))";
-const HOME_TILE_HEIGHT = 46;
+const HOME_NAV_BOTTOM = "max(7px, env(safe-area-inset-bottom, 0px))";
+const HOME_TILE_WIDTH = 62;
+const HOME_TILE_HEIGHT = 60;
+// Keep the taller bottom rail clear of the safe edge as the book moves down.
+const HOME_ROW_LIFT = 6;
 
 /** Fit both strips to the measured HUD. The tile dimensions are identical
  * in either direction; only overflow on short screens wraps to another strip. */
@@ -117,7 +120,7 @@ function navLayout(isHome: boolean, hudWidth: number, hudHeight: number) {
   // Leave clearance above and below Home's upward rail for viewport safe areas.
   const heightAvailable = Math.max(MIN_TILE,
     hudHeight - (isHome ? 64 : 16) - bookSize - NAV_GAP - 12 - STRIP_PADDING * 2);
-  const tileWidth = Math.max(MIN_TILE, Math.min(TILE_WIDTH, Math.floor(widthAvailable / horizontal.length)));
+  const tileWidth = Math.max(MIN_TILE, Math.min(isHome ? HOME_TILE_WIDTH : TILE_WIDTH, Math.floor(widthAvailable / horizontal.length)));
   const tileHeight = Math.max(MIN_TILE, Math.min(isHome ? HOME_TILE_HEIGHT : TILE_HEIGHT, Math.floor(heightAvailable / vertical.length)));
   const verticalCount = Math.max(1, Math.floor(heightAvailable / tileHeight));
   const columns = Array.from({ length: Math.ceil(vertical.length / verticalCount) }, (_, i) =>
@@ -358,7 +361,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   const renderStrip = (items: NavItem[], direction: "left" | "up", index = 0) => {
     const horizontalStrip = direction === "left";
     const position: CSSProperties = horizontalStrip
-      ? { right: mainButtonSize + NAV_GAP, top: (mainButtonSize - tileHeight - STRIP_PADDING * 2) / 2 }
+      ? { right: mainButtonSize + NAV_GAP, top: (mainButtonSize - tileHeight - STRIP_PADDING * 2) / 2 - (isHome ? HOME_ROW_LIFT : 0) }
       : {
         left: (mainButtonSize - tileWidth - STRIP_PADDING * 2) / 2 - index * (tileWidth + STRIP_PADDING * 2 + NAV_GAP),
         bottom: mainButtonSize + NAV_GAP,
@@ -401,7 +404,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
           aria-label="Realm navigation" aria-hidden={!isOpen}
           className="realm-nav-panel" data-open={isOpen}
           style={{ "--nav-tile-width": `${tileWidth}px`, "--nav-tile-height": `${tileHeight}px`,
-            "--nav-icon-size": `${isHome ? tileHeight - 12 : Math.min(34, tileHeight - 16)}px`, "--nav-strip-padding": `${STRIP_PADDING}px` } as CSSProperties}>
+            "--nav-icon-size": `${isHome ? Math.min(tileWidth - 6, tileHeight - 13) : Math.min(34, tileHeight - 16)}px`, "--nav-strip-padding": `${STRIP_PADDING}px` } as CSSProperties}>
           {renderStrip(horizontal, "left")}
           {columns.map((items, index) => renderStrip(items, "up", index))}
         </nav>}

@@ -767,7 +767,7 @@ try {
       sc.name+": navigation no longer has an outer circular frame");
     assert.ok(navStyle.filter.includes("drop-shadow("),
       sc.name+": contour accent follows the nontransparent nav icon");
-    assert.ok(Math.abs(sc.height-homeLayout.navButton.bottom-12)<1 &&
+    assert.ok(Math.abs(sc.height-homeLayout.navButton.bottom-7)<1 &&
       Math.abs(sc.width-homeLayout.navButton.right-12)<1,
       sc.name+": Home navigation is anchored at the bottom right");
     const expectedPartyInset = sc.height <= 690 ? 24 : sc.height >= 1000 ? 28 : 16;
@@ -829,7 +829,7 @@ try {
     const book = await mainNav.boundingBox();
     const centerX = book.x + book.width / 2;
     const centerY = book.y + book.height / 2;
-    const left = navigation.filter(item=>Math.abs((item.top+item.bottom)/2-centerY)<1);
+    const left = navigation.filter(item=>Math.abs((item.top+item.bottom)/2-centerY+6)<1);
     const up = navigation.filter(item=>Math.abs((item.left+item.right)/2-centerX)<1);
     assert.deepEqual([...left].sort((a,b)=>a.left-b.left).map(item=>item.id),[
       "nav-item-pethouse","nav-item-aquarium","nav-item-badges","nav-item-cards","nav-item-inventory",

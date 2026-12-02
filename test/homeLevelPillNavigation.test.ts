@@ -34,7 +34,7 @@ test("Home navigation moves to the bottom-right without changing non-Home anchor
   assert.match(nav, /right: 12/);
   assert.match(nav, /const panelId = isHome \? "home-realm-nav-panel" : "realm-nav-panel"/);
   assert.match(nav, /const HOME_BUTTON_SIZE = 54/);
-  assert.match(nav, /const HOME_NAV_BOTTOM = "max\(12px, env\(safe-area-inset-bottom/);
+  assert.match(nav, /const HOME_NAV_BOTTOM = "max\(7px, env\(safe-area-inset-bottom/);
   assert.match(nav, /navLayout\(isHome, hudWidth, hudHeight\)/);
   assert.match(nav, /aria-controls=\{panelId\}/);
   assert.match(nav, /aria-expanded=\{isOpen\}/);

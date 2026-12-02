@@ -77,8 +77,8 @@ try {
         if(route==="/") {
           assert.equal(before.width,54);
           assert.ok(Math.abs(before.x+before.width-width+12)<1 &&
-            Math.abs(before.y+before.height-height+12)<1,
-            label+": compact book stays at the bottom-right viewport edge");
+            Math.abs(before.y+before.height-height+7)<1,
+            label+": compact book sits five pixels lower at the bottom-right viewport edge");
           for(const id of ["map","quest","pvp"])assert.equal(await page.getByTestId("nav-item-"+id).count(),0);
           await page.getByTestId("badge-quest-notification").waitFor({state:"visible"});
           await page.getByTestId("badge-friend-request-count").waitFor({state:"visible"});
@@ -128,7 +128,7 @@ try {
         const vertical=rails.filter(s=>s.direction==="up");
         assert.equal(left.ids.length,5);
         assert.deepEqual(left.ids,expected.slice(0,left.ids.length).map(id=>"nav-item-"+id));
-        assert.ok(left.right<before.x&&Math.abs(left.y+left.h/2-before.y-before.height/2)<1);
+        assert.ok(left.right<before.x&&Math.abs(left.y+left.h/2-before.y-before.height/2+(route==="/" ? 6 : 0))<1);
         if(route==="/"){
           assert.equal(await page.getByTestId("nav-item-home").count(),0);
           const idsByPosition=(ids, axis)=>tiles.filter(t=>ids.includes(t.id))
@@ -144,13 +144,21 @@ try {
             label+": strips and all children fit "+JSON.stringify(r));
           assert.equal(r.bg,"rgba(0, 0, 0, 0.62)");
           assert.equal(r.pointer,"none","backing does not intercept input");
-          assert.ok((r.direction==="left"?r.h:r.w)<=54,"thin strip, not a bulky card");
+          assert.ok((r.direction==="left"?r.h:r.w)<=(route==="/" ? 66 : 54),"slim translucent strip, not a bulky card");
         }
         assert.ok(tiles.every(t=>t.w>=44&&t.h>=44&&t.hit&&t.labelBelow&&t.labelFits&&t.loaded&&t.direction==="column"&&
           t.bg==="rgba(0, 0, 0, 0)"&&t.font===(route==="/"?"9px":"9.5px")&&t.color===tiles[0].color&&t.w===tiles[0].w&&t.h===tiles[0].h),
           label+": matching icons, small centered labels and complete tappable areas: "+JSON.stringify(tiles));
-        if(route==="/")assert.ok(tiles.every(t=>t.w<=48&&t.h<=46&&t.art.h>=34&&t.art.h<=39),
-          label+": Home navigation artwork is larger with 44px minimum touch targets");
+        if(route==="/"){
+          const expectedWidth=width===320 ? 48 : 62;
+          const expectedArt=Math.min(expectedWidth-6,47);
+          assert.ok(tiles.every(t=>t.w===expectedWidth&&t.h===60&&
+            Math.abs(t.art.h-(t.id==="nav-item-map"?expectedArt*1.12:expectedArt))<.1),
+            label+": Home icons grow and tiles spread out while fitting the viewport");
+          assert.ok(tiles.every(t=>t.bottom<=height-8),label+": bottom rail stays clear of the viewport edge");
+        } else {
+          assert.ok(tiles.every(t=>t.w<=48&&t.h<=50&&t.art.h<=39),label+": other routes retain their compact navigation");
+        }
         for(let i=0;i<tiles.length;i++)for(let j=i+1;j<tiles.length;j++){
           const a=tiles[i],b=tiles[j];
           assert.ok(a.right<=b.x||b.right<=a.x||a.bottom<=b.y||b.bottom<=a.y,label+": no overlap");
