@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 
 /** Use the room's real viewport; keep all controls accessible on a short
  * mobile screen, including when the virtual keyboard is visible. */
-export default function WorldBankPanel({ title, onClose, busy, dialogue = false, floatingPortrait, children }: {
-  title: string; onClose: () => void; busy?: boolean; dialogue?: boolean; floatingPortrait?: ReactNode; children: ReactNode;
+export default function WorldBankPanel({ title, onClose, busy, dialogue = false, floatingPortrait, swipeGallery = false, children }: {
+  title: string; onClose: () => void; busy?: boolean; dialogue?: boolean; floatingPortrait?: ReactNode; swipeGallery?:boolean; children: ReactNode;
 }) {
   return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <div className={"pointer-events-auto absolute inset-0 z-[65] flex items-center justify-center bg-black/45 py-3 " +
@@ -17,7 +17,7 @@ export default function WorldBankPanel({ title, onClose, busy, dialogue = false,
           (dialogue ? "max-w-[400px]" : "max-w-[340px]")}>
         {floatingPortrait && <div data-testid="banker-floating-portrait"
           className="pointer-events-none absolute -bottom-3 -left-8 z-10 h-[clamp(128px,45vw,185px)] max-h-[calc(100%_-_80px)] w-[clamp(92px,29vw,126px)] select-none">{floatingPortrait}</div>}
-        <div className="min-h-0 touch-pan-y overflow-y-auto overscroll-contain p-3">
+        <div className={"min-h-0 overflow-y-auto overscroll-contain p-3 "+(swipeGallery?"touch-auto":"touch-pan-y")}>
           <header className={dialogue
             ? "relative flex min-h-[60px] items-center justify-center px-9 pb-2"
             : "flex items-center gap-2 border-b border-[#ac8c48]/40 pb-2"}>

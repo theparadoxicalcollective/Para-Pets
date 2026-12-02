@@ -106,7 +106,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   db, isAdmin, processWorldImage,
 }: { db: Store; isAdmin: RequestHandler; processWorldImage: (data: string, size: number) => Promise<string> }): void {
   registerWorldEnemyPlacementRoutes(app, { db, isAdmin });
-  registerWorldRoomButtonRoutes(app, {db,isAdmin});
+  registerWorldRoomButtonRoutes(app, {db,isAdmin,processWorldImage});
   // All scene reads and writes are private; no publication switch or Pet Park endpoint.
   app.get("/api/admin/world-editor/:worldId/scene", isAdmin, async (req, res) => {
     const worldId = worldFrom(req);

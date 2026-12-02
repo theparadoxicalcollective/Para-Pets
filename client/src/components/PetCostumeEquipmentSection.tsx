@@ -179,7 +179,7 @@ export default function PetCostumeEquipmentSection({ petInventoryId, petName, ra
           {isError ? <button type="button" onClick={() => void refetch()}>Could not load adornments · Retry</button>
             : data ? <>{petName} · ADORNMENTS · {equipped.length}/{unlockedCount}</> : <span role="status">Loading adornments…</span>}
         </div>
-        <WorldCostumeBarArtwork config={bar}>{slots}</WorldCostumeBarArtwork>
+        <WorldCostumeBarArtwork config={bar} fill>{slots}</WorldCostumeBarArtwork>
       </> : <>
       <div className={closetMode ? "absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-center" : "mb-3 flex items-center justify-between"} style={closetMode ? { bottom: "104%" } : undefined}>
         <p className="font-fantasy tracking-[0.16em]" style={{ color: "#fff1c0", fontSize: closetMode ? "clamp(9px, 2.3vw, 12px)" : 9, textShadow: "0 2px 4px #000", background: closetMode ? "rgba(18,13,5,.92)" : undefined, padding: closetMode ? "3px 8px" : undefined, borderRadius: 99 }}>ADORNMENTS · {equipped.length}/{unlockedCount}</p>

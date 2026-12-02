@@ -18,17 +18,18 @@ function visibleInventoryName(item: InventorySortable): string {
   return item.petNickname?.trim() || item.name.trim();
 }
 
+export function inventoryStarRarity(item: InventorySortable): number {
+  const stars = item.starRarity ?? item.rarity;
+  return typeof stars === "number" && Number.isFinite(stars) ? stars : 0;
+}
+
 export function compareInventoryByRarityThenName(
   a: InventorySortable,
   b: InventorySortable,
 ): number {
   // The inventory API exposes both fields. Most Mini Pets use rarity, while
   // some starred shop categories store the authoritative stars in starRarity.
-  const aStars = a.starRarity ?? a.rarity;
-  const bStars = b.starRarity ?? b.rarity;
-  const starA = typeof aStars === "number" && Number.isFinite(aStars) ? aStars : 0;
-  const starB = typeof bStars === "number" && Number.isFinite(bStars) ? bStars : 0;
-  const rarityDifference = starB - starA;
+  const rarityDifference = inventoryStarRarity(b) - inventoryStarRarity(a);
   if (rarityDifference !== 0) return rarityDifference;
 
   const nameDifference = names.compare(visibleInventoryName(a), visibleInventoryName(b));

@@ -1,6 +1,6 @@
 import { sceneNpcIdleClass } from "@/components/MiniPetRenderer";
 import type { BankerPosition } from "@shared/worlds/worldBanks";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ComponentPropsWithoutRef } from "react";
 import WorldSceneArtwork from "./WorldSceneArtwork";
 
 export function bankerSceneStyle(position: BankerPosition, width: number, height: number): CSSProperties {
@@ -12,13 +12,15 @@ export function bankerSceneStyle(position: BankerPosition, width: number, height
 /** Shared by the room editor and player room, aligned with the existing
  * 850px-authored interior decor plane. Animation is on the image so it never
  * changes the position, hit targets, or mirrored facing. */
-export default function WorldBankerArtwork({ banker, position, width, height, editor = false }: {
+export default function WorldBankerArtwork({ banker, position, width, height, editor = false, dragProps }: {
   banker: { name: string; imageUrl: string }; position: BankerPosition; width: number; height: number; editor?: boolean;
+  dragProps?: Pick<ComponentPropsWithoutRef<"div">,"onPointerDown"|"onPointerMove"|"onPointerUp"|"onPointerCancel"|"onLostPointerCapture">;
 }) {
   const style = bankerSceneStyle(position, width, height);
   const className = "pointer-events-none absolute inset-0 h-full w-full select-none object-contain " + sceneNpcIdleClass("breath");
   return <div data-testid={editor ? "world-editor-banker-artwork" : "world-player-banker-artwork"}
-    className="pointer-events-none absolute" style={style}>
+    className={dragProps ? "pointer-events-auto absolute cursor-move touch-none" : "pointer-events-none absolute"} style={style}
+    {...dragProps}>
     <div className="pointer-events-none absolute inset-0" style={{ transform: position.flipped ? "scaleX(-1)" : undefined }}>
       {editor ? <img src={banker.imageUrl} alt={banker.name} className={className} draggable={false}/>
         : <WorldSceneArtwork imageUrl={banker.imageUrl} cssSize={Number(style.width)} alt={banker.name} className={className} draggable={false}/>}

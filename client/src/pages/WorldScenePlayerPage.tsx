@@ -1,4 +1,8 @@
-import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
+import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
+import WorldCostumeMiniPetPicker from "@/components/world/WorldCostumeMiniPetPicker";
+import { costumePetName } from "@/lib/costumeShopPets";
+import WorldCostumeBarHud from "@/components/world/WorldCostumeBarHud";
+import WorldSelectPetCircle from "@/components/world/WorldSelectPetCircle";
 import PetCostumeEquipmentSection from "@/components/PetCostumeEquipmentSection";
 import { DEFAULT_COSTUME_BAR } from "@shared/worlds/worldCostumeShop";
 import WorldCostumePetPicker, { type CostumeDisplayPet } from "@/components/world/WorldCostumePetPicker";
@@ -1522,10 +1526,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   const roomMoved = useRef(false);
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
   const [bankAction, setBankAction] = useState<BankAction | null>(null);
+  const [miniPetPickerOpen,setMiniPetPickerOpen] = useState(false);
   const [costumePickerOpen, setCostumePickerOpen] = useState(false);
   const [displayPet, setDisplayPet] = useState<CostumeDisplayPet | null>(null);
   const costumeShop = building.costumeShop;
-  useEffect(() => { setCostumePickerOpen(false); setDisplayPet(null); }, [building.id, !!costumeShop]);
+  useEffect(() => { setCostumePickerOpen(false); setMiniPetPickerOpen(false); setDisplayPet(null); }, [building.id, !!costumeShop]);
   const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank);
   const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank);
   const [bankBoxNumber, setBankBoxNumber] = useState<number | undefined>();
@@ -1581,7 +1586,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       // React portal events (e.g. checkout) bubble here even though their DOM
       // is outside the room; they must never start or pan the room camera.
       if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-      if (!ready || soulStone || bankAction || costumePickerOpen || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      if (!ready || soulStone || bankAction || costumePickerOpen || miniPetPickerOpen || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       roomMoved.current = false;
       const tapTarget = event.target instanceof Element
         ? event.target.closest<HTMLButtonElement>("button:not(:disabled)") : null;
@@ -1693,12 +1698,15 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
           style={{ left: button.x * 100 + "%", top: button.y * 100 + "%", width: button.width * 100 + "%", height: button.height * 100 + "%" }}
           onClick={() => activateBank(action)}><WorldInteriorSparkle id={button.id}/></button>;
       })}
+      {ready && costumeShop?.bed && <WorldCostumeBedArtwork bed={costumeShop.bed} width={width} height={height}
+        enabled={!!displayPet} onClick={()=>{if(displayPet)setMiniPetPickerOpen(true);}}/>}
       {ready && costumeShop && <button type="button" data-testid="world-costume-select-pet" data-world-interior-action="costume"
         aria-label="Select Pet" onClick={() => setCostumePickerOpen(true)}
-        className="absolute z-20 touch-none rounded-full border-2 border-[#d8ba72] bg-[#173b2a]/85 text-xs font-bold text-[#ffe2a0]"
+        className="absolute z-20 touch-none rounded-full bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200"
         style={{left: costumeShop.button.x * 100 + "%", top: costumeShop.button.y * 100 + "%", width: costumeShop.button.width * 100 + "%", height: costumeShop.button.height * 100 + "%"}}>
         {displayPet ? <><div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2"><PetParkPetPortrait petInventoryId={displayPet.inventoryId} petTemplateId={displayPet.petTemplateId}
-          hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle"/></div><span className="block truncate">{displayPet.petNickname || displayPet.name}</span></> : "Select Pet"}
+          hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle"/></div></> : null}
+        <WorldSelectPetCircle label={displayPet ? displayPet.petNickname || displayPet.name : "Select Pet"}/>
       </button>}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}
@@ -1715,8 +1723,12 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         {bank.isFetching ? "Opening bank services…" : bank.isError ? "Bank unavailable · retry" : "Bank services unavailable · retry"}
       </button>
     </div>}
-    {costumePickerOpen && costumeShop && <WorldCostumePetPicker selected={displayPet}
-      onSelect={pet => {setDisplayPet(pet); setCostumePickerOpen(false);}} onClose={() => setCostumePickerOpen(false)}/>}
+    {costumePickerOpen && costumeShop && <ViewportModalPortal><WorldCostumePetPicker selected={displayPet}
+      onSelect={pet => {setDisplayPet(pet); setMiniPetPickerOpen(false); setCostumePickerOpen(false);}} onClose={() => setCostumePickerOpen(false)}/></ViewportModalPortal>}
+    {miniPetPickerOpen && costumeShop?.bed && displayPet && <ViewportModalPortal>
+      <WorldCostumeMiniPetPicker key={displayPet.inventoryId} petInventoryId={displayPet.inventoryId}
+        petName={costumePetName(displayPet)} onClose={()=>setMiniPetPickerOpen(false)}/>
+    </ViewportModalPortal>}
     {bankAction && bank.data && userId && <WorldBankDialog key={bankAction + ":" + bankBoxNumber} url={playerBankUrl(worldId, building.id)}
       userId={userId} initialAction={bankAction} initialNumber={bankBoxNumber} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
       onClose={() => setBankAction(null)}/>}
@@ -1726,17 +1738,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         onTouchAction={onTouchAction} onClose={() => setSoulStoneId(null)} />
     </Suspense>}
   </div>
-  {ready && costumeShop && <div data-testid="world-costume-bar-hud"
-    className="absolute inset-x-0 z-30 pointer-events-none"
-    style={{ bottom: "max(8px, env(safe-area-inset-bottom, 0px))" }}>
+  {ready && costumeShop && <WorldCostumeBarHud config={costumeShop.bar ?? DEFAULT_COSTUME_BAR}>
     {displayPet ? <PetCostumeEquipmentSection key={displayPet.inventoryId}
       petInventoryId={displayPet.inventoryId} petName={displayPet.petNickname || displayPet.name}
-      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/>
-      : <>
-        <p className="mx-auto w-fit rounded-full bg-black/75 px-2 py-1 text-center text-[10px] font-fantasy text-[#ffe1a0]">Select a pet to view adornments</p>
-        <WorldCostumeBarArtwork config={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/>
-      </>}
-  </div>}
+      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/> : undefined}
+  </WorldCostumeBarHud>}
   </>;
 }
 

@@ -241,7 +241,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         const button = parseRoomButtons(saved?.buttons)?.find(b => isSelectPetButton(b.id) && b.label === "Select Pet");
         if (!config || !button) continue;
         const npc = config.ownerNpcId ? await catalogBanker(db, config.ownerNpcId) : null;
-        costumeViews.set(roomKeys.get(row.key)!, { button, owner: npc ? {id: npc.id, name: npc.name, imageUrl: npc.imageUrl} : null, ownerPosition: config.ownerPosition, bar: config.bar });
+        costumeViews.set(roomKeys.get(row.key)!, { button, owner: npc ? {id: npc.id, name: npc.name, imageUrl: npc.imageUrl} : null, ownerPosition: config.ownerPosition, bar: config.bar, ...(config.bed ? {bed:config.bed} : {}) });
       }
       const visiblePlacements = placements.filter(p => p.kind !== "npc" || !retiredIds.has(p.npcId ?? ""))
         .map(p => p.kind === "building" && bankIds.has(p.id) ? { ...p, isBank: true }

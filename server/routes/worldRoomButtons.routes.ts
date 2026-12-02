@@ -2,15 +2,15 @@ import type {Express,RequestHandler} from "express";
 import {and,eq} from "drizzle-orm";
 import {gameSettings,worldScenePlacements} from "@shared/schema";
 import {isEditableWorldSceneId} from "@shared/worlds/worldSceneDraft";
-import {validSceneId} from "@shared/worlds/worldSceneContent";
+import {validSceneId,worldArtworkError} from "@shared/worlds/worldSceneContent";
 import {EMPTY_ROOM_BUTTONS,parseRoomButtons,roomButtonKey,type RoomButtonScene} from "@shared/worlds/worldRoomButtons";
-import { bankButtonsValid } from "@shared/worlds/worldBanks";
+import { bankButtonsValid, parseBankerPosition } from "@shared/worlds/worldBanks";
 import { bankConfig, catalogBanker } from "../worldBanks";
 import { costumeButtonsValid, installCostumeButton, isSelectPetButton, parseCostumeShop } from "@shared/worlds/worldCostumeShop";
 import { randomUUID } from "node:crypto";
 import type {db as database} from "../db";
 
-export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin}:{db:typeof database;isAdmin:RequestHandler}) {
+export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWorldImage}:{db:typeof database;isAdmin:RequestHandler;processWorldImage:(data:string,size:number)=>Promise<string>}) {
   // Admin-only geometry writes. Reserved bank actions are validated server-side.
   const path="/api/admin/world-editor/:worldId/buildings/:buildingId/buttons";
   app.get(path,isAdmin,async(req,res)=>{
@@ -34,6 +34,12 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin}:{db:typeo
     const updateCostume = Object.prototype.hasOwnProperty.call(req.body ?? {}, "costumeShop");
     const costume = updateCostume && req.body.costumeShop !== null ? parseCostumeShop(req.body.costumeShop) : null;
     if(updateCostume && req.body.costumeShop !== null && !costume) return res.status(400).json({message:"Invalid costume shop settings."});
+    const bedImageData = req.body?.bedImageData;
+    const bedPosition = bedImageData !== undefined ? parseBankerPosition(req.body?.bedPosition) : null;
+    if (bedImageData !== undefined) {
+      const error = worldArtworkError(bedImageData);
+      if (error || !costume || !bedPosition) return res.status(error === "size" ? 413 : 400).json({message:"Choose valid Mini Pet bed artwork and placement."});
+    }
     if(!buttons||!Number.isSafeInteger(revision)||revision<0)return res.status(400).json({message:"Invalid room buttons."});
     try{
       const result=await db.transaction(async tx=>{
@@ -47,9 +53,12 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin}:{db:typeo
         if(current.revision!==revision)return {status:409 as const};
         const bank=await bankConfig(tx,worldId,buildingId);
         let nextButtons = buttons!;
-        const nextCostume = updateCostume ? costume : (parseCostumeShop(current.costumeShop) ?? current.costumeShop);
+        let nextCostume = updateCostume ? costume : (parseCostumeShop(current.costumeShop) ?? current.costumeShop);
         if(updateCostume && costume) {
           if(bank || building.isShop || building.legacyLocationId) return {status:423 as const};
+          // Geometry edits must keep the previously uploaded image. Never
+          // publish arbitrary client-supplied URLs or other media IDs.
+          if (costume.bed && costume.bed.imageUrl !== current.costumeShop?.bed?.imageUrl) return {status:426 as const};
           if(costume.ownerNpcId && !await catalogBanker(tx,costume.ownerNpcId)) return {status:424 as const};
           const installed=installCostumeButton(nextButtons);
           if(!installed) return {status:425 as const};
@@ -59,6 +68,12 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin}:{db:typeo
           nextButtons=nextButtons.map(b=>isSelectPetButton(b.id)?{...b,id:randomUUID()}:b);
         }
         if(!bankButtonsValid(nextButtons,!!bank)||!costumeButtonsValid(nextButtons,!!nextCostume))return {status:422 as const};
+        if (nextCostume && bedImageData !== undefined && bedPosition) {
+          let imageUrl: string;
+          try { imageUrl = await processWorldImage(bedImageData, 2000); }
+          catch { return {status:427 as const}; }
+          nextCostume = {...nextCostume,bed:{imageUrl,position:bedPosition}};
+        }
         const next:RoomButtonScene={revision:revision+1,buttons:nextButtons,...(nextCostume?{costumeShop:nextCostume}:{})};
         const value=JSON.stringify(next);
         await tx.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
@@ -68,6 +83,8 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin}:{db:typeo
       if(result.status===422)return res.status(400).json({message:"Reserved room buttons must keep their assigned names. Move or resize them instead."});
       if(result.status===423)return res.status(409).json({message:"Turn off Shop or Bank and unlink the old-world page first."});
       if(result.status===424)return res.status(400).json({message:"Choose an existing NPC with artwork."});
+      if(result.status===426)return res.status(400).json({message:"Upload the bed artwork before placing it."});
+      if(result.status===427)return res.status(400).json({message:"Could not process Mini Pet bed artwork."});
       if(result.status===425)return res.status(409).json({message:"Remove an unused room button to make space for Select Pet."});
       if(result.status===409)return res.status(409).json({message:"Room buttons changed in another editor. Reload and try again."});
       res.setHeader("Cache-Control","no-store");

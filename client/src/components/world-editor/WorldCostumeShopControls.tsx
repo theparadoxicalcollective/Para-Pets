@@ -2,7 +2,10 @@ import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
-import { DEFAULT_COSTUME_SHOP, COSTUME_BAR_COLORS, COSTUME_BAR_MIN_SIZE, COSTUME_BAR_MAX_SIZE, type CostumeBarConfig, type CostumeShopConfig } from "@shared/worlds/worldCostumeShop";
+import { DEFAULT_COSTUME_SHOP, DEFAULT_COSTUME_BED_POSITION, COSTUME_BAR_COLORS, COSTUME_BAR_MIN_SIZE, COSTUME_BAR_MAX_SIZE, type CostumeBarConfig, type CostumeShopConfig } from "@shared/worlds/worldCostumeShop";
+import { BANKER_MIN_SIZE, BANKER_MAX_SIZE, type BankerPosition } from "@shared/worlds/worldBanks";
+import { WORLD_ARTWORK_ACCEPT } from "@shared/worlds/worldSceneContent";
+import { readWorldArtwork } from "@/lib/worldArtworkUpload";
 import type { RoomButtonScene } from "@shared/worlds/worldRoomButtons";
 import type { WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { useAdminWorldBank } from "@/lib/worldBankApi";
@@ -25,12 +28,12 @@ export function useCostumeShopSettings(worldId: string, buildingId: string, enab
   const query = useWorldRoomButtons(worldId, buildingId, enabled);
   const cache = useQueryClient(), url = roomButtonsUrl(worldId, buildingId);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const save = async (costumeShop: CostumeShopConfig | null, base = query.data) => {
+  const save = async (costumeShop: CostumeShopConfig | null, base = query.data, buttons = base?.buttons, bedUpload?: {bedImageData:string;bedPosition:BankerPosition}) => {
     if (!base || busy) return false;
     setBusy(true); setError("");
     try {
       const next: RoomButtonScene = await (await apiRequest("PUT", url, {
-        revision: base.revision, buttons: base.buttons, costumeShop,
+        revision: base.revision, buttons, costumeShop, ...bedUpload,
       })).json();
       cache.setQueryData([url], next);
       void cache.invalidateQueries({queryKey: ["/api/worlds", worldId, "player-scene"]});
@@ -60,7 +63,7 @@ export function WorldBuildingTypes({ worldId, building, busy: outerBusy, onShopC
     {query.isError && <button type="button" onClick={() => void query.refetch()} className="text-xs underline">Retry loading building types</button>}
     {error && <p role="alert" className="text-xs text-amber-200">{error}</p>}
     {building.isShop && <p className="text-[11px] text-amber-100/65">Enter the building and use + Add Item to place merchandise and position price tags.</p>}
-    {costume && <p className="text-xs text-amber-100/70">Enter the room to position Select Pet, customize the Costume Bar, and choose the shop owner.</p>}
+    {costume && <p className="text-xs text-amber-100/70">Enter the room to position Select Pet, customize the Costume Bar, upload a Mini Pet bed, and choose the shop owner.</p>}
   </div>;
 }
 
@@ -68,6 +71,7 @@ export function WorldCostumeShopRoomTools({ worldId, buildingId, buttonClass, on
   worldId: string; buildingId: string; buttonClass: string; onMoveOwner: () => void; onRoomButtons: () => void;
 }) {
   const { query, busy, error, save } = useCostumeShopSettings(worldId, buildingId);
+  const [bedOpen,setBedOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [npcId, setNpcId] = useState("");
   const [barDraft, setBarDraft] = useState<CostumeBarConfig | null>(null);
@@ -81,7 +85,7 @@ export function WorldCostumeShopRoomTools({ worldId, buildingId, buttonClass, on
     <button type="button" className={buttonClass} onClick={() => setBarDraft({...config.bar})}>Costume Bar</button>
     {barDraft && <ViewportModalPortal><WorldBankPanel title="Costume Bar" busy={busy} onClose={() => setBarDraft(null)}>
       <div className="space-y-3 pt-3 text-sm">
-        <p>Choose a color and size. The bar stays centered at the bottom of the player's room.</p>
+        <p>Choose a color and size. Hide the room tools to drag the bar to a new position.</p>
         <div className="rounded-lg bg-black/35 p-2">
           <WorldCostumeBarArtwork config={barDraft}/>
         </div>
@@ -106,6 +110,11 @@ export function WorldCostumeShopRoomTools({ worldId, buildingId, buttonClass, on
         </button>
       </div>
     </WorldBankPanel></ViewportModalPortal>}
+    <button type="button" className={buttonClass} onClick={() => setBedOpen(true)}>Upload Bed</button>
+    {bedOpen && <CostumeBedEditor config={config} busy={busy} error={error} buttonClass={buttonClass}
+      onClose={() => setBedOpen(false)} onSave={async (next,upload) => {
+        if (await save(next,query.data,query.data?.buttons,upload)) setBedOpen(false);
+      }}/>}
     <button type="button" className={buttonClass} onClick={() => { setNpcId(config.ownerNpcId ?? ""); setChoosing(true); }}>
       {config.ownerNpcId ? "Edit Shop Owner" : "+ Add Shop Owner"}
     </button>
@@ -129,4 +138,54 @@ export function WorldCostumeShopRoomTools({ worldId, buildingId, buttonClass, on
       </div>
     </WorldBankPanel></ViewportModalPortal>}
   </>;
+}
+
+
+function CostumeBedEditor({ config, busy, error, buttonClass, onClose, onSave }: {
+  config:CostumeShopConfig; busy:boolean; error:string; buttonClass:string; onClose:()=>void;
+  onSave:(next:CostumeShopConfig,upload?:{bedImageData:string;bedPosition:BankerPosition})=>Promise<void>;
+}) {
+  const [imageData,setImageData] = useState<string|null>(null);
+  const [position,setPosition] = useState<BankerPosition>(()=>config.bed?.position ?? DEFAULT_COSTUME_BED_POSITION);
+  const [reading,setReading] = useState(false);
+  const [readError,setReadError] = useState("");
+  const preview = imageData ?? config.bed?.imageUrl;
+  const choose = async (file:File|undefined) => {
+    if (!file) return;
+    setReading(true); setReadError("");
+    try { setImageData(await readWorldArtwork(file)); }
+    catch (err) { setReadError(err instanceof Error ? err.message : "Could not read artwork."); }
+    finally { setReading(false); }
+  };
+  const resize = (size:number) => setPosition(p=>({...p,size:Math.max(BANKER_MIN_SIZE,Math.min(BANKER_MAX_SIZE,size))}));
+  return <ViewportModalPortal><WorldBankPanel title="Mini Pet Bed" busy={busy || reading} onClose={onClose}>
+    <div className="space-y-3 pt-3 text-sm">
+      <p>Upload the bed artwork players will tap to equip a Mini Pet. Hide the room tools to drag it into place.</p>
+      {preview && <img src={preview} alt="Mini Pet bed preview" draggable={false} className="mx-auto h-32 max-w-full object-contain drop-shadow-lg"/>}
+      <label className="block cursor-pointer rounded-lg border border-dashed border-[#b99a4c]/60 bg-[#173b2a] p-3 text-center">
+        {reading ? "Preparing artwork…" : preview ? "Replace bed artwork" : "Choose bed artwork"}
+        <input aria-label="Upload bed artwork" type="file" accept={WORLD_ARTWORK_ACCEPT} disabled={reading || busy} className="sr-only"
+          onChange={event=>void choose(event.currentTarget.files?.[0])}/>
+      </label>
+      <div className="flex items-center gap-2">
+        <button type="button" aria-label="Decrease bed size" className={buttonClass+" w-12"} disabled={busy || reading || position.size<=BANKER_MIN_SIZE}
+          onClick={()=>resize(position.size-10)}>−</button>
+        <label className="flex-1 text-center">Size · {position.size}<input type="range" min={BANKER_MIN_SIZE} max={BANKER_MAX_SIZE} step={10}
+          aria-label="Mini Pet bed size" value={position.size} disabled={busy || reading} className="block w-full accent-[#e0c06e]"
+          onChange={event=>resize(Number(event.currentTarget.value))}/></label>
+        <button type="button" aria-label="Increase bed size" className={buttonClass+" w-12"} disabled={busy || reading || position.size>=BANKER_MAX_SIZE}
+          onClick={()=>resize(position.size+10)}>+</button>
+      </div>
+      {(readError || error) && <p role="alert">{readError || error}</p>}
+      <button type="button" className={buttonClass+" w-full"} disabled={!preview || busy || reading} onClick={()=>void onSave(
+        config.bed ? {...config,bed:{...config.bed,position}} : config,
+        imageData ? {bedImageData:imageData,bedPosition:position} : undefined)}>
+        {busy ? "Saving…" : "Save Bed"}
+      </button>
+      {config.bed && <button type="button" className={buttonClass+" w-full"} disabled={busy || reading} onClick={()=>{
+        const {bed,...withoutBed}=config;
+        void onSave(withoutBed);
+      }}>Remove Bed from Room</button>}
+    </div>
+  </WorldBankPanel></ViewportModalPortal>;
 }
