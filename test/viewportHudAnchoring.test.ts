@@ -92,7 +92,7 @@ test("main navigation is device-edge anchored while its panels stay in the canon
   const nav = read("client/src/components/FloatingNav.tsx");
 
   assert.match(nav, /<ViewportHudPortal>/);
-  assert.match(nav, /bottom: isHome \? HOME_NAV_BOTTOM : REALM_NAV_BOOK_BOTTOM/);
+  assert.match(nav, /bottom: REALM_NAV_BOOK_BOTTOM/);
   assert.doesNotMatch(nav, /HOME_NAV_TOP/);
   assert.match(nav, /right: 12/);
   assert.match(nav, /pointerEvents: "auto"/);

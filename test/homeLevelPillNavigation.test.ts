@@ -26,39 +26,37 @@ test("deep XP curve and lower pets preserve short-phone clearance", () => {
   assert.match(hudCss, /\.home-player-hud--avatar-home \.home-player-hud__slot\s*\{[^}]*pointer-events: auto/s);
 });
 
-test("Home navigation moves to the bottom-right without changing non-Home anchors", () => {
+test("All gameplay navigation shares the lowered bottom-right anchor", () => {
   assert.match(nav, /const \[location, navigate\] = useLocation\(\)/);
   assert.match(nav, /const isHome = location === "\/"/);
   assert.doesNotMatch(nav, /HOME_NAV_TOP/);
-  assert.match(nav, /bottom: isHome \? HOME_NAV_BOTTOM : REALM_NAV_BOOK_BOTTOM/);
+  assert.match(nav, /bottom: REALM_NAV_BOOK_BOTTOM/);
   assert.match(nav, /right: 12/);
   assert.match(nav, /const panelId = isHome \? "home-realm-nav-panel" : "realm-nav-panel"/);
-  assert.match(nav, /const HOME_BUTTON_SIZE = 54/);
-  assert.match(nav, /const HOME_NAV_BOTTOM = "max\(12px, env\(safe-area-inset-bottom/);
+  assert.match(nav, /const mainButtonSize = REALM_NAV_BOOK_SIZE/);
+  assert.match(read("client/src/lib/realmNavCorner.ts"), /REALM_NAV_BOOK_BOTTOM = "max\(7px, env\(safe-area-inset-bottom/);
   assert.match(nav, /navLayout\(isHome, hudWidth, hudHeight\)/);
   assert.match(nav, /aria-controls=\{panelId\}/);
   assert.match(nav, /aria-expanded=\{isOpen\}/);
-  assert.match(nav, /if \(navHidden\) return null/);
+  assert.match(nav, /if \(navHidden && !showSupport\) return null/);
   assert.match(nav, /setMainNavOpen\(isOpen && !navHidden\)/);
 });
 
-test("Home book groups the bottom row and right column", () => {
+test("Every realm book groups the same bottom row and right column", () => {
   const css = read("client/src/components/FloatingNavHome.css");
-  assert.match(nav, /const HOME_NAV_ORDER = \[/);
-  assert.match(nav, /"inventory", "cards", "badges", "aquarium", "pethouse"/);
-  assert.match(nav, /"support", "bag", "market", "keepers", "pvp", "quest", "map"/);
-  assert.match(nav, /const HOME_NAV_LEFT_COUNT = 5/);
+  assert.match(nav, /const NAV_ITEMS: NavItem\[\] = \[/);
+  assert.match(nav, /if \(!isHome\) vertical\.push\(MAIN_ITEM\)/);
+  assert.match(nav, /const NAV_LEFT_COUNT = 5/);
   assert.doesNotMatch(nav, /HOME_SHORTCUT_ITEMS|home-shortcut-/);
-  assert.match(nav, /HOME_NAV_ORDER\.map\(id =>/);
   assert.match(nav, /showQuestReward=\{item.id === "quest" && questRewardReady\}/);
-  assert.match(nav, /else handleRight\(id\)/);
+  assert.match(nav, /onClick=\{\(\) => selectDestination\(item.id\)\}/);
   assert.match(nav, /if \(id === "support"\)/);
   assert.match(nav, /para-pets:open-support/);
   assert.match(nav, /aria-label="Realm navigation"/);
   assert.doesNotMatch(nav, /HOME_NAV_SECTIONS|data-testid="nav-item-coins"|<Compass/);
   assert.match(nav, /src=\{isOpen \? openedNavIcon : closedNavIcon\}/);
-  assert.match(nav, /const horizontal = isHome \? HOME_ITEMS\.slice\(0, HOME_NAV_LEFT_COUNT\) : LEFT_ITEMS/);
-  assert.match(nav, /const vertical = isHome \? HOME_ITEMS\.slice\(HOME_NAV_LEFT_COUNT\) : RIGHT_ITEMS/);
+  assert.match(nav, /const horizontal = NAV_ITEMS\.slice\(0, NAV_LEFT_COUNT\)/);
+  assert.match(nav, /const vertical = NAV_ITEMS\.slice\(NAV_LEFT_COUNT\)/);
   assert.match(nav, /window\.dispatchEvent\(new Event\("para-pets:main-nav-open"\)\)/);
   assert.match(nav, /window\.addEventListener\("para-pets:pet-menu-open", closeForPetMenu\)/);
   assert.match(css, /\.realm-nav-panel\s*\{/);

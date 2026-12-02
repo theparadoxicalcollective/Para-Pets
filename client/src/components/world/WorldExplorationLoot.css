@@ -17,7 +17,7 @@
 }
 .world-explore-tool-button {
   width: 52px;
-  height: 58px;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
