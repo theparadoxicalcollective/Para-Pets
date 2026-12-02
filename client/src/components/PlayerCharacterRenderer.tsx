@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAlphaBounds, getAlphaBoundsSync } from "@/lib/alphaBounds";
 import { worldGaitHip, worldHeadJoint, worldFeetAnchor, worldArmJoint, type WorldAttackArm } from "@/lib/worldWalkGait";
 import { WORLD_ATTACK_MOTION_MS } from "@shared/worlds/worldExplorationCombat";
 import { playerCharacterCssTint } from "@/lib/playerCharacterCssTint";
-import type { PlayerCharacterPart, PlayerCharacterPartType } from "@shared/playerCharacter";
+import { playerCharacterPartsForFacing, type PlayerCharacterPart, type PlayerCharacterPartType, type VisiblePlayerCharacterPart } from "@shared/playerCharacter";
 import {
   PLAYER_CLOTHING_CATEGORIES,
   clothingLayerDepth,
@@ -38,7 +38,7 @@ export interface PlayerCharacterRendererProps {
   /** Player-owned tuck option: only changes Tops versus Bottoms depth. */
   topTucked?: boolean;
   motion?: PlayerCharacterMotion;
-  /** Rear artwork is used by walking scenes and the clothing preview only. */
+  /** Rear artwork is used by walking scenes and facing-aware previews. */
   rearFacing?: boolean;
   /** Distance-based outdoor locomotion; never applied to Home previews. */
   worldGait?: boolean;
@@ -51,7 +51,7 @@ export interface PlayerCharacterRendererProps {
 }
 
 export default function PlayerCharacterRenderer({
-  parts,
+  parts: bodyParts,
   clothingSegments = [],
   clothingLayers = [],
   previewClothingCategory = "top",
@@ -68,12 +68,13 @@ export default function PlayerCharacterRenderer({
   selectedPartType = null,
   ariaLabel = "Player character",
 }: PlayerCharacterRendererProps) {
+  const parts = useMemo(() => playerCharacterPartsForFacing(bodyParts, rearFacing), [bodyParts, rearFacing]);
   // Read authored head and foot geometry once on image load, never in a
   // movement frame. The same real feet anchor controls depth and contact.
   const [, refreshGeometry] = useState(0);
   const rigRef = useRef<HTMLDivElement>(null);
   const [partGeometry, setPartGeometry] = useState<Partial<Record<PlayerCharacterPartType,{url:string;aspect:number}>>>({});
-  const readPartGeometry = useCallback((part: PlayerCharacterPart, image: HTMLImageElement) => {
+  const readPartGeometry = useCallback((part: VisiblePlayerCharacterPart, image: HTMLImageElement) => {
     if (!image.complete || image.naturalWidth <= 0) return;
     const geometry = { url: part.imageUrl, aspect: image.naturalHeight / image.naturalWidth };
     setPartGeometry(old => old[part.partType]?.url === geometry.url && old[part.partType]?.aspect === geometry.aspect
@@ -141,6 +142,7 @@ export default function PlayerCharacterRenderer({
   const head = partByType.get("head");
   const syncIdleHead = readIdleHead && !!head;
   const geometryFor = (part: PlayerCharacterPart) => {
+    if (!part.imageUrl) return undefined;
     const geometry=partGeometry[part.partType],bounds=getAlphaBoundsSync(part.imageUrl);
     return geometry?.url===part.imageUrl&&bounds?{bounds,aspect:geometry.aspect}:undefined;
   };

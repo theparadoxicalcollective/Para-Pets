@@ -107,7 +107,8 @@ test("saved player anatomy is snapshotted and will not silently change after adm
   assert.match(routes, /baseParts: available.parts/);
   assert.match(routes, /availablePlayerCharacterBody\(base\)/);
   assert.match(routes, /availableBases,/);
-  assert.match(routes, /parts: resolvePlayerCharacterParts\(profile\.baseParts\)/);
+  assert.match(routes, /mergeCompatiblePlayerCharacterBackParts\(profile\.baseParts, latestBody\.parts, latestBody\.name\)/);
+  assert.match(routes, /: resolvePlayerCharacterParts\(profile\.baseParts\)/);
   assert.match(routes, /\.for\("share"\)/);
   assert.match(routes, /\.for\("update"\)/);
   assert.match(routes, /revision: profile\.revision \+ 1/);

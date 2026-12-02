@@ -108,7 +108,7 @@ test("simple Masc and Fem editor exposes eight upload tiles, one save and a laye
   // Slots are generated from the shared, separately validated eight-part order.
   assert.equal(SIMPLE_AVATAR_BODY_ORDER.length, 8);
   assert.match(panel, /data-testid="avatar-body-preview-box"/);
-  assert.match(panel, /<PlayerCharacterPartsPreview parts=\{previewParts\} \/>/);
+  assert.match(panel, /<PlayerCharacterPartsPreview parts=\{previewParts\} rearFacing=\{rearFacing\} \/>/);
   assert.match(panel, /data-testid="avatar-save-body"/);
   assert.match(panel, /"PUT", "\/api\/admin\/player-character\/bases\/"/);
   assert.match(panel, /expectedRevision: base.revision, parts/);

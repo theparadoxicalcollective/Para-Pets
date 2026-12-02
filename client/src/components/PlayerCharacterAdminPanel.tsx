@@ -10,6 +10,7 @@ import {
   canvasAlignedAvatarBodyTransform,
   completePlayerCharacterParts,
   requiredPlayerCharacterPartsForBody,
+  supportsPlayerCharacterBack,
   resolvePlayerCharacterParts,
   type PlayerCharacterPart,
   type StoredPlayerCharacterPart,
@@ -31,6 +32,7 @@ interface CharacterBase {
 }
 type BodyKind = "Masc" | "Fem";
 type PendingImages = Partial<Record<PlayerCharacterPartType, string>>;
+type PendingBackImages = Partial<Record<PlayerCharacterPartType, string | null>>;
 
 const LIST_KEY = ["/api/admin/player-character/bases"];
 const buttonClass = "min-h-[44px] rounded-lg border border-[#b79b55]/70 bg-[#20412b] px-3 py-2 text-sm font-bold text-[#f2da99] disabled:opacity-45";
@@ -54,6 +56,8 @@ export default function PlayerCharacterAdminPanel() {
   const { toast } = useToast();
   const [bodyKind, setBodyKind] = useState<BodyKind>("Fem");
   const [pendingImages, setPendingImages] = useState<PendingImages>({});
+  const [pendingBackImages, setPendingBackImages] = useState<PendingBackImages>({});
+  const [rearFacing, setRearFacing] = useState(false);
   const [readingParts, setReadingParts] = useState(0);
   const [editorTab, setEditorTab] = useState<"base" | "clothing" | "armor">("base");
   const [clothingOpened, setClothingOpened] = useState(false);
@@ -68,7 +72,7 @@ export default function PlayerCharacterAdminPanel() {
   // Existing Masc and Fem drafts are reused, not silently recreated or deleted.
   const selected = bases.find(base => base.name.trim().toLowerCase() === bodyKind.toLowerCase());
   const changedTypes = SIMPLE_AVATAR_BODY_ORDER.filter(type => !!pendingImages[type]);
-  const dirty = changedTypes.length > 0;
+  const dirty = changedTypes.length > 0 || Object.keys(pendingBackImages).length > 0;
   // Older saves used anatomy-specific offsets and widths. Show the correct
   // common-canvas composition immediately, even before those drafts are saved
   // again. The existing published snapshot stays completely untouched.
@@ -91,16 +95,21 @@ export default function PlayerCharacterAdminPanel() {
     }));
     for (const type of SIMPLE_AVATAR_BODY_ORDER) {
       const upload = pendingImages[type];
-      if (!upload) continue;
-      const next: PlayerCharacterPart = {
+      const backUpload = pendingBackImages[type];
+      if (!upload && backUpload === undefined) continue;
+      const existing = draft.find(part => part.partType === type);
+      const imageUrl = upload ?? existing?.imageUrl ?? null;
+      const backImageUrl = backUpload === null ? undefined : backUpload ?? existing?.backImageUrl;
+      draft = draft.filter(part => part.partType !== type);
+      if (imageUrl || backImageUrl) draft.push({
         ...canvasAlignedAvatarBodyTransform(type),
         partType: type,
-        imageUrl: upload,
-      };
-      draft = [...draft.filter(part => part.partType !== type), next];
+        imageUrl,
+        backImageUrl,
+      });
     }
     return draft.sort((a, b) => a.zIndex - b.zIndex);
-  }, [savedParts, pendingImages]);
+  }, [savedParts, pendingImages, pendingBackImages]);
 
   const updateCache = (base: CharacterBase) => {
     qc.setQueryData<CharacterBase[]>(LIST_KEY, old => {
@@ -122,7 +131,7 @@ export default function PlayerCharacterAdminPanel() {
   // Create the selected base if needed, then commit every new part in one
   // version-checked update. Failure keeps uploads visible for retry.
   const saveBody = useMutation({
-    mutationFn: async (input: { kind: BodyKind; base?: CharacterBase; images: PendingImages }) => {
+    mutationFn: async (input: { kind: BodyKind; base?: CharacterBase; images: PendingImages; backImages: PendingBackImages }) => {
       const base = input.base ?? await requestJson<CharacterBase>(
         "POST", "/api/admin/player-character/bases", { name: input.kind },
       );
@@ -130,8 +139,13 @@ export default function PlayerCharacterAdminPanel() {
       // Cache its ID immediately so retry does not create a duplicate body.
       if (!input.base) updateCache(base);
       const parts = SIMPLE_AVATAR_BODY_ORDER
-        .filter(type => !!input.images[type])
-        .map(type => ({ partType: type, imageData: input.images[type]! }));
+        .filter(type => !!input.images[type] || input.backImages[type] !== undefined)
+        .map(type => ({
+          partType: type,
+          imageData: input.images[type],
+          backImageData: input.backImages[type] ?? undefined,
+          removeBackImage: input.backImages[type] === null ? true : undefined,
+        }));
       return requestJson<CharacterBase>(
         "PUT", "/api/admin/player-character/bases/" + base.id + "/body",
         { expectedRevision: base.revision, parts },
@@ -140,6 +154,7 @@ export default function PlayerCharacterAdminPanel() {
     onSuccess: base => {
       updateCache(base);
       setPendingImages({});
+      setPendingBackImages({});
       void qc.invalidateQueries({ queryKey: ["/api/admin/player-character/clothing"] });
       toast({
         title: bodyKind + " body saved",
@@ -153,7 +168,7 @@ export default function PlayerCharacterAdminPanel() {
 
   const busy = saveBody.isPending || readingParts > 0;
 
-  const openImage = async (partType: PlayerCharacterPartType, file: File | undefined) => {
+  const openImage = async (partType: PlayerCharacterPartType, file: File | undefined, back = false) => {
     if (!file) return;
     if (!["image/png", "image/webp"].includes(file.type) || file.size > 5_000_000) {
       toast({ title: "Unsupported image", description: "Choose a PNG or WebP under 5 MB.", variant: "destructive" });
@@ -164,14 +179,19 @@ export default function PlayerCharacterAdminPanel() {
       const imageData = await dataFromFile(file);
       // The server accepts up to 50 MB of JSON; cap all pending artwork at
       // 40 MB encoded so one Save Body cannot exceed the request limit.
-      const pendingBytes = Object.entries({ ...pendingImages, [partType]: imageData })
-        .reduce((sum, [, data]) => sum + (data?.length ?? 0), 0);
+      const fronts = back ? pendingImages : { ...pendingImages, [partType]: imageData };
+      const backs = back ? { ...pendingBackImages, [partType]: imageData } : pendingBackImages;
+      const pendingBytes = [...Object.values(fronts), ...Object.values(backs)]
+        .reduce<number>((sum, data) => sum + (data?.length ?? 0), 0);
       if (pendingBytes > 40_000_000) {
         toast({ title: "Body images are too large together",
           description: "Choose smaller images before saving.", variant: "destructive" });
         return;
       }
-      setPendingImages(previous => ({ ...previous, [partType]: imageData }));
+      if (back) {
+        setPendingBackImages(previous => ({ ...previous, [partType]: imageData }));
+        setRearFacing(true);
+      } else setPendingImages(previous => ({ ...previous, [partType]: imageData }));
     } catch (error) {
       reportError(error);
     } finally {
@@ -182,6 +202,7 @@ export default function PlayerCharacterAdminPanel() {
   const chooseBody = (kind: BodyKind) => {
     if (busy || dirty) return;
     setBodyKind(kind);
+    setRearFacing(false);
   };
  
   return (
@@ -226,8 +247,19 @@ export default function PlayerCharacterAdminPanel() {
 
           <div className={cardClass}>
             <h2 className="mb-2 text-center font-fantasy text-lg font-bold text-[#f6da92]">{bodyKind} Body</h2>
+            <div role="group" aria-label="Body preview facing" className="mb-2 grid grid-cols-2 gap-2">
+              {([false, true] as const).map(back => (
+                <button key={String(back)} type="button" className={buttonClass}
+                  aria-pressed={rearFacing === back} data-testid={back ? "avatar-preview-back" : "avatar-preview-front"}
+                  style={{ background: rearFacing === back ? "#28553a" : "#102b1e" }}
+                  onClick={() => setRearFacing(back)}>{back ? "Back" : "Front"}</button>
+              ))}
+            </div>
+            {rearFacing && <p className="mb-2 text-center text-[11px] text-[#dcca91]">
+              Parts without back artwork use the front image.
+            </p>}
             <div className="mx-auto w-full max-w-[360px]" data-testid="avatar-body-preview-box">
-              <PlayerCharacterPartsPreview parts={previewParts} />
+              <PlayerCharacterPartsPreview parts={previewParts} rearFacing={rearFacing} />
             </div>
           </div>
 
@@ -235,44 +267,74 @@ export default function PlayerCharacterAdminPanel() {
             <div role="group" aria-label="Body part image uploads"
               className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {SIMPLE_AVATAR_BODY_ORDER.map(type => {
-                const image = pendingImages[type] ?? previewParts.find(part => part.partType === type)?.imageUrl;
+                const part = previewParts.find(part => part.partType === type);
+                const image = part?.imageUrl;
+                const backImage = part?.backImageUrl;
+                const label = type === "top" ? "Torso" : PLAYER_CHARACTER_PART_LABELS[type];
                 return (
-                  <label key={type}
-                    data-testid={"avatar-body-upload-tile-" + type}
-                    className="relative flex min-h-[90px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-[#b79b55]/65 bg-[#123425] px-2 py-2 text-center text-xs text-[#f4dda4] focus-within:outline focus-within:outline-2 focus-within:outline-[#f7d58f]">
-                    {image
-                      ? <img src={image} alt="" draggable={false} className="h-10 w-12 object-contain" />
-                      : <span aria-hidden="true" className="text-2xl leading-none">+</span>}
-                    <span>{PLAYER_CHARACTER_PART_LABELS[type] === "Torso / Top" ? "Torso" : PLAYER_CHARACTER_PART_LABELS[type]}</span>
-                    {type === "top" && <span className="text-[10px] text-[#dcca91]">
-                      {bodyKind === "Masc" ? "Optional for Masc" : "Required for Fem"}
-                    </span>}
-                    {pendingImages[type] && <span className="text-[10px] text-[#ffe58f]">New</span>}
-                    <input type="file" accept="image/png,image/webp"
-                      aria-label={"Upload " + (type === "top" ? "Torso" : PLAYER_CHARACTER_PART_LABELS[type])}
-                      data-testid={"avatar-upload-" + type}
-                      className="sr-only"
-                      disabled={busy}
-                      onChange={event => {
-                        void openImage(type, event.currentTarget.files?.[0]);
-                        event.currentTarget.value = "";
-                      }} />
-                  </label>
+                  <div key={type} className="flex min-w-0 flex-col gap-1">
+                    <label
+                      data-testid={"avatar-body-upload-tile-" + type}
+                      className="relative flex min-h-[90px] cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-[#b79b55]/65 bg-[#123425] px-2 py-2 text-center text-xs text-[#f4dda4] focus-within:outline focus-within:outline-2 focus-within:outline-[#f7d58f]">
+                      {image
+                        ? <img src={image} alt="" draggable={false} className="h-10 w-12 object-contain" />
+                        : <span aria-hidden="true" className="text-2xl leading-none">+</span>}
+                      <span>{label}</span>
+                      {type === "top" && <span className="text-[10px] text-[#dcca91]">
+                        {bodyKind === "Masc" ? "Optional for Masc" : "Required for Fem"}
+                      </span>}
+                      {pendingImages[type] && <span className="text-[10px] text-[#ffe58f]">New</span>}
+                      <input type="file" accept="image/png,image/webp"
+                        aria-label={"Upload " + (type === "top" ? "Torso" : PLAYER_CHARACTER_PART_LABELS[type])}
+                        data-testid={"avatar-upload-" + type}
+                        className="sr-only"
+                        disabled={busy}
+                        onChange={event => {
+                          void openImage(type, event.currentTarget.files?.[0]);
+                          event.currentTarget.value = "";
+                        }} />
+                    </label>
+                    {supportsPlayerCharacterBack(bodyKind, type) && (
+                      <div className="rounded-lg border border-[#b79b55]/65 bg-[#102b1e] px-2 py-1 text-center text-xs">
+                        <label className="flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-1 focus-within:outline focus-within:outline-2 focus-within:outline-[#f7d58f]"
+                          data-testid={"avatar-body-back-tile-" + type}>
+                          {backImage && <img src={backImage} alt="" draggable={false} className="h-10 w-12 object-contain" />}
+                          <span>{backImage ? "Replace Back" : "+ Back"}</span>
+                          <span className="text-[10px] text-[#dcca91]">{pendingBackImages[type] ? "New" : "Optional"}</span>
+                          <input type="file" accept="image/png,image/webp"
+                            aria-label={"Upload " + label + " back"}
+                            data-testid={"avatar-upload-back-" + type} className="sr-only" disabled={busy}
+                            onChange={event => {
+                              void openImage(type, event.currentTarget.files?.[0], true);
+                              event.currentTarget.value = "";
+                            }} />
+                        </label>
+                        {backImage && <button type="button" className="min-h-[44px] w-full text-[11px] text-[#ddc99b] underline"
+                          aria-label={"Remove " + label + " back"} data-testid={"avatar-remove-back-" + type}
+                          disabled={busy} onClick={() => setPendingBackImages(previous => ({ ...previous, [type]: null }))}>
+                          Remove Back
+                        </button>}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
             <p className="mt-2 text-center text-[11px] text-[#cbbb91]">
-              Transparent PNG or WebP · {previewParts.length}/8 slots · {requiredPlayerCharacterPartsForBody(bodyKind).length} required
+              Transparent PNG or WebP · {previewParts.filter(part => part.imageUrl).length}/8 front slots · {requiredPlayerCharacterPartsForBody(bodyKind).length} required
+            </p>
+            <p className="mt-1 text-center text-[11px] text-[#cbbb91]">
+              {previewParts.filter(part => part.backImageUrl && supportsPlayerCharacterBack(bodyKind, part.partType)).length}/{SIMPLE_AVATAR_BODY_ORDER.filter(type => supportsPlayerCharacterBack(bodyKind, type)).length} optional back slots
             </p>
             <button type="button" data-testid="avatar-save-body"
               className={buttonClass + " mt-3 w-full"}
               disabled={busy || (!dirty && !needsAlignment)}
-              onClick={() => saveBody.mutate({ kind: bodyKind, base: selected, images: { ...pendingImages } })}>
+              onClick={() => saveBody.mutate({ kind: bodyKind, base: selected, images: { ...pendingImages }, backImages: { ...pendingBackImages } })}>
               {saveBody.isPending ? "Saving Body…" : "Save Body"}
             </button>
             {dirty && (
               <button type="button" className="mt-2 min-h-[44px] w-full text-xs text-[#ddc99b] underline"
-                disabled={busy} onClick={() => setPendingImages({})}>
+                disabled={busy} onClick={() => { setPendingImages({}); setPendingBackImages({}); }}>
                 Discard unsaved uploads
               </button>
             )}
