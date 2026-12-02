@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getAlphaBounds, getAlphaBoundsSync } from "@/lib/alphaBounds";
-import { worldGaitHip, worldHeadJoint, worldFeetAnchor } from "@/lib/worldWalkGait";
+import { worldGaitHip, worldHeadJoint, worldFeetAnchor, worldArmJoint, type WorldAttackArm } from "@/lib/worldWalkGait";
+import { WORLD_ATTACK_MOTION_MS } from "@shared/worlds/worldExplorationCombat";
 import { playerCharacterCssTint } from "@/lib/playerCharacterCssTint";
 import type { PlayerCharacterPart, PlayerCharacterPartType } from "@shared/playerCharacter";
 import {
@@ -21,7 +22,7 @@ import "./PlayerCharacterRenderer.css";
  * class but sits on the SHARED 1000×1000 canvas at global category depth.
  * Legacy published clothing without canvasAligned retains part-local fitting.
  */
-export type PlayerCharacterMotion = "static" | "idle" | "walk";
+export type PlayerCharacterMotion = "static" | "idle" | "walk" | "attack";
 
 export interface PlayerCharacterRendererProps {
   parts: readonly PlayerCharacterPart[];
@@ -41,6 +42,8 @@ export interface PlayerCharacterRendererProps {
   rearFacing?: boolean;
   /** Distance-based outdoor locomotion; never applied to Home previews. */
   worldGait?: boolean;
+  /** Only the outdoor rig initiates an attack with its equipped weapon arm. */
+  worldAttackArm?: WorldAttackArm;
   /** One shared head motion/pivot for animated character previews. */
   synchronizedIdleHead?: boolean;
   selectedPartType?: PlayerCharacterPartType | null;
@@ -60,6 +63,7 @@ export default function PlayerCharacterRenderer({
   motion = "static",
   rearFacing = false,
   worldGait = false,
+  worldAttackArm,
   synchronizedIdleHead = true,
   selectedPartType = null,
   ariaLabel = "Player character",
@@ -83,7 +87,7 @@ export default function PlayerCharacterRenderer({
     // Cached parts may be complete when the rig mounts (or is remounted
     // after entering a room). Do not rely only on a later load event.
     for (const part of parts) {
-      if (part.partType !== "head" && !(worldGait && /^(left|right)_(leg|foot)$/.test(part.partType))) continue;
+      if (part.partType !== "head" && !(worldGait && /^(left|right)_(arm|leg|foot)$/.test(part.partType))) continue;
       const img = rigRef.current?.querySelector<HTMLImageElement>(`[data-character-part="${part.partType}"] .player-character-renderer__image`);
       if (img) readPartGeometry(part, img);
     }
@@ -207,6 +211,18 @@ export default function PlayerCharacterRenderer({
     if (syncIdleHead && head && preserveHead) return <div key={key}
       className="player-character-renderer__synced-head"
       style={{ zIndex: depth, transformOrigin: headPivot }}>{child}</div>;
+    // All drawing planes rotate around one shoulder in character space.
+    // A padded sleeve or weapon must NOT rotate around its own image center.
+    if (worldGait && (partType === "left_arm" || partType === "right_arm")) {
+      const arm = partByType.get(partType), geometry = arm && geometryFor(arm);
+      const shoulder = worldArmJoint(arm, partType, geometry?.bounds, geometry?.aspect);
+      const attacking = motion === "attack" && worldAttackArm === partType;
+      return <div key={key} className="player-character-renderer__world-arm"
+        data-world-attack-arm={partType} data-attacking={attacking || undefined}
+        style={{ zIndex: depth, transformOrigin: `${shoulder.x}% ${shoulder.y}%`,
+          animationDuration: WORLD_ATTACK_MOTION_MS + "ms", animationName: attacking
+            ? shoulder.x < 50 ? "pc-world-swing-left" : "pc-world-swing-right" : undefined }}>{child}</div>;
+    }
     if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
     const side = partType.startsWith("left") ? "left" : "right";
     const leg = partByType.get(side === "left" ? "left_leg" : "right_leg");
@@ -323,7 +339,7 @@ export default function PlayerCharacterRenderer({
             className={`player-character-renderer__motion player-character-renderer__motion--${motion}`}
             style={{ transformOrigin: `${part.pivotXPct}% ${part.pivotYPct}%` }}>
             <img src={part.imageUrl} alt="" aria-hidden="true" draggable={false}
-              onLoad={((worldGait || readIdleHead) && part.partType === "head") || (worldGait && /^(left|right)_(leg|foot)$/.test(part.partType))
+              onLoad={((worldGait || readIdleHead) && part.partType === "head") || (worldGait && /^(left|right)_(arm|leg|foot)$/.test(part.partType))
                 ? event => readPartGeometry(part, event.currentTarget) : undefined}
               className="player-character-renderer__image"
               style={{

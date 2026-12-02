@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
-import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldHeadJoint, worldFeetAnchor, worldRearFacing } from "../client/src/lib/worldWalkGait";
+import { advanceWorldWalkGait, worldGaitHip, REST_WORLD_GAIT, WORLD_GAIT_CYCLE, worldHeadJoint, worldFeetAnchor, worldRearFacing, worldArmJoint } from "../client/src/lib/worldWalkGait";
 
 function travel(distance: number, dx = 1, dy = 0, samples = 8) {
   let pose = REST_WORLD_GAIT;
@@ -141,4 +141,16 @@ test("upward movement uses a small increased inward swing and changes rear-facin
   assert.equal(worldRearFacing(1,0,true),false);
   assert.equal(worldRearFacing(0,1,true),false);
   assert.equal(worldRearFacing(0,0,true),true);
+});
+
+test("weapon swing pivots at the visible shoulder for padded and legacy artwork", () => {
+  const arm = {partType:"right_arm" as const,imageUrl:"/arm",xPct:50,yPct:50,widthPct:100,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:50};
+  const right=worldArmJoint(arm,"right_arm",{left:.62,top:.45,width:.16,height:.24});
+  assert.ok(Math.abs(right.x-66.8)<.001);
+  assert.ok(Math.abs(right.y-47.5)<.001);
+  const left=worldArmJoint({...arm,partType:"left_arm"},"left_arm",{left:.22,top:.45,width:.16,height:.24});
+  assert.ok(Math.abs(left.x-33.2)<.001);
+  assert.equal(left.y,right.y);
+  assert.deepEqual(worldArmJoint({...arm,widthPct:20,xPct:32,yPct:44},"right_arm"),{x:32,y:44});
+  assert.deepEqual(worldArmJoint(arm,"right_arm",{left:0,top:0,width:1,height:1}),{x:64,y:45});
 });

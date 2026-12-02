@@ -2,15 +2,30 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "re
 import PlayerCharacterRenderer, { type PlayerCharacterRendererProps } from "@/components/PlayerCharacterRenderer";
 import { preloadRearClothing } from "@/lib/playerAvatarWardrobe";
 import FloatingWalkJoystick from "@/components/FloatingWalkJoystick";
+import { WORLD_ATTACK_COOLDOWN_MS, WORLD_ATTACK_MOTION_MS } from "@shared/worlds/worldExplorationCombat";
+import type { WorldAttackArm } from "@/lib/worldWalkGait";
 type Point = { x: number; y: number };
-export type WorldWalkRigHandle = { setMoving: (moving: boolean) => void; setRearFacing: (rear: boolean) => void };
+export type WorldWalkRigHandle = { setMoving: (moving: boolean) => void; setRearFacing: (rear: boolean) => void; playAttack: (arm: WorldAttackArm) => boolean };
 /** Movement changes only this rig, never the terrain/scenery React tree. */
 export const WorldWalkRig=forwardRef<WorldWalkRigHandle,PlayerCharacterRendererProps>(function WorldWalkRig(props,ref) {
   const [moving,setMoving]=useState(false);
   const [rearFacing,setRearFacing]=useState(false);
-  useImperativeHandle(ref,()=>({setMoving,setRearFacing}),[]);
+  const [attackArm,setAttackArm]=useState<WorldAttackArm|null>(null);
+  const lastAttack=useRef(-Infinity);
+  const attackTimer=useRef<number|null>(null);
+  useImperativeHandle(ref,()=>({setMoving,setRearFacing,playAttack:arm=>{
+    const now=performance.now();
+    if(now-lastAttack.current<WORLD_ATTACK_COOLDOWN_MS)return false;
+    lastAttack.current=now;
+    setAttackArm(arm);
+    if(attackTimer.current!==null)window.clearTimeout(attackTimer.current);
+    attackTimer.current=window.setTimeout(()=>{attackTimer.current=null;setAttackArm(null);},WORLD_ATTACK_MOTION_MS);
+    return true;
+  }}),[]);
+  useEffect(()=>()=>{if(attackTimer.current!==null)window.clearTimeout(attackTimer.current);},[]);
   useEffect(()=>preloadRearClothing(props.clothingLayers ?? []),[props.clothingLayers]);
-  return <PlayerCharacterRenderer {...props} motion={moving?"walk":"idle"} rearFacing={moving && rearFacing} worldGait/>;
+  return <PlayerCharacterRenderer {...props} motion={attackArm?"attack":moving?"walk":"idle"} worldAttackArm={attackArm??undefined}
+    rearFacing={!attackArm && moving && rearFacing} worldGait/>;
 });
 export type WorldJoystickHandle = { show: (center: Point|null) => void; paintThumb: (offset: Point) => void };
 /** The small HUD updates independently of the world and owns its own thumb

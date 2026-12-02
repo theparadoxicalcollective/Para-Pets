@@ -21,13 +21,13 @@ CREATE TABLE user_clearing_loadouts(user_id varchar PRIMARY KEY, helmet_inventor
 CREATE TABLE users(id varchar PRIMARY KEY,coins integer DEFAULT 0,essence integer DEFAULT 0,total_coins_earned integer DEFAULT 0);
 CREATE TABLE shop_items(id varchar PRIMARY KEY,name text,type text,price integer,world_id varchar,fishing_type text,
  image_url text,egg_image_url text,hatched_image_url text,description text,special_type text,star_rarity integer,
- clearing_slot text,atk_boost integer,def_boost integer,health_boost integer,pole_max_uses integer,is_refillable boolean);
+ clearing_slot text,atk_boost integer,def_boost integer,health_boost integer,pole_max_uses integer,is_refillable boolean,clearing_attack_style text);
 CREATE TABLE player_clothing_drafts(shop_item_id varchar,shop_image_url text,universal boolean,deleted_at timestamp,
  published_at timestamp,published_category text,published_segments jsonb);
 CREATE TABLE home_decor_items(id varchar PRIMARY KEY,name text,price integer,image_url text);
 CREATE TABLE house_bundles(id varchar PRIMARY KEY,name text,price integer,shop_image_url text,bg_image_url text);
 CREATE TABLE user_inventory(id varchar PRIMARY KEY DEFAULT gen_random_uuid(),user_id varchar,shop_item_id varchar,
- quantity integer,hatch_started_at timestamp,pole_uses_left integer,garden_water_left integer);
+ quantity integer,hatch_started_at timestamp,pole_uses_left integer,garden_water_left integer,acquired_at timestamp DEFAULT now(),is_listed boolean DEFAULT false);
 `;
 export async function exerciseWorldCombatStore(db:typeof database) {
   const user={id:"player-one"},other={id:"player-two"},enemyId=randomUUID(),placementId=randomUUID(),itemId=randomUUID(),visitId=randomUUID();
@@ -41,9 +41,24 @@ export async function exerciseWorldCombatStore(db:typeof database) {
     (${enemyDropKey(enemyId)},${JSON.stringify([{itemId,source:"shop",rate:100}])})`);
   const attack={action:"attack" as const,placementId,position,visitId};
   await assert.rejects(applyWorldCombatCommand(db,user,"swamp",{...attack,position:{x:.9,y:.9}},now),/closer/);
+  await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now),/Equip a weapon first/);
+  assert.deepEqual((await readWorldCombat(db,user,"swamp")).enemies,{},"unarmed attack cannot mutate monster HP");
+  const swordId=randomUUID(),ownedSword=randomUUID();
+  await db.execute(sql`INSERT INTO shop_items(id,name,type,price,clearing_slot,star_rarity,atk_boost) VALUES
+    (${swordId},'Test sword','clearing_equipment',0,'weapon',1,0)`);
+  await db.execute(sql`INSERT INTO user_inventory(id,user_id,shop_item_id,quantity) VALUES(${ownedSword},${user.id},${swordId},1)`);
+  await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now),/Equip a weapon first/);
+  await db.execute(sql`INSERT INTO user_clearing_loadouts(user_id,weapon_inventory_id) VALUES(${user.id},${ownedSword}),(${other.id},${ownedSword})`);
+  await assert.rejects(applyWorldCombatCommand(db,other,"swamp",attack,now),/Equip a weapon first/);
+  await db.execute(sql`UPDATE user_inventory SET is_listed=true WHERE id=${ownedSword}`);
+  await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now),/Equip a weapon first/);
+  await db.execute(sql`UPDATE user_inventory SET is_listed=false WHERE id=${ownedSword}`);
   const first=await applyWorldCombatCommand(db,user,"swamp",attack,now);
   assert.equal(first.enemies[placementId].health,10);
   await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now+1),/recovering/);
+  await db.execute(sql`UPDATE user_clearing_loadouts SET weapon_inventory_id=null WHERE user_id=${user.id}`);
+  await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now+WORLD_ATTACK_COOLDOWN_MS),/Equip a weapon first/);
+  await db.execute(sql`UPDATE user_clearing_loadouts SET weapon_inventory_id=${ownedSword} WHERE user_id=${user.id}`);
   const second=await applyWorldCombatCommand(db,user,"swamp",attack,now+WORLD_ATTACK_COOLDOWN_MS);
   const chest=second.chests[0];
   assert.equal(second.enemies[placementId].defeated,true);

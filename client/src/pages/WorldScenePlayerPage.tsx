@@ -25,11 +25,12 @@ import { ClearingInventoryPanel } from "@/components/ClearingEquipmentPanels";
 import { useClearingEquipment } from "@/hooks/useClearingEquipment";
 import worldBagIcon from "@assets/generated_images/icon_powerup_bag.png";
 import { isWorldBagItems, sampleWorldRewardTrail, type WorldBagItem } from "@shared/worlds/worldBag";
-import { WORLD_TRAIL_LIMIT, WORLD_CHEST_OPEN_RADIUS, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
+import { WORLD_TRAIL_LIMIT, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
 import { useWorldExplorationCombat } from "@/hooks/useWorldExplorationCombat";
 import WorldExplorationLoot from "@/components/world/WorldExplorationLoot";
 import WorldExploreBag from "@/components/world/WorldExploreBag";
-import { Swords } from "lucide-react";
+import { Sword } from "lucide-react";
+import { REALM_NAV_BOOK_SIZE, REALM_NAV_BOOK_BOTTOM } from "@/lib/realmNavCorner";
 import { fetchAuthenticatedUser } from "@/lib/queryClient";
 import { isJansonNpc, isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -124,6 +125,14 @@ export default function WorldScenePlayerPage({
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
   const [bagOpen, setBagOpen] = useState(false);
+  const [weaponHint, setWeaponHint] = useState(0);
+  const showWeaponHint = () => setWeaponHint(value => value + 1);
+  useEffect(() => {
+    if (!weaponHint) return;
+    const timer = window.setTimeout(() => setWeaponHint(0), 2200);
+    return () => window.clearTimeout(timer);
+  }, [weaponHint]);
+  useEffect(() => setWeaponHint(0), [userId,worldId]);
   const visitId = useMemo(() => crypto.randomUUID(), [userId,worldId]);
   const [trailVisible,setTrailVisible] = useState(true);
   const [bagOrder,setBagOrder] = useState<string[]>([]);
@@ -562,9 +571,26 @@ export default function WorldScenePlayerPage({
   };
   const attackMonster=()=>{
     if(!walkEnabled)return;
+    if(!avatar?.equippedArmor?.some(item=>item.slot==="weapon")){
+      showWeaponHint();
+      return;
+    }
+    const arm=equippedLayers.find(layer=>layer.armorSlot==="weapon")?.segments
+      .map(piece=>piece.partType).find(part=>part==="left_arm"||part==="right_arm") ?? "right_arm";
+    if(!movingRig.current?.playAttack(arm))return;
+    setWeaponHint(0);
+    walk.stopMovement();
+    clearGesture();
+    // Armed players can swing in empty space; only a reachable monster
+    // receives a combat command. No proximity toast on an ordinary swing.
     const target=nearestWorldEnemy(actorPosition.current,combatPlacements,combatView.enemies,worldSize);
-    if(!target){toast({title:"Move closer to a monster",description:"Get within striking distance, then tap Attack."});return;}
+    if(!target)return;
     void combat.execute({action:"attack",placementId:target.id,position:actorPosition.current}).catch(error=>{
+      if(error instanceof Error && error.message.includes(WORLD_WEAPON_REQUIRED_MESSAGE)){
+        showWeaponHint();
+        void avatarQuery.refetch();
+        return;
+      }
       toast({title:"Could not attack",description:error instanceof Error?error.message:undefined,variant:"destructive"});
     });
   };
@@ -1336,21 +1362,27 @@ export default function WorldScenePlayerPage({
         {walkEnabled && <WorldJoystick ref={joystickVisual} worldId={worldId} />}
       </>}
     </div>
-    {entryReady && userId && !activeBuilding && <div className="absolute left-[max(12px,env(safe-area-inset-left))] bottom-[max(12px,env(safe-area-inset-bottom))] z-20 flex items-center gap-2">
+    {entryReady && userId && !activeBuilding && <div data-testid="world-explore-toolbar" className="absolute left-[max(12px,env(safe-area-inset-left))] z-20 flex items-center gap-1"
+      style={{bottom:REALM_NAV_BOOK_BOTTOM,height:REALM_NAV_BOOK_SIZE}}>
       <button type="button" aria-label="Open armor" data-testid="world-armor-button" onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
-        className="flex h-12 w-12 touch-manipulation items-center justify-center focus-visible:ring-2 focus-visible:ring-amber-300">
-        <img src={armorIcon} alt="" className="world-explore-toolbar-icon h-10 w-10 object-contain"/>
+        className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
+        <img src={armorIcon} alt="" className="world-explore-toolbar-icon world-explore-armor-icon"/>
       </button>
       <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); void bag.refetch(); }}
-        className="h-14 w-14 touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
-        <img src={worldBagIcon} alt="" className="world-explore-toolbar-icon h-full w-full object-contain"/>
+        className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
+        <img src={worldBagIcon} alt="" className="world-explore-toolbar-icon world-explore-bag-icon"/>
       </button>
     </div>}
     {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label="Attack" onClick={attackMonster}
-      disabled={!walkEnabled} className="absolute z-20 flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-lg border border-amber-400/60 bg-[#10291d]/90 px-2 py-1 text-[10px] font-semibold text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
-      style={{right:"max(14px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
-      <Swords size={23} aria-hidden="true"/>Attack
+      disabled={!walkEnabled} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+      style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
+      <Sword size={26} aria-hidden="true"/>
     </button>}
+    {entryReady && !activeBuilding && weaponHint>0 && <div role="status" data-testid="world-weapon-hint"
+      className="pointer-events-none absolute right-3 z-20 rounded-md border border-amber-400/60 bg-[#10291d]/95 px-3 py-1.5 text-xs text-amber-100 shadow-md"
+      style={{bottom:"max(144px, calc(env(safe-area-inset-bottom, 0px) + 132px))"}}>
+      {WORLD_WEAPON_REQUIRED_MESSAGE}
+    </div>}
     {userId && <ClearingEquipmentModal open={armorOpen} onOpenChange={setArmorOpen} onOpenInventory={()=>setArmorInventoryOpen(true)}
       avatar={avatar} inventory={equipment.inventory.data} loadout={equipment.loadout.data}
       pending={armorPending} loading={armorLoading} error={armorError} onRetry={()=>void equipment.refresh()}

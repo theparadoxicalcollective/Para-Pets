@@ -30,7 +30,7 @@ test("Home navigation moves to the bottom-right without changing non-Home anchor
   assert.match(nav, /const \[location, navigate\] = useLocation\(\)/);
   assert.match(nav, /const isHome = location === "\/"/);
   assert.doesNotMatch(nav, /HOME_NAV_TOP/);
-  assert.match(nav, /bottom: isHome \? HOME_NAV_BOTTOM : 16/);
+  assert.match(nav, /bottom: isHome \? HOME_NAV_BOTTOM : REALM_NAV_BOOK_BOTTOM/);
   assert.match(nav, /right: 12/);
   assert.match(nav, /const panelId = isHome \? "home-realm-nav-panel" : "realm-nav-panel"/);
   assert.match(nav, /const HOME_BUTTON_SIZE = 54/);

@@ -3,6 +3,8 @@ import { isWorldDrop, type WorldDrop, type WorldBagItem } from "./worldBag";
 export type WorldPoint = { x: number; y: number };
 export type WorldSize = { width: number; height: number };
 export const WORLD_ATTACK_COOLDOWN_MS = 700;
+export const WORLD_ATTACK_MOTION_MS = 460;
+export const WORLD_WEAPON_REQUIRED_MESSAGE = "Equip a weapon first";
 export const WORLD_ATTACK_RADIUS = 105;
 export const WORLD_CHEST_OPEN_RADIUS = 55;
 export const WORLD_LOOT_PICKUP_RADIUS = 38;
