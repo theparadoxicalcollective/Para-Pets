@@ -540,7 +540,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       }
     }
 
-    if (kind === "interior" && roomToolsHidden) setSelectedInteriorId(item.id);
+    // Hidden tools are a placement-only mode: the drag already tracks the
+    // moved item by ID. Do not change the selection (and therefore which
+    // toolbar reappears) merely because an unselected object was moved.
     event.stopPropagation();
     const start = kind === "outdoor" ? viewportPoint(event.clientX, event.clientY) : {
       xPct: event.clientX, yPct: event.clientY,
@@ -1035,7 +1037,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               onPointerMove={moveObject} onPointerUp={finishObject}
               onPointerCancel={cancelObject} onLostPointerCapture={cancelObject}
               onClick={event => {
-                if (event.detail === 0) setSelectedInteriorId(item.id);
+                if (!roomToolsHidden && event.detail === 0) setSelectedInteriorId(item.id);
                 event.stopPropagation();
               }}>
               <span className="pointer-events-none absolute inset-0"

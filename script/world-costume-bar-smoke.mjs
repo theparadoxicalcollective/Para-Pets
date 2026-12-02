@@ -186,6 +186,9 @@ try {
     for(let i=0;i<40&&barWrites!==4;i++)await page.waitForTimeout(50);
     assert.equal(barWrites,4); assert.ok(saved.costumeShop.bar.position.yPct<1);
     await page.getByRole("button",{name:"Show room tools",exact:true}).tap();
+    await page.getByTestId("world-scene-controls").waitFor({state:"visible"});
+    assert.equal(await page.getByTestId("world-scene-selected-controls").count(),0,
+      "hidden-tools dragging must not select decor and replace the room toolbar");
     await page.getByRole("button",{name:"Upload Bed",exact:true}).tap();
     await page.getByLabel("Upload bed artwork").setInputFiles({name:"bed.png",mimeType:"image/png",buffer:bedPng});
     await page.getByAltText("Mini Pet bed preview").waitFor();
@@ -203,6 +206,7 @@ try {
     assert.equal(barWrites,6);
     assert.ok(saved.costumeShop.bed.position.yPct<.72);
     const adminHud=await hud.boundingBox();assert.ok(adminHud.y<beforeHud.y-20);
+    console.log(`PASS costume shop admin editing and bed movement ${width}x${height}`);
     await page.goto(url+"/world/swamp");
     await page.getByTestId("player-new-world-object-building").tap();
     const bar=page.getByTestId("world-costume-bar"), oval=page.getByTestId("world-costume-select-pet");
@@ -244,6 +248,7 @@ try {
     const portrait=list.getByTestId("world-costume-pet-pet-a");
     await portrait.getByTestId("adornment-fixed-a-crown-1").waitFor();
     await portrait.getByTestId("equipped-mini-pet").waitFor();
+    console.log(`PASS costume shop swipe gallery with adorned pet and companion ${width}x${height}`);
     await page.getByRole("combobox",{name:"Filter by rarity"}).selectOption("4");
     assert.deepEqual(await list.locator("button").evaluateAll(items=>items.map(el=>el.getAttribute("aria-label"))),["Pet B"]);
     await page.getByRole("combobox",{name:"Filter by rarity"}).selectOption("0");
