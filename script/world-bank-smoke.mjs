@@ -139,31 +139,86 @@ try {
     await page.emulateMedia({reducedMotion:"no-preference"});
     assert.equal((await sparkleStyle()).animation,"world-interior-sparkle-twinkle");
     await page.emulateMedia({reducedMotion:"reduce"});
-    await lockBox.tap(); // Non-members must join before any bank service.
-    const dialog=page.getByRole("dialog",{name:"Join Bank",exact:true});
-    await dialog.waitFor();
-    assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),happy);
-    const bounds=await dialog.boundingBox(); assert.ok(bounds && bounds.width<=340 && bounds.height<height*.85);
-    const figure=await dialog.getByTestId("banker-floating-portrait").boundingBox();
-    const heading=await dialog.getByRole("heading",{name:"Join Bank"}).boundingBox();
-    assert.ok(figure && heading && figure.y<bounds.y && figure.y+figure.height>bounds.y,"banker overlaps the panel edge");
-    assert.ok(figure.x+figure.width<heading.x,"banker never covers the heading");
-    await dialog.getByText("Our little tour · 1 of 3").waitFor();
-    assert.equal(writes.length,0,"the tour must not buy membership");
-    await dialog.getByRole("button",{name:"Tell me more"}).tap();
-    await dialog.getByText("Our little tour · 2 of 3").waitFor();
-    assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),talking);
-    await dialog.getByRole("button",{name:"Back"}).tap();
-    await dialog.getByText("Our little tour · 1 of 3").waitFor();
-    await dialog.getByRole("button",{name:"Tell me more"}).tap();
-    await dialog.getByRole("button",{name:"And the lock boxes?"}).tap();
-    await dialog.getByText("Our little tour · 3 of 3").waitFor();
-    await dialog.getByText("at least 200 coins more",{exact:false}).waitFor();
-    await dialog.getByRole("button",{name:"Open my account"}).tap();
+    // Non-members who tap either service are directed to the banker,
+    // not into the account-opening flow or a service with a wallet balance.
+    const dialog=page.getByTestId("player-new-world-room-viewport").getByRole("dialog");
+    for (const hotspot of [lockBox, page.getByTestId("world-bank-hotspot-exchange")]) {
+      await hotspot.tap();
+      await dialog.getByText("See Banker before using these services",{exact:true}).waitFor();
+      assert.equal(await dialog.getByText("Coins on hand",{exact:false}).count(),0);
+      assert.equal(await dialog.getByRole("button",{name:"Continue",exact:true}).count(),0);
+      await dialog.getByRole("button",{name:"Okay",exact:true}).tap();
+      await dialog.waitFor({state:"detached"});
+    }
     assert.equal(writes.length,0);
+    assert.equal(exchanges.length,0);
+    const accountHotspot=page.getByTestId("world-bank-hotspot-account");
+    await accountHotspot.tap();
+    await dialog.getByRole("heading",{name:"Welcome to the Elysian Bank!",exact:true}).waitFor();
+    const prompt=dialog.getByText("Would you like to learn about our services?",{exact:true});
+    await prompt.waitFor();
+    assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),happy);
+    const bounds=await dialog.boundingBox();
+    assert.ok(bounds && bounds.width<=400 && bounds.height<height*.88);
+    const figure=await dialog.getByTestId("banker-floating-portrait").boundingBox();
+    const heading=await dialog.getByRole("heading",{name:"Welcome to the Elysian Bank!"}).boundingBox();
+    const promptBounds=await prompt.boundingBox();
+    assert.ok(figure && heading && promptBounds && bounds);
+    assert.ok(figure.x<bounds.x && figure.x+figure.width>bounds.x && figure.y+figure.height>bounds.y+bounds.height,
+      "banker overlaps the left and bottom of the dialogue as in the sketch");
+    assert.ok(figure.y>=heading.y+heading.height && figure.x+figure.width<promptBounds.x,
+      "banker never covers the heading or dialogue");
+    assert.ok(figure.x>=0 && figure.y>=0 && figure.x+figure.width<=width && figure.y+figure.height<=height,
+      "the figure remains inside the real viewport");
+    assert.equal(await dialog.getByText("Coins on hand",{exact:false}).count(),0);
+    assert.equal(await dialog.getByText("Our little tour",{exact:false}).count(),0);
+    const continueButton=dialog.getByRole("button",{name:"Continue",exact:true});
+    const decline=dialog.getByRole("button",{name:"No Thank You",exact:true});
+    const [continueBounds,declineBounds]=await Promise.all([continueButton.boundingBox(),decline.boundingBox()]);
+    assert.ok(continueBounds && declineBounds && continueBounds.x+continueBounds.width<=declineBounds.x &&
+      Math.abs(continueBounds.y-declineBounds.y)<1,"welcome choices are side by side");
+    // The smaller visible buttons keep full-size invisible touch targets.
+    for (const choice of [continueButton,decline]) {
+      const target=await choice.boundingBox();
+      const face=await choice.getByTestId("bank-guide-choice-face").boundingBox();
+      assert.ok(target && face && target.width>=44 && target.height>=44 &&
+        face.height<=36 && face.height<target.height,"compact face with a comfortable mobile hit area");
+    }
+    assert.ok(continueBounds && declineBounds && continueBounds.width+declineBounds.width<promptBounds.width,
+      "welcome choices no longer stretch across the dialogue");
+    await decline.tap();
+    await dialog.waitFor({state:"detached"});
+    assert.equal(writes.length,0,"declining cannot buy membership");
+    await accountHotspot.tap();
+    await continueButton.tap();
+    await dialog.getByRole("heading",{name:"Our services",exact:true}).waitFor();
+    await dialog.getByText("Would you like to create an account with us?",{exact:true}).waitFor();
+    await dialog.getByText(/store special items in Lock Boxes/).waitFor();
+    await dialog.getByText(/exchange essence into coins or coins into essence/).waitFor();
+    await dialog.getByText(/deposit or withdraw coins/).waitFor();
+    await dialog.getByText("One-time account fee",{exact:true}).waitFor();
     assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),talking);
-    await dialog.getByRole("button",{name:"Confirm & join"}).tap();
-    await page.getByRole("button",{name:"View account"}).tap();
+    assert.equal(await dialog.getByText("Coins on hand",{exact:false}).count(),0);
+    assert.equal(await dialog.getByText("Our little tour",{exact:false}).count(),0);
+    const createAccount=dialog.getByRole("button",{name:"Create account",exact:true});
+    const [createBounds,serviceDeclineBounds]=await Promise.all([createAccount.boundingBox(),decline.boundingBox()]);
+    assert.ok(createBounds && serviceDeclineBounds && createBounds.x+createBounds.width<=serviceDeclineBounds.x &&
+      Math.abs(createBounds.y-serviceDeclineBounds.y)<1,"service choices also stay side by side");
+    await createAccount.tap();
+    await dialog.getByRole("heading",{name:"Create an account",exact:true}).waitFor();
+    await dialog.getByText("at least 200 coins more",{exact:false}).waitFor();
+    assert.equal(writes.length,0,"reviewing the fee cannot buy membership");
+    assert.equal(await dialog.getByText("Coins on hand",{exact:false}).count(),0);
+    await dialog.getByRole("button",{name:"Back",exact:true}).tap();
+    await dialog.getByText("Would you like to create an account with us?",{exact:true}).waitFor();
+    await dialog.getByRole("button",{name:"Create account",exact:true}).tap();
+    await dialog.getByRole("button",{name:"Confirm & join",exact:true}).tap();
+    // No intermediate "View account" button after a successful payment.
+    await dialog.getByRole("heading",{name:"Your account",exact:true}).waitFor();
+    await dialog.getByText("Coins on hand",{exact:false}).waitFor();
+    await dialog.getByText("1,900",{exact:true}).waitFor();
+    await dialog.getByText("Bank balance · coins secured in your vault",{exact:true}).waitFor();
+    assert.equal(await dialog.getByRole("button",{name:"View account",exact:true}).count(),0);
     assert.equal(coins,1900);
     await page.getByRole("button",{name:"Deposit",exact:true}).tap();
     await page.getByRole("textbox",{name:"Coin amount"}).fill("250");
