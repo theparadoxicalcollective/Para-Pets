@@ -46,7 +46,7 @@ const inventory=[
   {inventoryId:"wings",shopItemId:"wings-shop",name:"Fairy Wings",type:"costume",adornmentSlot:"wings",imageUrl:wings,quantity:1,isListed:false},
 ];
 const fittedShopItemIds=["crown-shop","wings-shop"];
-const costume=(slot,id,name,imageUrl,item)=>({slot,id,name,imageUrl,costumeInventoryId:item,copyIndex:0,placements:[{view:"front",anchorPart:"independent",depth:"front",dontMove:true,posX:350,posY:150,width:200,height:200,pivotX:50,pivotY:50}]});
+const costume=(slot,id,name,imageUrl,item)=>({slot,id,name,imageUrl,costumeInventoryId:item,copyIndex:0,adornmentEffect:"dont_move",placements:[{view:"front",anchorPart:"independent",depth:"front",dontMove:true,posX:350,posY:150,width:200,height:200,pivotX:50,pivotY:50}]});
 const url="http://127.0.0.1:4207";
 await server.listen();
 let browser;
