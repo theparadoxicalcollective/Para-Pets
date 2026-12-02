@@ -179,7 +179,7 @@ try {
         translucent:css.backgroundImage.includes("rgba"),
         fades:(css.backgroundImage.includes("rgba(0, 0, 0, 0)")||css.backgroundImage.includes("transparent"))&&parseFloat(css.borderTopWidth)===0,
         armorLeftOfBag:armorRect.right<b.left&&b.width>=44&&b.width===armorRect.width,
-        toolbarAligned:Math.abs(armorRect.y-b.y)<1&&Math.abs(armorRect.bottom-b.bottom)<1&&Math.abs(w.bottom-b.bottom-16)<1,
+        toolbarAligned:Math.abs(armorRect.y-b.y)<1&&Math.abs(armorRect.bottom-b.bottom)<1&&Math.abs(w.bottom-b.bottom-7)<1,
         attackAboveToolbar:attack.getBoundingClientRect().bottom<=r.top+2,
         outlineOnly:parseFloat(getComputedStyle(armor).borderWidth)===0&&[armor,bag].every(button=>getComputedStyle(button.querySelector("img")).filter.includes("drop-shadow")),
         bagHit:bag===bagHit||bag.contains(bagHit),groundHit:viewport===groundHit||viewport.contains(groundHit)};

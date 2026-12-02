@@ -40,8 +40,11 @@ test("Pet Home blocking dialogs use the modal portal while inventory uses the HU
   assert.match(sendGift, /data-testid="send-gift-confirm"/);
   assert.match(sendGift, /data-testid="send-gift-success"/);
 
-  assert.match(activePet, /\{showSupportModal && \([\s\S]*?<ViewportModalPortal>/);
-  assert.match(activePet, /data-testid="button-close-support-modal"/);
+  assert.match(activePet, /\{showSupportModal && <SupportMessageModal/);
+  const support = read("client/src/components/SupportMessageModal.tsx");
+  assert.match(support, /<ViewportModalPortal>/);
+  assert.match(read("client/src/components/FloatingNav.tsx"), /!isHome && showSupport && <SupportMessageModal/);
+  assert.match(support, /data-testid="button-close-support-modal"/);
 });
 
 test("Active Pet no longer registers a second shell-surroundings background", () => {

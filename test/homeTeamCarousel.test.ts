@@ -149,8 +149,7 @@ test("Home keeps five stable slot sizes while alpha-fitting padded pet artwork",
 test("Home navigation book is compact and all icons expand from its origin", () => {
   const css = read("client/src/components/FloatingNavHome.css");
   const nav = read("client/src/components/FloatingNav.tsx");
-  assert.match(nav, /const HOME_BUTTON_SIZE = 54/);
-  assert.match(nav, /const mainButtonSize = isHome \? HOME_BUTTON_SIZE/);
+  assert.match(nav, /const mainButtonSize = REALM_NAV_BOOK_SIZE/);
   assert.match(css, /translate\(var\(--nav-from-x, 0\), var\(--nav-from-y, 0\)\)/);
   assert.match(css, /min-width: 44px/);
   assert.match(css, /min-height: 44px/);

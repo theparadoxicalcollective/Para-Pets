@@ -90,7 +90,7 @@ test("Home keeps username above smaller Watcher without changing its tap target 
 });
 
 test("both navigation corners use the same slim translucent strips and labels below icons", () => {
-  assert.match(nav, /const HOME_NAV_ORDER = \[/);
+  assert.match(nav, /const NAV_ITEMS: NavItem\[\] = \[/);
   assert.match(nav, /navLayout\(isHome, hudWidth, hudHeight\)/);
   assert.match(nav, /renderStrip\(horizontal, "left"\)/);
   assert.match(nav, /renderStrip\(items, "up", index\)/);
@@ -104,10 +104,10 @@ test("both navigation corners use the same slim translucent strips and labels be
   assert.doesNotMatch(navCss, /home-realm-nav__icon|realm-nav-tile--rail|realm-nav-tile--dock/);
 });
 
-test("Home groups the requested destinations in the two book strips", () => {
-  const menu = nav.match(/const HOME_NAV_ORDER = \[([\s\S]*?)\] as const;/)?.[1];
+test("Every realm groups the requested destinations in the two book strips", () => {
+  const menu = nav.match(/const NAV_ITEMS: NavItem\[\] = \[([\s\S]*?)\];/)?.[1];
   assert.ok(menu, "Home menu order is defined");
-  const order = [...menu.matchAll(/"([^"]+)"/g)].map(match => match[1]);
+  const order = [...menu.matchAll(/id: "([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(order, [
     "inventory", "cards", "badges", "aquarium", "pethouse",
     "support", "bag", "market", "keepers", "pvp", "quest", "map",
@@ -124,13 +124,10 @@ test("Home groups the requested destinations in the two book strips", () => {
   assert.match(navCss, /min-height: 44px/);
 });
 
-test("non-Home navigation keeps existing World Map and quest pointers", () => {
-  const left = nav.split("const LEFT_ITEMS = [")[1].split("];")[0];
-  const right = nav.split("const RIGHT_ITEMS = [")[1].split("];")[0];
-  for (const id of ["pethouse", "map", "quest", "pvp"]) {
-    assert.match(left + right, new RegExp('id: "' + id + '"'));
-  }
-  assert.match(nav, /const horizontal = isHome \? HOME_ITEMS\.slice\(0, HOME_NAV_LEFT_COUNT\) : LEFT_ITEMS/);
+test("non-Home navigation adds only Main and keeps existing World Map and quest pointers", () => {
+  assert.match(nav, /if \(!isHome\) vertical\.push\(MAIN_ITEM\)/);
+  assert.match(nav, /const MAIN_ITEM: NavItem = \{ id: "home", label: "Main"/);
+  assert.match(nav, /const horizontal = NAV_ITEMS\.slice\(0, NAV_LEFT_COUNT\)/);
   assert.match(nav, /if \(id === "map"\)/);
   assert.match(nav, /if \(id === "quest"\)/);
   assert.match(nav, /if \(id === "pvp"\)/);

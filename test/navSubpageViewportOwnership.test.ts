@@ -29,7 +29,7 @@ test("existing Aquarium and PvP subpage close behavior remains intact", () => {
 test("the former Keeper's Central nav entry only enters an open Pet Park or admin preview", () => {
   const app = readFileSync("client/src/App.tsx", "utf8");
   assert.match(nav, /if \(id === "keepers"\) \{[\s\S]*?openPetPark\(\)/);
-  const gate = nav.split("const openPetPark = async () => {")[1]?.split("const handleRight =")[0];
+  const gate = nav.split("const openPetPark = async () => {")[1]?.split("const selectDestination =")[0];
   assert.ok(gate, "navigation must have an availability gate");
   assert.match(gate, /if \(user\.isAdmin\) \{ navigate\("\/pet-park"\); return; \}/);
   assert.match(gate, /apiRequest\("GET", "\/api\/pet-park\/status"\)/);
