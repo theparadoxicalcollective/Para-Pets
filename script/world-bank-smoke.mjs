@@ -177,6 +177,15 @@ try {
     const [continueBounds,declineBounds]=await Promise.all([continueButton.boundingBox(),decline.boundingBox()]);
     assert.ok(continueBounds && declineBounds && continueBounds.x+continueBounds.width<=declineBounds.x &&
       Math.abs(continueBounds.y-declineBounds.y)<1,"welcome choices are side by side");
+    // The smaller visible buttons keep full-size invisible touch targets.
+    for (const choice of [continueButton,decline]) {
+      const target=await choice.boundingBox();
+      const face=await choice.getByTestId("bank-guide-choice-face").boundingBox();
+      assert.ok(target && face && target.width>=44 && target.height>=44 &&
+        face.height<=36 && face.height<target.height,"compact face with a comfortable mobile hit area");
+    }
+    assert.ok(continueBounds && declineBounds && continueBounds.width+declineBounds.width<promptBounds.width,
+      "welcome choices no longer stretch across the dialogue");
     await decline.tap();
     await dialog.waitFor({state:"detached"});
     assert.equal(writes.length,0,"declining cannot buy membership");
@@ -191,7 +200,11 @@ try {
     assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),talking);
     assert.equal(await dialog.getByText("Coins on hand",{exact:false}).count(),0);
     assert.equal(await dialog.getByText("Our little tour",{exact:false}).count(),0);
-    await dialog.getByRole("button",{name:"Create account",exact:true}).tap();
+    const createAccount=dialog.getByRole("button",{name:"Create account",exact:true});
+    const [createBounds,serviceDeclineBounds]=await Promise.all([createAccount.boundingBox(),decline.boundingBox()]);
+    assert.ok(createBounds && serviceDeclineBounds && createBounds.x+createBounds.width<=serviceDeclineBounds.x &&
+      Math.abs(createBounds.y-serviceDeclineBounds.y)<1,"service choices also stay side by side");
+    await createAccount.tap();
     await dialog.getByRole("heading",{name:"Create an account",exact:true}).waitFor();
     await dialog.getByText("at least 200 coins more",{exact:false}).waitFor();
     assert.equal(writes.length,0,"reviewing the fee cannot buy membership");

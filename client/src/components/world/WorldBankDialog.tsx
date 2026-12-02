@@ -54,6 +54,19 @@ function BankerPortrait({ banker, phase, children }: { banker: Banker | null; ph
 type View = "welcome" | "services" | "confirmJoin" | "restricted" | "menu" | "account" | "amount" | "exchange" | "lockboxes";
 const memberView = (action: BankAction): View => action === "account" ? "menu" : action === "lockBoxes" ? "lockboxes" : "exchange";
 const guideButton = (style: string) => style.replace("px-3", "px-2") + " min-w-0 break-words";
+/** Small visible dialogue choices, with an invisible 44px-high hit target. */
+function GuideChoice({ children, onClick, disabled, primary = false }: {
+  children: React.ReactNode; onClick: () => void; disabled?: boolean; primary?: boolean;
+}) {
+  return <button type="button" disabled={disabled} onClick={onClick}
+    className="inline-flex min-h-11 min-w-[44px] max-w-full items-center justify-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f4cf80] disabled:opacity-45">
+    <span data-testid="bank-guide-choice-face"
+      className={"inline-flex min-h-8 min-w-0 max-w-full items-center justify-center rounded-md border px-1.5 py-1 text-xs leading-tight text-center " +
+        (primary ? "border-[#b99a4c]/75 bg-[#244931] font-semibold text-[#ffe2a0]" :
+          "border-[#b99a4c]/45 bg-[#193525] text-[#f6e0ac]")}>{children}</span>
+  </button>;
+}
+
 export default function WorldBankDialog({ url, userId, initialAction, initialNumber, state, refresh, refreshing, onClose }: {
   url: string; userId: string; initialAction: BankAction; initialNumber?: number; state: BankState;
   refresh: () => Promise<unknown>; refreshing: boolean; onClose: () => void;
@@ -126,9 +139,9 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
       </div>}
       {actualView === "welcome" && <section aria-label="Banker introduction" className="flex min-h-[152px] flex-col justify-center gap-5 py-3">
         <p className="text-base leading-relaxed">Would you like to learn about our services?</p>
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className={guideButton(button)} onClick={() => show("services")}>Continue</button>
-          <button type="button" className={guideButton(secondary)} onClick={onClose}>No Thank You</button>
+        <div className="flex items-stretch justify-center gap-x-1.5">
+          <GuideChoice primary onClick={() => show("services")}>Continue</GuideChoice>
+          <GuideChoice onClick={onClose}>No Thank You</GuideChoice>
         </div>
       </section>}
       {actualView === "services" && <section aria-label="Bank services" className="space-y-3">
@@ -138,10 +151,10 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
           {state.openingFee === null ? <p className="text-sm">Membership limit reached</p> : <Coins value={state.openingFee}/>}
         </div>
         <p className="text-sm font-semibold leading-relaxed">Would you like to create an account with us?</p>
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" className={guideButton(button)} disabled={busy || refreshing || state.openingFee === null || state.coins < state.openingFee}
-            onClick={() => { setQuote(state.openingFee); show("confirmJoin"); }}>Create account</button>
-          <button type="button" className={guideButton(secondary)} onClick={onClose}>No Thank You</button>
+        <div className="flex items-stretch justify-center gap-x-1.5">
+          <GuideChoice primary disabled={busy || refreshing || state.openingFee === null || state.coins < state.openingFee}
+            onClick={() => { setQuote(state.openingFee); show("confirmJoin"); }}>Create account</GuideChoice>
+          <GuideChoice onClick={onClose}>No Thank You</GuideChoice>
         </div>
         {state.openingFee !== null && state.coins < state.openingFee && <p className="text-xs">Bring a few more coins and I'll keep your vault ready.</p>}
       </section>}
