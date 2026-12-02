@@ -217,11 +217,15 @@ export default function PlayerCharacterRenderer({
       const arm = partByType.get(partType), geometry = arm && geometryFor(arm);
       const shoulder = worldArmJoint(arm, partType, geometry?.bounds, geometry?.aspect);
       const attacking = motion === "attack" && worldAttackArm === partType;
+      const onLeft = shoulder.x < 50;
+      const walkRotation = rearFacing && motion === "walk"
+        ? `rotate(${onLeft ? -5 : 5}deg)` : undefined;
       return <div key={key} className="player-character-renderer__world-arm"
         data-world-attack-arm={partType} data-attacking={attacking || undefined}
         style={{ zIndex: depth, transformOrigin: `${shoulder.x}% ${shoulder.y}%`,
+          transform: walkRotation,
           animationDuration: WORLD_ATTACK_MOTION_MS + "ms", animationName: attacking
-            ? shoulder.x < 50 ? "pc-world-swing-left" : "pc-world-swing-right" : undefined }}>{child}</div>;
+            ? onLeft ? "pc-world-swing-left" : "pc-world-swing-right" : undefined }}>{child}</div>;
     }
     if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
     const side = partType.startsWith("left") ? "left" : "right";
