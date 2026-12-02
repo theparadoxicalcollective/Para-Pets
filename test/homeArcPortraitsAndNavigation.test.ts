@@ -104,16 +104,15 @@ test("both navigation corners use the same slim translucent strips and labels be
   assert.doesNotMatch(navCss, /home-realm-nav__icon|realm-nav-tile--rail|realm-nav-tile--dock/);
 });
 
-test("Home places House directly right of Map inside the book without duplicates", () => {
+test("Home groups the requested destinations in the two book strips", () => {
   const menu = nav.match(/const HOME_NAV_ORDER = \[([\s\S]*?)\] as const;/)?.[1];
   assert.ok(menu, "Home menu order is defined");
   const order = [...menu.matchAll(/"([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(order, [
-    "pethouse", "map", "quest", "pvp",
-    "keepers", "badges", "market", "cards",
-    "aquarium", "inventory", "bag", "support",
+    "inventory", "cards", "badges", "aquarium", "pethouse",
+    "support", "bag", "market", "keepers", "pvp", "quest", "map",
   ]);
-  assert.equal(order.at(-1), "support");
+  assert.equal(new Set(order).size, order.length);
   for (const route of ["pethouse", "map", "quest", "pvp"]) {
     assert.equal(order.filter(id => id === route).length, 1);
     assert.match(nav, new RegExp('id: "' + route + '"'));

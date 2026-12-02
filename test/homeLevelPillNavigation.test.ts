@@ -42,13 +42,12 @@ test("Home navigation moves to the bottom-right without changing non-Home anchor
   assert.match(nav, /setMainNavOpen\(isOpen && !navHidden\)/);
 });
 
-test("House follows Map visually in the bottom row and Support stays last", () => {
+test("Home book groups the bottom row and right column", () => {
   const css = read("client/src/components/FloatingNavHome.css");
   assert.match(nav, /const HOME_NAV_ORDER = \[/);
-  assert.match(nav, /"keepers", "badges", "market", "cards"/);
-  assert.match(nav, /"aquarium", "inventory", "bag", "support"/);
-  assert.match(nav, /const HOME_NAV_LEFT_COUNT = 4/);
-  assert.match(nav, /"pethouse", "map", "quest", "pvp"/);
+  assert.match(nav, /"inventory", "cards", "badges", "aquarium", "pethouse"/);
+  assert.match(nav, /"support", "bag", "market", "keepers", "pvp", "quest", "map"/);
+  assert.match(nav, /const HOME_NAV_LEFT_COUNT = 5/);
   assert.doesNotMatch(nav, /HOME_SHORTCUT_ITEMS|home-shortcut-/);
   assert.match(nav, /HOME_NAV_ORDER\.map\(id =>/);
   assert.match(nav, /showQuestReward=\{item.id === "quest" && questRewardReady\}/);

@@ -121,18 +121,21 @@ try {
         });
         const {tiles, strips:rails}=layout;
         const expected=route==="/"
-          ? ["pethouse","map","quest","pvp","keepers","badges","market","cards","aquarium","inventory","bag","support"]
+          ? ["inventory","cards","badges","aquarium","pethouse","support","bag","market","keepers","pvp","quest","map"]
           : ["badges","quest","pvp","inventory","map","cards","bag","pethouse","market","aquarium","keepers","home"];
         assert.deepEqual(tiles.map(t=>t.id),expected.map(id=>"nav-item-"+id));
         const left=rails.find(s=>s.direction==="left");
         const vertical=rails.filter(s=>s.direction==="up");
-        assert.equal(left.ids.length,route==="/"?4:5);
+        assert.equal(left.ids.length,5);
         assert.deepEqual(left.ids,expected.slice(0,left.ids.length).map(id=>"nav-item-"+id));
         assert.ok(left.right<before.x&&Math.abs(left.y+left.h/2-before.y-before.height/2)<1);
         if(route==="/"){
           assert.equal(await page.getByTestId("nav-item-home").count(),0);
-          const house=tiles.find(t=>t.id==="nav-item-pethouse"),map=tiles.find(t=>t.id==="nav-item-map");
-          assert.ok(Math.abs(map.right-house.x)<.1&&Math.abs(map.y-house.y)<.1,"House is immediately right of Map");
+          const idsByPosition=(ids, axis)=>tiles.filter(t=>ids.includes(t.id))
+            .sort((a,b)=>a[axis]-b[axis]).map(t=>t.id.replace("nav-item-",""));
+          assert.deepEqual(idsByPosition(left.ids,"x"),["pethouse","aquarium","badges","cards","inventory"]);
+          assert.deepEqual(idsByPosition(vertical.flatMap(rail=>rail.ids),"y"),["map","quest","pvp","keepers","market","bag","support"]);
+          assert.equal(await page.getByTestId("nav-item-pethouse").locator("[data-nav-label]").textContent(),"Home");
         }
         assert.ok(vertical.every(rail=>rail.bottom<=before.y));
         assert.equal(vertical.length,1,"all actions fit in one upward strip");
@@ -144,10 +147,10 @@ try {
           assert.ok((r.direction==="left"?r.h:r.w)<=54,"thin strip, not a bulky card");
         }
         assert.ok(tiles.every(t=>t.w>=44&&t.h>=44&&t.hit&&t.labelBelow&&t.labelFits&&t.loaded&&t.direction==="column"&&
-          t.bg==="rgba(0, 0, 0, 0)"&&t.font==="9.5px"&&t.color===tiles[0].color&&t.w===tiles[0].w&&t.h===tiles[0].h),
+          t.bg==="rgba(0, 0, 0, 0)"&&t.font===(route==="/"?"9px":"9.5px")&&t.color===tiles[0].color&&t.w===tiles[0].w&&t.h===tiles[0].h),
           label+": matching icons, small centered labels and complete tappable areas: "+JSON.stringify(tiles));
-        if(route==="/")assert.ok(tiles.every(t=>t.w<=48&&t.h<=46&&t.art.h<=34),
-          label+": Home navigation artwork is slightly smaller with 44px minimum touch targets");
+        if(route==="/")assert.ok(tiles.every(t=>t.w<=48&&t.h<=46&&t.art.h>=34&&t.art.h<=39),
+          label+": Home navigation artwork is larger with 44px minimum touch targets");
         for(let i=0;i<tiles.length;i++)for(let j=i+1;j<tiles.length;j++){
           const a=tiles[i],b=tiles[j];
           assert.ok(a.right<=b.x||b.right<=a.x||a.bottom<=b.y||b.bottom<=a.y,label+": no overlap");
