@@ -1,3 +1,4 @@
+import WorldBuildingTypeCheckbox from "./WorldBuildingTypeCheckbox";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { adminBankUrl, playerBankUrl, parseBankSettings, type BankConfig, type BankSettings } from "@shared/worlds/worldBanks";
@@ -37,17 +38,14 @@ function useSaveBank({ worldId, building }: Props) {
   };
   return { query, save, busy, error };
 }
-export function WorldBankToggle(props: Props) {
+export function WorldBankToggle(props: Props & { costumeShop?: boolean; disabled?: boolean }) {
   const { query, save, busy, error } = useSaveBank(props);
-  const unavailable = props.building.isShop || !!props.building.legacyLocationId;
+  const unavailable = props.building.isShop || !!props.building.legacyLocationId || !!props.costumeShop;
   return <div className="space-y-1">
-    <label className="flex items-center justify-between rounded-lg border border-[#b99a4c]/55 p-3 text-xs">
-      <span>Is Bank · {query.data ? "ON" : "OFF"}</span>
-      <input type="checkbox" role="switch" aria-label="Is Bank building" checked={!!query.data}
-        disabled={busy || query.data === undefined || (unavailable && !query.data)} onChange={e => void save(e.target.checked)} />
-    </label>
+    <WorldBuildingTypeCheckbox label="Bank" ariaLabel="Bank" checked={!!query.data}
+      disabled={props.disabled || busy || query.data === undefined || (unavailable && !query.data)} onChange={checked => void save(checked)}/>
     {query.isError ? <button type="button" className={button} onClick={() => void query.refetch()}>Retry loading bank</button>
-      : <p className="text-[11px] text-amber-100/70">{unavailable ? "Turn off Shop or unlink the old-world page first." : "Enter the bank to configure prices, banker and room buttons."}</p>}
+      : <p className="text-[11px] text-amber-100/70">{unavailable ? "Turn off Shop or Costume Shop, or unlink the old-world page first." : "Enter the bank to configure prices, banker and room buttons."}</p>}
     {error && <p role="alert" className="text-xs text-amber-200">{error}</p>}
   </div>;
 }

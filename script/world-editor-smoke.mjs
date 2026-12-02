@@ -193,6 +193,8 @@ try {
         return route.fulfill({ json: record.draft });
       if (req.method() === "GET" && tail === "scene")
         return route.fulfill({ json: record.scene });
+      if (req.method() === "GET" && /^buildings\/[^/]+\/bank$/.test(tail))
+        return route.fulfill({ json: null });
       if (req.method() === "GET" && /^buildings\/[^/]+\/buttons$/.test(tail))
         return route.fulfill({ json: { revision: 0, buttons: [] } });
       if (req.method() === "GET" && tail === "legacy-pages")
@@ -515,8 +517,12 @@ try {
     assert.equal(await page.getByTestId("world-create-legacy-options").count(), 0,
       name + ": creation no longer exposes an old-world link option");
     assert.equal(await page.getByLabel("Add Old World Page").count(), 0);
-    await page.getByTestId("world-create-shop-options").locator("summary").click();
-    await page.getByRole("switch", { name: "Is Shop building" }).check();
+    const types = page.getByTestId("world-create-shop-options");
+    await types.getByRole("checkbox", { name: "Bank", exact: true }).check();
+    await types.getByRole("checkbox", { name: "Costume Shop", exact: true }).check();
+    assert.equal(await types.getByRole("checkbox", { name: "Bank", exact: true }).isChecked(), false);
+    await types.getByRole("checkbox", { name: "Is Shop building" }).check();
+    assert.equal(await types.getByRole("checkbox", { name: "Costume Shop", exact: true }).isChecked(), false);
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64");
     await page.getByLabel("Building exterior image").setInputFiles({

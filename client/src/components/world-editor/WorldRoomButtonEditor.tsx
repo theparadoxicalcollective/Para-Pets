@@ -1,3 +1,4 @@
+import { isSelectPetButton, SELECT_PET_BUTTON } from "@shared/worlds/worldCostumeShop";
 import {useRef,useState,type PointerEvent} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {apiRequest} from "@/lib/queryClient";
@@ -8,14 +9,14 @@ import WorldBankLockBoxEditor from "./WorldBankLockBoxEditor";
 import SwimEditorButton from "../SwimEditorButton";
 
 const button="min-h-10 rounded-lg border border-[#c9a65e]/60 bg-[#153c2a] px-3 py-2 text-xs font-semibold text-[#f5d98e] disabled:opacity-40";
-type Props={worldId:string;buildingId:string;width:number;height:number;panX:number;viewportWidth:number;center:{xPct:number;yPct:number};onClose:()=>void};
-export default function WorldRoomButtonEditor({worldId,buildingId,width,height,panX,viewportWidth,center,onClose}:Props){
+type Props={worldId:string;buildingId:string;width:number;height:number;panX:number;viewportWidth:number;center:{xPct:number;yPct:number};selectPet?:boolean;onClose:()=>void};
+export default function WorldRoomButtonEditor({worldId,buildingId,width,height,panX,viewportWidth,center,selectPet=false,onClose}:Props){
   const url="/api/admin/world-editor/"+worldId+"/buildings/"+buildingId+"/buttons";
   const cache=useQueryClient();
   const query=useQuery<RoomButtonScene>({queryKey:[url],queryFn:async()=>(await apiRequest("GET",url)).json(),staleTime:0});
   const [editingBoxes,setEditingBoxes]=useState(false);
-  const [selected,setSelected]=useState<string|null>(null);
-  const [name,setName]=useState("");
+  const [selected,setSelected]=useState<string|null>(selectPet ? SELECT_PET_BUTTON.id : null);
+  const [name,setName]=useState(selectPet ? SELECT_PET_BUTTON.label : "");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [atTop,setAtTop]=useState(false);
@@ -26,13 +27,13 @@ export default function WorldRoomButtonEditor({worldId,buildingId,width,height,p
   const buttons=query.data?.buttons??[];
   const active=buttons.find(b=>b.id===selected);
   const lockBoxes=buttons.find(b=>bankButtonAction(b.id)==="lockBoxes");
-  const fixed=!!active&&!!bankButtonAction(active.id);
+  const fixed=!!active&&(!!bankButtonAction(active.id)||isSelectPetButton(active.id));
   const save=async(next:RoomButton[])=>{
     if(!query.data||saving.current)return false;
     saving.current=true;setBusy(true);setMessage("");
     try{
       const data:RoomButtonScene=await(await apiRequest("PUT",url,{revision:query.data.revision,buttons:next})).json();
-      cache.setQueryData([url],data);setMessage("Saved.");return true;
+      cache.setQueryData([url],data);void cache.invalidateQueries({queryKey:["/api/worlds",worldId,"player-scene"]});setMessage("Saved.");return true;
     }catch(error){setMessage(error instanceof Error?error.message:"Could not save room buttons.");await query.refetch();return false;}
     finally{saving.current=false;setBusy(false);}
   };
@@ -70,7 +71,7 @@ export default function WorldRoomButtonEditor({worldId,buildingId,width,height,p
         const g=draft?.id===b.id?draft:b;
         return <div key={b.id} className="pointer-events-none absolute" style={{left:g.x*100+"%",top:g.y*100+"%",width:g.width*100+"%",height:g.height*100+"%"}}>
           <button type="button" data-testid={"room-hotspot-"+b.id} aria-label={"Move "+b.label+" button"} aria-pressed={selected===b.id} disabled={busy}
-            className={"pointer-events-auto absolute inset-0 touch-none rounded border-2 border-dashed px-1 text-xs font-bold text-amber-100 shadow "+(selected===b.id?"border-amber-200 bg-[#12291a]/65":"border-cyan-200 bg-[#12291a]/40")}
+            className={"pointer-events-auto absolute inset-0 touch-none border-2 border-dashed px-1 text-xs font-bold text-amber-100 shadow "+(isSelectPetButton(b.id)?"rounded-full ":"rounded ")+(selected===b.id?"border-amber-200 bg-[#12291a]/65":"border-cyan-200 bg-[#12291a]/40")}
             onPointerDown={e=>begin(e,b,false)} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel} onClick={e=>{e.stopPropagation();select(b);}}>
             <span className="block truncate">{b.label}</span>
           </button>
@@ -87,13 +88,19 @@ export default function WorldRoomButtonEditor({worldId,buildingId,width,height,p
         <SwimEditorButton className={button} onClick={()=>setAtTop(v=>!v)}>{atTop?"↓ Bottom":"↑ Top"}</SwimEditorButton>
         <SwimEditorButton className={button} disabled={busy} onClick={onClose}>Done</SwimEditorButton>
       </div>
-      <p className="text-xs text-amber-100/80">Name a button, then drag its outline onto the room artwork. Drag its corner to resize. Swipe the background to pan. Bank buttons already have their assigned actions; other buttons are admin-only.</p>
+      <p className="text-xs text-amber-100/80">Name a button, then drag its outline onto the room artwork. Drag its corner to resize. Swipe the background to pan. Bank and Select Pet buttons already have assigned actions; other buttons are admin-only.</p>
       {query.isError?<SwimEditorButton className={button} onClick={()=>void query.refetch()}>Retry loading buttons</SwimEditorButton>:query.isLoading?<p className="text-xs">Loading buttons…</p>:<>
         <form className="flex flex-wrap gap-1" onSubmit={e=>{e.preventDefault();if(active&&!fixed){void save(buttons.map(b=>b.id===active.id?{...b,label:name.trim()}:b));}else if(!active) void add();}}>
           <input className="min-w-0 flex-1 rounded border border-amber-300/40 bg-[#183b28] p-2 text-base" aria-label="Button name" placeholder="e.g. Exchange" value={name} maxLength={80} disabled={busy||fixed} onChange={e=>setName(e.target.value)}/>
           <button type="submit" className={button} disabled={busy||fixed||!name.trim()||(!active&&buttons.length>=ROOM_BUTTON_LIMIT)}>{active?"Rename":"Add Button"}</button>
         </form>
         {lockBoxes&&<SwimEditorButton className={button+" w-full"} disabled={busy} onClick={()=>setEditingBoxes(true)}>Edit numbered lock boxes</SwimEditorButton>}
+        {active && isSelectPetButton(active.id) && <div className="flex gap-1">
+          {([-1,1] as const).map(direction => <SwimEditorButton key={direction} className={button+" flex-1"} disabled={busy}
+            aria-label={direction < 0 ? "Decrease Select Pet size" : "Increase Select Pet size"}
+            onClick={() => { const next = resizeRoomButton(active, active.width + direction*.025, active.height + direction*.01);
+              void save(buttons.map(b=>b.id===active.id?next:b)); }}>{direction < 0 ? "− Smaller" : "+ Larger"}</SwimEditorButton>)}
+        </div>}
         {active&&<div className="flex gap-1"><SwimEditorButton className={button+" flex-1"} disabled={busy||buttons.length>=ROOM_BUTTON_LIMIT} onClick={()=>{setSelected(null);setName("");}}>New Button</SwimEditorButton>
           <SwimEditorButton className={button+" text-red-200"} disabled={busy||fixed} onClick={()=>{if(window.confirm("Remove this room button?"))void save(buttons.filter(b=>b.id!==active.id)).then(ok=>{if(ok){setSelected(null);setName("");}});}}>Remove</SwimEditorButton></div>}
         {!!buttons.length&&<div className="flex flex-wrap gap-1">{buttons.map(b=><SwimEditorButton key={b.id} className={button+" max-w-full truncate"} aria-pressed={selected===b.id} disabled={busy} onClick={()=>select(b)}>{b.label}</SwimEditorButton>)}</div>}
