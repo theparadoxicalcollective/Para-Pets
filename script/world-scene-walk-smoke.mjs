@@ -39,8 +39,9 @@ const fence=image('<rect x="120" y="120" width="60" height="120" fill="#806340"/
 const tree=image('<rect x="20" y="0" width="260" height="130" fill="#476d35"/><rect x="110" y="120" width="80" height="165" fill="#806340"/>',300,300);
 const buildingArt=image('<rect x="30" y="18" width="60" height="84" fill="#614e32"/>');
 const room=image('<rect width="800" height="1000" fill="#224735"/>',800,1000);
+const rearHead=image('<ellipse cx="60" cy="60" rx="36" ry="49" fill="#b99b70"/>');
 const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_foot","right_foot"].map((partType,i)=>({
-  partType,imageUrl:art,xPct:50+(i%3-1)*7,yPct:20+i*8,widthPct:22,
+  partType,imageUrl:art,...(partType==="head"?{backImageUrl:rearHead}:{}),xPct:50+(i%3-1)*7,yPct:20+i*8,widthPct:22,
   pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:10+i,
 }));
 // Model the same authored silhouette when exported as padded 1000x1000
@@ -48,6 +49,7 @@ const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_fo
 // both feet at the same height, unlike actual full-canvas avatar artwork.
 const fullCanvasParts=parts.map(part=>({
   ...part,xPct:50,yPct:50,widthPct:100,
+  ...(part.partType==="head"?{backImageUrl:image(`<ellipse cx="${part.xPct*1.2}" cy="${part.yPct*1.2}" rx="${36*part.widthPct/100}" ry="${49*part.widthPct/100}" fill="#b99b70"/>`)}:{}),
   imageUrl:image(`<ellipse cx="${part.xPct*1.2}" cy="${part.yPct*1.2}" rx="${36*part.widthPct/100}" ry="${49*part.widthPct/100}" fill="#e3c57e"/>`),
 }));
 const fit={xPct:50,yPct:50,widthPct:100,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:5};
@@ -643,8 +645,20 @@ try {
       const p=axis==="x"?(a.x+a.width/2-w.x)/w.width:(a.y+a.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)-w.y)/w.height;
       return direction==="above"?p>threshold:p<threshold;
     },{axis,direction,threshold});
+    await page.evaluate(()=>{
+      window.avatarMissingFrames=0;
+      window.avatarTurnMonitor=true;
+      const observe=()=>{
+        if(!window.avatarTurnMonitor)return;
+        const rig=document.querySelector('[data-testid="player-world-avatar"] [data-testid="player-character-renderer"]');
+        if(rig&&[...rig.querySelectorAll('[data-character-part] img, [data-clothing-key] img')].some(img=>!img.complete||img.naturalWidth===0)) window.avatarMissingFrames++;
+        requestAnimationFrame(observe);
+      };
+      requestAnimationFrame(observe);
+    });
     await start(0,-45);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-rear-facing="true"]'));
+    assert.equal(await rig.locator('[data-character-part="head"] img').getAttribute("src"),(width===390?fullCanvasParts:parts).find(part=>part.partType==="head").backImageUrl,"rear head is already decoded when the rig changes facing");
     assert.equal(await rig.locator('[data-clothing-slot="face_open_eyes"]').count(),0,"face is hidden while walking away");
     assert.equal(await rig.locator('[data-clothing-slot="hair_front"]').count(),0,"front-only hair is hidden");
     assert.equal(await rig.locator('[data-clothing-slot="hair_back"]').count(),1,"back hair remains visible");
@@ -657,6 +671,7 @@ try {
     await rig.locator('[data-clothing-slot="face_open_eyes"]').waitFor({state:"attached"});
     assert.equal(await rig.locator('[data-clothing-part="right_leg"] img').getAttribute("src"),art,"front art returns on stopping");
     if(width===390) assert.equal(await rig.locator('[data-armor-slot="armor"] img').getAttribute("src"),art,"equipped armor restores its front artwork");
+    assert.equal(await page.evaluate(()=>{window.avatarTurnMonitor=false; return window.avatarMissingFrames;}),0,"no body or equipped sprite becomes unloaded during either facing change");
     await start(45,0);
     await waitFeet("x","above",.548);
     await touch("touchEnd",[]);

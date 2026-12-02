@@ -9,13 +9,13 @@ import { bankRequest, BankRequestError, usePlayerLockBoxes } from "@/lib/worldBa
 import { PLAYER_CURRENCY_QUERY_KEY } from "@/hooks/usePlayerCurrencyBalances";
 import { PARA_PETS_COIN_IMAGE } from "@/lib/coinAssets";
 
-const button = "min-h-11 rounded-lg border border-[#b99a4c]/65 bg-[#244931] px-2 py-2 text-xs font-semibold text-[#ffe2a0] disabled:opacity-40";
-const secondary = button + " bg-[#193525]";
+const button = "game-message-choice game-message-choice--primary min-h-11 text-xs disabled:opacity-45";
+const secondary = "game-message-choice min-h-11 text-xs disabled:opacity-45";
 const coin = (amount: number) => <span className="inline-flex items-center gap-1 font-semibold tabular-nums"><img src={PARA_PETS_COIN_IMAGE} alt="" className="h-4 w-4 object-contain"/>{amount.toLocaleString()}</span>;
 const numerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 export function lockBoxLabel(number: number) { return numerals[number - 1] ?? String(number); }
 function ItemImage({ item }: { item: LockBoxItem }) {
-  return item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" className="h-11 w-full object-contain"/> : <LockKeyhole size={22} className="mx-auto text-[#d5b46e]"/>;
+  return item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" className="h-11 w-full object-contain"/> : <LockKeyhole size={22} className="mx-auto text-[#633b09]"/>;
 }
 type Selection = { kind: "deposit" | "withdraw"; item: LockBoxItem; actionId: string };
 export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumber, onBack, onBusy }: {
@@ -87,7 +87,7 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
     (category === "all" || category === item.category)).sort(compareInventoryByRarityThenName) ?? [];
   return <div className="space-y-2 text-sm">
     <div className="flex items-center justify-between gap-2">
-      <h3 className="font-serif font-semibold text-[#ffe1a0]">{number === null ? "Lock boxes" : "Lock box " + lockBoxLabel(number)}</h3>
+      <h3 className="font-serif font-semibold text-[#633b09]">{number === null ? "Lock boxes" : "Lock box " + lockBoxLabel(number)}</h3>
       <button type="button" className={secondary} disabled={busy || uncertain} onClick={() => {
         if (selection || purchase) { clear(); return; }
         if (mode !== "box") { clear(); setMode("box"); return; }
@@ -97,7 +97,7 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
     {query.isError && <button className={button + " w-full"} onClick={() => void query.refetch()}>Retry loading lock boxes</button>}
     {!boxes && !query.isError && <p role="status">Preparing your keys…</p>}
     {boxes && number === null && <>
-      <p className="text-xs text-amber-100/80">Choose a numbered box. Each is yours alone and holds {LOCK_BOX_CAPACITY} treasures. A new key costs {coin(boxes.price)}.</p>
+      <p className="text-xs text-[#633b09]">Choose a numbered box. Each is yours alone and holds {LOCK_BOX_CAPACITY} treasures. A new key costs {coin(boxes.price)}.</p>
       <div className="grid max-h-[44vh] grid-cols-4 gap-1.5 overflow-y-auto">
         {Array.from({ length: boxes.count }, (_, i) => {
           const n = i + 1, box = boxes.owned.find(b => b.number === n);
@@ -110,14 +110,14 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
     </>}
     {boxes && number !== null && !owned && !purchase && <>
       {number > boxes.count ? <p>This box is no longer available.</p> : <>
-        <div className="flex items-center gap-3 rounded-lg border border-[#b99a4c]/30 bg-[#193827] p-3">
-          <LockKeyhole size={30} className="shrink-0 text-[#d7b366]"/><p>Shall we cut a key for this vault? Your own lock box can hold 13 treasured items.</p>
+        <div className="flex items-center gap-3 rounded-lg border border-[#b99a4c]/30 bg-[#a46a20]/10 p-3">
+          <LockKeyhole size={30} className="shrink-0 text-[#633b09]"/><p>Shall we cut a key for this vault? Your own lock box can hold 13 treasured items.</p>
         </div>
         <button className={button + " w-full"} disabled={coins < boxes.price || query.isFetching} onClick={() => { setPurchase({ number, price: boxes.price }); setError(""); }}>Purchase · {coin(boxes.price)}</button>
         {coins < boxes.price && <p className="text-xs">You need more coins on hand.</p>}
       </>}
     </>}
-    {purchase && <div className="space-y-2 rounded-lg border border-[#b99a4c]/40 bg-[#193827] p-3">
+    {purchase && <div className="space-y-2 rounded-lg border border-[#b99a4c]/40 bg-[#a46a20]/10 p-3">
       <p>Purchase lock box {lockBoxLabel(purchase.number)} for {coin(purchase.price)}?</p>
       <div className="grid grid-cols-2 gap-2"><button className={secondary} disabled={busy || uncertain} onClick={clear}>Cancel</button>
         <button className={button} disabled={busy || (!uncertain && !owned && (coins < purchase.price || boxes?.price !== purchase.price))}
@@ -127,15 +127,15 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
       {contents.isError && <button className={button + " w-full"} onClick={() => void contents.refetch()}>Retry loading contents</button>}
       {!contents.data && !contents.isError && <p role="status">Unlocking your box…</p>}
       {contents.data && !selection && mode !== "deposit" && <>
-        <p className="text-xs text-amber-100/80">{slotCount} of {LOCK_BOX_CAPACITY} slots filled{mode === "withdraw" ? " · Choose a treasure to retrieve." : ""}</p>
+        <p className="text-xs text-[#633b09]">{slotCount} of {LOCK_BOX_CAPACITY} slots filled{mode === "withdraw" ? " · Choose a treasure to retrieve." : ""}</p>
         <div className="grid grid-cols-4 gap-1.5" aria-label="Lock box slots">
           {Array.from({ length: LOCK_BOX_CAPACITY }, (_, i) => {
             const item = contents.data!.slots.find(s => s.slot === i + 1);
             return <button key={i} type="button" aria-label={"Slot " + (i + 1) + (item ? ": " + item.name : ": Empty")}
               disabled={!item || mode !== "withdraw" || busy || contents.isFetching}
-              className={"relative min-h-[59px] min-w-0 rounded-md border px-1 py-1 text-[10px] leading-tight " + (item ? "border-[#bd9b56]/70 bg-[#244931]" : "border-[#bd9b56]/25 bg-[#193525]")}
+              className={"relative min-h-[59px] min-w-0 rounded-md border px-1 py-1 text-[10px] leading-tight " + (item ? "border-[#bd9b56]/70 bg-[#a46a20]/10" : "border-[#bd9b56]/25 bg-[#a46a20]/10")}
               onClick={() => item && setSelection({ kind: "withdraw", item, actionId: crypto.randomUUID() })}>
-              {item ? <><ItemImage item={item}/><span className="line-clamp-2">{item.name}</span></> : <span className="text-amber-100/40">{i + 1}</span>}
+              {item ? <><ItemImage item={item}/><span className="line-clamp-2">{item.name}</span></> : <span className="text-[#775021]">{i + 1}</span>}
             </button>;
           })}
         </div>
@@ -145,22 +145,22 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
         </div>}
       </>}
       {mode === "deposit" && !selection && <>
-        <p className="text-xs text-amber-100/80">Choose one item from your bag. Equipped, listed, placed and living pets or homes stay out of storage.</p>
-        <select className={secondary + " w-full"} aria-label="Bag group" value={group} onChange={e => { setGroup(e.target.value as GameItemGroupKey); setCategory("all"); }}>
+        <p className="text-xs text-[#633b09]">Choose one item from your bag. Equipped, listed, placed and living pets or homes stay out of storage.</p>
+        <select className="min-h-11 w-full rounded-lg border px-2 text-xs" aria-label="Bag group" value={group} onChange={e => { setGroup(e.target.value as GameItemGroupKey); setCategory("all"); }}>
           {GAME_ITEM_GROUPS.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}
         </select>
         <div className="flex flex-wrap gap-1">{(["all", ...gameItemCategoriesForGroup(group)] as const).map(c =>
-          <button key={c} className={"rounded-md border px-2 py-1.5 text-[11px] " + (c === category ? "border-[#f9d778] bg-[#31533a]" : "border-[#b99a4c]/40")}
+          <button key={c} className={"game-message-choice text-[11px] " + (c === category ? "game-message-choice--primary" : "")}
             aria-pressed={c === category} onClick={() => setCategory(c)}>{c === "all" ? "All" : GAME_ITEM_CATEGORY_LABELS[c]}</button>)}</div>
         {inventory.isError ? <button className={button} onClick={() => void inventory.refetch()}>Retry bag</button> :
           inventory.isLoading ? <p role="status">Opening your bag…</p> : !picked.length ? <p className="py-3 text-center text-xs">No storable items in this category.</p> :
           <div className="grid max-h-[38vh] grid-cols-3 gap-1.5 overflow-y-auto">
             {picked.map(item => <button key={item.source + item.id} className={button + " relative min-w-0 px-1 text-[10px] leading-tight"} disabled={inventory.isFetching}
               onClick={() => setSelection({ kind: "deposit", item, actionId: crypto.randomUUID() })}><ItemImage item={item}/><span className="line-clamp-2">{item.name}</span>
-              {item.quantity > 1 && <span className="absolute right-1 top-1 rounded bg-[#10291d] px-1">×{item.quantity}</span>}</button>)}
+              {item.quantity > 1 && <span className="absolute right-1 top-1 rounded bg-[#a46a20]/10 px-1">×{item.quantity}</span>}</button>)}
           </div>}
       </>}
-      {selection && <div className="space-y-2 rounded-lg border border-[#b99a4c]/40 bg-[#193827] p-3">
+      {selection && <div className="space-y-2 rounded-lg border border-[#b99a4c]/40 bg-[#a46a20]/10 p-3">
         <ItemImage item={selection.item}/>
         <p className="text-center">{selection.kind === "deposit" ? "Deposit" : "Withdraw"} one <strong>{selection.item.name}</strong>?</p>
         <div className="grid grid-cols-2 gap-2">
@@ -169,7 +169,7 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
         </div>
       </div>}
     </>}
-    {error && <p role="alert" className="rounded-lg bg-[#352c20] p-2 text-xs text-[#ffe0ad]">{error}</p>}
-    {notice && <p role="status" className="text-center text-xs text-[#f4d58e]">{notice}</p>}
+    {error && <p role="alert" className="rounded-lg bg-[#a46a20]/10 p-2 text-xs game-message-note">{error}</p>}
+    {notice && <p role="status" className="text-center text-xs text-[#633b09]">{notice}</p>}
   </div>;
 }

@@ -235,14 +235,8 @@ export default function QuestGuideSpotlight({
       className={`${position} left-1/2 w-[90%] max-w-[300px] -translate-x-1/2 text-center`}
       style={{ zIndex: baseZ + 3, top: "calc(env(safe-area-inset-top, 0px) + 36px)", pointerEvents: "none" }}
     >
-      <div style={{
-        background: "linear-gradient(135deg, rgba(8,18,8,0.97) 0%, rgba(15,30,15,0.97) 100%)",
-        border: "1.5px solid rgba(212,168,67,0.55)",
-        borderRadius: 18,
-        padding: "10px 18px",
-        boxShadow: "0 0 20px rgba(212,168,67,0.2), 0 8px 30px rgba(0,0,0,0.75)",
-      }}>
-        <p className="font-fantasy text-[13px] font-semibold leading-[1.45] tracking-[0.04em] text-[#f0d060]">{hint}</p>
+      <div className="game-message-box game-message-box--compact px-2 py-1">
+        <p className="font-fantasy text-[13px] font-semibold leading-[1.45] tracking-[0.04em]">{hint}</p>
       </div>
     </div>}
   </>, surface.target);

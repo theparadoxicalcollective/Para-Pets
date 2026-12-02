@@ -10,8 +10,8 @@ import WorldBankLockBoxPanel from "./WorldBankLockBoxPanel";
 import WorldBankExchangePanel from "./WorldBankExchangePanel";
 import WorldBankPanel from "./WorldBankPanel";
 
-const button = "min-h-11 rounded-lg border border-[#b99a4c]/75 bg-[#244931] px-3 py-2 text-sm font-semibold text-[#ffe2a0] disabled:opacity-45";
-const secondary = "min-h-11 rounded-lg border border-[#b99a4c]/45 bg-[#193525] px-3 py-2 text-sm text-[#f6e0ac] disabled:opacity-45";
+const button = "game-message-choice game-message-choice--primary min-h-11 text-sm disabled:opacity-45";
+const secondary = "game-message-choice min-h-11 text-sm disabled:opacity-45";
 function Coins({ value, large = false }: { value: number; large?: boolean }) {
   return <span className={"inline-flex items-center justify-center gap-1.5 tabular-nums " + (large ? "text-3xl font-bold" : "font-semibold")}>
     <img src={PARA_PETS_COIN_IMAGE} alt="" className={large ? "h-8 w-8 object-contain" : "h-5 w-5 object-contain"}/>
@@ -41,12 +41,12 @@ function BankerGuideFigure({ banker, phase }: { banker: Banker; phase: NpcPhase 
 }
 function BankerPortrait({ banker, phase, children }: { banker: Banker | null; phase: NpcPhase; children: React.ReactNode }) {
   const imageUrl = useBankerExpression(banker, phase);
-  return <div className="flex items-center gap-2 rounded-xl border border-[#b99a4c]/25 bg-[#193827] p-2">
+  return <div className="flex items-center gap-2 rounded-xl border border-[#b99a4c]/25 bg-[#a46a20]/10 p-2">
     {banker ? <img key={banker.id} src={imageUrl} alt={banker.name} className="h-[92px] w-[82px] shrink-0 object-contain object-bottom"
       onError={e => { if (e.currentTarget.getAttribute("src") !== banker.imageUrl) e.currentTarget.src = banker.imageUrl; }}/>
-      : <Landmark aria-hidden="true" className="h-10 w-10 shrink-0 text-[#d7b366]"/>}
+      : <Landmark aria-hidden="true" className="h-10 w-10 shrink-0 text-[#633b09]"/>}
     <div className="min-w-0 space-y-1 text-sm leading-relaxed">
-      <p className="font-serif font-semibold text-[#f4cf80]">{banker?.name ?? "The Banker"}</p>
+      <p className="font-serif font-semibold text-[#633b09]">{banker?.name ?? "The Banker"}</p>
       <div>{children}</div>
     </div>
   </div>;
@@ -61,9 +61,9 @@ function GuideChoice({ children, onClick, disabled, primary = false }: {
   return <button type="button" disabled={disabled} onClick={onClick}
     className="inline-flex min-h-11 min-w-[44px] max-w-full items-center justify-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f4cf80] disabled:opacity-45">
     <span data-testid="bank-guide-choice-face"
-      className={"inline-flex min-h-8 min-w-0 max-w-full items-center justify-center rounded-md border px-1.5 py-1 text-xs leading-tight text-center " +
-        (primary ? "border-[#b99a4c]/75 bg-[#244931] font-semibold text-[#ffe2a0]" :
-          "border-[#b99a4c]/45 bg-[#193525] text-[#f6e0ac]")}>{children}</span>
+      className={"inline-flex min-h-8 min-w-0 max-w-full items-center justify-center game-message-choice game-message-choice--face text-xs leading-tight text-center " +
+        (primary ? "game-message-choice--primary" :
+          "")}>{children}</span>
   </button>;
 }
 
@@ -129,7 +129,7 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
   return <WorldBankPanel title={title} onClose={onClose} busy={busy || boxBusy} dialogue={onboarding}
     floatingPortrait={onboarding && state.banker ? <BankerGuideFigure banker={state.banker} phase={guidePhase}/> : undefined}>
     <div className={onboarding ? "space-y-3 pt-1 text-center" : "space-y-3 pt-3"}>
-      {state.account && actualView !== "exchange" && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#e4c990]">
+      {state.account && actualView !== "exchange" && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#633b09]">
         <span className="flex items-center gap-1">Coins on hand <Coins value={state.coins}/></span>
         {refreshing && <span role="status">Refreshing…</span>}
       </div>}
@@ -146,8 +146,8 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
       </section>}
       {actualView === "services" && <section aria-label="Bank services" className="space-y-3">
         <p className="text-sm leading-relaxed">For a small, one-time fee, you can open an account with us. Members can store special items in Lock Boxes, exchange essence into coins or coins into essence, and deposit or withdraw coins.</p>
-        <div className="rounded-lg border border-[#b99a4c]/20 bg-[#1b3827] py-2">
-          <p className="text-xs text-[#d7bd84]">One-time account fee</p>
+        <div className="rounded-lg border border-[#b99a4c]/20 bg-[#a46a20]/10 py-2">
+          <p className="text-xs text-[#633b09]">One-time account fee</p>
           {state.openingFee === null ? <p className="text-sm">Membership limit reached</p> : <Coins value={state.openingFee}/>}
         </div>
         <p className="text-sm font-semibold leading-relaxed">Would you like to create an account with us?</p>
@@ -160,10 +160,10 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
       </section>}
       {actualView === "confirmJoin" && <>
         <p className="text-sm leading-relaxed">Pay the one-time fee to open your account and unlock our services.</p>
-        <div className="rounded-lg border border-[#b99a4c]/20 bg-[#1b3827] py-2">
-          <p className="text-xs text-[#d7bd84]">Membership fee</p>
+        <div className="rounded-lg border border-[#b99a4c]/20 bg-[#a46a20]/10 py-2">
+          <p className="text-xs text-[#633b09]">Membership fee</p>
           {quote !== null && <Coins value={quote}/>}
-          <p className="mt-1 px-1 text-[11px] text-[#d9c8a4]">Each future bank costs at least 200 coins more than the last.</p>
+          <p className="mt-1 px-1 text-[11px] text-[#633b09]">Each future bank costs at least 200 coins more than the last.</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={guideButton(secondary)} disabled={busy} onClick={() => show("services")}>Back</button>
@@ -182,10 +182,10 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
         </button>
       </>}
       {actualView === "account" && state.account && <>
-        <div className="space-y-1 rounded-xl border border-[#b99a4c]/30 bg-[#193827] px-2 py-5 text-center">
-          <p className="font-serif text-sm text-[#e6c47f]">{state.name}</p>
+        <div className="space-y-1 rounded-xl border border-[#b99a4c]/30 bg-[#a46a20]/10 px-2 py-5 text-center">
+          <p className="font-serif text-sm text-[#633b09]">{state.name}</p>
           <Coins value={state.account.balance} large/>
-          <p className="text-xs text-[#d6c094]">Bank balance · coins secured in your vault</p>
+          <p className="text-xs text-[#633b09]">Bank balance · coins secured in your vault</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={button + " flex items-center justify-center gap-1.5"} onClick={() => beginTransfer("deposit")}><ArrowDownToLine size={16}/> Deposit</button>
@@ -205,7 +205,7 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
         <p className="text-xs">Available to {kind === "deposit" ? "deposit" : "withdraw"}: <Coins value={kind === "deposit" ? state.coins : state.account.balance}/></p>
         <label className="block space-y-1 text-xs">Amount
           <input autoFocus={false} type="text" inputMode="numeric" pattern="[0-9]+" aria-label="Coin amount" maxLength={10}
-            className="min-h-11 w-full rounded-lg border border-[#b99a4c]/60 bg-[#193827] px-3 text-center text-lg text-[#ffe2a0]"
+            className="min-h-11 w-full rounded-lg border border-[#b99a4c]/60 bg-[#a46a20]/10 px-3 text-center text-lg text-[#633b09]"
             value={amount} disabled={busy || uncertain} onChange={e => setAmount(e.target.value.replace(/[^0-9]/g, ""))} placeholder="0"/>
         </label>
         <div className="grid grid-cols-2 gap-2">
@@ -218,8 +218,8 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
         <BankerPortrait banker={state.banker} phase="talking_casual">Traveler, let us turn your coins into essence, or your essence into coin. What shall we trade today?</BankerPortrait>
         <WorldBankExchangePanel url={url} userId={userId} onBack={() => show("menu")} onBusy={setBoxBusy}/>
       </>}
-      {error && <p role="alert" className="rounded-lg border border-[#d9b45c]/50 bg-[#352c20] p-2 text-xs text-[#ffe0ad]">{error}</p>}
-      {notice && <p role="status" className="text-center text-xs text-[#f4d58e]">{notice}</p>}
+      {error && <p role="alert" className="rounded-lg border border-[#d9b45c]/50 bg-[#a46a20]/10 p-2 text-xs game-message-note">{error}</p>}
+      {notice && <p role="status" className="text-center text-xs text-[#633b09]">{notice}</p>}
     </div>
   </WorldBankPanel>;
 }

@@ -38,14 +38,14 @@ export default function WorldSceneFishingDialog({ worldId, action, onClose }: {
 
   const statusPanel = (loading: boolean) => (
     <div className="absolute inset-0 grid place-items-center bg-black/75 p-6 text-center text-amber-100">
-      <div className="rounded-xl border border-[#b99952] bg-[#122a20] p-5">
+      <div className="game-message-box p-2">
         <p role={loading ? "status" : "alert"}>{loading ? "Opening fishing…" : "Couldn’t open fishing. Please try again."}</p>
         <div className="mt-4 flex justify-center gap-3">
-          {!loading && <button type="button" className="rounded-lg border px-3 py-2" onClick={() => {
+          {!loading && <button type="button" className="game-message-choice game-message-choice--primary min-h-11" onClick={() => {
             if (!user.data?.id || user.isError) void user.refetch();
             if (action === "fishing-spot") void spot.refetch();
           }}>Retry</button>}
-          <button type="button" className="rounded-lg border px-3 py-2" onClick={onClose}>Back to world</button>
+          <button type="button" className="game-message-choice min-h-11" onClick={onClose}>Back to world</button>
         </div>
       </div>
     </div>

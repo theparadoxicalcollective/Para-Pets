@@ -110,7 +110,10 @@ export default function NpcQuestAwareDialogueBridge() {
         const mount = document.querySelector<HTMLElement>(`[data-testid="location-${location.id}"]`);
         if (mount) next[location.id] = mount;
       }
-      setMounts(next);
+      // Turning changes some avatar children, not the NPC portal targets.
+      // Avoid a redundant overlay commit on every such mutation.
+      setMounts(previous => Object.keys(previous).length === Object.keys(next).length &&
+        Object.keys(next).every(id => previous[id] === next[id]) ? previous : next);
     };
     refresh();
     const observer = new MutationObserver(refresh);
@@ -192,19 +195,17 @@ export default function NpcQuestAwareDialogueBridge() {
               />
             )}
             {spoken && (
-              <div
+              <div className="game-message-box game-message-box--compact"
                 role="status"
                 aria-live="polite"
                 data-testid={`npc-quest-finished-message-${location.id}`}
                 style={{
                   position: "absolute", left: "50%", bottom: "98%", transform: "translate(-50%, -8px)", zIndex: 15,
-                  width: "max-content", maxWidth: "min(220px, 72vw)", padding: "7px 10px", borderRadius: 10,
-                  border: "1px solid rgba(255,220,128,.72)", background: "rgba(18,12,20,.94)",
-                  boxShadow: "0 5px 18px rgba(0,0,0,.6), 0 0 12px rgba(255,205,90,.13)", color: "#fff2c7",
+                  width: "max-content", maxWidth: "min(220px, 72vw)", padding: "3px 6px",
                   fontFamily: "Lora, serif", fontSize: 10, lineHeight: 1.35, textAlign: "center", pointerEvents: "none", whiteSpace: "normal",
                 }}
               >
-                <strong style={{ display: "block", marginBottom: 2, color: "#ffd978", fontSize: 9 }}>{location.name}</strong>
+                <strong style={{ display: "block", marginBottom: 2, color: "#633b09", fontSize: 9 }}>{location.name}</strong>
                 {spoken}
               </div>
             )}

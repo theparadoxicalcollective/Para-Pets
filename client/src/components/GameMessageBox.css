@@ -1,0 +1,62 @@
+/* Para Pets' uploaded artwork, optimized from the three original PNG masters.
+ * Nine-slice artwork keeps the ornate corners/borders intact on both short,
+ * wide notices and tall, scrollable conversations without stretching the trim.
+ * These classes are opt-in: admin forms, HUDs and inventories stay unchanged. */
+.game-message-box {
+  --message-ink: #422809;
+  --message-heading: #633b09;
+  color: var(--message-ink);
+  font-family: Lora, Georgia, serif;
+  border: 18px solid transparent;
+  border-image: url('../assets/message-box/parchment.webp') 70 fill / 18px stretch;
+  background: linear-gradient(#ffe8be, #ffe8be) center / calc(100% - 18px) calc(100% - 18px) no-repeat;
+  border-radius: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / .42));
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+.game-message-box--compact {
+  border-width: 10px;
+  border-image-width: 10px;
+}
+.game-message-box--bank { border-width: 1px; border-image-width: 14px; }
+.game-message-title { color: var(--message-heading); font-weight: 700; }
+.game-message-note { color: #733516; }
+.game-message-card {
+  background: rgb(151 91 28 / .08);
+  color: var(--message-ink);
+  border: 1px solid rgb(125 72 19 / .32);
+  border-radius: 8px;
+}
+.game-message-box input:not([type=checkbox]):not([type=radio]), .game-message-box select {
+  color: var(--message-ink);
+  background: #fff0d0;
+  border-color: #aa8148;
+}
+/* Gold = selected/primary, cream = alternative. Borders use alpha-preserving
+ * artwork slices so wrapped labels and compact phones retain the same style. */
+.game-message-choice {
+  color: #392008;
+  background: linear-gradient(#f9dfad, #f9dfad) center / calc(100% - 16px) calc(100% - 10px) no-repeat;
+  border: 0;
+  border-radius: 0;
+  border-image: url('../assets/message-box/unselected.webp') 42 70 fill / 9px 15px stretch;
+  padding: 8px 14px;
+  min-width: 0;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  font-weight: 700;
+}
+.game-message-choice--primary,
+.game-message-choice[aria-pressed='true'],
+.game-message-choice[aria-selected='true'] {
+  border-image-source: url('../assets/message-box/selected.webp');
+}
+.game-message-choice:disabled { opacity: .48; cursor: not-allowed; }
+.game-message-choice:focus-visible { outline: 2px solid #754407; outline-offset: 2px; }
+.game-message-choice--face { padding: 4px 7px; }
+.game-message-close { color: #633b09; }
+.game-message-close:focus-visible { outline: 2px solid #754407; }
