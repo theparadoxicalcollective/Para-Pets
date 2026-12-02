@@ -28,7 +28,8 @@ test("building/decor editing keeps placement, stock, retirement and lighting act
   for(const key of ["world-edit-decor-effects","world-decoration-tap-image-editor",
     "world-edit-original-hotspot","world-edit-building-effects","world-edit-building-artwork",
     "world-water-effect-options"])assert.ok(c.includes(key));
-  for(const key of ["Enter Building","+ Add Item","Add world effects","Duplicate",
+  assert.match(src("client/src/components/world-editor/WorldCostumeShopControls.tsx"), /\+ Add Item/);
+  for(const key of ["Enter Building","Add world effects","Duplicate",
     "useWorldLegacyPages","onInteriorDarknessCommit","onInteriorPreviewClockChange",
     "patchInterior","world-editor-interior-darkness-slider"])assert.ok(c.includes(key),key);
   assert.ok(!c.includes("390×844"));

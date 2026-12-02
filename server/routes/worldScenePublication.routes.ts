@@ -1,3 +1,6 @@
+import { parseCostumeShop, isSelectPetButton, type CostumeShopView } from "@shared/worlds/worldCostumeShop";
+import { roomButtonKey, parseRoomButtons } from "@shared/worlds/worldRoomButtons";
+import { catalogBanker } from "../worldBanks";
 import { loadWorldQuestItems } from "./worldQuestItems.routes";
 import { withDecorSwimScenes } from "../decorSwimAreas";
 import { isRetiredWorldNpc } from "../../shared/worlds/worldNpcNames";
@@ -226,8 +229,23 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       ]);
       const retiredIds = new Set(npcs.filter(npc => isRetiredWorldNpc(npc.name)).map(npc => npc.id));
       const bankIds = new Set(banks.map(bank => bank.buildingId));
+      const eligibleBuildings = placements.filter(p => p.kind === "building" && !p.isShop && !p.legacyLocationId && !bankIds.has(p.id));
+      const roomKeys = new Map(eligibleBuildings.map(p => [roomButtonKey(worldId, p.id), p.id]));
+      const roomSettings = roomKeys.size ? await db.select({key: gameSettings.key, value: gameSettings.value})
+        .from(gameSettings).where(inArray(gameSettings.key, [...roomKeys.keys()])) : [];
+      const costumeViews = new Map<string, CostumeShopView>();
+      for (const row of roomSettings) {
+        let saved;
+        try { saved = JSON.parse(row.value); } catch { continue; }
+        const config = parseCostumeShop(saved?.costumeShop);
+        const button = parseRoomButtons(saved?.buttons)?.find(b => isSelectPetButton(b.id) && b.label === "Select Pet");
+        if (!config || !button) continue;
+        const npc = config.ownerNpcId ? await catalogBanker(db, config.ownerNpcId) : null;
+        costumeViews.set(roomKeys.get(row.key)!, { button, owner: npc ? {id: npc.id, name: npc.name, imageUrl: npc.imageUrl} : null, ownerPosition: config.ownerPosition, bar: config.bar });
+      }
       const visiblePlacements = placements.filter(p => p.kind !== "npc" || !retiredIds.has(p.npcId ?? ""))
-        .map(p => p.kind === "building" && bankIds.has(p.id) ? { ...p, isBank: true } : p);
+        .map(p => p.kind === "building" && bankIds.has(p.id) ? { ...p, isBank: true }
+          : costumeViews.has(p.id) ? {...p, costumeShop: costumeViews.get(p.id)} : p);
       const connectedNpcs = npcs.filter(npc => !retiredIds.has(npc.id)).map(npc => ({
         ...npc, legacyLocationId: resolveLegacyNpcLocation(worldId, npc.name, localNpcLocations)?.id ?? null,
       }));

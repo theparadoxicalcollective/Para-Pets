@@ -62,19 +62,19 @@ export async function hasBankMembers(db: Store | Tx, buildingId: string): Promis
   const [member] = await db.select({ userId: worldBankAccounts.userId }).from(worldBankAccounts).where(eq(worldBankAccounts.buildingId, buildingId)).limit(1);
   return !!member;
 }
-async function loadButtons(db: Store | Tx, worldId: string, buildingId: string): Promise<RoomButtonScene> {
+export async function loadButtons(db: Store | Tx, worldId: string, buildingId: string): Promise<RoomButtonScene> {
   const [row] = await db.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, roomButtonKey(worldId, buildingId)));
   if (!row) return EMPTY_ROOM_BUTTONS;
   const saved = JSON.parse(row.value);
   const buttons = parseRoomButtons(saved.buttons);
   if (!buttons || !Number.isSafeInteger(saved.revision) || saved.revision < 0) throw new BankError(409, "Room buttons need to be repaired before configuring this bank.");
-  return { revision: saved.revision, buttons };
+  return { revision: saved.revision, buttons, costumeShop: saved.costumeShop };
 }
-async function saveButtons(tx: Tx, worldId: string, buildingId: string, scene: RoomButtonScene) {
+export async function saveButtons(tx: Tx, worldId: string, buildingId: string, scene: RoomButtonScene) {
   const key = roomButtonKey(worldId, buildingId), value = JSON.stringify(scene);
   await tx.insert(gameSettings).values({ key, value }).onConflictDoUpdate({ target: gameSettings.key, set: { value } });
 }
-async function catalogBanker(db: Store | Tx, npcId: string): Promise<Banker | null> {
+export async function catalogBanker(db: Store | Tx, npcId: string): Promise<Banker | null> {
   const [npc] = await db.select({ id: shopItems.id, name: shopItems.name, imageUrl: shopItems.imageUrl })
     .from(shopItems).where(and(eq(shopItems.id, npcId), eq(shopItems.type, "npc"), eq(shopItems.worldId, "__npc_catalog__")));
   if (!npc?.imageUrl || isRetiredWorldNpc(npc.name)) return null;
@@ -85,7 +85,9 @@ async function catalogBanker(db: Store | Tx, npcId: string): Promise<Banker | nu
   return { ...npc, imageUrl: npc.imageUrl, phases };
 }
 export async function saveBankConfig(db: Store, worldId: string, buildingId: string, enabled: boolean, revision: number, settings?: BankSettings) {
-  return db.transaction(async tx => {
+  return db.transaction(tx => saveBankConfigInTransaction(tx, worldId, buildingId, enabled, revision, settings));
+}
+export async function saveBankConfigInTransaction(tx: Tx, worldId: string, buildingId: string, enabled: boolean, revision: number, settings?: BankSettings) {
     // Every bank write and room-button edit locks the same building first.
     const [building] = await tx.select({ id: worldScenePlacements.id, isShop: worldScenePlacements.isShop, legacyLocationId: worldScenePlacements.legacyLocationId, assetId: worldScenePlacements.assetId }).from(worldScenePlacements).where(bankBuildingFilter(worldId, buildingId)).for("update");
     if (!building) throw new BankError(404, "Building not found.");
@@ -129,12 +131,12 @@ export async function saveBankConfig(db: Store, worldId: string, buildingId: str
     if (building.assetId) await tx.select({ id: worldSceneAssets.id }).from(worldSceneAssets)
       .where(and(eq(worldSceneAssets.worldId, worldId), eq(worldSceneAssets.id, building.assetId))).for("update");
     const scene = await loadButtons(tx, worldId, buildingId);
+    if (scene.costumeShop) throw new BankError(409, "Turn off Costume Shop before enabling a bank.");
     const buttons = installBankButtons(scene.buttons);
     if (!buttons) throw new BankError(409, "Remove unused room buttons to make space for the three bank buttons.");
     await saveButtons(tx, worldId, buildingId, { revision: scene.revision + 1, buttons });
     const [bank] = await tx.insert(worldBanks).values({ buildingId, worldId, ...(settings ?? BANK_DEFAULTS) }).returning();
     return bank;
-  });
 }
 
 export async function resolveBank(tx: Tx, worldId: string, buildingId: string, viewer: Viewer, lock: boolean) {

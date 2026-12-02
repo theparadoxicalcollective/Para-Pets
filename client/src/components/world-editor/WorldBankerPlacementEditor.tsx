@@ -8,9 +8,10 @@ import SwimEditorButton from "../SwimEditorButton";
 
 const button = "min-h-10 rounded-lg border border-[#c9a65e]/60 bg-[#153c2a] px-3 py-2 text-xs font-semibold text-[#f5d98e] disabled:opacity-40";
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
-export default function WorldBankerPlacementEditor({ worldId, buildingId, config, banker, width, height, panX, onClose }: {
-  worldId: string; buildingId: string; config: BankConfig; banker: { id: string; name: string; imageUrl: string };
+export default function WorldBankerPlacementEditor({ worldId, buildingId, config, banker, width, height, panX, onClose, role = "banker", saveOwner }: {
+  worldId: string; buildingId: string; config: Pick<BankConfig, "revision" | "bankerPlacement">; banker: { id: string; name: string; imageUrl: string };
   width: number; height: number; panX: number; onClose: () => void;
+  role?: "banker" | "shop owner"; saveOwner?: (position: BankerPosition, revision: number, npcId: string) => Promise<boolean>;
 }) {
   const cache = useQueryClient();
   const url = adminBankUrl(worldId, buildingId);
@@ -46,6 +47,11 @@ export default function WorldBankerPlacementEditor({ worldId, buildingId, config
     if (sending.current) return;
     sending.current = true; setBusy(true); setError("");
     try {
+      if (saveOwner) {
+        if (!await saveOwner(position, base.current.bankRevision, base.current.npcId)) throw new Error("Shop owner settings changed or could not be saved. Reopen the placement editor.");
+        onClose();
+        return;
+      }
       const saved = await bankRequest<BankerPlacement>(url + "/banker-placement", "PUT", {
         npcId: base.current.npcId, bankRevision: base.current.bankRevision, revision: base.current.placement.revision, position,
       });
@@ -76,11 +82,11 @@ export default function WorldBankerPlacementEditor({ worldId, buildingId, config
       <div className="flex items-center gap-1">
         <strong className="mr-auto truncate text-sm">{banker.name} · Placement</strong>
         <SwimEditorButton className={button} onClick={() => setAtTop(v => !v)}>{atTop ? "↓ Bottom" : "↑ Top"}</SwimEditorButton>
-        <SwimEditorButton className={button} disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved banker placement?")) onClose(); }}>Cancel</SwimEditorButton>
+        <SwimEditorButton className={button} disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved " + role + " placement?")) onClose(); }}>Cancel</SwimEditorButton>
       </div>
-      <p className="text-xs">Drag the banker to fit the counter. Swipe the room to pan.</p>
+      <p className="text-xs">Drag the {role} to fit the counter. Swipe the room to pan.</p>
       <label className="flex items-center gap-2 text-xs">Size
-        <input type="range" aria-label="Banker size" min={BANKER_MIN_SIZE} max={BANKER_MAX_SIZE} value={position.size}
+        <input type="range" aria-label={role === "banker" ? "Banker size" : "Shop owner size"} min={BANKER_MIN_SIZE} max={BANKER_MAX_SIZE} value={position.size}
           disabled={busy} className="min-w-0 flex-1 accent-[#d9ba68]" onChange={e => setPosition(old => ({ ...old, size: Number(e.target.value) }))}/>
         <span className="tabular-nums">{position.size}</span>
       </label>

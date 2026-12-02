@@ -1,4 +1,5 @@
-import { bankConfig, BankError, hasBankMembers } from "../worldBanks";
+import { DEFAULT_COSTUME_SHOP, SELECT_PET_BUTTON } from "@shared/worlds/worldCostumeShop";
+import { bankConfig, BankError, hasBankMembers, loadButtons, saveButtons, saveBankConfigInTransaction } from "../worldBanks";
 import {roomButtonKey} from "@shared/worlds/worldRoomButtons";
 import {registerWorldRoomButtonRoutes} from "./worldRoomButtons.routes";
 import { loadWorldQuestItems } from "./worldQuestItems.routes";
@@ -315,12 +316,13 @@ export function registerWorldSceneContentRoutes(app: Express, {
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const body = req.body ?? {};
     const { kind, assetId, effectType = null, effectColor = null, decorEffects = [],
-      isWaterSource = false, decorSurface = "barrier", isShop = false, legacyLocationId = null, shopItemIds = [], npcId = null, miniPetId = null, idleAnimation = null } = body;
+      isWaterSource = false, decorSurface = "barrier", isShop = false, isBank = false, isCostumeShop = false, legacyLocationId = null, shopItemIds = [], npcId = null, miniPetId = null, idleAnimation = null } = body;
     if (!["decor", "building", "effect", "npc", "mini_pet"].includes(kind) ||
       !validPlacementTransform(body) || !validDecorEffects(decorEffects) ||
       (!canRotateWorldSceneKind(kind) && (body.rotation ?? 0) !== 0) ||
-      typeof isWaterSource !== "boolean" || !isDecorSurface(decorSurface) || typeof isShop !== "boolean" ||
-      !validShopIds(shopItemIds)) {
+      typeof isWaterSource !== "boolean" || !isDecorSurface(decorSurface) || typeof isShop !== "boolean" || typeof isBank !== "boolean" || typeof isCostumeShop !== "boolean" ||
+      Number(isShop) + Number(isBank) + Number(isCostumeShop) > 1 ||
+      ((isBank || isCostumeShop) && legacyLocationId !== null) || !validShopIds(shopItemIds)) {
       return res.status(400).json({ message: "Invalid placement details" });
     }
     if (kind === "effect" && effectType === "colored_light"
@@ -332,7 +334,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
     if (((kind !== "decor" && (isWaterSource || decorSurface !== "barrier")) ||
       (isWaterSource && decorSurface !== "barrier") ||
       (kind !== "decor" && kind !== "building" && decorEffects.length)) ||
-      (kind !== "building" && (isShop || shopItemIds.length)) ||
+      (kind !== "building" && (isShop || isBank || isCostumeShop || shopItemIds.length)) ||
       (idleAnimation != null && ((kind !== "npc" && kind !== "mini_pet") || !isMiniPetAnimation(idleAnimation))) ||
       (kind === "mini_pet" ? !validSceneId(miniPetId) || assetId != null || effectType != null : miniPetId != null) ||
       (kind === "npc"
@@ -374,7 +376,8 @@ export function registerWorldSceneContentRoutes(app: Express, {
         eq(worldScenePlacements.kind, "decor"),
         eq(worldScenePlacements.assetId, assetId),
       )).orderBy(asc(worldScenePlacements.createdAt)).limit(1) : [];
-      const [placed] = await db.insert(worldScenePlacements).values({
+      const placed = await db.transaction(async tx => {
+      const [placed] = await tx.insert(worldScenePlacements).values({
         worldId, kind, assetId: kind === "effect" || kind === "npc" || kind === "mini_pet" ? null : assetId,
         npcId: kind === "npc" ? npcId : null, effectType,
         miniPetId: kind === "mini_pet" ? miniPetId : null,
@@ -386,8 +389,13 @@ export function registerWorldSceneContentRoutes(app: Express, {
         decorSurface: sameType?.decorSurface ?? decorSurface,
         isShop, legacyLocationId, shopItemIds, shopItemPlacements: [],
       }).returning();
+      if (isBank) await saveBankConfigInTransaction(tx, worldId, placed.id, true, 0);
+      if (isCostumeShop) await saveButtons(tx, worldId, placed.id, { revision: 1, buttons: [SELECT_PET_BUTTON], costumeShop: DEFAULT_COSTUME_SHOP });
+      return placed;
+      });
       return res.status(201).json(placed);
     } catch (error) {
+      if (error instanceof BankError) return res.status(error.status).json({message: error.message});
       console.error("[world-editor] placement create failed", error);
       return res.status(500).json({ message: "Could not place object" });
     }
@@ -507,6 +515,8 @@ export function registerWorldSceneContentRoutes(app: Express, {
             .where(and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).for("update");
           if (await bankConfig(tx, worldId, saved.id))
             throw new BankError(409, "Turn off Bank before changing this building into a shop or linking an old-world page.");
+          if ((await loadButtons(tx, worldId, saved.id)).costumeShop)
+            throw new BankError(409, "Turn off Costume Shop before changing this building into a shop or linking an old-world page.");
         }
         const [placed] = await tx.update(worldScenePlacements).set(changes).where(
           and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).returning();

@@ -1,3 +1,8 @@
+import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
+import PetCostumeEquipmentSection from "@/components/PetCostumeEquipmentSection";
+import { DEFAULT_COSTUME_BAR } from "@shared/worlds/worldCostumeShop";
+import WorldCostumePetPicker, { type CostumeDisplayPet } from "@/components/world/WorldCostumePetPicker";
+import PetParkPetPortrait from "@/components/PetParkPetPortrait";
 import { bankButtonAction, playerBankUrl, type BankAction } from "@shared/worlds/worldBanks";
 import { usePlayerWorldBank } from "@/lib/worldBankApi";
 import { lockBoxTileBounds } from "@shared/worlds/worldBankLockBoxes";
@@ -433,7 +438,7 @@ export default function WorldScenePlayerPage({
   const avatar = userId && avatarQuery.data?.created && avatarQuery.data.base?.parts.length === 8
     ? avatarQuery.data : null;
   const equippedLayers = useMemo(() => avatar ? wardrobeLayers(avatar) : [], [avatar]);
-  const { data: clockAccount } = useQuery<{ timeZone?: string | null }>({
+  const { data: clockAccount } = useQuery<{ timeZone?: string | null; coins?: number }>({
     queryKey: ["/api/auth/me"], enabled: !!userId, staleTime: 60_000,
   });
   const lighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
@@ -1413,7 +1418,7 @@ export default function WorldScenePlayerPage({
         {interiorUrl ? <PlayerRoom key={activeBuilding.id + ":" + interiorUrl}
           imageUrl={interiorUrl}
           nightImageUrl={activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
-          worldId={worldId} userId={userId} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
+          worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
           onTouchAction={() => { touchTapPending.current = true; }}
           items={(sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} miniPets={miniPetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
@@ -1502,8 +1507,8 @@ function RoomLeaveButton({ onClose }: { onClose: () => void }) {
 
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
-  worldId: string; userId?: string; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
+function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
+  worldId: string; userId?: string; userCoins: number; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
   onTouchAction: () => void;
   items: WorldSceneInteriorItem[]; assets: Map<string, WorldSceneAsset>; miniPets: Map<string, SceneMiniPet>;
   lighting: ReturnType<typeof useHomeOutdoorLighting>;
@@ -1517,6 +1522,10 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
   const roomMoved = useRef(false);
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
   const [bankAction, setBankAction] = useState<BankAction | null>(null);
+  const [costumePickerOpen, setCostumePickerOpen] = useState(false);
+  const [displayPet, setDisplayPet] = useState<CostumeDisplayPet | null>(null);
+  const costumeShop = building.costumeShop;
+  useEffect(() => { setCostumePickerOpen(false); setDisplayPet(null); }, [building.id, !!costumeShop]);
   const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank);
   const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank);
   const [bankBoxNumber, setBankBoxNumber] = useState<number | undefined>();
@@ -1572,7 +1581,7 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
       // React portal events (e.g. checkout) bubble here even though their DOM
       // is outside the room; they must never start or pan the room camera.
       if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-      if (!ready || soulStone || bankAction || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      if (!ready || soulStone || bankAction || costumePickerOpen || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       roomMoved.current = false;
       const tapTarget = event.target instanceof Element
         ? event.target.closest<HTMLButtonElement>("button:not(:disabled)") : null;
@@ -1582,7 +1591,7 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
       // The Soul Exchange stone uses the room's tap-versus-pan recognizer.
       // Capture its touch from the start so image decoding, iOS implicit
       // capture and small finger movements cannot swallow its release.
-      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank");
+      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank" || tapTarget?.dataset.worldInteriorAction === "costume");
       if (stoneTouch || !(event.target instanceof Element && event.target.closest("button, a, input, select, textarea, [data-interactive]"))) {
         safeSetPointerCapture(event.currentTarget, event.pointerId);
       }
@@ -1635,6 +1644,7 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
         className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
         {kind === "decor" && building.isBank && bank.data?.banker && <WorldBankerArtwork banker={bank.data.banker}
           position={bank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={width} height={height}/>}
+        {kind === "decor" && costumeShop?.owner && <WorldBankerArtwork banker={costumeShop.owner} position={costumeShop.ownerPosition} width={width} height={height}/>}
         {items.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep").map(item => {
           const asset = item.kind === "decor" && item.assetId ? assets.get(item.assetId) : null;
           const miniPet = item.kind === "mini_pet" ? miniPets.get(item.assetId ?? "") : undefined;
@@ -1683,6 +1693,13 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
           style={{ left: button.x * 100 + "%", top: button.y * 100 + "%", width: button.width * 100 + "%", height: button.height * 100 + "%" }}
           onClick={() => activateBank(action)}><WorldInteriorSparkle id={button.id}/></button>;
       })}
+      {ready && costumeShop && <button type="button" data-testid="world-costume-select-pet" data-world-interior-action="costume"
+        aria-label="Select Pet" onClick={() => setCostumePickerOpen(true)}
+        className="absolute z-20 touch-none rounded-full border-2 border-[#d8ba72] bg-[#173b2a]/85 text-xs font-bold text-[#ffe2a0]"
+        style={{left: costumeShop.button.x * 100 + "%", top: costumeShop.button.y * 100 + "%", width: costumeShop.button.width * 100 + "%", height: costumeShop.button.height * 100 + "%"}}>
+        {displayPet ? <><div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2"><PetParkPetPortrait petInventoryId={displayPet.inventoryId} petTemplateId={displayPet.petTemplateId}
+          hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle"/></div><span className="block truncate">{displayPet.petNickname || displayPet.name}</span></> : "Select Pet"}
+      </button>}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}
         itemIds={building.shopItemIds} placements={building.shopItemPlacements}
@@ -1698,6 +1715,8 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
         {bank.isFetching ? "Opening bank services…" : bank.isError ? "Bank unavailable · retry" : "Bank services unavailable · retry"}
       </button>
     </div>}
+    {costumePickerOpen && costumeShop && <WorldCostumePetPicker selected={displayPet}
+      onSelect={pet => {setDisplayPet(pet); setCostumePickerOpen(false);}} onClose={() => setCostumePickerOpen(false)}/>}
     {bankAction && bank.data && userId && <WorldBankDialog key={bankAction + ":" + bankBoxNumber} url={playerBankUrl(worldId, building.id)}
       userId={userId} initialAction={bankAction} initialNumber={bankBoxNumber} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
       onClose={() => setBankAction(null)}/>}
@@ -1707,6 +1726,17 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
         onTouchAction={onTouchAction} onClose={() => setSoulStoneId(null)} />
     </Suspense>}
   </div>
+  {ready && costumeShop && <div data-testid="world-costume-bar-hud"
+    className="absolute inset-x-0 z-30 pointer-events-none"
+    style={{ bottom: "max(8px, env(safe-area-inset-bottom, 0px))" }}>
+    {displayPet ? <PetCostumeEquipmentSection key={displayPet.inventoryId}
+      petInventoryId={displayPet.inventoryId} petName={displayPet.petNickname || displayPet.name}
+      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/>
+      : <>
+        <p className="mx-auto w-fit rounded-full bg-black/75 px-2 py-1 text-center text-[10px] font-fantasy text-[#ffe1a0]">Select a pet to view adornments</p>
+        <WorldCostumeBarArtwork config={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/>
+      </>}
+  </div>}
   </>;
 }
 

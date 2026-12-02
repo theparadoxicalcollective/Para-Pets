@@ -1,3 +1,4 @@
+import WorldBuildingTypeCheckbox from "./WorldBuildingTypeCheckbox";
 import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
 import { useState } from "react";
 import { Image, Minus, Plus, X } from "lucide-react";
@@ -36,7 +37,7 @@ export default function WorldSceneCreateForm({
   const [nightInteriorImage, setNightInteriorImage] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [size, setSize] = useState(kind === "building" ? 300 : 100);
-  const [isShop, setIsShop] = useState(false);
+  const [buildingType, setBuildingType] = useState<"regular" | "shop" | "bank" | "costume">("regular");
   const [newDecorRole, setNewDecorRole] = useState<DecorRole>("barrier");
   const [decorSwim, setDecorSwim] = useState(EMPTY_DECOR_SWIM);
   const [effects, setEffects] = useState<ParkDecorEffect[]>([]);
@@ -87,7 +88,9 @@ export default function WorldSceneCreateForm({
         xPct: creationPosition.xPct, yPct: creationPosition.yPct,
         size, flipped: false, layer: 0, decorEffects: effects,
         ...(isBuilding ? decorRoleUpdate("barrier") : decorRoleUpdate(newDecorRole)),
-        isShop: isBuilding ? isShop : false,
+        isShop: isBuilding && buildingType === "shop",
+        isBank: isBuilding && buildingType === "bank",
+        isCostumeShop: isBuilding && buildingType === "costume",
         legacyLocationId: null, shopItemIds: [],
       };
       const placementResponse = await apiRequest("POST", root + (inside ? "/interior-items" : "/placements"), insidePayload);
@@ -150,25 +153,11 @@ export default function WorldSceneCreateForm({
           Larger starting size helps the artwork match the world. Adjust individual sizes after placing.
         </p>
       </div>
-      <details className={optionGroup} data-testid="world-create-shop-options">
-        <summary>Shop setup (optional)</summary>
-      <label className={`mt-2 flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-sm ${isShop ? "border-[#e0bf76] bg-[#28543a]" : "border-[#b99a4c]/50 bg-[#173b2a]/85"}`}>
-        <span className="flex flex-col gap-1"><strong>Is Shop</strong>
-          <span className="text-xs text-[#f3dbad]" role="status">
-            {isShop ? "ON · New building will be a shop" : "OFF · Regular building"}
-          </span>
-        </span>
-        <span className={`relative flex h-8 w-14 shrink-0 items-center rounded-full border-2 p-1 ${isShop ? "border-[#e5c66a] bg-[#47734b]" : "border-[#887552] bg-[#253529]"}`}>
-          <input type="checkbox" role="switch" aria-label="Is Shop building"
-            checked={isShop} onChange={event => setIsShop(event.target.checked)}
-            className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"/>
-          <span aria-hidden="true" className={`pointer-events-none h-5 w-5 rounded-full bg-[#f5dfad] shadow-sm transition-transform ${isShop ? "translate-x-6" : "translate-x-0"}`}/>
-        </span>
-      </label>
-      <p className="text-[11px] text-amber-100/70">
-        After creating a shop, enter its interior to choose merchandise.
-      </p>
-      </details>
+      <div className="space-y-2" data-testid="world-create-shop-options">
+        {([["shop", "Shop", "Is Shop building"], ["bank", "Bank", "Bank"], ["costume", "Costume Shop", "Costume Shop"]] as const).map(([type, label, ariaLabel]) =>
+          <WorldBuildingTypeCheckbox key={type} label={label} ariaLabel={ariaLabel} checked={buildingType === type}
+            disabled={saving} onChange={checked => setBuildingType(checked ? type : "regular")}/>)}
+      </div>
       <details className={optionGroup} data-testid="world-create-building-effects">
         <summary>Exterior lights &amp; effects {effects.length ? `(${effects.length})` : "(optional)"}</summary>
         <div className="pt-2">

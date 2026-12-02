@@ -1,3 +1,5 @@
+import { useCostumeShopSettings } from "@/components/world-editor/WorldCostumeShopControls";
+import { isSelectPetButton } from "@shared/worlds/worldCostumeShop";
 import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
 import WorldBankerPlacementEditor from "@/components/world-editor/WorldBankerPlacementEditor";
 import { useAdminWorldBank } from "@/lib/worldBankApi";
@@ -265,7 +267,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const npcById = useMemo(() => new Map((npcCatalog.data ?? []).map(npc => [npc.id, npc])), [npcCatalog.data]);
   const activeBuilding = content.placements.find(p => p.id === activeBuildingId && p.kind === "building") ?? null;
   const roomBank = useAdminWorldBank(worldId, activeBuilding?.id ?? "", !!activeBuilding);
-  const roomBankerEntry = npcCatalog.data?.find(n => n.id === roomBank.data?.bankerNpcId && !isRetiredWorldNpc(n.name));
+  const roomCostume = useCostumeShopSettings(worldId, activeBuilding?.id ?? "", !!activeBuilding);
+  const costumeConfig = roomCostume.query.data?.costumeShop;
+  const selectPetButton = costumeConfig && roomCostume.query.data?.buttons.find(b => isSelectPetButton(b.id));
+  const roomBankerEntry = npcCatalog.data?.find(n => n.id === (roomBank.data?.bankerNpcId ?? costumeConfig?.ownerNpcId) && !isRetiredWorldNpc(n.name));
   const roomBanker = roomBankerEntry?.imageUrl ? { id: roomBankerEntry.id, name: roomBankerEntry.name, imageUrl: roomBankerEntry.imageUrl } : null;
   const interiorDarkness = activeBuilding && interiorDarknessDraft &&
     interiorDarknessDraft.buildingId === activeBuilding.id
@@ -975,7 +980,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         {(["decor", "effect"] as const).map(kind => <div key={kind}
           className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
           {kind === "decor" && !bankerMode && roomBanker && <WorldBankerArtwork banker={roomBanker}
-            position={roomBank.data?.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={interiorW} height={interiorH} editor/>}
+            position={roomBank.data?.bankerPlacement ?? costumeConfig?.ownerPosition ?? DEFAULT_BANKER_PLACEMENT} width={interiorW} height={interiorH} editor/>}
           {roomItems.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" || item.effectType === "sleep" : item.kind === "effect" && item.effectType !== "sleep").map(item => {
             const pos = objectPosition(item);
             const asset = item.kind === "decor" ? assetFor(item.assetId) : undefined;
@@ -1021,6 +1026,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             </button>;
           })}
         </div>)}
+        {selectPetButton && !buttonMode && <div className="pointer-events-none absolute z-10 grid place-items-center rounded-full border-2 border-[#d8ba72] bg-[#173b2a]/80 text-xs font-bold text-[#ffe2a0]"
+          style={{left: selectPetButton.x * 100 + "%", top: selectPetButton.y * 100 + "%", width: selectPetButton.width * 100 + "%", height: selectPetButton.height * 100 + "%"}}>Select Pet</div>}
         {activeBuilding.isShop && !buttonMode && <WorldShopShelf key={activeBuilding.id} worldId={worldId} building={activeBuilding}
           roomWidth={interiorW} roomHeight={interiorH} roomPoint={roomPoint}
           visibleRoomWidth={Math.min(1, size.width / interiorW)}
@@ -1048,11 +1055,19 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         roomBank.data && roomBanker ? <WorldBankerPlacementEditor key={worldId + ":" + activeBuilding.id + ":" + roomBanker.id}
           worldId={worldId} buildingId={activeBuilding.id} config={{ ...roomBank.data, bankerPlacement: roomBank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT }}
           banker={roomBanker} width={interiorW} height={interiorH} panX={roomCamera.pan.x} onClose={() => setBankerMode(false)}/>
-        : <button type="button" className="absolute bottom-3 inset-x-3 z-30 rounded-lg bg-[#10291d] p-3 text-amber-100" onClick={() => setBankerMode(false)}>Banker unavailable · Return to tools</button>
+        : costumeConfig && roomBanker && roomCostume.query.data ? <WorldBankerPlacementEditor key={"owner:" + worldId + ":" + activeBuilding.id + ":" + roomBanker.id}
+          worldId={worldId} buildingId={activeBuilding.id} role="shop owner" config={{ revision: roomCostume.query.data.revision, bankerPlacement: {...costumeConfig.ownerPosition, revision: 0} }}
+          banker={roomBanker} width={interiorW} height={interiorH} panX={roomCamera.pan.x} onClose={() => setBankerMode(false)}
+          saveOwner={(position, revision, npcId) => {
+            const base = roomCostume.query.data;
+            if (base?.revision !== revision || base.costumeShop?.ownerNpcId !== npcId) return Promise.resolve(false);
+            return roomCostume.save({...base.costumeShop, ownerPosition: position}, base);
+          }}/>
+        : <button type="button" className="absolute bottom-3 inset-x-3 z-30 rounded-lg bg-[#10291d] p-3 text-amber-100" onClick={() => setBankerMode(false)}>NPC unavailable · Return to tools</button>
       )}
       {buttonMode && activeBuilding && roomArtworkReady && <WorldRoomButtonEditor key={worldId+":"+activeBuilding.id}
         worldId={worldId} buildingId={activeBuilding.id} width={interiorW} height={interiorH} panX={roomCamera.pan.x}
-        viewportWidth={size.width} center={roomPoint} onClose={()=>setButtonMode(false)}/>}
+        viewportWidth={size.width} center={roomPoint} selectPet={!!costumeConfig} onClose={()=>setButtonMode(false)}/>}
       {roamMode && (!activeBuilding || roomArtworkReady) && <SceneRoamEditor
         key={worldId+":"+(activeBuilding?.id??"outdoors")+":"+roamMode} scope="world"
         sceneId={activeBuilding?worldId+"-"+activeBuilding.id:worldId} initialMode={roamMode} sleeping={worldLighting.animalsSleeping}
@@ -1152,6 +1167,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         onEnter={id => { setEditingEntry(false); setActiveBuildingId(id); setSelectedInteriorId(null); }}
         onPaint={() => { setEditingEntry(false); setPaintMode(true); }}
         onMoveBanker={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setBankerMode(true);}}}
+        onMoveShopOwner={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setBankerMode(true);}}}
         onRoomButtons={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setButtonMode(true);}}}
         onRoam={mode=>{if(!activeBuilding||roomArtworkReady){setEditingEntry(false);setSelectedId(null);setSelectedInteriorId(null);setRoamMode(mode);}}}
         onFish={() => { if (!activeBuilding || roomArtworkReady) { setEditingEntry(false); setSelectedId(null); setSelectedInteriorId(null); setFishMode(true); } }}

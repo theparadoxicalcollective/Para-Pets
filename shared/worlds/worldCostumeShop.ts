@@ -1,0 +1,67 @@
+import { parseBankerPosition, type BankerPosition } from "./worldBanks";
+import { validSceneId } from "./worldSceneContent";
+import { parseRoomButtons, type RoomButton } from "./worldRoomButtons";
+
+export const SELECT_PET_BUTTON: RoomButton = {
+  id: "c0000000-0000-4000-8000-000000000001", label: "Select Pet",
+  x: .35, y: .58, width: .30, height: .12,
+};
+export const COSTUME_BAR_COLORS = ["green", "red", "purple", "blue"] as const;
+export type CostumeBarColor = typeof COSTUME_BAR_COLORS[number];
+export const COSTUME_BAR_MIN_SIZE = 60;
+export const COSTUME_BAR_MAX_SIZE = 100;
+export type CostumeBarConfig = { color: CostumeBarColor; size: number };
+export const DEFAULT_COSTUME_BAR: CostumeBarConfig = { color: "green", size: 95 };
+
+/** The four supplied bars share a 2172×724 canvas. Measured from the inside
+ * edges of their gold dividers (including the narrower center compartment).
+ * Coordinates are source pixels, not equal-width columns or screen pixels. */
+export const COSTUME_BAR_ARTWORK_SIZE = { width: 2172, height: 724 };
+export const COSTUME_BAR_SLOT_RECTS = [
+  { x: 80, y: 160, width: 390, height: 380 },
+  { x: 500, y: 160, width: 384, height: 380 },
+  { x: 912, y: 160, width: 351, height: 380 },
+  { x: 1293, y: 160, width: 380, height: 380 },
+  { x: 1705, y: 160, width: 382, height: 380 },
+] as const;
+
+export function parseCostumeBar(value: unknown): CostumeBarConfig | null {
+  if (value === undefined) return { ...DEFAULT_COSTUME_BAR }; // older room settings
+  if (!value || typeof value !== "object") return null;
+  const bar = value as Partial<CostumeBarConfig>;
+  if (!bar.color || !COSTUME_BAR_COLORS.includes(bar.color) ||
+      typeof bar.size !== "number" || !Number.isFinite(bar.size) ||
+      bar.size < COSTUME_BAR_MIN_SIZE || bar.size > COSTUME_BAR_MAX_SIZE) return null;
+  return { color: bar.color, size: bar.size };
+}
+export type CostumeShopConfig = { ownerNpcId: string | null; ownerPosition: BankerPosition; bar: CostumeBarConfig };
+export const DEFAULT_COSTUME_SHOP: CostumeShopConfig = {
+  bar: DEFAULT_COSTUME_BAR, ownerNpcId: null, ownerPosition: { xPct: .7, yPct: .38, size: 180, flipped: false },
+};
+export type CostumeShopView = {
+  button: RoomButton;
+  owner: { id: string; name: string; imageUrl: string } | null;
+  ownerPosition: BankerPosition;
+  bar: CostumeBarConfig;
+};
+export function parseCostumeShop(value: unknown): CostumeShopConfig | null {
+  if (!value || typeof value !== "object") return null;
+  const config = value as Partial<CostumeShopConfig>;
+  const position = parseBankerPosition(config.ownerPosition);
+  const bar = parseCostumeBar(config.bar);
+  if (!bar || !position || !(config.ownerNpcId === null || validSceneId(config.ownerNpcId))) return null;
+  return { ownerNpcId: config.ownerNpcId, ownerPosition: position, bar };
+}
+export const isSelectPetButton = (id: string) => id === SELECT_PET_BUTTON.id;
+export function costumeButtonsValid(buttons: RoomButton[], enabled: boolean) {
+  const selected = buttons.find(b => isSelectPetButton(b.id));
+  return enabled ? selected?.label === SELECT_PET_BUTTON.label : !selected;
+}
+export function installCostumeButton(buttons: RoomButton[]): RoomButton[] | null {
+  const previous = buttons.find(b => isSelectPetButton(b.id))
+    ?? buttons.find(b => b.label.trim().toLowerCase() === "select pet");
+  return parseRoomButtons([
+    ...buttons.filter(b => b !== previous),
+    { ...(previous ?? SELECT_PET_BUTTON), id: SELECT_PET_BUTTON.id, label: SELECT_PET_BUTTON.label },
+  ]);
+}
