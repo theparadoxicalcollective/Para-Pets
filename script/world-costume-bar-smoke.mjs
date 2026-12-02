@@ -162,12 +162,25 @@ try {
     await hud.waitFor();
     assert.equal(await page.getByTestId("world-scene-controls").count(),0);
     const drag=async (locator,dx,dy)=>{
+      await locator.waitFor({state:"visible"});
+      const id=await locator.getAttribute("data-testid");
+      // The route counter increments before the PUT response reaches React.
+      // Wait for the real target to regain pointer ownership after that save.
+      try {
+        await page.waitForFunction(testId=>{
+          const el=document.querySelector(`[data-testid="${CSS.escape(testId)}"]`);
+          if(!el)return false;
+          const r=el.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+          return !!target&&el.contains(target);
+        },id,{timeout:5000});
+      } catch(error) {
+        const hit=await locator.evaluate(el=>{
+          const r=el.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+          return {expected:el.getAttribute("data-testid"), actual:target?.closest("[data-testid]")?.getAttribute("data-testid"),pointerEvents:getComputedStyle(el).pointerEvents};
+        });
+        throw new Error(`drag target never became interactive: ${JSON.stringify(hit)}`,{cause:error});
+      }
       const b=await locator.boundingBox(); assert.ok(b);
-      const hit=await locator.evaluate(el=>{
-        const r=el.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-        return {matches:!!target&&el.contains(target), expected:el.getAttribute("data-testid"), actual:target?.closest("[data-testid]")?.getAttribute("data-testid")};
-      });
-      assert.ok(hit.matches,`drag must start on intended artwork: ${JSON.stringify(hit)}`);
       await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
       await page.mouse.move(b.x+b.width/2+dx,b.y+b.height/2+dy,{steps:5});await page.mouse.up();
     };
