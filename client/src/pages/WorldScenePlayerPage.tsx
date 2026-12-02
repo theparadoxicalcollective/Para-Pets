@@ -24,6 +24,9 @@ import ClearingEquipmentModal from "@/components/ClearingEquipmentModal";
 import { ClearingInventoryPanel } from "@/components/ClearingEquipmentPanels";
 import { useClearingEquipment } from "@/hooks/useClearingEquipment";
 import worldBagIcon from "@assets/generated_images/icon_powerup_bag.png";
+import elysianArmorIcon from "@assets/uploads/ElysianArmorEquipIcon.png";
+import elysianAttackIcon from "@assets/uploads/ElysianAttackButton.png";
+import elysianBagIcon from "@assets/uploads/ElysianInventoryIcon.png";
 import { isWorldBagItems, sampleWorldRewardTrail, type WorldBagItem } from "@shared/worlds/worldBag";
 import { WORLD_TRAIL_LIMIT, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
 import { useWorldExplorationCombat } from "@/hooks/useWorldExplorationCombat";
@@ -104,6 +107,7 @@ const WorldOutdoorAtmosphereLayer = memo(OutdoorAtmosphere);
 export default function WorldScenePlayerPage({
   worldId, userId, focusJanson = false, onContentReady,
 }: { worldId: string; userId?: string; focusJanson?: boolean; onContentReady?: () => void }) {
+  const isElysianBayou = worldId === ELYSIAN_BAYOU_WORLD_ID;
   const [, navigate] = useLocation();
   const search = useSearch();
   const queryClient = useQueryClient();
@@ -1366,17 +1370,19 @@ export default function WorldScenePlayerPage({
       style={{bottom:REALM_NAV_BOOK_BOTTOM,height:REALM_NAV_BOOK_SIZE}}>
       <button type="button" aria-label="Open armor" data-testid="world-armor-button" onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
         className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
-        <img src={armorIcon} alt="" className="world-explore-toolbar-icon world-explore-armor-icon"/>
+        <img src={isElysianBayou ? elysianArmorIcon : armorIcon} alt=""
+          className={isElysianBayou ? "world-explore-toolbar-icon world-explore-elysian-armor-icon" : "world-explore-toolbar-icon world-explore-armor-icon"}/>
       </button>
       <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); void bag.refetch(); }}
         className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
-        <img src={worldBagIcon} alt="" className="world-explore-toolbar-icon world-explore-bag-icon"/>
+        <img src={isElysianBayou ? elysianBagIcon : worldBagIcon} alt="" className="world-explore-toolbar-icon world-explore-bag-icon"/>
       </button>
     </div>}
     {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label="Attack" onClick={attackMonster}
       disabled={!walkEnabled} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
-      <Sword size={26} aria-hidden="true"/>
+      {isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
+        : <Sword size={26} aria-hidden="true"/>}
     </button>}
     {entryReady && !activeBuilding && weaponHint>0 && <div role="status" data-testid="world-weapon-hint"
       className="pointer-events-none absolute right-3 z-20 rounded-md border border-amber-400/60 bg-[#10291d]/95 px-3 py-1.5 text-xs text-amber-100 shadow-md"

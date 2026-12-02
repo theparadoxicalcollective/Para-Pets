@@ -106,7 +106,12 @@ try{
   const [bookRect,armorRect,bagRect]=await Promise.all([book.boundingBox(),armor.boundingBox(),bagButton.boundingBox()]);
   assert.ok(Math.abs(bookRect.y+bookRect.height/2-armorRect.y-armorRect.height/2)<1);
   assert.ok(Math.abs(bookRect.y+bookRect.height/2-bagRect.y-bagRect.height/2)<1);
-  const icons=await page.locator(".world-explore-toolbar-icon").evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
+  for(const [button,filename] of [[armor,"ElysianArmorEquipIcon"],[bagButton,"ElysianInventoryIcon"],[attack,"ElysianAttackButton"]]){
+    const img=button.locator("img");
+    assert.match(await img.getAttribute("src"),new RegExp(filename));
+    await img.evaluate(el=>el.decode());
+  }
+  const icons=await page.getByTestId("world-explore-toolbar").locator(".world-explore-toolbar-icon").evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
     await img.decode();
     const canvas=document.createElement("canvas");canvas.width=canvas.height=128;
     const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0,128,128);

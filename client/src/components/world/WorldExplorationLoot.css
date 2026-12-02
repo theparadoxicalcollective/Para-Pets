@@ -26,6 +26,7 @@
    visible height (~41px), not just the square PNG element dimensions. */
 .world-explore-armor-icon { width: 56px; height: 56px; max-width: none; translate: 0 -3px; }
 .world-explore-bag-icon { width: 46px; height: 46px; }
+.world-explore-elysian-armor-icon { width: 48px; height: 48px; }
 .world-explore-toolbar-icon {
   object-fit: contain;
   flex-shrink: 0;
