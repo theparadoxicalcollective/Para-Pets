@@ -51,14 +51,15 @@ function BankerPortrait({ banker, phase, children }: { banker: Banker | null; ph
     </div>
   </div>;
 }
-type View = "join" | "confirmJoin" | "joined" | "menu" | "account" | "amount" | "exchange" | "lockboxes";
+type View = "welcome" | "services" | "confirmJoin" | "restricted" | "menu" | "account" | "amount" | "exchange" | "lockboxes";
+const memberView = (action: BankAction): View => action === "account" ? "menu" : action === "lockBoxes" ? "lockboxes" : "exchange";
+const guideButton = (style: string) => style.replace("px-3", "px-2") + " min-w-0 break-words";
 export default function WorldBankDialog({ url, userId, initialAction, initialNumber, state, refresh, refreshing, onClose }: {
   url: string; userId: string; initialAction: BankAction; initialNumber?: number; state: BankState;
   refresh: () => Promise<unknown>; refreshing: boolean; onClose: () => void;
 }) {
   const cache = useQueryClient();
-  const [view, setView] = useState<View>(state.account ? initialAction === "account" ? "menu" : initialAction === "lockBoxes" ? "lockboxes" : "exchange" : "join");
-  const [guideStep, setGuideStep] = useState(0);
+  const [view, setView] = useState<View>(state.account ? memberView(initialAction) : initialAction === "account" ? "welcome" : "restricted");
   const [boxBusy, setBoxBusy] = useState(false);
   const [kind, setKind] = useState<BankTransferKind>("deposit");
   const [amount, setAmount] = useState("");
@@ -88,7 +89,7 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
       setUncertain(path === "transfer" && unknown);
       setError(unknown && path === "transfer" ? "The reply was interrupted. Retry this same transfer safely, or check your refreshed balance before leaving." :
         err instanceof Error ? err.message : "The banker could not finish. Try again.");
-      if (path === "join" && err instanceof BankRequestError && err.status === 409) { setView("join"); setGuideStep(2); setQuote(null); }
+      if (path === "join" && err instanceof BankRequestError && err.status === 409) { setView("services"); setQuote(null); }
       // A lost response may actually have committed. Refresh both balances
       // without re-sending the request; the same transfer ID remains reusable.
       void refresh();
@@ -100,61 +101,65 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
   };
   const parsed = Number(amount);
   const next = state.account && validBankAmount(parsed) && bankTransfer(kind, parsed, state.coins, state.account.balance);
-  // If a join response was lost but the subsequent fetch confirms membership,
-  // the member's menu is immediately available, with no further fee.
-  const actualView = state.account && (view === "join" || view === "confirmJoin") ? "menu" : view;
-  const title = actualView === "join" || actualView === "confirmJoin" ? "Join Bank" :
+  // A successful or recovered join immediately opens the account, not another
+  // welcome screen. A visitor from a restricted hotspot never sees onboarding.
+  const isGuide = view === "welcome" || view === "services" || view === "confirmJoin";
+  const actualView = state.account && isGuide ? "account" :
+    state.account && view === "restricted" ? memberView(initialAction) : view;
+  const onboarding = actualView === "welcome" || actualView === "services" || actualView === "confirmJoin";
+  const title = actualView === "welcome" ? `Welcome to the ${state.name}!` :
+    actualView === "services" ? "Our services" :
+    actualView === "confirmJoin" ? "Create an account" :
     actualView === "amount" ? kind === "deposit" ? "Deposit coins" : "Withdraw coins" :
     actualView === "account" ? "Your account" : actualView === "exchange" ? "Currency exchange" : state.name;
-  const onboarding = actualView === "join" || actualView === "confirmJoin";
-  const guidePhase: NpcPhase = guideStep === 0 && actualView === "join" ? "happy" : "talking_casual";
-  return <WorldBankPanel title={title} onClose={onClose} busy={busy || boxBusy}
+  const guidePhase: NpcPhase = actualView === "welcome" ? "happy" : "talking_casual";
+  return <WorldBankPanel title={title} onClose={onClose} busy={busy || boxBusy} dialogue={onboarding}
     floatingPortrait={onboarding && state.banker ? <BankerGuideFigure banker={state.banker} phase={guidePhase}/> : undefined}>
-    <div className="space-y-3 pt-3">
-      {actualView !== "exchange" && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#e4c990]">
+    <div className={onboarding ? "space-y-3 pt-1 text-center" : "space-y-3 pt-3"}>
+      {state.account && actualView !== "exchange" && <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#e4c990]">
         <span className="flex items-center gap-1">Coins on hand <Coins value={state.coins}/></span>
         {refreshing && <span role="status">Refreshing…</span>}
       </div>}
-      {actualView === "join" && <>
-        <section aria-label="Banker introduction" aria-live="polite" className="space-y-1.5 border-l-2 border-[#c5a360] py-1 pl-3">
-          <div className="flex items-center justify-between gap-2 text-xs text-[#d9bf83]">
-            <strong className="font-serif text-sm text-[#f5d18a]">{state.banker?.name ?? "The Banker"}</strong>
-            <span>Our little tour · {guideStep + 1} of 3</span>
-          </div>
-          {guideStep === 0 && <p className="text-sm leading-relaxed">Welcome, traveler! I'm here to guard your treasures at {state.name}. Shall I show you around before we open your ledger?</p>}
-          {guideStep === 1 && <p className="text-sm leading-relaxed">Your account keeps coins safe while you explore. Deposit your spare coins whenever you like, and withdraw them when adventure calls.</p>}
-          {guideStep === 2 && <p className="text-sm leading-relaxed">Need somewhere for keepsakes? Once you're a member, you can buy lock boxes, each holding up to 13 items. Your account comes first!</p>}
-        </section>
-        {guideStep === 2 && <div className="rounded-lg border border-[#b99a4c]/20 bg-[#1b3827] py-2 text-center">
-          <p className="text-xs text-[#d7bd84]">One-time membership fee</p>
-          {state.openingFee === null ? <p>Membership limit reached</p> : <Coins value={state.openingFee}/>}
-          <p className="mt-1 text-[11px] text-[#d9c8a4]">Each future bank costs at least 200 coins more than the last.</p>
-        </div>}
+      {actualView === "restricted" && <div className="space-y-3 text-center">
+        <p className="py-2 text-sm leading-relaxed">See Banker before using these services</p>
+        <button type="button" className={button + " w-full"} onClick={onClose}>Okay</button>
+      </div>}
+      {actualView === "welcome" && <section aria-label="Banker introduction" className="flex min-h-[152px] flex-col justify-center gap-5 py-3">
+        <p className="text-base leading-relaxed">Would you like to learn about our services?</p>
         <div className="grid grid-cols-2 gap-2">
-          {guideStep > 0 && <button type="button" className={secondary} disabled={busy} onClick={() => setGuideStep(step => step - 1)}>Back</button>}
-          {guideStep < 2 ? <button type="button" className={button + (guideStep === 0 ? " col-span-2" : "")} onClick={() => setGuideStep(step => step + 1)}>
-            {guideStep === 0 ? "Tell me more" : "And the lock boxes?"}
-          </button> : <button type="button" className={button} disabled={busy || refreshing || state.openingFee === null || state.coins < state.openingFee}
-            onClick={() => { setQuote(state.openingFee); show("confirmJoin"); }}>Open my account</button>}
+          <button type="button" className={guideButton(button)} onClick={() => show("services")}>Continue</button>
+          <button type="button" className={guideButton(secondary)} onClick={onClose}>No Thank You</button>
         </div>
-        {guideStep === 2 && state.openingFee !== null && state.coins < state.openingFee && <p className="text-center text-xs">Bring a few more coins and I'll keep your vault ready.</p>}
-      </>}
+      </section>}
+      {actualView === "services" && <section aria-label="Bank services" className="space-y-3">
+        <p className="text-sm leading-relaxed">For a small, one-time fee, you can open an account with us. Members can store special items in Lock Boxes, exchange essence into coins or coins into essence, and deposit or withdraw coins.</p>
+        <div className="rounded-lg border border-[#b99a4c]/20 bg-[#1b3827] py-2">
+          <p className="text-xs text-[#d7bd84]">One-time account fee</p>
+          {state.openingFee === null ? <p className="text-sm">Membership limit reached</p> : <Coins value={state.openingFee}/>}
+        </div>
+        <p className="text-sm font-semibold leading-relaxed">Would you like to create an account with us?</p>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={guideButton(button)} disabled={busy || refreshing || state.openingFee === null || state.coins < state.openingFee}
+            onClick={() => { setQuote(state.openingFee); show("confirmJoin"); }}>Create account</button>
+          <button type="button" className={guideButton(secondary)} onClick={onClose}>No Thank You</button>
+        </div>
+        {state.openingFee !== null && state.coins < state.openingFee && <p className="text-xs">Bring a few more coins and I'll keep your vault ready.</p>}
+      </section>}
       {actualView === "confirmJoin" && <>
-        <div className="space-y-1 border-l-2 border-[#c5a360] py-1 pl-3 text-sm leading-relaxed">
-          <p className="font-serif font-semibold text-[#f4cf80]">{state.banker?.name ?? "The Banker"}</p>
-          <p>Shall I inscribe your name in our ledger? Your coin vault will be ready as soon as we seal the agreement.</p>
+        <p className="text-sm leading-relaxed">Pay the one-time fee to open your account and unlock our services.</p>
+        <div className="rounded-lg border border-[#b99a4c]/20 bg-[#1b3827] py-2">
+          <p className="text-xs text-[#d7bd84]">Membership fee</p>
+          {quote !== null && <Coins value={quote}/>}
+          <p className="mt-1 px-1 text-[11px] text-[#d9c8a4]">Each future bank costs at least 200 coins more than the last.</p>
         </div>
-        <div className="text-center">Membership fee: {quote !== null && <Coins value={quote}/>}</div>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className={secondary} disabled={busy} onClick={() => show("join")}>Back</button>
-          <button type="button" className={button} disabled={busy || refreshing || quote === null || quote !== state.openingFee || state.coins < quote}
-            onClick={() => quote !== null && void run("join", { quotedFee: quote }, () => show("joined"))}>{busy ? "Opening…" : "Confirm & join"}</button>
+          <button type="button" className={guideButton(secondary)} disabled={busy} onClick={() => show("services")}>Back</button>
+          <button type="button" className={guideButton(button)} disabled={busy || refreshing || quote === null || quote !== state.openingFee || state.coins < quote}
+            onClick={() => quote !== null && void run("join", { quotedFee: quote }, () => {
+              show("account"); setNotice("Your account is open!");
+            })}>{busy ? "Opening…" : "Confirm & join"}</button>
         </div>
-        {quote !== state.openingFee && <p className="text-xs text-center">The fee has changed. Go back to review the updated price.</p>}
-      </>}
-      {actualView === "joined" && <>
-        <BankerPortrait banker={state.banker} phase="happy">It is done! Your account is open. May your fortune grow with every adventure.</BankerPortrait>
-        <button type="button" className={button + " w-full"} onClick={() => show("account")}>View account</button>
+        {quote !== state.openingFee && <p className="text-xs">The fee has changed. Go back to review the updated price.</p>}
       </>}
       {actualView === "menu" && <>
         <BankerPortrait banker={state.banker} phase="talking_casual">Welcome back! How may I look after your treasures today?</BankerPortrait>
@@ -167,7 +172,7 @@ export default function WorldBankDialog({ url, userId, initialAction, initialNum
         <div className="space-y-1 rounded-xl border border-[#b99a4c]/30 bg-[#193827] px-2 py-5 text-center">
           <p className="font-serif text-sm text-[#e6c47f]">{state.name}</p>
           <Coins value={state.account.balance} large/>
-          <p className="text-xs text-[#d6c094]">Coins secured in your vault</p>
+          <p className="text-xs text-[#d6c094]">Bank balance · coins secured in your vault</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={button + " flex items-center justify-center gap-1.5"} onClick={() => beginTransfer("deposit")}><ArrowDownToLine size={16}/> Deposit</button>
