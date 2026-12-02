@@ -70,7 +70,7 @@ test("effect picker exposes Home effect cards and existing and vertical-flow wat
   assert.match(panel, /Rest Spot/);
   assert.match(panel, /Pet Park decor size preview/);
   assert.match(panel, /size: itemSize/);
-  assert.match(page, /isParkSleepPosition\(position, scene.items/);
+  assert.match(page, /parkSleepSpotAtPosition\(position, scene.items/);
   assert.match(panel, /maxPets: PET_PARK_BUILDING_CAPACITY_MIN/, "new buildings retain their minimum capacity and can be configured by admins");
   assert.match(panel, /data-testid="button-create-park-building"/);
   assert.match(panel, /data-testid="button-create-park-item"/);

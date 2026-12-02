@@ -7,7 +7,7 @@ import { parkOutdoorEffectOpacity } from "@/lib/parkSceneLighting";
  * work for flipped and nonflipped copies without a second placement system.
  */
 export default function PetParkDecorEffects({
-  effects, sunlightStrength, nightStrength = 1 - sunlightStrength, fireflyStrength = 0, lampStrength = nightStrength, reducedMotion,
+  effects, sunlightStrength, nightStrength = 1 - sunlightStrength, fireflyStrength = 0, lampStrength = nightStrength, reducedMotion, adminPreview = false,
 }: {
   effects: readonly ParkDecorEffect[];
   sunlightStrength: number;
@@ -15,6 +15,7 @@ export default function PetParkDecorEffects({
   fireflyStrength?: number;
   lampStrength?: number;
   reducedMotion: boolean;
+  adminPreview?: boolean;
 }) {
 
   if (!effects.length) return null;
@@ -30,7 +31,7 @@ export default function PetParkDecorEffects({
         opacity: parkOutdoorEffectOpacity(effect.type, nightStrength, fireflyStrength, lampStrength),
         transition: "opacity 1200ms linear",
       }}>
-      <ParkEffectVisual type={effect.type} color={effect.color} reducedMotion={reducedMotion} fireflyStrength={fireflyStrength} sceneFireflies />
+      <ParkEffectVisual type={effect.type} color={effect.color} reducedMotion={reducedMotion} adminPreview={adminPreview && effect.type === "sleep"} fireflyStrength={fireflyStrength} sceneFireflies />
     </div>)}
   </div>;
 }

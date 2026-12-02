@@ -39,7 +39,7 @@ test("both player scenes actually connect their outdoor sleep regions to pet mod
   const park = readFileSync("client/src/pages/PetParkPage.tsx", "utf8");
   const house = readFileSync("client/src/pages/PetHousePage.tsx", "utf8");
   const editor = readFileSync("client/src/components/HomeInteriorEffect.tsx", "utf8");
-  assert.match(park, /isParkSleepPosition\(position, scene.items/);
+  assert.match(park, /parkSleepSpotAtPosition\(position, scene.items/);
   assert.match(park, /sleeping \? "sleep" : "idle"/);
   assert.match(house, /activeBundle\?\.exteriorEffects \?\? \[\]\)\.filter\(effect => effect.type === "sleep"\)/);
   assert.match(house, /getHouseInteriorSleepSnapPosition\(\s*outdoorSleepDecorEffects/);
@@ -78,4 +78,48 @@ test("indoor sleep detection follows the same image-space area as resizing", () 
   assert.equal(isParkIndoorSleepPosition({ x: .65, y: .65 }, effects, artwork), false);
   assert.equal(parkIndoorPetSizeOnSleepSpot({ x: .65, y: .65 }, effects, artwork, 200), 200);
   assert.equal(isParkIndoorSleepPosition({ x: .5, y: .65 }, effects, { width: 0, height: 0 }), false);
+});
+
+test("attached sleep squares use the decoration's local position, scale and flip", () => {
+  const bed = { id: "bed", kind: "decor" as const, imageUrl: "/bed.png",
+    xPct: .5, yPct: .5, size: 300, flipped: false,
+    decorEffects: [{ id: "sleep", type: "sleep" as const, x: .8, y: .25, size: 40 }] };
+  const center = { x: .5 + 90 / world.width, y: .5 - 75 / world.height };
+  const flippedCenter = { x: .5 - 90 / world.width, y: center.y };
+  assert.equal(parkSleepSpotAtPosition(center, [bed], world)?.attachedDecorId, "bed");
+  assert.equal(parkPetSizeOnSleepSpot(center, [bed], world), 120);
+  assert.equal(isParkSleepPosition({ x: center.x + 59 / world.width, y: center.y }, [bed], world), true);
+  assert.equal(isParkSleepPosition({ x: center.x + 61 / world.width, y: center.y }, [bed], world), false);
+  assert.equal(isParkSleepPosition({ x: center.x, y: center.y + 61 / world.height }, [bed], world), false);
+  assert.equal(parkPetSizeOnSleepSpot(flippedCenter, [{ ...bed, flipped: true }], world), 120);
+  assert.equal(isParkSleepPosition(center, [{ ...bed, flipped: true }], world), false);
+
+  const resized = { ...bed, size: 150, xPct: .65, yPct: .7 };
+  const movedCenter = { x: .65 + 45 / world.width, y: .7 - 37.5 / world.height };
+  assert.equal(parkPetSizeOnSleepSpot(movedCenter, [resized], world), 60);
+  assert.equal(isParkSleepPosition(center, [resized], world), false);
+  assert.equal(parkPetSizeOnSleepSpot(movedCenter, [{ ...resized, decorEffects: [] }], world), 200);
+});
+
+test("linked copies have independent sleep footprints and only actual sleep effects qualify", () => {
+  const bed = { id: "one", kind: "decor" as const, imageUrl: "/bed.png",
+    xPct: .25, yPct: .4, size: 200, flipped: false, decorEffects: [
+      { id: "rest", type: "sleep" as const, x: .5, y: .5, size: 40 },
+      { id: "lamp", type: "lamp_light" as const, x: .1, y: .1, size: 80 },
+    ] };
+  const twin = { ...bed, id: "two", xPct: .75, yPct: .6, size: 400, flipped: true };
+  assert.equal(parkSleepSpotAtPosition({ x: .25, y: .4 }, [bed, twin], world)?.attachedDecorId, "one");
+  assert.equal(parkPetSizeOnSleepSpot({ x: .75, y: .6 }, [bed, twin], world), 160);
+  assert.equal(parkSleepSpotAtPosition({ x: .75, y: .6 }, [bed, twin], world)?.attachedDecorId, "two");
+  assert.equal(isParkSleepPosition({ x: .25 - 80 / world.width, y: .4 - 80 / world.height }, [bed], world), false);
+  assert.equal(isParkSleepPosition({ x: .25, y: .4 }, [{ ...bed, imageUrl: null }], world), false);
+  const standalone = { kind: "sleep_spot" as const, xPct: .251, yPct: .4, size: 50 };
+  assert.equal(parkSleepSpotAtPosition({ x: .251, y: .4 }, [bed, standalone], world), standalone);
+});
+
+test("a sleep square at the park edge retains its actual unclamped footprint", () => {
+  const bed = { kind: "decor" as const, xPct: 0, yPct: .5, size: 100,
+    decorEffects: [{ id: "edge", type: "sleep" as const, x: .25, y: .5, size: 100 }] };
+  assert.equal(isParkSleepPosition({ x: 24 / world.width, y: .5 }, [bed], world), true);
+  assert.equal(isParkSleepPosition({ x: 26 / world.width, y: .5 }, [bed], world), false);
 });

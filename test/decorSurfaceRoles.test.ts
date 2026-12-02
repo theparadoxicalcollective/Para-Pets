@@ -47,7 +47,7 @@ test("Ground art sits over terrain but under normal scenery on both editors", ()
   assert.equal(decorDrawDepth({},5_400_000,650),5_400_000);
   const park=read("client/src/pages/PetParkPage.tsx");
   const world=read("client/src/pages/WorldSceneEditorPage.tsx");
-  assert.match(park,/item\.kind === "terrain" \? 500 : decorDrawDepth\(item,/);
+  assert.match(park,/item\.kind === "terrain" \? 500 : outdoorItemDepth\(item,/);
   assert.match(world,/p\.kind === "terrain" \? 1 : decorDrawDepth\(p,/);
   assert.match(park,/data-decor-role=\{item\.kind === "decor" \? decorRole\(item\)/);
   assert.match(world,/data-decor-role=\{p\.kind === "decor" \? decorRole\(p\)/);

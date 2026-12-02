@@ -54,7 +54,7 @@ import { isParkRoomEffect, type ParkInteriorEffect } from "@shared/petParkRooms"
 import { parkPetActivity } from "@/lib/petParkActivity";
 import { animateParkOutdoorPet, parkOutdoorPetSize } from "@/lib/petParkOutdoorPresentation";
 import { arrangeParkVisitors, isParkPetNearViewport } from "@/lib/petParkPopulation";
-import { isParkSleepPosition, parkPetSizeOnSleepSpot, parkIndoorPetSizeOnSleepSpot, parkIndoorScenePetSize, isParkIndoorSleepPosition } from "@/lib/petParkSleepSpots";
+import { isParkSleepPosition, parkSleepSpotAtPosition, parkPetSizeOnSleepSpot, parkIndoorPetSizeOnSleepSpot, parkIndoorScenePetSize, isParkIndoorSleepPosition } from "@/lib/petParkSleepSpots";
 import { parkProjectedPetBounds, parkVisiblePetArtworkBounds, parkPetWouldObscureAnother, parkInteriorArtworkRect } from "@/lib/petParkVisibleOverlap";
 import PetParkRarityStars from "@/components/PetParkRarityStars";
 import PlayerDetailPanel from "@/components/PlayerDetailPanel";
@@ -601,6 +601,11 @@ export default function PetParkPage() {
     setInspectedPet(null);
     setSelectedOwnPetId(current => current === petInventoryId ? null : petInventoryId);
   };
+  const parkItemImage = (item: ParkItem) => !scene?.canEditPark && item.kind === "decor" &&
+    item.tapImageUrl && tappedDecorIds.has(item.id) ? item.tapImageUrl : item.imageUrl;
+  const outdoorItemDepth = (item: ParkItem, position: ParkPlacement, image: string | null) =>
+    decorDrawDepth(item, parkDepthIndex({ yPct: position.yPct, worldHeight: geometry.worldHeight,
+      size: position.size, kind: "item", contact: image ? imageContacts[image] : undefined }), 650);
   const outdoorOverlapsAnotherPet = (petInventoryId: string, point: { xPct: number; yPct: number }) => {
     const worldElement = document.querySelector<HTMLElement>("[data-park-world-artwork]");
     if (!worldElement || !scene) return false;
@@ -625,6 +630,10 @@ export default function PetParkPage() {
     if (!worldElement) return false;
     return scene.items.some(item => {
       if (item.kind !== "decor" || !item.imageUrl) return false;
+      // An explicitly attached rest area permits a pet on its own decoration,
+      // not on unrelated barriers or water sources.
+      if (!item.isWaterSource && isParkSleepPosition({ x: point.xPct, y: point.yPct }, [item],
+        { width: geometry.worldWidth, height: geometry.worldHeight })) return false;
       return decorBlocksWorldPoint(item, point,
         { width: sceneWidth, height: sceneHeight, scale }, (x, y) => {
           const element = worldElement.querySelector<HTMLElement>(`[data-park-object-id="${item.id}"]`);
@@ -1040,8 +1049,7 @@ export default function PetParkPage() {
         </button>)}
         {scene.items.map(item => {
           const position = shownPosition("item", item);
-          const visibleDecorImage = !scene.canEditPark && item.kind === "decor" &&
-            item.tapImageUrl && tappedDecorIds.has(item.id) ? item.tapImageUrl : item.imageUrl;
+          const visibleDecorImage = parkItemImage(item);
           const miniPet = item.kind === "mini_pet" && item.miniPetId ? miniPetsById.get(item.miniPetId) : undefined;
           const isGardenPlot = item.kind === "terrain" && item.effectType === "garden_plot";
           const isWaterTile = item.kind === "terrain" && item.effectType === "water_path";
@@ -1059,7 +1067,7 @@ export default function PetParkPage() {
           )) return null;
           return <div key={item.id} data-park-draggable data-park-object-kind="item" data-park-object-id={item.id} data-decor-role={item.kind === "decor" ? decorRole(item) : undefined}
             onPointerDown={e => startPlacement(e, "item", item)} onPointerMove={movePlacement} onPointerUp={endPlacement} onPointerCancel={cancelPlacement} onLostPointerCapture={cancelPlacement} className={`absolute ${scene.canEditPark && !paintMode && !showCreator ? "pointer-events-auto touch-none" : "pointer-events-none"} ${selectedPlacement?.kind === "item" && selectedPlacement.id === item.id && !item.imageUrl ? "outline outline-2 outline-amber-400 rounded-lg" : ""}`}
-          style={{ left: `${shownPosition("item", item).xPct * 100}%`, top: `${shownPosition("item", item).yPct * 100}%`, width: shownPosition("item", item).size * scale, height: shownPosition("item", item).size * scale * (item.kind === "terrain" ? parkTerrainHeightRatio(item.effectType) : 1), transform: `translate(-50%, -50%) ${shownPosition("item", item).flipped ? "scaleX(-1)" : ""}`, zIndex: item.kind === "effect" || item.kind === "sleep_spot" ? 12_000_000 : item.kind === "terrain" ? 500 : decorDrawDepth(item, parkDepthIndex({ yPct: shownPosition("item", item).yPct, worldHeight: geometry.worldHeight, size: shownPosition("item", item).size, kind: "item", contact: visibleDecorImage ? imageContacts[visibleDecorImage] : undefined }), 650) }}>
+          style={{ left: `${shownPosition("item", item).xPct * 100}%`, top: `${shownPosition("item", item).yPct * 100}%`, width: shownPosition("item", item).size * scale, height: shownPosition("item", item).size * scale * (item.kind === "terrain" ? parkTerrainHeightRatio(item.effectType) : 1), transform: `translate(-50%, -50%) ${shownPosition("item", item).flipped ? "scaleX(-1)" : ""}`, zIndex: item.kind === "effect" || item.kind === "sleep_spot" ? 12_000_000 : item.kind === "terrain" ? 500 : outdoorItemDepth(item, position, visibleDecorImage) }}>
           {item.kind === "terrain" && isParkConnectedPath(item.effectType) ? null : item.kind === "terrain" && isParkTerrainDetail(item.effectType) ? <PetParkTerrainDetail type={item.effectType} tilled={isGardenPlot && !!savedGardenPlot && gardenPlotIsTilled(savedGardenPlot)} /> : item.kind === "effect" && item.effectType && isParkEffect(item.effectType) ? <div
               data-testid={`park-standalone-effect-${item.id}`}
               className="pointer-events-none h-full w-full"
@@ -1076,7 +1084,7 @@ export default function PetParkPage() {
               {item.kind === "decor" && <PetParkDecorEffects effects={item.decorEffects ?? []}
                 sunlightStrength={parkLighting.daylightStrength} nightStrength={parkLighting.nightStrength}
             fireflyStrength={parkLighting.fireflyStrength} lampStrength={parkLighting.lampStrength}
-                reducedMotion={reduceMotion || zoom <= 0.85} />}
+                reducedMotion={reduceMotion || zoom <= 0.85} adminPreview={Boolean(scene.canEditPark)} />}
             </> :
             item.kind === "sleep_spot" ? <ParkEffectVisual type="sleep" reducedMotion={reduceMotion} adminPreview={Boolean(scene.canEditPark)} /> : null}
           {!scene.canEditPark && scene.canEnterPark && isGardenPlot && <button
@@ -1159,16 +1167,22 @@ export default function PetParkPage() {
           if (!position || !isParkPetNearViewport(position, sceneWidth, sceneHeight, camera.x, camera.y, viewportSize.width, viewportSize.height)) return null;
           const activity = parkPetActivity(pet.petInventoryId);
           const sleepWorld = { width: geometry.worldWidth, height: geometry.worldHeight };
-          const sleeping = pet.pose === "sleep" || isParkSleepPosition(position, scene.items, sleepWorld);
+          const sleepSpot = parkSleepSpotAtPosition(position, scene.items, sleepWorld);
+          const sleeping = pet.pose === "sleep" || sleepSpot !== null;
+          const bed = sleepSpot?.attachedDecorId ? scene.items.find(item => item.id === sleepSpot.attachedDecorId) : undefined;
           // This size belongs to the admin's rest area, not to a player-adjustable pet setting.
           const petSize = parkOutdoorPetSize(parkPetSizeOnSleepSpot(position, scene.items, sleepWorld, 200));
           const petHeight = petSize * 225 / 200;
           const myDeposit = deposits.find(d => d.petInventoryId === pet.petInventoryId);
           const isMine = !!myDeposit;
           const animateOutdoor = animateParkOutdoorPet(zoom, reduceMotion, isMine);
-          return <div key={pet.petInventoryId} data-park-pet={pet.petInventoryId} className="absolute"
+          const petDepth = parkDepthIndex({ yPct: position.y, worldHeight: geometry.worldHeight, size: petHeight, kind: "pet" });
+          // The pet is on its bed, so that bed must not cover it. Keep ordinary
+          // depth ordering against the rest of the park.
+          const depth = bed ? Math.max(petDepth, outdoorItemDepth(bed, bed, parkItemImage(bed)) + 1) : petDepth;
+          return <div key={pet.petInventoryId} data-park-pet={pet.petInventoryId} data-park-pet-pose={sleeping ? "sleep" : "idle"} className="absolute"
             style={{ left: `${position.x * 100}%`, top: `${position.y * 100}%`,
-              transform: "translate(-50%, -75%)", width: petSize * scale, height: petHeight * scale, zIndex: parkDepthIndex({ yPct: position.y, worldHeight: geometry.worldHeight, size: petHeight, kind: "pet" }) }}>
+              transform: "translate(-50%, -75%)", width: petSize * scale, height: petHeight * scale, zIndex: depth }}>
             {/* The camera transforms the PET ONCE as one world-unit object.
                 PetAnimator, public costumes, mini pets, hit targets and stars
                 otherwise mix separately zoomed pixel sizes on pinch gestures. */}
