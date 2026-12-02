@@ -3,7 +3,7 @@ import test from "node:test";
 import sharp from "sharp";
 import { COSTUME_SLOT_COUNT } from "../shared/costumeFeature";
 import { randomUUID } from "node:crypto";
-import { costumeButtonsValid, DEFAULT_COSTUME_SHOP, DEFAULT_COSTUME_BAR, COSTUME_BAR_COLORS, COSTUME_BAR_SLOT_RECTS, COSTUME_BAR_ARTWORK_SIZE, DEFAULT_COSTUME_BAR_POSITION, moveCostumeBar, parseCostumeBar, installCostumeButton, isSelectPetButton, parseCostumeShop, SELECT_PET_BUTTON } from "../shared/worlds/worldCostumeShop";
+import { costumeButtonsValid, DEFAULT_COSTUME_SHOP, DEFAULT_COSTUME_BAR, COSTUME_BAR_COLORS, COSTUME_BAR_SLOT_RECTS, COSTUME_BAR_ARTWORK_SIZE, DEFAULT_COSTUME_BAR_POSITION, DEFAULT_COSTUME_BED_POSITION, parseCostumeBed, moveCostumeBar, parseCostumeBar, installCostumeButton, isSelectPetButton, parseCostumeShop, SELECT_PET_BUTTON } from "../shared/worlds/worldCostumeShop";
 import { positionRoomButton, resizeRoomButton, ROOM_BUTTON_LIMIT, type RoomButtonScene } from "../shared/worlds/worldRoomButtons";
 import { registerWorldRoomButtonRoutes } from "../server/routes/worldRoomButtons.routes";
 import { gameSettings, shopItems, worldBanks, worldScenePlacements } from "../shared/schema";
@@ -43,6 +43,17 @@ test("costume bar defaults older rooms, accepts the four supplied colors, and bo
   for (const invalid of [null, {}, {color:"pink",size:90}, {color:"blue",size:59}, {color:"red",size:101}, {color:"green",size:"95"}, {color:"purple",size:NaN}]) {
     assert.equal(parseCostumeBar(invalid),null);
     assert.equal(parseCostumeShop({...DEFAULT_COSTUME_SHOP,bar:invalid}),null);
+  }
+});
+
+test("bed artwork is optional in legacy rooms and only accepts stored media plus bounded placement", () => {
+  const bed={imageUrl:"/api/media/"+randomUUID(),position:DEFAULT_COSTUME_BED_POSITION};
+  assert.deepEqual(parseCostumeBed(bed),bed);
+  assert.deepEqual(parseCostumeShop({...DEFAULT_COSTUME_SHOP,bed}),{...DEFAULT_COSTUME_SHOP,bed});
+  assert.equal(parseCostumeShop(DEFAULT_COSTUME_SHOP)?.bed,undefined);
+  for(const invalid of [null,{}, {...bed,imageUrl:"https://example.com/bed.png"}, {...bed,imageUrl:"data:image/png;base64,AAAA"}, {...bed,imageUrl:bed.imageUrl+"/world-v1/256"}, {...bed,position:{...bed.position,size:501}}, {...bed,position:{...bed.position,xPct:1.1}}]) {
+    assert.equal(parseCostumeBed(invalid),null);
+    assert.equal(parseCostumeShop({...DEFAULT_COSTUME_SHOP,bed:invalid}),null);
   }
 });
 
@@ -97,7 +108,11 @@ test("room settings route installs, moves, and protects Select Pet with optimist
     insert(){return {values({value}:{value:string}){return {onConflictDoUpdate:async()=>{saved=JSON.parse(value);}};}};},
     transaction(fn:(tx:unknown)=>Promise<unknown>){return fn(db);},
   };
-  registerWorldRoomButtonRoutes(app as any,{db:db as any,isAdmin:admin as any});
+  const uploadedUrl="/api/media/"+randomUUID();
+  let uploads=0;
+  registerWorldRoomButtonRoutes(app as any,{db:db as any,isAdmin:admin as any,processWorldImage:async(data,size)=>{
+    assert.ok(data.startsWith("data:image/png;base64,")); assert.equal(size,2000); uploads++; return uploadedUrl;
+  }});
   const put=routes.get("PUT /api/admin/world-editor/:worldId/buildings/:buildingId/buttons")!;
   assert.equal(put[0],admin);
   const invoke=async(body:unknown)=>{
@@ -137,6 +152,22 @@ test("room settings route installs, moves, and protects Select Pet with optimist
   assert.equal((await invoke({...saved,costumeShop:barMoved})).code,200);
   assert.deepEqual(saved.costumeShop,barMoved);
   assert.deepEqual(saved.buttons,[extra,moved]);
+  const bed={imageUrl:uploadedUrl,position:DEFAULT_COSTUME_BED_POSITION};
+  assert.equal((await invoke({...saved,costumeShop:{...barMoved,bed}})).code,400,"unuploaded URL rejected");
+  const imageData="data:image/png;base64,"+(await sharp({create:{width:2,height:2,channels:4,background:"transparent"}}).png().toBuffer()).toString("base64");
+  const upload={...saved,bedImageData:imageData,bedPosition:DEFAULT_COSTUME_BED_POSITION};
+  assert.equal((await invoke({...upload,bedImageData:"invalid"})).code,400);
+  assert.equal((await invoke({...upload,revision:saved.revision-1})).code,409);
+  assert.equal(uploads,0);
+  assert.equal((await invoke(upload)).code,200);
+  assert.equal(uploads,1);
+  assert.deepEqual(saved.costumeShop,{...barMoved,bed});
+  const movedBed={...bed,position:{...bed.position,xPct:.35,size:190}};
+  assert.equal((await invoke({...saved,costumeShop:{...barMoved,bed:movedBed}})).code,200);
+  assert.deepEqual(saved.costumeShop,{...barMoved,bed:movedBed});
+  assert.equal((await invoke({revision:saved.revision,buttons:[extra,moved]})).code,200);
+  assert.deepEqual(saved.costumeShop,{...barMoved,bed:movedBed},"moving Select Pet preserves uploaded bed and placement");
+  assert.equal(uploads,1,"moving and resizing never upload the image again");
   assert.equal((await invoke({...saved,costumeShop:null})).code,200);
   assert.equal(saved.costumeShop,undefined);
   assert.equal(costumeButtonsValid(saved.buttons,false),true);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "vite";
 import { chromium } from "playwright";
+import sharp from "sharp";
 
 const moduleId = "/__world-costume-bar-fixture.tsx";
 const fixture = `
@@ -25,6 +26,8 @@ const server = await createServer({ server: { host: "127.0.0.1", port: 4207, str
     }); } }] });
 const image = (w,h,color) => "data:image/svg+xml;base64," + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${color}"/></svg>`).toString("base64");
 const art=image(200,200,"#b6a36c"), room=image(700,1100,"#273c25"), crown=image(80,80,"#f1d57c"), wings=image(80,80,"#dc71b2");
+const bedPng=await sharp({create:{width:200,height:100,channels:4,background:"#af7959"}}).png().toBuffer();
+const bedUrl="/api/media/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const worldId="swamp", button={id:"c0000000-0000-4000-8000-000000000001",label:"Select Pet",x:.35,y:.42,width:.30,height:.12};
 const building={id:"building",worldId,kind:"building",assetId:"art",npcId:null,effectType:null,effectColor:null,terrainKey:null,
   interiorDarkness:35,interiorNightDarkness:null,xPct:.5,yPct:.5,size:200,flipped:false,layer:0,decorEffects:[],
@@ -62,9 +65,13 @@ try {
       "pet-b":{extraSlots:0,equipped:[],fittedShopItemIds},
     };
     let coins=20000, barWrites=0, placedDecor={...decor};
+    const miniWrites=[];
+    const makeMini=(id,name,rarity)=>({inventoryId:id,shopItemId:id+"-shop",name,imageUrl:art,rarity,atkBoost:0,healthBoost:0,defBoost:0,animationStyle:"breath",parts:[],isListed:false});
+    const minis=[makeMini("mini","Mini Companion",3),makeMini("mini-b","Woodland Friend",5),makeMini("mini-c","Fairy Friend",2),{...makeMini("mini-listed","Listed Companion",4),isListed:true}];
+    const miniEquipped={"pet-a":minis[0],"pet-b":null};
     await page.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
-      if(path==="/api/worlds/swamp/player-scene") return route.fulfill({json:{...scene,placements:[{...building,costumeShop:{button:saved.buttons[0],owner,ownerPosition:saved.costumeShop.ownerPosition,bar:saved.costumeShop.bar}}]}});
+      if(path==="/api/worlds/swamp/player-scene") return route.fulfill({json:{...scene,placements:[{...building,costumeShop:{button:saved.buttons[0],owner,ownerPosition:saved.costumeShop.ownerPosition,bar:saved.costumeShop.bar,bed:saved.costumeShop.bed}}]}});
       if(path==="/api/admin/world-editor/swamp/draft") return route.fulfill({json:{worldId,groundLevel:1,groundTheme:"swamp",hasSavedDraft:true,updatedAt:null}});
       if(path==="/api/admin/world-editor/swamp/scene") return route.fulfill({json:{...scene,interiorItems:[placedDecor]}});
       if(path==="/api/shop/__npc_catalog__") return route.fulfill({json:[owner]});
@@ -78,7 +85,12 @@ try {
           assert.equal(body.revision,saved.revision);
           assert.equal(body.buttons[0].id,button.id);
           assert.equal(body.costumeShop.ownerNpcId,owner.id);
-          saved={...body,revision:saved.revision+1}; barWrites++;
+          const {bedImageData,bedPosition,...next}=body;
+          saved={...next,revision:saved.revision+1}; barWrites++;
+          if(bedImageData) {
+            assert.ok(bedImageData.startsWith("data:image/png;base64,"));
+            saved.costumeShop.bed={imageUrl:bedUrl,position:bedPosition};
+          }
         }
         return route.fulfill({json:saved});
       }
@@ -86,7 +98,22 @@ try {
       if(path.includes("/api/player-character")||path.includes("/api/player-avatar")) return route.fulfill({json:{created:false,base:null,equipped:[],ownedClothing:[],unavailableEquipmentSlots:[]}});
       if(path==="/api/inventory") return route.fulfill({json:inventory});
       if(path==="/api/pet-template-parts/pet-a-template") return route.fulfill({json:{facing:"front",canFly:false,parts:[{id:"body",templateId:"pet-a-template",partType:"body",view:"front",imageUrl:art,posX:0,posY:0,width:1000,height:1000,zIndex:30,pivotX:50,pivotY:50,rotation:0}]}});
-      if(path==="/api/pet/pet-a/mini-pet") return route.fulfill({json:{equipped:{inventoryId:"mini",shopItemId:"mini-shop",name:"Mini Companion",imageUrl:art,rarity:3,atkBoost:0,healthBoost:0,defBoost:0,animationStyle:"bounce",parts:[]}}});
+      if(path.startsWith(bedUrl)) return route.fulfill({contentType:"image/png",body:bedPng});
+      if(path==="/api/mini-pets/inventory") return route.fulfill({json:minis.map(m=>({...m,isEquipped:Object.values(miniEquipped).some(p=>p?.inventoryId===m.inventoryId)}))});
+      const miniMatch=path.match(/^\/api\/pet\/(pet-[abc])\/mini-pet(?:\/(equip))?$/);
+      if(miniMatch) {
+        const [,id,action]=miniMatch;
+        if(action || req.method()==="DELETE") {
+          assert.equal(id,"pet-b","the bed equips only the selected pet");
+          if(action) {
+            const {miniPetInventoryId}=req.postDataJSON();
+            assert.equal(miniPetInventoryId,"mini-b");
+            miniEquipped[id]=minis.find(m=>m.inventoryId===miniPetInventoryId);
+          } else miniEquipped[id]=null;
+          miniWrites.push(action||"unequip");
+        }
+        return route.fulfill({json:{equipped:miniEquipped[id]??null}});
+      }
       if(path==="/api/user/equipped-costume-counts") return route.fulfill({json:Object.values(pets).flatMap(p=>p.equipped).reduce((acc,c)=>(acc[c.costumeInventoryId]=(acc[c.costumeInventoryId]??0)+1,acc),{})});
       const match=path.match(/^\/api\/pet\/(pet-[ab])\/costumes(?:\/(equip|unequip|unlock))?$/);
       if(match) {
@@ -158,6 +185,23 @@ try {
     await drag(hud,0,-35);
     for(let i=0;i<40&&barWrites!==4;i++)await page.waitForTimeout(50);
     assert.equal(barWrites,4); assert.ok(saved.costumeShop.bar.position.yPct<1);
+    await page.getByRole("button",{name:"Show room tools",exact:true}).tap();
+    await page.getByRole("button",{name:"Upload Bed",exact:true}).tap();
+    await page.getByLabel("Upload bed artwork").setInputFiles({name:"bed.png",mimeType:"image/png",buffer:bedPng});
+    await page.getByAltText("Mini Pet bed preview").waitFor();
+    await page.getByRole("button",{name:"Increase bed size"}).tap();
+    await page.getByRole("button",{name:"Save Bed",exact:true}).tap();
+    await page.getByRole("dialog",{name:"Mini Pet Bed"}).waitFor({state:"hidden"});
+    assert.equal(saved.costumeShop.bed.imageUrl,bedUrl);
+    assert.equal(saved.costumeShop.bed.position.size,180);
+    assert.equal(barWrites,5);
+    await page.getByRole("button",{name:"Hide room tools"}).tap();
+    const adminBed=page.getByTestId("world-editor-costume-bed");
+    await adminBed.locator("img").evaluate(img=>img.decode());
+    await drag(adminBed,8,-30);
+    for(let i=0;i<40&&barWrites!==6;i++)await page.waitForTimeout(50);
+    assert.equal(barWrites,6);
+    assert.ok(saved.costumeShop.bed.position.yPct<.72);
     const adminHud=await hud.boundingBox();assert.ok(adminHud.y<beforeHud.y-20);
     await page.goto(url+"/world/swamp");
     await page.getByTestId("player-new-world-object-building").tap();
@@ -171,12 +215,32 @@ try {
     await bar.locator("img").evaluate(img=>img.decode());
     assert.ok((await bar.locator("img").getAttribute("src")).includes(color[0].toUpperCase()+color.slice(1)+"CostumeBar"));
     assert.equal(await page.getByTestId("slot-costume-1").count(),0,"no pet selected");
+    const playerBed=page.getByTestId("world-costume-bed");
+    await playerBed.waitFor();
+    assert.equal(await playerBed.isDisabled(),true,"bed is inactive without a selected pet");
+    assert.equal(await page.getByTestId("world-costume-mini-pet-picker").count(),0);
     const choose=async name=>{await oval.tap();await page.getByRole("button",{name,exact:true}).tap();};
     await oval.tap();
     const list=page.getByTestId("world-costume-pet-list");
     await list.waitFor();
     assert.deepEqual(await list.locator("button").evaluateAll(items=>items.map(el=>el.getAttribute("aria-label"))),["Pet C","Pet A","Pet B"]);
     assert.equal(await list.getByRole("img",{name:"5 of 5 rarity stars"}).count(),2);
+    assert.ok(await list.evaluate(el=>el.scrollWidth>el.clientWidth),"gallery is horizontally scrollable");
+    const touch=await context.newCDPSession(page);
+    const swipe=async target=>{
+      const {x,y,width,height}=await target.boundingBox();
+      const xAt=fraction=>Math.round(x+width*fraction), center=Math.round(y+height*.45);
+      await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:xAt(.85),y:center}]});
+      for(let i=1;i<=8;i++){
+        await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:xAt(.85-.7*i/8),y:center}]});
+        await page.waitForTimeout(20);
+      }
+      await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    };
+    await swipe(list);
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-costume-pet-list"]').scrollLeft>10);
+    await page.getByRole("button",{name:"Previous pets"}).tap();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-costume-pet-list"]').scrollLeft<2);
     const portrait=list.getByTestId("world-costume-pet-pet-a");
     await portrait.getByTestId("adornment-fixed-a-crown-1").waitFor();
     await portrait.getByTestId("equipped-mini-pet").waitFor();
@@ -201,6 +265,25 @@ try {
       assert.ok(Math.abs(target.height-bounds.height*h/724)<1);
     }
     await choose("Pet B");
+    assert.equal(await playerBed.isEnabled(),true);
+    await playerBed.tap();
+    const miniList=page.getByTestId("world-costume-mini-pet-list");
+    await miniList.waitFor();
+    assert.ok(await miniList.evaluate(el=>el.scrollWidth>el.clientWidth),"Mini Pets are horizontally scrollable");
+    assert.equal(await miniList.getByRole("button",{name:"Mini Companion",exact:true}).isDisabled(),true,"pet A's companion cannot be taken");
+    assert.equal(await miniList.getByRole("button",{name:"Listed Companion",exact:true}).isDisabled(),true);
+    await miniList.getByRole("button",{name:"Woodland Friend",exact:true}).tap();
+    await page.getByText("Equipped companion",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Return to the shop"}).tap();
+    await oval.getByTestId("equipped-mini-pet").waitFor();
+    assert.equal(miniEquipped["pet-a"].inventoryId,"mini");
+    assert.deepEqual(miniWrites,["equip"]);
+    await playerBed.tap();
+    await page.getByRole("button",{name:"Unequip",exact:true}).tap();
+    await page.getByText("Equipped companion",{exact:true}).waitFor({state:"detached"});
+    await page.getByRole("button",{name:"Return to the shop"}).tap();
+    await oval.getByTestId("equipped-mini-pet").waitFor({state:"detached"});
+    assert.deepEqual(miniWrites,["equip","unequip"]);
     await slot(4).getByText("5,000").waitFor();
     await slot(5).getByText("10,000").waitFor();
     assert.equal(await slot(1).getByAltText("Gold Crown").count(),0);

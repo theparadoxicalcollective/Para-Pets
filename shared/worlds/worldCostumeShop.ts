@@ -1,4 +1,5 @@
 import { parseBankerPosition, type BankerPosition } from "./worldBanks";
+import { WORLD_MEDIA_ID } from "./worldArtworkSize";
 import { validSceneId } from "./worldSceneContent";
 import { parseRoomButtons, type RoomButton } from "./worldRoomButtons";
 
@@ -51,7 +52,17 @@ export function parseCostumeBar(value: unknown): CostumeBarConfig | null {
   }
   return { color: bar.color, size: bar.size };
 }
-export type CostumeShopConfig = { ownerNpcId: string | null; ownerPosition: BankerPosition; bar: CostumeBarConfig };
+export type CostumeBedConfig = { imageUrl: string; position: BankerPosition };
+export const DEFAULT_COSTUME_BED_POSITION: BankerPosition = { xPct: .23, yPct: .72, size: 170, flipped: false };
+export function parseCostumeBed(value: unknown): CostumeBedConfig | null {
+  if (!value || typeof value !== "object") return null;
+  const bed = value as Partial<CostumeBedConfig>;
+  const position = parseBankerPosition(bed.position);
+  if (!position || typeof bed.imageUrl !== "string" || !bed.imageUrl.startsWith("/api/media/") ||
+    !WORLD_MEDIA_ID.test(bed.imageUrl.slice("/api/media/".length))) return null;
+  return { imageUrl: bed.imageUrl, position };
+}
+export type CostumeShopConfig = { ownerNpcId: string | null; ownerPosition: BankerPosition; bar: CostumeBarConfig; bed?: CostumeBedConfig };
 export const DEFAULT_COSTUME_SHOP: CostumeShopConfig = {
   bar: DEFAULT_COSTUME_BAR, ownerNpcId: null, ownerPosition: { xPct: .7, yPct: .38, size: 180, flipped: false },
 };
@@ -60,6 +71,7 @@ export type CostumeShopView = {
   owner: { id: string; name: string; imageUrl: string } | null;
   ownerPosition: BankerPosition;
   bar: CostumeBarConfig;
+  bed?: CostumeBedConfig;
 };
 export function parseCostumeShop(value: unknown): CostumeShopConfig | null {
   if (!value || typeof value !== "object") return null;
@@ -67,7 +79,9 @@ export function parseCostumeShop(value: unknown): CostumeShopConfig | null {
   const position = parseBankerPosition(config.ownerPosition);
   const bar = parseCostumeBar(config.bar);
   if (!bar || !position || !(config.ownerNpcId === null || validSceneId(config.ownerNpcId))) return null;
-  return { ownerNpcId: config.ownerNpcId, ownerPosition: position, bar };
+  const bed = config.bed === undefined ? undefined : parseCostumeBed(config.bed);
+  if (bed === null) return null;
+  return { ownerNpcId: config.ownerNpcId, ownerPosition: position, bar, ...(bed ? {bed} : {}) };
 }
 export const isSelectPetButton = (id: string) => id === SELECT_PET_BUTTON.id;
 export function costumeButtonsValid(buttons: RoomButton[], enabled: boolean) {

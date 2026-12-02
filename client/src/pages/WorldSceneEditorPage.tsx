@@ -1,5 +1,6 @@
+import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
 import { useCostumeShopSettings } from "@/components/world-editor/WorldCostumeShopControls";
-import { isSelectPetButton, moveCostumeBar, DEFAULT_COSTUME_BAR_POSITION, type CostumeBarConfig } from "@shared/worlds/worldCostumeShop";
+import { isSelectPetButton, moveCostumeBar, DEFAULT_COSTUME_BAR_POSITION, type CostumeBarConfig, type CostumeBedConfig } from "@shared/worlds/worldCostumeShop";
 import { positionRoomButton, type RoomButton } from "@shared/worlds/worldRoomButtons";
 import type { BankerPosition } from "@shared/worlds/worldBanks";
 import WorldCostumeBarHud from "@/components/world/WorldCostumeBarHud";
@@ -392,12 +393,13 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const interiorW = roomCamera.width;
   const interiorH = roomCamera.height;
   const roomPoint = { xPct: roomCamera.center.x, yPct: roomCamera.center.y };
-  type LayoutDraft = { kind:"circle"; button:RoomButton } | { kind:"owner"; position:BankerPosition } | { kind:"bar"; bar:CostumeBarConfig };
+  type LayoutDraft = { kind:"circle"; button:RoomButton } | { kind:"owner"; position:BankerPosition } | { kind:"bar"; bar:CostumeBarConfig } | {kind:"bed";bed:CostumeBedConfig};
   const roomLayout = useWorldRoomLayoutDrag<LayoutDraft>(worldId+":"+activeBuildingId+":"+size.width+":"+size.height+":"+interiorW+":"+interiorH+":"+roomToolsHidden,
     () => toast({title:"Room layout not saved",description:"Please try the move again.",variant:"destructive"}));
   const directLayout = roomArtworkReady && roomToolsHidden && !editingAreas && !!costumeConfig && !roomCostume.busy;
   const layoutCircle = roomLayout.draft?.kind === "circle" ? roomLayout.draft.button : selectPetButton;
   const layoutOwner = roomLayout.draft?.kind === "owner" ? roomLayout.draft.position : costumeConfig?.ownerPosition;
+  const layoutBed = roomLayout.draft?.kind === "bed" ? roomLayout.draft.bed : costumeConfig?.bed;
   const layoutBar = roomLayout.draft?.kind === "bar" ? roomLayout.draft.bar : costumeConfig?.bar;
   const startLayoutDrag = (event:ReactPointerEvent<HTMLElement>, project:(dx:number,dy:number)=>LayoutDraft) => {
     const base=roomCostume.query.data;
@@ -405,7 +407,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     const config=base.costumeShop;
     roomLayout.begin(event,project,draft=>draft.kind==="circle"
       ? roomCostume.save(config,base,base.buttons.map(button=>button.id===draft.button.id?draft.button:button))
-      : roomCostume.save(draft.kind==="owner"?{...config,ownerPosition:draft.position}:{...config,bar:draft.bar},base));
+      : roomCostume.save(draft.kind==="owner"?{...config,ownerPosition:draft.position}:draft.kind==="bed"?{...config,bed:draft.bed}:{...config,bar:draft.bar},base));
   };
   const sceneDragScale = () => {
     const bounds=interiorRef.current?.getBoundingClientRect();
@@ -1057,6 +1059,14 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             </button>;
           })}
         </div>)}
+        {layoutBed && !buttonMode && !bankerMode && <WorldCostumeBedArtwork bed={layoutBed} width={interiorW} height={interiorH} editor
+          dragProps={directLayout ? {...roomLayout.handlers,onPointerDown:event=>{
+            const image=event.currentTarget.querySelector("img");
+            if(image && !parkImageHitAt(image,event.clientX,event.clientY,false)) return;
+            const {width,height}=sceneDragScale(), start=layoutBed;
+            startLayoutDrag(event,(dx,dy)=>({kind:"bed",bed:{...start,position:{...start.position,
+              xPct:Math.max(0,Math.min(1,start.position.xPct+dx/width)),yPct:Math.max(0,Math.min(1,start.position.yPct+dy/height))}}}));
+          }} : undefined}/>}
         {layoutCircle && !buttonMode && <div data-testid="world-editor-costume-circle" role={directLayout?"img":undefined} aria-label="Select Pet circle"
           className={"absolute z-10 rounded-full " + (directLayout ? "pointer-events-auto cursor-move touch-none" : "pointer-events-none")}
           style={{left: layoutCircle.x * 100 + "%", top: layoutCircle.y * 100 + "%", width: layoutCircle.width * 100 + "%", height: layoutCircle.height * 100 + "%"}}

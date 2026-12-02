@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import PetParkPetPortrait from "@/components/PetParkPetPortrait";
 import { costumeDisplayPets, costumePetLevel, costumePetName, costumePetRarity, type CostumeDisplayPet } from "@/lib/costumeShopPets";
 import WorldBankPanel from "./WorldBankPanel";
-import cardStarImg from "@assets/uploads/CardStar.png";
+import WorldPetPickerGallery, { WorldPetRarityStars } from "./WorldPetPickerGallery";
 
 export type { CostumeDisplayPet } from "@/lib/costumeShopPets";
 
@@ -15,7 +15,7 @@ export default function WorldCostumePetPicker({selected, onSelect, onClose}: {
   const [rarity, setRarity] = useState(0);
   const pets = costumeDisplayPets(inventory.data ?? [],search,rarity);
   const total = costumeDisplayPets(inventory.data ?? []).length;
-  return <WorldBankPanel title="Select Pet" onClose={onClose}>
+  return <WorldBankPanel swipeGallery title="Select Pet" onClose={onClose}>
     <div className="space-y-3 pt-3 text-sm">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         <input type="search" aria-label="Search pets" placeholder="Name or level" value={search}
@@ -31,20 +31,17 @@ export default function WorldCostumePetPicker({selected, onSelect, onClose}: {
         : inventory.isLoading ? <p role="status">Loading your pets…</p>
         : <>
           <p className="text-[11px] text-amber-100/65" role="status">{pets.length} of {total} pets · Rarity, level, name</p>
-          {pets.length ? <div className="grid grid-cols-2 gap-2" data-testid="world-costume-pet-list">{pets.map(pet => {
+          {pets.length ? <WorldPetPickerGallery testId="world-costume-pet-list" count={pets.length} filterKey={search+":"+rarity}>{pets.map(pet => {
             const stars=costumePetRarity(pet), name=costumePetName(pet);
             return <button key={pet.inventoryId} data-testid={"world-costume-pet-"+pet.inventoryId}
               type="button" aria-label={name} aria-pressed={selected?.inventoryId === pet.inventoryId} onClick={() => onSelect(pet)}
               className={"relative flex min-w-0 flex-col items-center gap-1 rounded-xl border p-2 text-center text-amber-100 " + (selected?.inventoryId === pet.inventoryId ? "border-amber-200 bg-[#245138]" : "border-[#b99a4c]/60 bg-[#173b2a]")}>
               <PetParkPetPortrait petInventoryId={pet.inventoryId} petTemplateId={pet.petTemplateId} hatchedImageUrl={pet.hatchedImageUrl} size={88}/>
               <span className="w-full break-words font-semibold">{name}</span>
-              <span className="flex items-center justify-center gap-0.5" role="img" aria-label={stars+" of 5 rarity stars"}>
-                {Array.from({length:5},(_,i)=><img key={i} src={cardStarImg} alt="" draggable={false}
-                  className="h-3.5 w-3.5 object-contain" style={{opacity:i<stars?1:.22}}/>)}
-              </span>
+              <WorldPetRarityStars stars={stars}/>
               <span className="text-[11px] text-amber-100/75">Level {costumePetLevel(pet)}</span>
             </button>;
-          })}</div> : <p>{total ? "No pets match your filters." : "No hatched pets available."}</p>}
+          })}</WorldPetPickerGallery> : <p>{total ? "No pets match your filters." : "No hatched pets available."}</p>}
         </>}
     </div>
   </WorldBankPanel>;

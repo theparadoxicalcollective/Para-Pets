@@ -14,7 +14,8 @@ import { useStageSurroundings } from "@/lib/stageSurroundings";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import ViewportBackdropPortal from "@/components/ViewportBackdropPortal";
 import PetCostumeEquipmentSection from "@/components/PetCostumeEquipmentSection";
-import MiniPetRenderer, { type EquippedMiniPet } from "@/components/MiniPetRenderer";
+import MiniPetRenderer from "@/components/MiniPetRenderer";
+import { useMiniPetEquipment } from "@/hooks/useMiniPetEquipment";
 import gemCrystalIcon from "@assets/generated_images/icon_gem_crystal.png";
 import closetBackground from "@assets/uploads/NewActivePetBG.png";
 import closetCloseButton from "@assets/uploads/ClosetCloseButton.png";
@@ -51,12 +52,6 @@ interface AuthUser {
 interface AccessoriesResponse {
   equipped: EquippedAccessory[];
   extraSlots: number;
-}
-
-interface MiniPetInventoryItem {
-  inventoryId: string; name: string; imageUrl: string | null; rarity: number;
-  atkBoost: number; healthBoost: number; defBoost: number;
-  animationStyle: "breath" | "float"; isListed: boolean; isEquipped: boolean;
 }
 
 interface Props {
@@ -119,15 +114,10 @@ export default function PetEquipAccessoriesPage({ petInventoryId, petName, petIm
     queryKey: ["/api/inventory"],
     staleTime: 0,
   });
-  const { data: miniPetInventory = [], isLoading: miniPetsLoading } = useQuery<MiniPetInventoryItem[]>({
-    queryKey: ["/api/mini-pets/inventory"],
-    staleTime: 0,
-  });
-  const { data: equippedMiniPetData } = useQuery<{ equipped: EquippedMiniPet | null }>({
-    queryKey: ["/api/pet", petInventoryId, "mini-pet"],
-    queryFn: async () => (await apiRequest("GET", `/api/pet/${petInventoryId}/mini-pet`)).json(),
-    staleTime: 0,
-  });
+  const miniPets = useMiniPetEquipment(petInventoryId);
+  const { data: miniPetInventory = [], isLoading: miniPetsLoading } = miniPets.inventory;
+  const { data: equippedMiniPetData } = miniPets.equipped;
+  const { equip: equipMiniPet, unequip: unequipMiniPet } = miniPets;
   const {
     data: allEquippedIds = [],
     isLoading: equippedIdsLoading,
@@ -164,23 +154,6 @@ export default function PetEquipAccessoriesPage({ petInventoryId, petName, petIm
     qc.invalidateQueries({ queryKey: ["/api/user/equipped-accessory-ids"] });
     qc.invalidateQueries({ queryKey: ["/api/inventory"] });
   };
-
-  const refreshMiniPets = () => {
-    qc.invalidateQueries({ queryKey: ["/api/mini-pets/inventory"] });
-    qc.invalidateQueries({ queryKey: ["/api/pet", petInventoryId, "mini-pet"] });
-    qc.invalidateQueries({ queryKey: ["/api/inventory"] });
-  };
-  const equipMiniPet = useMutation({
-    mutationFn: async (miniPetInventoryId: string) =>
-      (await apiRequest("POST", `/api/pet/${petInventoryId}/mini-pet/equip`, { miniPetInventoryId })).json(),
-    onSuccess: refreshMiniPets,
-    onError: (error: any) => toast({ title: "Could not equip Mini Pet", description: error.message, variant: "destructive" }),
-  });
-  const unequipMiniPet = useMutation({
-    mutationFn: async () => (await apiRequest("DELETE", `/api/pet/${petInventoryId}/mini-pet`)).json(),
-    onSuccess: refreshMiniPets,
-    onError: (error: any) => toast({ title: "Could not unequip Mini Pet", description: error.message, variant: "destructive" }),
-  });
 
   const equipMutation = useMutation({
     mutationFn: async (accessoryInventoryId: string) =>
@@ -487,7 +460,7 @@ export default function PetEquipAccessoriesPage({ petInventoryId, petName, petIm
           </div>
           <div className="overflow-y-auto p-3">
             {equippedMiniPetData?.equipped && (
-              <button type="button" disabled={unequipMiniPet.isPending} onClick={() => unequipMiniPet.mutate()} className="mb-3 w-full rounded-lg py-2 font-fantasy text-[9px] tracking-wider" style={{ color: "#fca5a5", border: "1px solid rgba(248,113,113,.3)", background: "rgba(127,29,29,.14)" }}>UNEQUIP {equippedMiniPetData.equipped.name.toUpperCase()}</button>
+              <button type="button" disabled={miniPets.busy} onClick={() => unequipMiniPet.mutate()} className="mb-3 w-full rounded-lg py-2 font-fantasy text-[9px] tracking-wider" style={{ color: "#fca5a5", border: "1px solid rgba(248,113,113,.3)", background: "rgba(127,29,29,.14)" }}>UNEQUIP {equippedMiniPetData.equipped.name.toUpperCase()}</button>
             )}
             {miniPetsLoading ? <p className="py-8 text-center text-xs text-stone-400">Loading Mini Pets…</p> : miniPetInventory.length === 0 ? (
               <p className="py-10 text-center font-fantasy text-[10px]" style={{ color: "rgba(215,235,220,.45)" }}>You do not own any Mini Pets yet.</p>
@@ -497,7 +470,7 @@ export default function PetEquipAccessoriesPage({ petInventoryId, petName, petIm
                   const active = equippedMiniPetData?.equipped?.inventoryId === item.inventoryId;
                   const unavailable = item.isListed || (item.isEquipped && !active);
                   return (
-                    <button key={item.inventoryId} type="button" disabled={active || unavailable || equipMiniPet.isPending} onClick={() => equipMiniPet.mutate(item.inventoryId)}
+                    <button key={item.inventoryId} type="button" disabled={active || unavailable || miniPets.busy} onClick={() => equipMiniPet.mutate(item.inventoryId)}
                       data-testid={`mini-pet-option-${item.inventoryId}`} className="flex min-w-0 flex-col items-center rounded-xl p-2 disabled:opacity-45"
                       style={{ border: active ? "1px solid #6ee7b7" : "1px solid rgba(110,231,183,.2)", background: active ? "rgba(16,120,82,.2)" : "rgba(0,0,0,.3)" }}>
                       <img src={item.imageUrl ?? ""} alt={item.name} className="h-20 w-20 object-contain" />
