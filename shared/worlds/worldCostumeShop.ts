@@ -10,7 +10,19 @@ export const COSTUME_BAR_COLORS = ["green", "red", "purple", "blue"] as const;
 export type CostumeBarColor = typeof COSTUME_BAR_COLORS[number];
 export const COSTUME_BAR_MIN_SIZE = 60;
 export const COSTUME_BAR_MAX_SIZE = 100;
-export type CostumeBarConfig = { color: CostumeBarColor; size: number };
+export type CostumeBarPosition = { xPct: number; yPct: number };
+export type CostumeBarConfig = { color: CostumeBarColor; size: number; position?: CostumeBarPosition };
+export const DEFAULT_COSTUME_BAR_POSITION: CostumeBarPosition = { xPct: .5, yPct: 1 };
+
+/** Anchor within the available viewport travel so resizing never pushes the
+ * frame outside the viewport. Fractions are independent of room camera pan. */
+export function moveCostumeBar(position: CostumeBarPosition, dx: number, dy: number, travelX: number, travelY: number): CostumeBarPosition {
+  const clamp = (value:number) => Math.max(0, Math.min(1, value));
+  return {
+    xPct: travelX > 1 ? clamp(position.xPct + dx / travelX) : position.xPct,
+    yPct: travelY > 1 ? clamp(position.yPct + dy / travelY) : position.yPct,
+  };
+}
 export const DEFAULT_COSTUME_BAR: CostumeBarConfig = { color: "green", size: 95 };
 
 /** The four supplied bars share a 2172×724 canvas. Measured from the inside
@@ -32,6 +44,11 @@ export function parseCostumeBar(value: unknown): CostumeBarConfig | null {
   if (!bar.color || !COSTUME_BAR_COLORS.includes(bar.color) ||
       typeof bar.size !== "number" || !Number.isFinite(bar.size) ||
       bar.size < COSTUME_BAR_MIN_SIZE || bar.size > COSTUME_BAR_MAX_SIZE) return null;
+  if (bar.position !== undefined) {
+    const p = bar.position;
+    if (!p || typeof p !== "object" || ![p.xPct,p.yPct].every(n => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1)) return null;
+    return { color: bar.color, size: bar.size, position: { xPct:p.xPct, yPct:p.yPct } };
+  }
   return { color: bar.color, size: bar.size };
 }
 export type CostumeShopConfig = { ownerNpcId: string | null; ownerPosition: BankerPosition; bar: CostumeBarConfig };

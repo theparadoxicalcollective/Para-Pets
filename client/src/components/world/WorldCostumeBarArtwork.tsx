@@ -19,10 +19,10 @@ export function costumeBarSlotStyle(slot: number): CSSProperties {
 
 /** One proportional artwork surface for the editor preview and the actual
  * shop. The slot hit areas use this same coordinate system on every screen. */
-export default function WorldCostumeBarArtwork({ config, children }: { config: CostumeBarConfig; children?: ReactNode }) {
+export default function WorldCostumeBarArtwork({ config, children, fill = false }: { config: CostumeBarConfig; children?: ReactNode; fill?: boolean }) {
   return <div data-testid="world-costume-bar" data-color={config.color} data-size={config.size}
     className="relative mx-auto pointer-events-none select-none"
-    style={{ width: config.size + "%", aspectRatio: "3 / 1", containerType: "inline-size" }}>
+    style={{ width: fill ? "100%" : config.size + "%", aspectRatio: "3 / 1", containerType: "inline-size" }}>
     <img src={artwork[config.color]} alt="" draggable={false} className="absolute inset-0 h-full w-full object-fill"/>
     {children}
   </div>;

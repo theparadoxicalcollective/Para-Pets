@@ -29,16 +29,21 @@ const worldId="swamp", button={id:"c0000000-0000-4000-8000-000000000001",label:"
 const building={id:"building",worldId,kind:"building",assetId:"art",npcId:null,effectType:null,effectColor:null,terrainKey:null,
   interiorDarkness:35,interiorNightDarkness:null,xPct:.5,yPct:.5,size:200,flipped:false,layer:0,decorEffects:[],
   isWaterSource:false,decorSurface:"barrier",isShop:false,isBank:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[]};
-const scene={worldId,groundLevel:1,groundTheme:"swamp",assets:[{id:"art",worldId,kind:"building",name:"Costume Shop",imageUrl:art,interiorImageUrl:room,nightInteriorImageUrl:null,tapImageUrl:null}],
-  placements:[building],interiorItems:[],linkedPages:[],npcs:[]};
+const owner={id:"shop-owner",name:"Shop Owner",imageUrl:art,type:"npc",worldId:"__npc_catalog__"};
+const decor={id:"room-decor",worldId,buildingId:building.id,kind:"decor",assetId:"decor-art",xPct:.24,yPct:.22,size:100,flipped:false,rotation:0};
+const scene={worldId,groundLevel:1,groundTheme:"swamp",assets:[{id:"art",worldId,kind:"building",name:"Costume Shop",imageUrl:art,interiorImageUrl:room,nightInteriorImageUrl:null,tapImageUrl:null},{id:"decor-art",worldId,kind:"decor",name:"Decor",imageUrl:art}],
+  placements:[building],interiorItems:[decor],linkedPages:[],npcs:[]};
 const inventory=[
-  {inventoryId:"pet-a",name:"Pet A",type:"pet",isHatched:true,hatchedImageUrl:art},
-  {inventoryId:"pet-b",name:"Pet B",type:"pet",isHatched:true,hatchedImageUrl:art},
+  {inventoryId:"pet-a",name:"Pet A",rarity:5,petLevel:20,petTemplateId:"pet-a-template",type:"pet",isHatched:true,hatchedImageUrl:art},
+  {inventoryId:"pet-b",name:"Pet B",rarity:4,petLevel:5,type:"pet",isHatched:true,hatchedImageUrl:art},
+  {inventoryId:"pet-c",name:"Pet C",rarity:5,petLevel:40,type:"pet",isHatched:true,hatchedImageUrl:art},
+  {inventoryId:"egg",name:"Mystery Egg",rarity:5,type:"pet",isHatched:false,hatchedImageUrl:art},
+  {inventoryId:"listed",name:"Listed Pet",rarity:5,type:"pet",isHatched:true,isListed:true,hatchedImageUrl:art},
   {inventoryId:"crown",shopItemId:"crown-shop",name:"Gold Crown",type:"costume",adornmentSlot:"head",imageUrl:crown,quantity:2,isListed:false},
   {inventoryId:"wings",shopItemId:"wings-shop",name:"Fairy Wings",type:"costume",adornmentSlot:"wings",imageUrl:wings,quantity:1,isListed:false},
 ];
 const fittedShopItemIds=["crown-shop","wings-shop"];
-const costume=(slot,id,name,imageUrl,item)=>({slot,id,name,imageUrl,costumeInventoryId:item,copyIndex:0,placements:[]});
+const costume=(slot,id,name,imageUrl,item)=>({slot,id,name,imageUrl,costumeInventoryId:item,copyIndex:0,placements:[{view:"front",anchorPart:"independent",depth:"front",dontMove:true,posX:350,posY:150,width:200,height:200,pivotX:50,pivotY:50}]});
 const url="http://127.0.0.1:4207";
 await server.listen();
 let browser;
@@ -50,25 +55,29 @@ try {
     page.setDefaultTimeout(20000);
     const errors=[],writes=[];
     page.on("pageerror",error=>errors.push(error.message));
-    let saved={revision:1,buttons:[button],costumeShop:{ownerNpcId:null,ownerPosition:{xPct:.7,yPct:.38,size:180,flipped:false},bar:{color:"green",size:95}}};
+    let saved={revision:1,buttons:[button],costumeShop:{ownerNpcId:owner.id,ownerPosition:{xPct:.7,yPct:.38,size:180,flipped:false},bar:{color:"green",size:95}}};
     // These values represent the same per-pet state originally bought/equipped in the Closet.
     const pets={
       "pet-a":{extraSlots:2,equipped:[costume(1,"a-crown","Gold Crown",crown,"crown"),costume(4,"a-wings","Fairy Wings",wings,"wings")],fittedShopItemIds},
       "pet-b":{extraSlots:0,equipped:[],fittedShopItemIds},
     };
-    let coins=20000, barWrites=0;
+    let coins=20000, barWrites=0, placedDecor={...decor};
     await page.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
-      if(path==="/api/worlds/swamp/player-scene") return route.fulfill({json:{...scene,placements:[{...building,costumeShop:{button,owner:null,ownerPosition:saved.costumeShop.ownerPosition,bar:saved.costumeShop.bar}}]}});
+      if(path==="/api/worlds/swamp/player-scene") return route.fulfill({json:{...scene,placements:[{...building,costumeShop:{button:saved.buttons[0],owner,ownerPosition:saved.costumeShop.ownerPosition,bar:saved.costumeShop.bar}}]}});
       if(path==="/api/admin/world-editor/swamp/draft") return route.fulfill({json:{worldId,groundLevel:1,groundTheme:"swamp",hasSavedDraft:true,updatedAt:null}});
-      if(path==="/api/admin/world-editor/swamp/scene") return route.fulfill({json:scene});
+      if(path==="/api/admin/world-editor/swamp/scene") return route.fulfill({json:{...scene,interiorItems:[placedDecor]}});
+      if(path==="/api/shop/__npc_catalog__") return route.fulfill({json:[owner]});
+      if(path==="/api/admin/world-editor/swamp/interior-items/room-decor"&&req.method()==="PATCH"){
+        placedDecor={...placedDecor,...req.postDataJSON()}; return route.fulfill({json:placedDecor});
+      }
       if(path==="/api/admin/world-editor/swamp/buildings/building/bank") return route.fulfill({json:null});
       if(path==="/api/admin/world-editor/swamp/buildings/building/buttons") {
         if(req.method()==="PUT") {
           const body=req.postDataJSON();
           assert.equal(body.revision,saved.revision);
-          assert.deepEqual(body.buttons,[button]);
-          assert.deepEqual(body.costumeShop.ownerPosition,saved.costumeShop.ownerPosition);
+          assert.equal(body.buttons[0].id,button.id);
+          assert.equal(body.costumeShop.ownerNpcId,owner.id);
           saved={...body,revision:saved.revision+1}; barWrites++;
         }
         return route.fulfill({json:saved});
@@ -76,6 +85,8 @@ try {
       if(path==="/api/auth/me") return route.fulfill({json:{id:"qa",username:"QA",coins,essence:1000}});
       if(path.includes("/api/player-character")||path.includes("/api/player-avatar")) return route.fulfill({json:{created:false,base:null,equipped:[],ownedClothing:[],unavailableEquipmentSlots:[]}});
       if(path==="/api/inventory") return route.fulfill({json:inventory});
+      if(path==="/api/pet-template-parts/pet-a-template") return route.fulfill({json:{facing:"front",canFly:false,parts:[{id:"body",templateId:"pet-a-template",partType:"body",view:"front",imageUrl:art,posX:0,posY:0,width:1000,height:1000,zIndex:30,pivotX:50,pivotY:50,rotation:0}]}});
+      if(path==="/api/pet/pet-a/mini-pet") return route.fulfill({json:{equipped:{inventoryId:"mini",shopItemId:"mini-shop",name:"Mini Companion",imageUrl:art,rarity:3,atkBoost:0,healthBoost:0,defBoost:0,animationStyle:"bounce",parts:[]}}});
       if(path==="/api/user/equipped-costume-counts") return route.fulfill({json:Object.values(pets).flatMap(p=>p.equipped).reduce((acc,c)=>(acc[c.costumeInventoryId]=(acc[c.costumeInventoryId]??0)+1,acc),{})});
       const match=path.match(/^\/api\/pet\/(pet-[ab])\/costumes(?:\/(equip|unequip|unlock))?$/);
       if(match) {
@@ -102,7 +113,7 @@ try {
     await page.getByTestId("world-scene-placement-building").press("Enter");
     await page.getByRole("button",{name:"Enter Building",exact:true}).tap();
     await page.getByRole("button",{name:"Costume Bar",exact:true}).tap();
-    const preview=page.getByTestId("world-costume-bar");
+    const preview=page.getByRole("dialog",{name:"Costume Bar",exact:true}).getByTestId("world-costume-bar");
     assert.equal(await preview.getAttribute("data-color"),"green");
     const initialWidth=(await preview.boundingBox()).width;
     await page.getByRole("button",{name:new RegExp("^"+color+"$","i")}).tap();
@@ -118,17 +129,63 @@ try {
     await page.getByRole("button",{name:"Costume Bar",exact:true}).tap();
     assert.equal(await preview.getAttribute("data-color"),color);
     assert.equal(await preview.getAttribute("data-size"),"90");
+    await page.getByRole("button",{name:"Close bank panel"}).tap();
+    await page.getByRole("button",{name:"Hide room tools"}).tap();
+    const hud=page.getByTestId("world-costume-bar-hud"), circle=page.getByTestId("world-editor-costume-circle");
+    await hud.waitFor();
+    assert.equal(await page.getByTestId("world-scene-controls").count(),0);
+    const drag=async (locator,dx,dy)=>{
+      const b=await locator.boundingBox(); assert.ok(b);
+      await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
+      await page.mouse.move(b.x+b.width/2+dx,b.y+b.height/2+dy,{steps:5});await page.mouse.up();
+    };
+    await drag(circle,12,-15);
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-editor-costume-circle"]').style.left!=="35%");
+    // Wait until the revision-checked save has completed before another drag.
+    for(let i=0;i<40&&barWrites!==2;i++)await page.waitForTimeout(50);
+    assert.equal(barWrites,2); assert.ok(saved.buttons[0].x>button.x && saved.buttons[0].y<button.y);
+    const ownerArt=page.getByTestId("world-editor-banker-artwork");
+    await ownerArt.locator("img").evaluate(img=>img.decode());
+    await drag(ownerArt,-15,15);
+    for(let i=0;i<40&&barWrites!==3;i++)await page.waitForTimeout(50);
+    assert.equal(barWrites,3); assert.ok(saved.costumeShop.ownerPosition.xPct<.7);
+    const placed=page.getByTestId("world-interior-item-room-decor");
+    await placed.locator("img").evaluate(img=>img.decode());
+    await drag(placed,12,12);
+    for(let i=0;i<40&&placedDecor.xPct===decor.xPct;i++)await page.waitForTimeout(50);
+    assert.ok(placedDecor.xPct>decor.xPct,"an unselected decor object moves immediately with tools hidden");
+    const beforeHud=await hud.boundingBox();
+    await drag(hud,0,-35);
+    for(let i=0;i<40&&barWrites!==4;i++)await page.waitForTimeout(50);
+    assert.equal(barWrites,4); assert.ok(saved.costumeShop.bar.position.yPct<1);
+    const adminHud=await hud.boundingBox();assert.ok(adminHud.y<beforeHud.y-20);
     await page.goto(url+"/world/swamp");
     await page.getByTestId("player-new-world-object-building").tap();
     const bar=page.getByTestId("world-costume-bar"), oval=page.getByTestId("world-costume-select-pet");
     await bar.waitFor();
+    const playerHud=await page.getByTestId("world-costume-bar-hud").boundingBox();
+    assert.ok(Math.abs(adminHud.y-playerHud.y)<2,"admin preview and player bar use the same position");
+    assert.equal(await oval.getByTestId("world-select-pet-circle").count(),1);
     assert.equal(await bar.getAttribute("data-color"),color);
     assert.equal(await bar.getAttribute("data-size"),"90");
     await bar.locator("img").evaluate(img=>img.decode());
     assert.ok((await bar.locator("img").getAttribute("src")).includes(color[0].toUpperCase()+color.slice(1)+"CostumeBar"));
     assert.equal(await page.getByTestId("slot-costume-1").count(),0,"no pet selected");
     const choose=async name=>{await oval.tap();await page.getByRole("button",{name,exact:true}).tap();};
-    await choose("Pet A");
+    await oval.tap();
+    const list=page.getByTestId("world-costume-pet-list");
+    await list.waitFor();
+    assert.deepEqual(await list.locator("button").evaluateAll(items=>items.map(el=>el.getAttribute("aria-label"))),["Pet C","Pet A","Pet B"]);
+    assert.equal(await list.getByRole("img",{name:"5 of 5 rarity stars"}).count(),2);
+    const portrait=list.getByTestId("world-costume-pet-pet-a");
+    await portrait.getByTestId("adornment-fixed-a-crown-1").waitFor();
+    await portrait.getByTestId("equipped-mini-pet").waitFor();
+    await page.getByRole("combobox",{name:"Filter by rarity"}).selectOption("4");
+    assert.deepEqual(await list.locator("button").evaluateAll(items=>items.map(el=>el.getAttribute("aria-label"))),["Pet B"]);
+    await page.getByRole("combobox",{name:"Filter by rarity"}).selectOption("0");
+    await page.getByRole("searchbox",{name:"Search pets"}).fill("Pet A");
+    assert.equal(await list.locator("button").count(),1);
+    await list.getByRole("button",{name:"Pet A",exact:true}).tap();
     const slot=n=>page.getByTestId("slot-costume-"+n);
     await slot(1).getByAltText("Gold Crown").waitFor();
     await slot(4).getByAltText("Fairy Wings").waitFor();

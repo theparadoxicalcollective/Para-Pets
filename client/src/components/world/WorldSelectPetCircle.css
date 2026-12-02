@@ -1,0 +1,42 @@
+.world-select-pet-circle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: #fff1c7;
+  isolation: isolate;
+}
+.world-select-pet-glyph {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.world-select-pet-ring {
+  filter: drop-shadow(0 0 2px #f8e8a9) drop-shadow(0 0 6px #a2f3bca0);
+  animation: costume-circle-shimmer 4.8s ease-in-out infinite;
+}
+.world-select-pet-label {
+  position: relative;
+  max-width: 76%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 clamp(11px, 3.35vw, 19px)/1.25 Georgia, serif;
+  letter-spacing: .04em;
+  text-shadow: 0 1px 3px #111c13, 0 0 8px #f7d48b, 0 0 20px #bdfaca;
+  animation: costume-circle-float 4s ease-in-out infinite;
+}
+@keyframes costume-circle-shimmer {
+  0%,100% { opacity: .78; }
+  50% { opacity: 1; }
+}
+@keyframes costume-circle-float {
+  0%,100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .world-select-pet-ring,.world-select-pet-label { animation: none; }
+}

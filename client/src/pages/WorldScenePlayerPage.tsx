@@ -1,4 +1,5 @@
-import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
+import WorldCostumeBarHud from "@/components/world/WorldCostumeBarHud";
+import WorldSelectPetCircle from "@/components/world/WorldSelectPetCircle";
 import PetCostumeEquipmentSection from "@/components/PetCostumeEquipmentSection";
 import { DEFAULT_COSTUME_BAR } from "@shared/worlds/worldCostumeShop";
 import WorldCostumePetPicker, { type CostumeDisplayPet } from "@/components/world/WorldCostumePetPicker";
@@ -1695,10 +1696,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       })}
       {ready && costumeShop && <button type="button" data-testid="world-costume-select-pet" data-world-interior-action="costume"
         aria-label="Select Pet" onClick={() => setCostumePickerOpen(true)}
-        className="absolute z-20 touch-none rounded-full border-2 border-[#d8ba72] bg-[#173b2a]/85 text-xs font-bold text-[#ffe2a0]"
+        className="absolute z-20 touch-none rounded-full bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200"
         style={{left: costumeShop.button.x * 100 + "%", top: costumeShop.button.y * 100 + "%", width: costumeShop.button.width * 100 + "%", height: costumeShop.button.height * 100 + "%"}}>
         {displayPet ? <><div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2"><PetParkPetPortrait petInventoryId={displayPet.inventoryId} petTemplateId={displayPet.petTemplateId}
-          hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle"/></div><span className="block truncate">{displayPet.petNickname || displayPet.name}</span></> : "Select Pet"}
+          hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle"/></div></> : null}
+        <WorldSelectPetCircle label={displayPet ? displayPet.petNickname || displayPet.name : "Select Pet"}/>
       </button>}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}
@@ -1726,17 +1728,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         onTouchAction={onTouchAction} onClose={() => setSoulStoneId(null)} />
     </Suspense>}
   </div>
-  {ready && costumeShop && <div data-testid="world-costume-bar-hud"
-    className="absolute inset-x-0 z-30 pointer-events-none"
-    style={{ bottom: "max(8px, env(safe-area-inset-bottom, 0px))" }}>
+  {ready && costumeShop && <WorldCostumeBarHud config={costumeShop.bar ?? DEFAULT_COSTUME_BAR}>
     {displayPet ? <PetCostumeEquipmentSection key={displayPet.inventoryId}
       petInventoryId={displayPet.inventoryId} petName={displayPet.petNickname || displayPet.name}
-      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/>
-      : <>
-        <p className="mx-auto w-fit rounded-full bg-black/75 px-2 py-1 text-center text-[10px] font-fantasy text-[#ffe1a0]">Select a pet to view adornments</p>
-        <WorldCostumeBarArtwork config={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/>
-      </>}
-  </div>}
+      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/> : undefined}
+  </WorldCostumeBarHud>}
   </>;
 }
 

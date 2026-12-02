@@ -25,12 +25,12 @@ export function useCostumeShopSettings(worldId: string, buildingId: string, enab
   const query = useWorldRoomButtons(worldId, buildingId, enabled);
   const cache = useQueryClient(), url = roomButtonsUrl(worldId, buildingId);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const save = async (costumeShop: CostumeShopConfig | null, base = query.data) => {
+  const save = async (costumeShop: CostumeShopConfig | null, base = query.data, buttons = base?.buttons) => {
     if (!base || busy) return false;
     setBusy(true); setError("");
     try {
       const next: RoomButtonScene = await (await apiRequest("PUT", url, {
-        revision: base.revision, buttons: base.buttons, costumeShop,
+        revision: base.revision, buttons, costumeShop,
       })).json();
       cache.setQueryData([url], next);
       void cache.invalidateQueries({queryKey: ["/api/worlds", worldId, "player-scene"]});
@@ -81,7 +81,7 @@ export function WorldCostumeShopRoomTools({ worldId, buildingId, buttonClass, on
     <button type="button" className={buttonClass} onClick={() => setBarDraft({...config.bar})}>Costume Bar</button>
     {barDraft && <ViewportModalPortal><WorldBankPanel title="Costume Bar" busy={busy} onClose={() => setBarDraft(null)}>
       <div className="space-y-3 pt-3 text-sm">
-        <p>Choose a color and size. The bar stays centered at the bottom of the player's room.</p>
+        <p>Choose a color and size. Hide the room tools to drag the bar to a new position.</p>
         <div className="rounded-lg bg-black/35 p-2">
           <WorldCostumeBarArtwork config={barDraft}/>
         </div>

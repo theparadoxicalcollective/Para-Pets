@@ -1,5 +1,10 @@
 import { useCostumeShopSettings } from "@/components/world-editor/WorldCostumeShopControls";
-import { isSelectPetButton } from "@shared/worlds/worldCostumeShop";
+import { isSelectPetButton, moveCostumeBar, DEFAULT_COSTUME_BAR_POSITION, type CostumeBarConfig } from "@shared/worlds/worldCostumeShop";
+import { positionRoomButton, type RoomButton } from "@shared/worlds/worldRoomButtons";
+import type { BankerPosition } from "@shared/worlds/worldBanks";
+import WorldCostumeBarHud from "@/components/world/WorldCostumeBarHud";
+import WorldSelectPetCircle from "@/components/world/WorldSelectPetCircle";
+import { useWorldRoomLayoutDrag } from "@/components/world-editor/useWorldRoomLayoutDrag";
 import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
 import WorldBankerPlacementEditor from "@/components/world-editor/WorldBankerPlacementEditor";
 import { useAdminWorldBank } from "@/lib/worldBankApi";
@@ -387,6 +392,25 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const interiorW = roomCamera.width;
   const interiorH = roomCamera.height;
   const roomPoint = { xPct: roomCamera.center.x, yPct: roomCamera.center.y };
+  type LayoutDraft = { kind:"circle"; button:RoomButton } | { kind:"owner"; position:BankerPosition } | { kind:"bar"; bar:CostumeBarConfig };
+  const roomLayout = useWorldRoomLayoutDrag<LayoutDraft>(worldId+":"+activeBuildingId+":"+size.width+":"+size.height+":"+interiorW+":"+interiorH+":"+roomToolsHidden,
+    () => toast({title:"Room layout not saved",description:"Please try the move again.",variant:"destructive"}));
+  const directLayout = roomArtworkReady && roomToolsHidden && !editingAreas && !!costumeConfig && !roomCostume.busy;
+  const layoutCircle = roomLayout.draft?.kind === "circle" ? roomLayout.draft.button : selectPetButton;
+  const layoutOwner = roomLayout.draft?.kind === "owner" ? roomLayout.draft.position : costumeConfig?.ownerPosition;
+  const layoutBar = roomLayout.draft?.kind === "bar" ? roomLayout.draft.bar : costumeConfig?.bar;
+  const startLayoutDrag = (event:ReactPointerEvent<HTMLElement>, project:(dx:number,dy:number)=>LayoutDraft) => {
+    const base=roomCostume.query.data;
+    if(!directLayout||!base?.costumeShop||objectDrag.current||interiorDrag.current)return;
+    const config=base.costumeShop;
+    roomLayout.begin(event,project,draft=>draft.kind==="circle"
+      ? roomCostume.save(config,base,base.buttons.map(button=>button.id===draft.button.id?draft.button:button))
+      : roomCostume.save(draft.kind==="owner"?{...config,ownerPosition:draft.position}:{...config,bar:draft.bar},base));
+  };
+  const sceneDragScale = () => {
+    const bounds=interiorRef.current?.getBoundingClientRect();
+    return {width:Math.max(1,bounds?.width ?? interiorW),height:Math.max(1,bounds?.height ?? interiorH)};
+  };
   const roomItems = activeBuilding ? content.interiorItems.filter(item => item.buildingId === activeBuilding.id) : [];
   const interiorLights = worldInteriorLights(roomItems.map(item =>
     objectPreview?.id === item.id ? { ...item, ...objectPreview } : item), interiorW, interiorH);
@@ -506,7 +530,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     if (kind === "outdoor" && selectedId !== item.id) return false;
     if (kind === "interior") {
       if (!roomArtworkReady || interiorDrag.current) return false;
-      if (selectedInteriorId !== item.id) {
+      if (selectedInteriorId !== item.id && !roomToolsHidden) {
         // As on the outdoor map, select only after a completed tap. A swipe
         // beginning on unselected artwork belongs to the room camera.
         pendingObjectTap.current = { pointerId: event.pointerId, id: item.id, x: event.clientX, y: event.clientY };
@@ -514,6 +538,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       }
     }
 
+    if (kind === "interior" && roomToolsHidden) setSelectedInteriorId(item.id);
     event.stopPropagation();
     const start = kind === "outdoor" ? viewportPoint(event.clientX, event.clientY) : {
       xPct: event.clientX, yPct: event.clientY,
@@ -980,7 +1005,13 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         {(["decor", "effect"] as const).map(kind => <div key={kind}
           className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
           {kind === "decor" && !bankerMode && roomBanker && <WorldBankerArtwork banker={roomBanker}
-            position={roomBank.data?.bankerPlacement ?? costumeConfig?.ownerPosition ?? DEFAULT_BANKER_PLACEMENT} width={interiorW} height={interiorH} editor/>}
+            position={roomBank.data?.bankerPlacement ?? layoutOwner ?? DEFAULT_BANKER_PLACEMENT} width={interiorW} height={interiorH} editor
+            dragProps={directLayout && costumeConfig && layoutOwner ? {...roomLayout.handlers,onPointerDown:event=>{
+              const image=event.currentTarget.querySelector("img");
+              if(image && !parkImageHitAt(image,event.clientX,event.clientY,layoutOwner.flipped)) return;
+              const {width,height}=sceneDragScale(), start=layoutOwner;
+              startLayoutDrag(event,(dx,dy)=>({kind:"owner",position:{...start,xPct:Math.max(0,Math.min(1,start.xPct+dx/width)),yPct:Math.max(0,Math.min(1,start.yPct+dy/height))}}));
+            }} : undefined}/>}
           {roomItems.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" || item.effectType === "sleep" : item.kind === "effect" && item.effectType !== "sleep").map(item => {
             const pos = objectPosition(item);
             const asset = item.kind === "decor" ? assetFor(item.assetId) : undefined;
@@ -1008,7 +1039,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               <span className="pointer-events-none absolute inset-0"
                 style={{ transform: item.flipped ? "scaleX(-1)" : undefined }}>
                 {asset && <img src={asset.imageUrl} alt="" className="h-full w-full object-contain"
-                  style={selectedInteriorId === item.id ? {
+                  style={selectedInteriorId === item.id && !roomToolsHidden ? {
                     filter: "drop-shadow(1px 0 0 #efca79) drop-shadow(-1px 0 0 #efca79) drop-shadow(0 0 4px #e7ba70)",
                   } : undefined} draggable={false} />}
                 {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={item.id} sleeping={sleeping}
@@ -1026,8 +1057,13 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             </button>;
           })}
         </div>)}
-        {selectPetButton && !buttonMode && <div className="pointer-events-none absolute z-10 grid place-items-center rounded-full border-2 border-[#d8ba72] bg-[#173b2a]/80 text-xs font-bold text-[#ffe2a0]"
-          style={{left: selectPetButton.x * 100 + "%", top: selectPetButton.y * 100 + "%", width: selectPetButton.width * 100 + "%", height: selectPetButton.height * 100 + "%"}}>Select Pet</div>}
+        {layoutCircle && !buttonMode && <div data-testid="world-editor-costume-circle" role={directLayout?"img":undefined} aria-label="Select Pet circle"
+          className={"absolute z-10 rounded-full " + (directLayout ? "pointer-events-auto cursor-move touch-none" : "pointer-events-none")}
+          style={{left: layoutCircle.x * 100 + "%", top: layoutCircle.y * 100 + "%", width: layoutCircle.width * 100 + "%", height: layoutCircle.height * 100 + "%"}}
+          {...(directLayout ? {...roomLayout.handlers,onPointerDown:(event:ReactPointerEvent<HTMLDivElement>)=>{
+            const {width,height}=sceneDragScale(), start=layoutCircle;
+            startLayoutDrag(event,(dx,dy)=>({kind:"circle",button:positionRoomButton(start,start.x+dx/width,start.y+dy/height)}));
+          }} : {})}><WorldSelectPetCircle/></div>}
         {activeBuilding.isShop && !buttonMode && <WorldShopShelf key={activeBuilding.id} worldId={worldId} building={activeBuilding}
           roomWidth={interiorW} roomHeight={interiorH} roomPoint={roomPoint}
           visibleRoomWidth={Math.min(1, size.width / interiorW)}
@@ -1045,6 +1081,13 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         This building has no interior artwork yet. Choose Add Old World Page or upload a room image.
       </div>}
 
+      {activeBuilding && roomArtworkReady && layoutBar && <WorldCostumeBarHud editor config={layoutBar}
+        dragProps={directLayout ? {...roomLayout.handlers,onPointerDown:event=>{
+          const frame=event.currentTarget.getBoundingClientRect(), bounds=event.currentTarget.parentElement?.getBoundingClientRect();
+          if(!bounds)return;
+          const start=layoutBar, position=start.position??DEFAULT_COSTUME_BAR_POSITION;
+          startLayoutDrag(event,(dx,dy)=>({kind:"bar",bar:{...start,position:moveCostumeBar(position,dx,dy,bounds.width-frame.width,bounds.height-frame.height)}}));
+        }} : undefined}/>}
       {activeBuilding && interiorImageUrl && !roomArtworkReady && <div
         className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-[#decba0]"
         role={interiorArtworkError === interiorImageUrl ? "alert" : "status"}>

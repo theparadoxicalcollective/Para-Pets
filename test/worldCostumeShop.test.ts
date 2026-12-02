@@ -3,7 +3,7 @@ import test from "node:test";
 import sharp from "sharp";
 import { COSTUME_SLOT_COUNT } from "../shared/costumeFeature";
 import { randomUUID } from "node:crypto";
-import { costumeButtonsValid, DEFAULT_COSTUME_SHOP, DEFAULT_COSTUME_BAR, COSTUME_BAR_COLORS, COSTUME_BAR_SLOT_RECTS, COSTUME_BAR_ARTWORK_SIZE, parseCostumeBar, installCostumeButton, isSelectPetButton, parseCostumeShop, SELECT_PET_BUTTON } from "../shared/worlds/worldCostumeShop";
+import { costumeButtonsValid, DEFAULT_COSTUME_SHOP, DEFAULT_COSTUME_BAR, COSTUME_BAR_COLORS, COSTUME_BAR_SLOT_RECTS, COSTUME_BAR_ARTWORK_SIZE, DEFAULT_COSTUME_BAR_POSITION, moveCostumeBar, parseCostumeBar, installCostumeButton, isSelectPetButton, parseCostumeShop, SELECT_PET_BUTTON } from "../shared/worlds/worldCostumeShop";
 import { positionRoomButton, resizeRoomButton, ROOM_BUTTON_LIMIT, type RoomButtonScene } from "../shared/worlds/worldRoomButtons";
 import { registerWorldRoomButtonRoutes } from "../server/routes/worldRoomButtons.routes";
 import { gameSettings, shopItems, worldBanks, worldScenePlacements } from "../shared/schema";
@@ -43,6 +43,19 @@ test("costume bar defaults older rooms, accepts the four supplied colors, and bo
   for (const invalid of [null, {}, {color:"pink",size:90}, {color:"blue",size:59}, {color:"red",size:101}, {color:"green",size:"95"}, {color:"purple",size:NaN}]) {
     assert.equal(parseCostumeBar(invalid),null);
     assert.equal(parseCostumeShop({...DEFAULT_COSTUME_SHOP,bar:invalid}),null);
+  }
+});
+
+test("bar drag anchors stay inside available viewport space and preserve older room defaults", () => {
+  assert.deepEqual(DEFAULT_COSTUME_BAR_POSITION,{xPct:.5,yPct:1});
+  const p=moveCostumeBar(DEFAULT_COSTUME_BAR_POSITION,0,-100,30,400);
+  assert.deepEqual(p,{xPct:.5,yPct:.75});
+  assert.deepEqual(moveCostumeBar(p,300,-2000,30,400),{xPct:1,yPct:0});
+  assert.deepEqual(moveCostumeBar(p,100,100,0,0),p);
+  const config={...DEFAULT_COSTUME_BAR,position:p};
+  assert.deepEqual(parseCostumeBar(config),config);
+  for(const position of [null,{}, {xPct:-.01,yPct:0}, {xPct:.5,yPct:1.01}, {xPct:.2,yPct:NaN}, {xPct:"0.2",yPct:1}]) {
+    assert.equal(parseCostumeBar({...DEFAULT_COSTUME_BAR,position}),null);
   }
 });
 
@@ -109,7 +122,7 @@ test("room settings route installs, moves, and protects Select Pet with optimist
   assert.equal((await invoke({revision:1,buttons:[extra,...BANK_BUTTONS,moved]})).code,400);
   assert.equal((await invoke({revision:1,buttons:[extra,moved]})).code,200);
   assert.equal(saved.costumeShop?.ownerNpcId,null);
-  const config={...DEFAULT_COSTUME_SHOP,ownerNpcId:ownerId,ownerPosition:{xPct:.8,yPct:.5,size:250,flipped:true},bar:{color:"purple" as const,size:80}};
+  const config={...DEFAULT_COSTUME_SHOP,ownerNpcId:ownerId,ownerPosition:{xPct:.8,yPct:.5,size:250,flipped:true},bar:{color:"purple" as const,size:80,position:{xPct:.4,yPct:.8}}};
   ownerExists=false;
   assert.equal((await invoke({...saved,costumeShop:config})).code,400);
   ownerExists=true;
@@ -119,6 +132,10 @@ test("room settings route installs, moves, and protects Select Pet with optimist
   assert.deepEqual(saved.costumeShop,config);
   assert.equal((await invoke({revision:saved.revision,buttons:[extra,moved]})).code,200);
   assert.deepEqual(saved.costumeShop,config,"moving Select Pet keeps bar and NPC settings");
+  assert.deepEqual(saved.buttons,[extra,moved]);
+  const barMoved={...config,bar:{...config.bar,position:{xPct:.6,yPct:.64}}};
+  assert.equal((await invoke({...saved,costumeShop:barMoved})).code,200);
+  assert.deepEqual(saved.costumeShop,barMoved);
   assert.deepEqual(saved.buttons,[extra,moved]);
   assert.equal((await invoke({...saved,costumeShop:null})).code,200);
   assert.equal(saved.costumeShop,undefined);
