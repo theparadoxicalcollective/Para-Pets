@@ -93,7 +93,7 @@ test("both navigation corners use the same slim translucent strips and labels be
   assert.match(nav, /const HOME_NAV_ORDER = \[/);
   assert.match(nav, /navLayout\(isHome, hudWidth, hudHeight\)/);
   assert.match(nav, /renderStrip\(horizontal, "left"\)/);
-  assert.match(nav, /renderStrip\(items, isHome \? "down" : "up", index\)/);
+  assert.match(nav, /renderStrip\(items, "up", index\)/);
   assert.match(nav, /const panelId = isHome \? "home-realm-nav-panel" : "realm-nav-panel"/);
   assert.match(navCss, /realm-nav-strip-open/);
   assert.match(navCss, /\.realm-nav-strip \{[^}]*background: rgba\(0, 0, 0, \.62\)/s);

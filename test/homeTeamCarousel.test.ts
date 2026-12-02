@@ -50,16 +50,16 @@ test("Home CSS has five intentionally sized/lowered depths, not stale thumbnail 
     ",\\s*\\.home-player-hud--avatar-home \\.home-player-hud__slot-ground--position-" +
     n + " \\{([^}]+)\\}"))?.[1] ?? "";
   assert.match(p(2), /left: 50%/);
-  assert.match(p(2), /bottom: -9px/);
+  assert.match(p(2), /bottom: 3px/);
   assert.match(p(2), /clamp\(124px, 34vw, 174px\)/);
   assert.match(p(1), /clamp\(105px, 29vw, 150px\)/);
   assert.match(p(0), /clamp\(96px, 27vw, 132px\)/);
   assert.match(p(1), /left: 25%/);
-  assert.match(p(1), /bottom: 34px/);
+  assert.match(p(1), /bottom: 46px/);
   assert.match(p(0), /left: clamp\(64px, 16%, 84px\)/);
   assert.match(p(0), /bottom: 110px/);
   assert.match(p(3), /left: 75%/);
-  assert.match(p(3), /bottom: 34px/);
+  assert.match(p(3), /bottom: 46px/);
   assert.match(p(4), /left: calc\(100% - clamp\(64px, 16%, 84px\)\)/);
   assert.match(p(4), /bottom: 110px/);
   assert.match(css, /slot--position-0 \{ z-index: 1; \}/);
@@ -94,9 +94,9 @@ test("Home carousel remains on-screen on narrow phones, with a quieter but anima
       "mirrored outer position tolerates ordinary floating-point rounding");
   }
   assert.match(css, /slot-ground--position-0,[\s\S]*?slot-ground--position-4 \{ bottom: 96px/);
-  assert.match(css, /slot-ground--position-1,[\s\S]*?slot-ground--position-3 \{ bottom: 27px/);
-  assert.match(css, /slot-ground--position-2 \{ bottom: -7px/);
-  assert.match(css, /bottom: calc\(10px \+ env\(safe-area-inset-bottom, 0px\)\)/);
+  assert.match(css, /slot-ground--position-1,[\s\S]*?slot-ground--position-3 \{ bottom: 35px/);
+  assert.match(css, /slot-ground--position-2 \{ bottom: 1px/);
+  assert.match(css, /bottom: calc\(16px \+ env\(safe-area-inset-bottom, 0px\)\)/);
   assert.match(css, /\.home-player-hud--avatar-home \.home-player-hud__mini-companion \{[\s\S]*?left: -12%;[\s\S]*?right: auto;[\s\S]*?width: 38%/);
   assert.match(css, /position-0 \.home-player-hud__mini-companion \{\s*left: -6%;/);
   assert.match(hud, /home-player-team-ground-/);
@@ -146,10 +146,10 @@ test("Home keeps five stable slot sizes while alpha-fitting padded pet artwork",
   }
 });
 
-test("Home navigation book grows and all icons expand from its origin", () => {
+test("Home navigation book is compact and all icons expand from its origin", () => {
   const css = read("client/src/components/FloatingNavHome.css");
   const nav = read("client/src/components/FloatingNav.tsx");
-  assert.match(nav, /const HOME_BUTTON_SIZE = 64/);
+  assert.match(nav, /const HOME_BUTTON_SIZE = 54/);
   assert.match(nav, /const mainButtonSize = isHome \? HOME_BUTTON_SIZE/);
   assert.match(css, /translate\(var\(--nav-from-x, 0\), var\(--nav-from-y, 0\)\)/);
   assert.match(css, /min-width: 44px/);

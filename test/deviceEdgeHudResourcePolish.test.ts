@@ -52,9 +52,9 @@ test("coin and essence balances share a compact coordinated resource cluster", (
   assert.match(topBar, /data-testid="topbar-resource-cluster"/);
   // Home stacks readable resource bars under the photo; other pages retain
   // their original coin/essence + bundle-button grid.
-  assert.match(topBar, /gridTemplateColumns: location === "\/" \? "max-content" : "auto 44px"/);
+  assert.match(topBar, /gridTemplateColumns: location === "\/" \? "max-content 44px" : "auto 44px"/);
   assert.match(topBar, /flexBasis: location === "\/" \? "100%" : undefined/);
-  assert.match(topBar, /gridTemplateRows: location === "\/" \? "30px 30px 44px" : "30px 30px"/);
+  assert.match(topBar, /gridTemplateRows: "30px 30px"/);
   assert.match(topBar, /data-testid="display-coin-balance"/);
   assert.doesNotMatch(topBar, /data-testid="button-coin-shop"/);
   assert.match(topBar, /gridColumn: 1/);
@@ -73,7 +73,7 @@ test("coin-bundle control is more visible without changing the coin shop destina
   assert.match(block, /aria-label="Open coin bundles"/);
   assert.match(block, /title="Coin Bundles"/);
   assert.match(block, /navigate\("\/coins"\)/);
-  assert.match(block, /gridRow: location === "\/" \? 3 : "1 \/ span 2"/);
+  assert.match(block, /gridRow: "1 \/ span 2"/);
   assert.match(block, /width: location === "\/" \? 44 : 46/);
   assert.match(block, /height: location === "\/" \? 44 : 46/);
   assert.match(block, /background: "transparent"/);

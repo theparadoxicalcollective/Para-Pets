@@ -21,20 +21,20 @@ test("deep XP curve and lower pets preserve short-phone clearance", () => {
   assert.match(hudCss, /The SVG viewBox follows the saved curve depth/);
   assert.match(hudCss, /\.home-player-hud__xp-arc-track/);
   assert.match(hudCss, /\.home-player-hud--avatar-home \.home-player-hud__party-panel/);
-  assert.match(hudCss, /bottom: calc\(10px \+ env\(safe-area-inset-bottom/);
+  assert.match(hudCss, /bottom: calc\(16px \+ env\(safe-area-inset-bottom/);
   assert.match(hudCss, /\.home-player-hud--avatar-home \.home-player-hud__party-panel\s*\{[^}]*pointer-events: none/s);
   assert.match(hudCss, /\.home-player-hud--avatar-home \.home-player-hud__slot\s*\{[^}]*pointer-events: auto/s);
 });
 
-test("Home navigation moves into the former Map slot without changing non-Home anchors", () => {
+test("Home navigation moves to the bottom-right without changing non-Home anchors", () => {
   assert.match(nav, /const \[location, navigate\] = useLocation\(\)/);
   assert.match(nav, /const isHome = location === "\/"/);
-  assert.match(nav, /top: isHome \? HOME_NAV_TOP/);
-  assert.match(nav, /bottom: isHome \? undefined : 16/);
-  assert.match(nav, /right: isHome \? 6 : 12/);
+  assert.doesNotMatch(nav, /HOME_NAV_TOP/);
+  assert.match(nav, /bottom: isHome \? HOME_NAV_BOTTOM : 16/);
+  assert.match(nav, /right: 12/);
   assert.match(nav, /const panelId = isHome \? "home-realm-nav-panel" : "realm-nav-panel"/);
-  assert.match(nav, /const HOME_BUTTON_SIZE = 64/);
-  assert.match(nav, /const HOME_NAV_TOP = "clamp\(164px/);
+  assert.match(nav, /const HOME_BUTTON_SIZE = 54/);
+  assert.match(nav, /const HOME_NAV_BOTTOM = "max\(12px, env\(safe-area-inset-bottom/);
   assert.match(nav, /navLayout\(isHome, hudWidth, hudHeight\)/);
   assert.match(nav, /aria-controls=\{panelId\}/);
   assert.match(nav, /aria-expanded=\{isOpen\}/);
@@ -42,7 +42,7 @@ test("Home navigation moves into the former Map slot without changing non-Home a
   assert.match(nav, /setMainNavOpen\(isOpen && !navHidden\)/);
 });
 
-test("House follows Map visually in the top row and Support stays last", () => {
+test("House follows Map visually in the bottom row and Support stays last", () => {
   const css = read("client/src/components/FloatingNavHome.css");
   assert.match(nav, /const HOME_NAV_ORDER = \[/);
   assert.match(nav, /"keepers", "badges", "market", "cards"/);

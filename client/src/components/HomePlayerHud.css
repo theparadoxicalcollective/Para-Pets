@@ -487,9 +487,9 @@
    center-specific scale compounded the 37vw center slot, leaving outer pets
    visually tiny even before different template padding was considered. */
 .home-player-hud--avatar-home .home-player-hud__party-panel {
-  /* Retain a physical bottom pixel of clearance even with no iOS safe area:
-     the lowered center oval must not disappear off-screen on Android. */
-  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  /* Keep the rear pets clear of the XP rim; raise the foreground pets
+     a little further to leave the navigation book its own corner. */
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   width: min(calc(100% - 8px), 560px);
   padding: 0;
 }
@@ -575,21 +575,21 @@
 .home-player-hud--avatar-home .home-player-hud__slot--position-1,
 .home-player-hud--avatar-home .home-player-hud__slot-ground--position-1 {
   left: 25%;
-  bottom: 34px;
+  bottom: 46px;
   width: clamp(105px, 29vw, 150px);
 }
 .home-player-hud--avatar-home .home-player-hud__slot--position-1 { z-index: 3; }
 .home-player-hud--avatar-home .home-player-hud__slot--position-2,
 .home-player-hud--avatar-home .home-player-hud__slot-ground--position-2 {
   left: 50%;
-  bottom: -9px;
+  bottom: 3px;
   width: clamp(124px, 34vw, 174px);
 }
 .home-player-hud--avatar-home .home-player-hud__slot--position-2 { z-index: 5; }
 .home-player-hud--avatar-home .home-player-hud__slot--position-3,
 .home-player-hud--avatar-home .home-player-hud__slot-ground--position-3 {
   left: 75%;
-  bottom: 34px;
+  bottom: 46px;
   width: clamp(105px, 29vw, 150px);
 }
 .home-player-hud--avatar-home .home-player-hud__slot--position-3 { z-index: 3; }
@@ -755,6 +755,9 @@
 }
 /* Short viewports reduce arc *height*, never return pet artwork to thumbnail size. */
 @media (max-height: 690px) {
+  .home-player-hud--avatar-home .home-player-hud__party-panel {
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  }
   .home-player-hud--avatar-home .home-player-hud__team {
     height: clamp(138px, calc(21dvh - 5px), 173px);
   }
@@ -765,9 +768,14 @@
   .home-player-hud--avatar-home .home-player-hud__slot--position-1,
   .home-player-hud--avatar-home .home-player-hud__slot-ground--position-1,
   .home-player-hud--avatar-home .home-player-hud__slot--position-3,
-  .home-player-hud--avatar-home .home-player-hud__slot-ground--position-3 { bottom: 27px; }
+  .home-player-hud--avatar-home .home-player-hud__slot-ground--position-3 { bottom: 35px; }
   .home-player-hud--avatar-home .home-player-hud__slot--position-2,
-  .home-player-hud--avatar-home .home-player-hud__slot-ground--position-2 { bottom: -7px; }
+  .home-player-hud--avatar-home .home-player-hud__slot-ground--position-2 { bottom: 1px; }
+}
+@media (min-height: 1000px) {
+  .home-player-hud--avatar-home .home-player-hud__party-panel {
+    bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-player-hud--avatar-home .home-player-hud__slot { transition: none; }

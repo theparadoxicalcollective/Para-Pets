@@ -8,7 +8,7 @@ const nav = read("client/src/components/FloatingNav.tsx");
 const hud = read("client/src/components/HomePlayerHud.tsx");
 const hudCss = read("client/src/components/HomePlayerHud.css");
 
-test("Home name is lower and more legible; small coin shortcut sits below reordered balances", () => {
+test("Home name is lower and more legible; small coin shortcut sits beside the reordered balances", () => {
   assert.match(topBar, /data-testid="home-account-header"/);
   assert.match(topBar, /data-testid="home-header-player-name"/);
   assert.match(topBar, /data-testid="button-profile"/);
@@ -23,7 +23,7 @@ test("Home name is lower and more legible; small coin shortcut sits below reorde
   assert.ok(topBar.indexOf('data-testid="home-header-player-name"') < topBar.indexOf('data-testid="home-header-watcher"'),
     "the player name precedes the smaller Watcher on Home");
   assert.match(topBar, /borderRadius: 0/);
-  assert.match(topBar, /gridRow: location === "\/" \? 3 : "1 \/ span 2"/);
+  assert.match(topBar, /gridRow: "1 \/ span 2"/);
   assert.match(topBar, /borderLeft: "2px solid rgba\(245, 205, 118/);
   assert.match(nav, /"bag", "support",\s*\] as const;/);
   assert.match(nav, /testId=\{`nav-item-\$\{item.id\}`\}/);

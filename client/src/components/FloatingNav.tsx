@@ -66,7 +66,7 @@ interface QuestResponse {
   hasUnseenCompletion: boolean;
 }
 
-// Shared destinations: Home opens left/down; the other pages open left/up.
+// Shared destinations: both corners open left/up from the bottom-right book.
 const LEFT_ITEMS = [
   { id: "badges",    label: "Badges",    icon: badgesIcon },
   { id: "quest",     label: "Quest",     icon: questIcon  },
@@ -97,15 +97,16 @@ type NavItem = { id: string; label: string; icon: string };
 const ALL_ITEMS: NavItem[] = [...LEFT_ITEMS, ...RIGHT_ITEMS, { id: "support", label: "Support", icon: supportIcon }];
 const HOME_ITEMS = HOME_NAV_ORDER.map(id => ALL_ITEMS.find(item => item.id === id)!);
 
-const HOME_BUTTON_SIZE = 64;
+const HOME_BUTTON_SIZE = 54;
 const BUTTON_SIZE = 58;
 const NAV_GAP = 4;
 const STRIP_PADDING = 2;
 const MIN_TILE = 44;
 const TILE_WIDTH = 48;
 const TILE_HEIGHT = 50;
-// Keep the original Home book anchor, allowing for the safe-area inset.
-const HOME_NAV_TOP = "clamp(164px, calc(env(safe-area-inset-top, 0px) + 150px), 184px)";
+// Home has a compact bottom-right book, clear of device navigation gestures.
+const HOME_NAV_BOTTOM = "max(12px, env(safe-area-inset-bottom, 0px))";
+const HOME_TILE_HEIGHT = 46;
 
 /** Fit both strips to the measured HUD. The tile dimensions are identical
  * in either direction; only overflow on short screens wraps to another strip. */
@@ -113,11 +114,12 @@ function navLayout(isHome: boolean, hudWidth: number, hudHeight: number) {
   const bookSize = isHome ? HOME_BUTTON_SIZE : BUTTON_SIZE;
   const horizontal = isHome ? HOME_ITEMS.slice(0, HOME_NAV_LEFT_COUNT) : LEFT_ITEMS;
   const vertical = isHome ? HOME_ITEMS.slice(HOME_NAV_LEFT_COUNT) : RIGHT_ITEMS;
-  const widthAvailable = hudWidth - (isHome ? 6 : 12) - bookSize - NAV_GAP - 4 - STRIP_PADDING * 2;
+  const widthAvailable = hudWidth - 12 - bookSize - NAV_GAP - 4 - STRIP_PADDING * 2;
+  // Leave clearance above and below Home's upward rail for viewport safe areas.
   const heightAvailable = Math.max(MIN_TILE,
-    hudHeight - (isHome ? 184 : 16) - bookSize - NAV_GAP - 12 - STRIP_PADDING * 2);
+    hudHeight - (isHome ? 64 : 16) - bookSize - NAV_GAP - 12 - STRIP_PADDING * 2);
   const tileWidth = Math.max(MIN_TILE, Math.min(TILE_WIDTH, Math.floor(widthAvailable / horizontal.length)));
-  const tileHeight = Math.max(MIN_TILE, Math.min(TILE_HEIGHT, Math.floor(heightAvailable / vertical.length)));
+  const tileHeight = Math.max(MIN_TILE, Math.min(isHome ? HOME_TILE_HEIGHT : TILE_HEIGHT, Math.floor(heightAvailable / vertical.length)));
   const verticalCount = Math.max(1, Math.floor(heightAvailable / tileHeight));
   const columns = Array.from({ length: Math.ceil(vertical.length / verticalCount) }, (_, i) =>
     vertical.slice(i * verticalCount, (i + 1) * verticalCount));
@@ -354,13 +356,13 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
     if (LEFT_ITEMS.some(item => item.id === id)) handleLeft(id);
     else handleRight(id);
   };
-  const renderStrip = (items: NavItem[], direction: "left" | "up" | "down", index = 0) => {
+  const renderStrip = (items: NavItem[], direction: "left" | "up", index = 0) => {
     const horizontalStrip = direction === "left";
     const position: CSSProperties = horizontalStrip
       ? { right: mainButtonSize + NAV_GAP, top: (mainButtonSize - tileHeight - STRIP_PADDING * 2) / 2 }
       : {
         left: (mainButtonSize - tileWidth - STRIP_PADDING * 2) / 2 - index * (tileWidth + STRIP_PADDING * 2 + NAV_GAP),
-        ...(direction === "down" ? { top: mainButtonSize + NAV_GAP } : { bottom: mainButtonSize + NAV_GAP }),
+        bottom: mainButtonSize + NAV_GAP,
       };
     return <div key={direction + index} className="realm-nav-strip" data-nav-direction={direction}
       data-testid={`realm-nav-strip-${direction}-${index}`} style={position}>
@@ -385,10 +387,9 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
       <div
         className="absolute"
         style={{
-          // Other pages retain the original bottom-right fan anchor.
-          top: isHome ? HOME_NAV_TOP : undefined,
-          bottom: isHome ? undefined : 16,
-          right: isHome ? 6 : 12,
+          // Compact Home book, with the original non-Home corner unchanged.
+          bottom: isHome ? HOME_NAV_BOTTOM : 16,
+          right: 12,
           width: mainButtonSize,
           height: mainButtonSize,
           zIndex: isOpen ? 9999 : (anyPanelOpen ? panelZ + 1 : 95),
@@ -403,7 +404,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
           style={{ "--nav-tile-width": `${tileWidth}px`, "--nav-tile-height": `${tileHeight}px`,
             "--nav-icon-size": `${Math.min(34, tileHeight - 16)}px`, "--nav-strip-padding": `${STRIP_PADDING}px` } as CSSProperties}>
           {renderStrip(horizontal, "left")}
-          {columns.map((items, index) => renderStrip(items, isHome ? "down" : "up", index))}
+          {columns.map((items, index) => renderStrip(items, "up", index))}
         </nav>}
 
         {/* Main artwork button: transparent target, silhouette-only outline. */}

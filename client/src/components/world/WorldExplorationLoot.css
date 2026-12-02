@@ -1,0 +1,23 @@
+.world-explore-chest {
+  transform: translate(-50%, -85%);
+  filter: drop-shadow(0 2px 5px #000b) drop-shadow(0 0 4px #f1c56c80);
+}
+.world-explore-ground-drop {
+  transform: translate(-50%, -85%);
+}
+.world-explore-loot-jump {
+  filter: drop-shadow(0 2px 2px #000d) drop-shadow(0 0 3px #f5d28caa);
+  animation: world-explore-loot-jump var(--loot-duration) var(--loot-delay) both ease-out;
+}
+@keyframes world-explore-loot-jump {
+  0% { transform: translate(var(--loot-start-x),var(--loot-start-y)) scale(.35); }
+  48% { transform: translate(calc(var(--loot-start-x) * .5),calc(var(--loot-start-y) * .5 - var(--loot-hop))) scale(1.12); }
+  84% { transform: translateY(-4px) scale(1); }
+  100% { transform: translate(0,0) scale(1); }
+}
+.world-explore-toolbar-icon {
+  filter: drop-shadow(1px 0 0 #e7c270e0) drop-shadow(-1px 0 0 #e7c270cc) drop-shadow(0 1px 0 #e7c270e0) drop-shadow(0 -1px 0 #e7c270aa) drop-shadow(0 0 4px #eac67373) drop-shadow(0 2px 5px #000a);
+}
+@media (prefers-reduced-motion: reduce) {
+  .world-explore-loot-jump { animation: none; }
+}

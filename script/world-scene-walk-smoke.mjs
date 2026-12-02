@@ -122,6 +122,7 @@ try {
         outstanding--;
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
       }
+      if(path.endsWith("/exploration-combat"))return route.fulfill({json:{enemies:{},chests:[]}});
       if(path.endsWith("/exploration-bag")) return route.fulfill({json:malformedBag ? [{key:"coin",quantity:4}] : [{key:"coin",kind:"coin",assetId:"coin",quantity:4,name:"Coins",imageUrl:art}]});
       if(path==="/api/clearing/inventory")return route.fulfill({json:[{...armorItem,equipped:armorEquipped,eligibleForSale:!armorEquipped}]});
       if(path==="/api/clearing/loadout")return route.fulfill({json:armorLoadout()});
@@ -167,6 +168,7 @@ try {
       const r=el.getBoundingClientRect(), world=el.closest('[data-testid="player-new-world"]');
       const w=world.getBoundingClientRect(), bag=world.querySelector('[aria-label="World bag"]');
       const armor=world.querySelector('[data-testid="world-armor-button"]');
+      const attack=world.querySelector('[data-testid="world-attack-button"]');
       const armorRect=armor.getBoundingClientRect(), b=bag.getBoundingClientRect(), bagHit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);
       const viewport=world.querySelector('[data-testid="player-new-world-viewport"]');
       const groundHit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
@@ -177,6 +179,8 @@ try {
         translucent:css.backgroundImage.includes("rgba"),
         fades:(css.backgroundImage.includes("rgba(0, 0, 0, 0)")||css.backgroundImage.includes("transparent"))&&parseFloat(css.borderTopWidth)===0,
         armorLeftOfBag:armorRect.right<b.left&&b.width>=56,
+        attackAboveToolbar:attack.getBoundingClientRect().bottom<=r.top+2,
+        outlineOnly:parseFloat(getComputedStyle(armor).borderWidth)===0&&[armor,bag].every(button=>getComputedStyle(button.querySelector("img")).filter.includes("drop-shadow")),
         bagHit:bag===bagHit||bag.contains(bagHit),groundHit:viewport===groundHit||viewport.contains(groundHit)};
     });
     assert.ok(Object.values(hud).every(Boolean),"the bottom bar backs the bag and preserves world input: "+JSON.stringify(hud));
@@ -191,6 +195,12 @@ try {
       await retry.tap();
     }
     await bag.getByText("×4",{exact:true}).waitFor({state:"visible"});
+    const trailToggle=bag.getByRole("switch",{name:"Trail"});
+    await trailToggle.tap();
+    assert.equal(await trailToggle.getAttribute("aria-checked"),"false");
+    assert.equal(await page.getByTestId("world-reward-follower").count(),0);
+    await trailToggle.tap();
+    assert.equal(await trailToggle.getAttribute("aria-checked"),"true");
     await bag.getByRole("button",{name:"Done",exact:true}).tap();
     await bag.waitFor({state:"hidden"});
     if(width===390){

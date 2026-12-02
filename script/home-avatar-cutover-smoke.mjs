@@ -410,7 +410,7 @@ try {
       homeLayout.headerName.top < homeLayout.profile.bottom + 36,
       sc.name+": player name is lowered beside the portrait: "+
         JSON.stringify({name:homeLayout.headerName,header:homeLayout.accountHeader,profile:homeLayout.profile}));
-    assert.ok(homeLayout.shopIcon, sc.name+": a compact coin shortcut exists under the resource bars");
+    assert.ok(homeLayout.shopIcon, sc.name+": a compact coin shortcut exists beside the resource bars");
     const coinStyle = await page.getByTestId("button-coin-bag").evaluate(el => ({
       radius: getComputedStyle(el).borderRadius,
       border: getComputedStyle(el).borderStyle,
@@ -425,11 +425,12 @@ try {
       sc.name+": resource bars sit under the portrait: "+JSON.stringify(homeLayout));
     assert.ok(homeLayout.coins.top > homeLayout.essence.top,
       sc.name+": Coins are beneath Essence");
-    assert.ok(homeLayout.shopIcon.top >= homeLayout.coins.bottom,
-      sc.name+": Coin Bundles shortcut sits beneath Coins");
-    assert.ok(Math.abs(homeLayout.shopIcon.centerX - homeLayout.coins.centerX) < 8 &&
-      homeLayout.shopIcon.width <= 44,
-      sc.name+": small Coin Bundles shortcut is centered: "+JSON.stringify(homeLayout));
+    assert.ok(homeLayout.shopIcon.left >= Math.max(homeLayout.coins.right, homeLayout.essence.right) + 7,
+      sc.name+": Coin Bundles shortcut sits immediately beside both balances");
+    assert.ok(Math.abs((homeLayout.shopIcon.top + homeLayout.shopIcon.bottom)/2 -
+      (homeLayout.essence.top + homeLayout.coins.bottom)/2) < 1 &&
+      homeLayout.shopIcon.width === 44,
+      sc.name+": small Coin Bundles shortcut is vertically centered: "+JSON.stringify(homeLayout));
     assert.ok(homeLayout.watcher && homeLayout.watcherDock &&
       homeLayout.watcher.height >= 40 && homeLayout.watcher.height <= 44 &&
       homeLayout.watcher.left >= homeLayout.profile.right - 5 &&
@@ -754,7 +755,7 @@ try {
       assert.ok(maxMovement(beforeSwap,afterSwap)<1,
         sc.name+": new pet replaces only slot content without moving the row");
     }
-    assert.ok(homeLayout.navButton && homeLayout.navButton.width === 64,
+    assert.ok(homeLayout.navButton && homeLayout.navButton.width === 54,
       sc.name+": Home navigation launcher maintains its tap area");
     const navStyle = await page.getByTestId("button-floating-nav").evaluate(el => ({
       border: getComputedStyle(el).borderStyle,
@@ -764,15 +765,14 @@ try {
       sc.name+": navigation no longer has an outer circular frame");
     assert.ok(navStyle.filter.includes("drop-shadow("),
       sc.name+": contour accent follows the nontransparent nav icon");
-    assert.ok((homeLayout.navButton.left >= homeLayout.headerName.right + 6 ||
-        homeLayout.navButton.top >= homeLayout.headerName.bottom + 6) &&
-      homeLayout.navButton.top >= 164 && homeLayout.navButton.top <= 184,
-      sc.name+": main nav stays separate from the account name in the former Map slot");
-    assert.ok(homeLayout.navButton.left >= sc.width - 88 &&
-      homeLayout.navButton.right <= sc.width,
-      sc.name+": Home navigation is aligned to the right viewport edge");
+    assert.ok(Math.abs(sc.height-homeLayout.navButton.bottom-12)<1 &&
+      Math.abs(sc.width-homeLayout.navButton.right-12)<1,
+      sc.name+": Home navigation is anchored at the bottom right");
+    const expectedPartyInset = sc.height <= 690 ? 24 : sc.height >= 1000 ? 28 : 16;
+    assert.ok(Math.abs(sc.height-homeLayout.party.bottom-expectedPartyInset)<1,
+      sc.name+": the entire pet arc is modestly raised above the bottom edge");
 
-    // All destinations now open from the same larger book.
+    // All destinations open from the compact bottom-right book.
     const mainNav = page.getByTestId("button-floating-nav");
     assert.equal(await page.getByTestId("home-realm-nav-panel").count(),0);
     for (const id of ["map","quest","pvp"]) {
@@ -811,7 +811,7 @@ try {
     assert.equal(await page.getByTestId("home-realm-nav-panel").locator("section").count(),0,
       sc.name+": obsolete boxed category sections are removed");
     assert.equal(await page.getByTestId("nav-item-coins").count(),0,
-      sc.name+": Coin Bundles stays under the coin balance");
+      sc.name+": Coin Bundles stays beside the coin balance");
     const navigation = await page.evaluate(() => {
       const elements=Array.from(document.querySelectorAll('[data-testid^="nav-item-"]'));
       return elements.map(el=>{
@@ -835,15 +835,15 @@ try {
     const centerX = book.x + book.width / 2;
     const centerY = book.y + book.height / 2;
     const left = navigation.filter(item=>Math.abs((item.top+item.bottom)/2-centerY)<1);
-    const down = navigation.filter(item=>Math.abs((item.left+item.right)/2-centerX)<1);
+    const up = navigation.filter(item=>Math.abs((item.left+item.right)/2-centerX)<1);
     assert.deepEqual(left.map(item=>item.id),["nav-item-pethouse","nav-item-map","nav-item-quest","nav-item-pvp"],
-      sc.name+": House immediately right of Map across the top");
-    assert.ok(down.length >= 1,sc.name+": remaining icons expand down the right edge");
-    if(sc.height>=700)assert.equal(down.length,8,sc.name+": all eight destinations fit in the right column");
+      sc.name+": House immediately right of Map across the bottom");
+    assert.ok(up.length >= 1,sc.name+": remaining icons expand up the right edge");
+    if(sc.height>=700)assert.equal(up.length,8,sc.name+": all eight destinations fit in the right column");
     assert.ok(left.every((item,i)=>item.right<=book.x && (i===0 || item.right<=left[i-1].left)),
       sc.name+": leftward row starts at book and runs toward the left");
-    assert.ok(down.every((item,i)=>item.top>=book.y+book.height && (i===0 || item.top>=down[i-1].bottom)),
-      sc.name+": right column runs downward");
+    assert.ok(up.every((item,i)=>item.bottom<=book.y && (i===0 || item.bottom<=up[i-1].top)),
+      sc.name+": right column runs upward");
     for(const item of navigation){
       assert.ok(item.left>=-1 && item.right<=sc.width+1 &&
         item.top>=0 && item.bottom<=sc.height-8,

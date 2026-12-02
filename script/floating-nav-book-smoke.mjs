@@ -75,9 +75,10 @@ try {
         await checkBook(false);
         const before=await button.boundingBox();
         if(route==="/") {
-          assert.equal(before.width,64);
-          assert.ok(Math.abs(before.y+before.height/2-196)<=20,
-            label+": larger book is centered on the old Map slot");
+          assert.equal(before.width,54);
+          assert.ok(Math.abs(before.x+before.width-width+12)<1 &&
+            Math.abs(before.y+before.height-height+12)<1,
+            label+": compact book stays at the bottom-right viewport edge");
           for(const id of ["map","quest","pvp"])assert.equal(await page.getByTestId("nav-item-"+id).count(),0);
           await page.getByTestId("badge-quest-notification").waitFor({state:"visible"});
           await page.getByTestId("badge-friend-request-count").waitFor({state:"visible"});
@@ -124,7 +125,7 @@ try {
           : ["badges","quest","pvp","inventory","map","cards","bag","pethouse","market","aquarium","keepers","home"];
         assert.deepEqual(tiles.map(t=>t.id),expected.map(id=>"nav-item-"+id));
         const left=rails.find(s=>s.direction==="left");
-        const vertical=rails.filter(s=>s.direction===(route==="/"?"down":"up"));
+        const vertical=rails.filter(s=>s.direction==="up");
         assert.equal(left.ids.length,route==="/"?4:5);
         assert.deepEqual(left.ids,expected.slice(0,left.ids.length).map(id=>"nav-item-"+id));
         assert.ok(left.right<before.x&&Math.abs(left.y+left.h/2-before.y-before.height/2)<1);
@@ -133,8 +134,8 @@ try {
           const house=tiles.find(t=>t.id==="nav-item-pethouse"),map=tiles.find(t=>t.id==="nav-item-map");
           assert.ok(Math.abs(map.right-house.x)<.1&&Math.abs(map.y-house.y)<.1,"House is immediately right of Map");
         }
-        assert.ok(vertical.every((rail,i)=>route==="/"?rail.y>=before.y+before.height:rail.bottom<=before.y));
-        if(height>=700||route!=="/")assert.equal(vertical.length,1,"full vertical strip on regular screens");
+        assert.ok(vertical.every(rail=>rail.bottom<=before.y));
+        assert.equal(vertical.length,1,"all actions fit in one upward strip");
         for(const r of rails){
           assert.ok(r.x>=0&&r.y>=0&&r.right<=width&&r.bottom<=height&&r.fits,
             label+": strips and all children fit "+JSON.stringify(r));
@@ -145,6 +146,8 @@ try {
         assert.ok(tiles.every(t=>t.w>=44&&t.h>=44&&t.hit&&t.labelBelow&&t.labelFits&&t.loaded&&t.direction==="column"&&
           t.bg==="rgba(0, 0, 0, 0)"&&t.font==="9.5px"&&t.color===tiles[0].color&&t.w===tiles[0].w&&t.h===tiles[0].h),
           label+": matching icons, small centered labels and complete tappable areas: "+JSON.stringify(tiles));
+        if(route==="/")assert.ok(tiles.every(t=>t.w<=48&&t.h<=46&&t.art.h<=34),
+          label+": Home navigation artwork is slightly smaller with 44px minimum touch targets");
         for(let i=0;i<tiles.length;i++)for(let j=i+1;j<tiles.length;j++){
           const a=tiles[i],b=tiles[j];
           assert.ok(a.right<=b.x||b.right<=a.x||a.bottom<=b.y||b.bottom<=a.y,label+": no overlap");
