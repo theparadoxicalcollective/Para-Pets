@@ -163,6 +163,11 @@ try {
     assert.equal(await page.getByTestId("world-scene-controls").count(),0);
     const drag=async (locator,dx,dy)=>{
       const b=await locator.boundingBox(); assert.ok(b);
+      const hit=await locator.evaluate(el=>{
+        const r=el.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        return {matches:!!target&&el.contains(target), expected:el.getAttribute("data-testid"), actual:target?.closest("[data-testid]")?.getAttribute("data-testid")};
+      });
+      assert.ok(hit.matches,`drag must start on intended artwork: ${JSON.stringify(hit)}`);
       await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
       await page.mouse.move(b.x+b.width/2+dx,b.y+b.height/2+dy,{steps:5});await page.mouse.up();
     };
@@ -182,9 +187,8 @@ try {
     for(let i=0;i<40&&placedDecor.xPct===decor.xPct;i++)await page.waitForTimeout(50);
     assert.ok(placedDecor.xPct>decor.xPct,"an unselected decor object moves immediately with tools hidden");
     const beforeHud=await hud.boundingBox();
-    await drag(hud,0,-35);
-    for(let i=0;i<40&&barWrites!==4;i++)await page.waitForTimeout(50);
-    assert.equal(barWrites,4); assert.ok(saved.costumeShop.bar.position.yPct<1);
+    // Place the bed before repositioning the floating bar: on short phones
+    // the raised bar could cover the default bed's center and own its drag.
     await page.getByRole("button",{name:"Show room tools",exact:true}).tap();
     await page.getByTestId("world-scene-controls").waitFor({state:"visible"});
     assert.equal(await page.getByTestId("world-scene-selected-controls").count(),0,
@@ -196,15 +200,23 @@ try {
     await page.getByRole("button",{name:"Save Bed",exact:true}).tap();
     await page.getByRole("dialog",{name:"Mini Pet Bed"}).waitFor({state:"hidden"});
     assert.equal(saved.costumeShop.bed.imageUrl,bedUrl);
-    assert.equal(saved.costumeShop.bed.position.size,180);
-    assert.equal(barWrites,5);
+    assert.deepEqual(saved.costumeShop.bed.position,{xPct:.23,yPct:.72,size:180,flipped:false});
+    assert.equal(barWrites,4);
+    const barBeforeBedDrag=structuredClone(saved.costumeShop.bar);
     await page.getByRole("button",{name:"Hide room tools"}).tap();
     const adminBed=page.getByTestId("world-editor-costume-bed");
     await adminBed.locator("img").evaluate(img=>img.decode());
     await drag(adminBed,8,-30);
+    for(let i=0;i<40&&barWrites!==5;i++)await page.waitForTimeout(50);
+    assert.equal(barWrites,5);
+    assert.ok(saved.costumeShop.bed.position.xPct>.23 && saved.costumeShop.bed.position.yPct<.72,
+      `bed must move up and right: ${JSON.stringify(saved.costumeShop.bed.position)}`);
+    assert.deepEqual(saved.costumeShop.bar,barBeforeBedDrag,"bed drag does not move the bar");
+    const bedBeforeBarDrag=structuredClone(saved.costumeShop.bed);
+    await drag(hud,0,-35);
     for(let i=0;i<40&&barWrites!==6;i++)await page.waitForTimeout(50);
-    assert.equal(barWrites,6);
-    assert.ok(saved.costumeShop.bed.position.yPct<.72);
+    assert.equal(barWrites,6); assert.ok(saved.costumeShop.bar.position.yPct<1);
+    assert.deepEqual(saved.costumeShop.bed,bedBeforeBarDrag,"bar drag does not move the bed");
     const adminHud=await hud.boundingBox();assert.ok(adminHud.y<beforeHud.y-20);
     console.log(`PASS costume shop admin editing and bed movement ${width}x${height}`);
     await page.goto(url+"/world/swamp");
