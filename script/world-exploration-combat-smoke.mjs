@@ -13,7 +13,11 @@ import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
 import StagePageSurface from "@/components/StagePageSurface";
 import FloatingNav from "@/components/FloatingNav";
 import {getQueryFn} from "@/lib/queryClient";
+import armorArt from "@assets/uploads/ElysianArmorEquipIcon.png";
+import bagArt from "@assets/uploads/ElysianInventoryIcon.png";
+import attackArt from "@assets/uploads/ElysianAttackButton.png";
 import "@/index.css";
+window.elysianToolbarArt=[armorArt,bagArt,attackArt];
 const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}>
  <StagePageSurface>
@@ -106,10 +110,14 @@ try{
   const [bookRect,armorRect,bagRect]=await Promise.all([book.boundingBox(),armor.boundingBox(),bagButton.boundingBox()]);
   assert.ok(Math.abs(bookRect.y+bookRect.height/2-armorRect.y-armorRect.height/2)<1);
   assert.ok(Math.abs(bookRect.y+bookRect.height/2-bagRect.y-bagRect.height/2)<1);
-  for(const [button,filename] of [[armor,"ElysianArmorEquipIcon"],[bagButton,"ElysianInventoryIcon"],[attack,"ElysianAttackButton"]]){
+  const expectedArt=await page.evaluate(()=>window.elysianToolbarArt);
+  for(const [index,button] of [armor,bagButton,attack].entries()){
     const img=button.locator("img");
-    assert.match(await img.getAttribute("src"),new RegExp(filename));
-    await img.evaluate(el=>el.decode());
+    const src=await img.getAttribute("src");
+    assert.equal(src,expectedArt[index]);
+    assert.ok(src.startsWith("data:image/webp;base64,"));
+    const width=await img.evaluate(async el=>{await el.decode();return el.naturalWidth;});
+    assert.equal(width,192);
   }
   const icons=await page.getByTestId("world-explore-toolbar").locator(".world-explore-toolbar-icon").evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
     await img.decode();
