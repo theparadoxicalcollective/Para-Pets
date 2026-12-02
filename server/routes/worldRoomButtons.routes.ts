@@ -21,7 +21,9 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin}:{db:typeo
       if(!building)return res.sendStatus(404);
       const [row]=await db.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,roomButtonKey(worldId,buildingId)));
       res.setHeader("Cache-Control","no-store");
-      return res.json(row?JSON.parse(row.value):EMPTY_ROOM_BUTTONS);
+      const scene: RoomButtonScene = row ? JSON.parse(row.value) : EMPTY_ROOM_BUTTONS;
+      const costumeShop = parseCostumeShop(scene.costumeShop);
+      return res.json(costumeShop ? {...scene,costumeShop} : scene);
     }catch(error){console.error("Load world room buttons:",error);return res.status(500).json({message:"Could not load room buttons."});}
   });
   app.put(path,isAdmin,async(req,res)=>{
@@ -45,7 +47,7 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin}:{db:typeo
         if(current.revision!==revision)return {status:409 as const};
         const bank=await bankConfig(tx,worldId,buildingId);
         let nextButtons = buttons!;
-        const nextCostume = updateCostume ? costume : current.costumeShop;
+        const nextCostume = updateCostume ? costume : (parseCostumeShop(current.costumeShop) ?? current.costumeShop);
         if(updateCostume && costume) {
           if(bank || building.isShop || building.legacyLocationId) return {status:423 as const};
           if(costume.ownerNpcId && !await catalogBanker(tx,costume.ownerNpcId)) return {status:424 as const};

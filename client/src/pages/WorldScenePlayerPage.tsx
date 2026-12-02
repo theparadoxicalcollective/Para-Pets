@@ -1,3 +1,6 @@
+import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
+import PetCostumeEquipmentSection from "@/components/PetCostumeEquipmentSection";
+import { DEFAULT_COSTUME_BAR } from "@shared/worlds/worldCostumeShop";
 import WorldCostumePetPicker, { type CostumeDisplayPet } from "@/components/world/WorldCostumePetPicker";
 import PetParkPetPortrait from "@/components/PetParkPetPortrait";
 import { bankButtonAction, playerBankUrl, type BankAction } from "@shared/worlds/worldBanks";
@@ -435,7 +438,7 @@ export default function WorldScenePlayerPage({
   const avatar = userId && avatarQuery.data?.created && avatarQuery.data.base?.parts.length === 8
     ? avatarQuery.data : null;
   const equippedLayers = useMemo(() => avatar ? wardrobeLayers(avatar) : [], [avatar]);
-  const { data: clockAccount } = useQuery<{ timeZone?: string | null }>({
+  const { data: clockAccount } = useQuery<{ timeZone?: string | null; coins?: number }>({
     queryKey: ["/api/auth/me"], enabled: !!userId, staleTime: 60_000,
   });
   const lighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
@@ -1415,7 +1418,7 @@ export default function WorldScenePlayerPage({
         {interiorUrl ? <PlayerRoom key={activeBuilding.id + ":" + interiorUrl}
           imageUrl={interiorUrl}
           nightImageUrl={activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
-          worldId={worldId} userId={userId} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
+          worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
           onTouchAction={() => { touchTapPending.current = true; }}
           items={(sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} miniPets={miniPetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
@@ -1504,8 +1507,8 @@ function RoomLeaveButton({ onClose }: { onClose: () => void }) {
 
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
-  worldId: string; userId?: string; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
+function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
+  worldId: string; userId?: string; userCoins: number; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
   onTouchAction: () => void;
   items: WorldSceneInteriorItem[]; assets: Map<string, WorldSceneAsset>; miniPets: Map<string, SceneMiniPet>;
   lighting: ReturnType<typeof useHomeOutdoorLighting>;
@@ -1723,6 +1726,17 @@ function PlayerRoom({ worldId, userId, imageUrl, nightImageUrl, building, shopNa
         onTouchAction={onTouchAction} onClose={() => setSoulStoneId(null)} />
     </Suspense>}
   </div>
+  {ready && costumeShop && <div data-testid="world-costume-bar-hud"
+    className="absolute inset-x-0 z-30 pointer-events-none"
+    style={{ bottom: "max(8px, env(safe-area-inset-bottom, 0px))" }}>
+    {displayPet ? <PetCostumeEquipmentSection key={displayPet.inventoryId}
+      petInventoryId={displayPet.inventoryId} petName={displayPet.petNickname || displayPet.name}
+      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/>
+      : <>
+        <p className="mx-auto w-fit rounded-full bg-black/75 px-2 py-1 text-center text-[10px] font-fantasy text-[#ffe1a0]">Select a pet to view adornments</p>
+        <WorldCostumeBarArtwork config={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/>
+      </>}
+  </div>}
   </>;
 }
 

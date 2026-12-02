@@ -1,7 +1,8 @@
+import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
-import { DEFAULT_COSTUME_SHOP, type CostumeShopConfig } from "@shared/worlds/worldCostumeShop";
+import { DEFAULT_COSTUME_SHOP, COSTUME_BAR_COLORS, COSTUME_BAR_MIN_SIZE, COSTUME_BAR_MAX_SIZE, type CostumeBarConfig, type CostumeShopConfig } from "@shared/worlds/worldCostumeShop";
 import type { RoomButtonScene } from "@shared/worlds/worldRoomButtons";
 import type { WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { useAdminWorldBank } from "@/lib/worldBankApi";
@@ -59,7 +60,7 @@ export function WorldBuildingTypes({ worldId, building, busy: outerBusy, onShopC
     {query.isError && <button type="button" onClick={() => void query.refetch()} className="text-xs underline">Retry loading building types</button>}
     {error && <p role="alert" className="text-xs text-amber-200">{error}</p>}
     {building.isShop && <p className="text-[11px] text-amber-100/65">Enter the building and use + Add Item to place merchandise and position price tags.</p>}
-    {costume && <p className="text-xs text-amber-100/70">Enter the room to position Select Pet and choose the shop owner.</p>}
+    {costume && <p className="text-xs text-amber-100/70">Enter the room to position Select Pet, customize the Costume Bar, and choose the shop owner.</p>}
   </div>;
 }
 
@@ -69,6 +70,7 @@ export function WorldCostumeShopRoomTools({ worldId, buildingId, buttonClass, on
   const { query, busy, error, save } = useCostumeShopSettings(worldId, buildingId);
   const [choosing, setChoosing] = useState(false);
   const [npcId, setNpcId] = useState("");
+  const [barDraft, setBarDraft] = useState<CostumeBarConfig | null>(null);
   const catalog = useWorldNpcCatalog(choosing);
   const config = query.data?.costumeShop;
   if (!config) return null;
@@ -76,6 +78,34 @@ export function WorldCostumeShopRoomTools({ worldId, buildingId, buttonClass, on
   const npc = npcs.find(n => n.id === npcId);
   return <>
     <button type="button" className={buttonClass} onClick={onRoomButtons}>Move / Resize Select Pet</button>
+    <button type="button" className={buttonClass} onClick={() => setBarDraft({...config.bar})}>Costume Bar</button>
+    {barDraft && <ViewportModalPortal><WorldBankPanel title="Costume Bar" busy={busy} onClose={() => setBarDraft(null)}>
+      <div className="space-y-3 pt-3 text-sm">
+        <p>Choose a color and size. The bar stays centered at the bottom of the player's room.</p>
+        <div className="rounded-lg bg-black/35 p-2">
+          <WorldCostumeBarArtwork config={barDraft}/>
+        </div>
+        <div className="grid grid-cols-4 gap-1" aria-label="Costume bar color">
+          {COSTUME_BAR_COLORS.map(color => <button type="button" key={color} aria-pressed={barDraft.color === color}
+            disabled={busy} className={buttonClass + " capitalize " + (barDraft.color === color ? " ring-2 ring-[#f5d77b]" : "")}
+            onClick={() => setBarDraft({...barDraft,color})}>{color}</button>)}
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" aria-label="Decrease costume bar size" className={buttonClass + " w-12"} disabled={busy || barDraft.size <= COSTUME_BAR_MIN_SIZE}
+            onClick={() => setBarDraft({...barDraft,size:Math.max(COSTUME_BAR_MIN_SIZE,barDraft.size-5)})}>−</button>
+          <label className="flex-1 text-center">Size · {barDraft.size}%<input type="range" aria-label="Costume bar size" className="block w-full accent-[#e0c06e]"
+            min={COSTUME_BAR_MIN_SIZE} max={COSTUME_BAR_MAX_SIZE} value={barDraft.size} disabled={busy}
+            onChange={event => setBarDraft({...barDraft,size:Number(event.currentTarget.value)})}/></label>
+          <button type="button" aria-label="Increase costume bar size" className={buttonClass + " w-12"} disabled={busy || barDraft.size >= COSTUME_BAR_MAX_SIZE}
+            onClick={() => setBarDraft({...barDraft,size:Math.min(COSTUME_BAR_MAX_SIZE,barDraft.size+5)})}>+</button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <button type="button" className={buttonClass + " w-full"} disabled={busy}
+          onClick={async () => { if (await save({...config,bar:barDraft})) setBarDraft(null); }}>
+          {busy ? "Saving…" : "Save Costume Bar"}
+        </button>
+      </div>
+    </WorldBankPanel></ViewportModalPortal>}
     <button type="button" className={buttonClass} onClick={() => { setNpcId(config.ownerNpcId ?? ""); setChoosing(true); }}>
       {config.ownerNpcId ? "Edit Shop Owner" : "+ Add Shop Owner"}
     </button>

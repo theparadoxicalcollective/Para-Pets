@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import sharp from "sharp";
+import { COSTUME_SLOT_COUNT } from "../shared/costumeFeature";
 import { randomUUID } from "node:crypto";
-import { costumeButtonsValid, DEFAULT_COSTUME_SHOP, installCostumeButton, isSelectPetButton, parseCostumeShop, SELECT_PET_BUTTON } from "../shared/worlds/worldCostumeShop";
+import { costumeButtonsValid, DEFAULT_COSTUME_SHOP, DEFAULT_COSTUME_BAR, COSTUME_BAR_COLORS, COSTUME_BAR_SLOT_RECTS, COSTUME_BAR_ARTWORK_SIZE, parseCostumeBar, installCostumeButton, isSelectPetButton, parseCostumeShop, SELECT_PET_BUTTON } from "../shared/worlds/worldCostumeShop";
 import { positionRoomButton, resizeRoomButton, ROOM_BUTTON_LIMIT, type RoomButtonScene } from "../shared/worlds/worldRoomButtons";
 import { registerWorldRoomButtonRoutes } from "../server/routes/worldRoomButtons.routes";
 import { gameSettings, shopItems, worldBanks, worldScenePlacements } from "../shared/schema";
@@ -28,9 +30,41 @@ test("costume shop adopts authored Select Pet geometry and preserves unrelated r
 test("shop owner uses existing banker position validation and a catalog identity", () => {
   assert.deepEqual(parseCostumeShop(DEFAULT_COSTUME_SHOP),DEFAULT_COSTUME_SHOP);
   const id=randomUUID(), ownerPosition={xPct:.2,yPct:.45,size:220,flipped:true};
-  assert.deepEqual(parseCostumeShop({ownerNpcId:id,ownerPosition}),{ownerNpcId:id,ownerPosition});
+  assert.deepEqual(parseCostumeShop({ownerNpcId:id,ownerPosition}),{ownerNpcId:id,ownerPosition,bar:DEFAULT_COSTUME_BAR});
   for(const bad of [{ownerNpcId:"invalid"},{ownerPosition:{...ownerPosition,size:900}},{ownerPosition:{...ownerPosition,xPct:-1}},{ownerPosition:{...ownerPosition,flipped:"true"}}])
     assert.equal(parseCostumeShop({...DEFAULT_COSTUME_SHOP,...bad}),null);
+});
+
+test("costume bar defaults older rooms, accepts the four supplied colors, and bounds size", () => {
+  assert.deepEqual(parseCostumeBar(undefined), DEFAULT_COSTUME_BAR);
+  for (const color of COSTUME_BAR_COLORS) {
+    for (const size of [60,85,100]) assert.deepEqual(parseCostumeBar({color,size}), {color,size});
+  }
+  for (const invalid of [null, {}, {color:"pink",size:90}, {color:"blue",size:59}, {color:"red",size:101}, {color:"green",size:"95"}, {color:"purple",size:NaN}]) {
+    assert.equal(parseCostumeBar(invalid),null);
+    assert.equal(parseCostumeShop({...DEFAULT_COSTUME_SHOP,bar:invalid}),null);
+  }
+});
+
+test("all five costume bar hit areas stay inside the measured artwork dividers for every color", async () => {
+  assert.equal(COSTUME_BAR_SLOT_RECTS.length,COSTUME_SLOT_COUNT);
+  for(const color of COSTUME_BAR_COLORS) {
+    const path = `attached_assets/uploads/${color[0].toUpperCase()}${color.slice(1)}CostumeBar.png`;
+    const {data,info} = await sharp(path).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    assert.equal(info.width,COSTUME_BAR_ARTWORK_SIZE.width);
+    assert.equal(info.height,COSTUME_BAR_ARTWORK_SIZE.height);
+    const pixel = (x:number,y:number) => data.subarray((y*info.width+x)*4,(y*info.width+x)*4+4);
+    const gold = (x:number,y:number) => { const [r,g,b,a] = pixel(x,y); return a>230 && r>125 && g>75 && r>g && g>b*1.45; };
+    for (const [i,rect] of COSTUME_BAR_SLOT_RECTS.entries()) {
+      // At least one gold pixel just outside each straight vertical/horizontal edge.
+      const scan = (x:number,y:number,dx:number,dy:number) => Array.from({length:20},(_,offset)=>gold(x+offset*dx,y+offset*dy)).some(Boolean);
+      assert.ok(scan(rect.x-1,190,-1,0),color+" left divider "+i);
+      assert.ok(scan(rect.x+rect.width,190,1,0),color+" right divider "+i);
+      assert.ok(scan(rect.x+Math.floor(rect.width/2),rect.y-1,0,-1),color+" top border "+i);
+      assert.ok(scan(rect.x+Math.floor(rect.width/2),rect.y+rect.height,0,1),color+" bottom border "+i);
+      if (i) assert.ok(COSTUME_BAR_SLOT_RECTS[i-1].x + COSTUME_BAR_SLOT_RECTS[i-1].width < rect.x);
+    }
+  }
 });
 
 test("room settings route installs, moves, and protects Select Pet with optimistic locking", async () => {
@@ -75,12 +109,16 @@ test("room settings route installs, moves, and protects Select Pet with optimist
   assert.equal((await invoke({revision:1,buttons:[extra,...BANK_BUTTONS,moved]})).code,400);
   assert.equal((await invoke({revision:1,buttons:[extra,moved]})).code,200);
   assert.equal(saved.costumeShop?.ownerNpcId,null);
-  const config={...DEFAULT_COSTUME_SHOP,ownerNpcId:ownerId,ownerPosition:{xPct:.8,yPct:.5,size:250,flipped:true}};
+  const config={...DEFAULT_COSTUME_SHOP,ownerNpcId:ownerId,ownerPosition:{xPct:.8,yPct:.5,size:250,flipped:true},bar:{color:"purple" as const,size:80}};
   ownerExists=false;
   assert.equal((await invoke({...saved,costumeShop:config})).code,400);
   ownerExists=true;
   assert.equal((await invoke({...saved,costumeShop:config})).code,200);
   assert.deepEqual(saved.costumeShop,config);
+  assert.equal((await invoke({...saved,costumeShop:{...config,bar:{color:"blue",size:101}}})).code,400);
+  assert.deepEqual(saved.costumeShop,config);
+  assert.equal((await invoke({revision:saved.revision,buttons:[extra,moved]})).code,200);
+  assert.deepEqual(saved.costumeShop,config,"moving Select Pet keeps bar and NPC settings");
   assert.deepEqual(saved.buttons,[extra,moved]);
   assert.equal((await invoke({...saved,costumeShop:null})).code,200);
   assert.equal(saved.costumeShop,undefined);
