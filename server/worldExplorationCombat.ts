@@ -1,0 +1,243 @@
+import { createHash, randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { enemies, gameSettings, worldSceneDrafts } from "@shared/schema";
+import { enemyDropKey, readEnemyCatalogDrops, rollEnemyCatalogDrops } from "@shared/enemyDropCatalog";
+import { sceneShopItemArt } from "@shared/sceneShopCatalog";
+import { parkGroundSize } from "@shared/petParkGround";
+import { defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
+import { readWorldEnemyPlacements, reprojectWorldEnemy, worldEnemyKey } from "@shared/worlds/worldEnemyPlacements";
+import { isWorldDrop, worldBagItems, type WorldDrop, type WorldDropKind } from "@shared/worlds/worldBag";
+import { WORLD_ATTACK_COOLDOWN_MS, WORLD_CHEST_OPEN_RADIUS, WORLD_ENEMY_RESPAWN_MS, WORLD_LOOT_JUMP_MS,
+  WORLD_LOOT_LIFETIME_MS, WORLD_LOOT_PICKUP_RADIUS, worldDistance, worldEnemyFeet, worldEnemyInReach,
+  worldLootLanding, type WorldCombatView, type WorldPoint } from "@shared/worlds/worldExplorationCombat";
+import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
+import type { WorldId } from "@shared/worlds/worldRegistry";
+import type { db as database } from "./db";
+import { getClearingLoadout } from "./clearingEquipment";
+import { buildClearingLoot } from "./clearingLoot";
+import { readLiveCatalogItems, type LiveCatalogItem } from "./sceneShopCatalog";
+import { grantLiveCatalogItem } from "./liveCatalogGrants";
+
+type Database = typeof database;
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type ReadDb = Pick<Database,"select"|"execute">;
+type Viewer = { id:string; isAdmin?:boolean; isModerator?:boolean };
+const pointSchema = z.object({x:z.number().finite().min(0).max(1),y:z.number().finite().min(0).max(1)}).strict();
+const idSchema = z.string().uuid();
+export const worldCombatVisitSchema = idSchema;
+export const worldCombatRequestSchema = z.discriminatedUnion("action",[
+  z.object({action:z.literal("attack"),placementId:idSchema,position:pointSchema,visitId:idSchema}).strict(),
+  z.object({action:z.literal("open"),chestId:idSchema,position:pointSchema,visitId:idSchema}).strict(),
+  z.object({action:z.literal("pickup"),chestId:idSchema,dropId:idSchema,position:pointSchema,visitId:idSchema}).strict(),
+]);
+type Request = z.infer<typeof worldCombatRequestSchema>;
+const lootSchema = z.object({
+  id:idSchema, position:pointSchema, drop:z.custom<WorldDrop>(isWorldDrop),
+  source:z.enum(["shop","home_decor","home_bundle"]).optional(), claimed:z.boolean(),
+});
+const chestSchema = z.object({
+  id:idSchema, position:pointSchema, createdAt:z.number().int().nonnegative(),
+  openedAt:z.number().int().nonnegative().nullable(), loot:z.array(lootSchema).max(7),
+});
+const encounterSchema = z.object({
+  enemyId:idSchema, health:z.number().int().nonnegative(), chest:chestSchema.optional(),
+});
+const ownedSchema = z.object({id:z.string().min(1),table:z.enum(["inventory","fish","decor","bundle"])});
+const bagEntrySchema = z.object({id:idSchema,drop:z.custom<WorldDrop>(isWorldDrop),owned:ownedSchema.optional()});
+const stateSchema = z.object({
+  version:z.literal(1), lastAttackAt:z.number().int().nonnegative(),
+  encounters:z.record(encounterSchema), visitId:idSchema.nullable(), bag:z.array(bagEntrySchema),
+});
+type State = z.infer<typeof stateSchema>;
+type Encounter = z.infer<typeof encounterSchema>;
+type Loot = z.infer<typeof lootSchema>;
+type Owned = z.infer<typeof ownedSchema>;
+
+const stateKey = (userId:string,worldId:string) =>
+  "world-exploration-combat:" + createHash("sha256").update(JSON.stringify([userId,worldId])).digest("hex");
+const freshState = ():State => ({version:1,lastAttackAt:0,encounters:{},visitId:null,bag:[]});
+export class WorldCombatError extends Error {
+  constructor(public status:number,message:string) {super(message);}
+}
+
+export function worldEncounterExpired(encounter: Encounter, now:number) {
+  const chest=encounter.chest;
+  if (!chest) return false;
+  return chest.createdAt + WORLD_LOOT_LIFETIME_MS <= now ||
+    (chest.openedAt!==null && chest.loot.every(drop=>drop.claimed) && chest.createdAt + WORLD_ENEMY_RESPAWN_MS <= now);
+}
+function prune(state: State,now:number) {
+  for (const [id,encounter] of Object.entries(state.encounters))
+    if (worldEncounterExpired(encounter,now)) delete state.encounters[id];
+}
+export function worldCombatView(state: State,now:number):WorldCombatView {
+  const visible=Object.entries(state.encounters).filter(([,e])=>!worldEncounterExpired(e,now));
+  return {
+    enemies:Object.fromEntries(visible.map(([id,e])=>[id,{health:e.health,defeated:!!e.chest}])),
+    chests:visible.flatMap(([,e])=>{
+      const chest=e.chest;
+      if (!chest || (chest.openedAt!==null && chest.loot.every(drop=>drop.claimed))) return [];
+      return [{id:chest.id,position:chest.position,openedAt:chest.openedAt,
+        drops:chest.openedAt===null?[]:chest.loot.filter(x=>!x.claimed).map(x=>({...x.drop,id:x.id,position:x.position}))}];
+    }),
+  };
+}
+
+async function readSetting(db: Pick<Database,"select">,key:string) {
+  const [row]=await db.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,key)).limit(1);
+  return row?.value;
+}
+async function readState(db:ReadDb,userId:string,worldId:string):Promise<State> {
+  const value=await readSetting(db,stateKey(userId,worldId));
+  // Never silently reset a damaged state: it could award an already-collected chest again.
+  return value===undefined?freshState():stateSchema.parse(JSON.parse(value));
+}
+export async function assertWorldCombatAccess(db:ReadDb,viewer:Viewer,worldId:WorldId) {
+  if (!canPreviewLockedWorld(viewer) && effectiveWorldLocked(worldId,await readSetting(db,worldLockKey(worldId))))
+    throw new WorldCombatError(403,"Coming Soon");
+}
+export async function readWorldCombat(db:ReadDb,viewer:Viewer,worldId:WorldId) {
+  await assertWorldCombatAccess(db,viewer,worldId);
+  return worldCombatView(await readState(db,viewer.id,worldId),Date.now());
+}
+
+function catalogKind(item:LiveCatalogItem):WorldDropKind {
+  if(item.type==="pet"||item.type==="pet_egg") return "egg";
+  if(item.type==="mini_pet") return "miniPet";
+  if(item.type==="potion") return "potion";
+  if(item.type==="clothing") return "clothing";
+  if(item.type==="costume"||item.type==="adornment") return "adornment";
+  return "item";
+}
+const COIN_ART="/world-assets/uploads/MainGameCoinImage.PNG";
+const ESSENCE_ART="/world-assets/Photoroom_20260709_23958_PM_1783626016795.png";
+async function rollChest(tx:Tx,enemy:{id:string;isBoss:boolean},position:WorldPoint,world:ReturnType<typeof parkGroundSize>,now:number) {
+  // Existing Clearing currency scale; only the selected monster's authored
+  // catalog drop chances are used for additional exploration merchandise.
+  const currency=buildClearingLoot([],enemy.isBoss);
+  const rewards:Array<{drop:WorldDrop;source?:Loot["source"]}>=[];
+  if(currency.coins>0) rewards.push({drop:{kind:"coin",assetId:"coin",name:"Coins",imageUrl:COIN_ART,quantity:currency.coins}});
+  if(currency.essence>0) rewards.push({drop:{kind:"essence",assetId:"essence",name:"Essence",imageUrl:ESSENCE_ART,quantity:currency.essence}});
+  const configured=rollEnemyCatalogDrops(readEnemyCatalogDrops(await readSetting(tx,enemyDropKey(enemy.id))));
+  const catalog=await readLiveCatalogItems(tx,configured.map(x=>x.itemId),"drop");
+  for(const ref of configured){
+    const item=catalog.find(row=>row.id===ref.itemId&&row.source===ref.source);
+    if(!item)continue;
+    const imageUrl=sceneShopItemArt(item);
+    if(!imageUrl)continue;
+    rewards.push({source:item.source,drop:{kind:catalogKind(item),assetId:item.id,name:item.name,imageUrl,quantity:1}});
+  }
+  return {id:randomUUID(),position,createdAt:now,openedAt:null,loot:rewards.map((reward,i)=>({
+    ...reward,id:randomUUID(),position:worldLootLanding(position,i,rewards.length,world),claimed:false,
+  }))};
+}
+function ownershipTable(item:LiveCatalogItem):Owned["table"] {
+  return item.source==="home_bundle"?"bundle":item.source==="home_decor"?"decor":
+    item.type==="fish"||item.fishingType==="fish"?"fish":"inventory";
+}
+async function grantDrop(tx:Tx,userId:string,loot:Loot):Promise<Owned|undefined> {
+  const drop=loot.drop;
+  if(drop.kind==="coin"||drop.kind==="essence"){
+    // The quantity and currency are fixed by the server's saved chest.
+    if(drop.kind==="coin") await tx.execute(sql`UPDATE users SET coins=coins+${drop.quantity},total_coins_earned=total_coins_earned+${drop.quantity} WHERE id=${userId}`);
+    else await tx.execute(sql`UPDATE users SET essence=essence+${drop.quantity} WHERE id=${userId}`);
+    return undefined;
+  }
+  const item=(await readLiveCatalogItems(tx,[drop.assetId],"drop")).find(row=>row.source===loot.source);
+  if(!item)throw new WorldCombatError(409,"This reward is no longer available");
+  const row=await grantLiveCatalogItem(tx,userId,item,drop.quantity);
+  if(typeof row?.id!=="string")throw new Error("Reward grant did not return an ownership ID");
+  return {id:row.id,table:ownershipTable(item)};
+}
+
+/** One row per player and world, with an advisory transaction lock. Enemy HP,
+ * cooldown, chest opening and individual grants commit together. No client
+ * reward contents, damage, balances, landing coordinates or quantities enter
+ * the transaction. The current world supplies the authored placement. */
+export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:WorldId,request:Request,now=Date.now()) {
+  return db.transaction(async tx=>{
+    await assertWorldCombatAccess(tx,viewer,worldId);
+    const key=stateKey(viewer.id,worldId);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
+    const state=await readState(tx,viewer.id,worldId);
+    prune(state,now);
+    const [draft]=await tx.select({groundLevel:worldSceneDrafts.groundLevel}).from(worldSceneDrafts)
+      .where(eq(worldSceneDrafts.worldId,worldId)).limit(1);
+    const ground=draft?.groundLevel??defaultWorldSceneDraft(worldId).groundLevel;
+    const world=parkGroundSize(ground);
+    if(request.action==="attack"){
+      if(now-state.lastAttackAt<WORLD_ATTACK_COOLDOWN_MS)throw new WorldCombatError(429,"Your attack is recovering");
+      const placements=readWorldEnemyPlacements(await readSetting(tx,worldEnemyKey(worldId)));
+      const placement=placements.find(p=>p.id===request.placementId);
+      if(!placement)throw new WorldCombatError(404,"Monster is not in this world");
+      for(const [id,encounter] of Object.entries(state.encounters))
+        if(!encounter.chest&&!placements.some(p=>p.id===id&&p.enemyId===encounter.enemyId))delete state.encounters[id];
+      const p=reprojectWorldEnemy(placement,ground);
+      if(!worldEnemyInReach(request.position,p,world))throw new WorldCombatError(409,"Move closer to the monster");
+      const [enemy]=await tx.select({id:enemies.id,health:enemies.health,isBoss:enemies.isBoss})
+        .from(enemies).where(eq(enemies.id,p.enemyId)).limit(1);
+      if(!enemy)throw new WorldCombatError(404,"Monster is not available");
+      const prior=state.encounters[p.id];
+      if(prior?.chest)throw new WorldCombatError(409,"This monster has already been defeated");
+      const loadout=await getClearingLoadout(tx,viewer.id);
+      const damage=Math.max(1,Math.floor(10+loadout.totals.atk));
+      const health=Math.max(0,Math.min(enemy.health,prior?.enemyId===enemy.id?prior.health:enemy.health)-damage);
+      state.lastAttackAt=now;
+      state.encounters[p.id]={enemyId:enemy.id,health,...(health===0?{chest:await rollChest(tx,enemy,worldEnemyFeet(p,world),world,now)}:{})};
+    }else{
+      const chest=Object.values(state.encounters).find(e=>e.chest?.id===request.chestId)?.chest;
+      if(!chest)throw new WorldCombatError(404,"Treasure is no longer available");
+      if(request.action==="open"){
+        if(worldDistance(request.position,chest.position,world)>WORLD_CHEST_OPEN_RADIUS)
+          throw new WorldCombatError(409,"Walk closer to the treasure chest");
+        chest.openedAt??=now;
+      }else{
+        const loot=chest.loot.find(x=>x.id===request.dropId);
+        if(!loot)throw new WorldCombatError(404,"Reward was not found");
+        // Repeated requests return the same state; never grant a second copy.
+        if(!loot.claimed){
+          if(chest.openedAt===null||now<chest.openedAt+WORLD_LOOT_JUMP_MS)
+            throw new WorldCombatError(409,"Wait for the treasure to land");
+          if(worldDistance(request.position,loot.position,world)>WORLD_LOOT_PICKUP_RADIUS)
+            throw new WorldCombatError(409,"Walk over the reward to collect it");
+          const owned=await grantDrop(tx,viewer.id,loot);
+          loot.claimed=true;
+          if(state.visitId!==request.visitId){state.visitId=request.visitId;state.bag=[];}
+          state.bag.push({id:loot.id,drop:loot.drop,...(owned?{owned}:{})});
+        }
+      }
+    }
+    const value=JSON.stringify(state);
+    await tx.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
+    return worldCombatView(state,now);
+  });
+}
+
+const inventoryTables = {
+  inventory:sql`user_inventory`, fish:sql`player_fish_inventory`, decor:sql`user_home_decor_inventory`, bundle:sql`user_house_bundles`,
+};
+/** Bag is a view of already-owned rewards from this visit. Sold/removed
+ * native inventory rows disappear; leaving the world needs no risky flush. */
+export async function readWorldVisitBag(db:ReadDb,userId:string,worldId:WorldId,visitId:string) {
+  const state=await readState(db,userId,worldId);
+  if(state.visitId!==visitId)return [];
+  const remaining=new Map<string,number>();
+  for(const table of Object.keys(inventoryTables) as Owned["table"][]){
+    const ids=[...new Set(state.bag.flatMap(entry=>entry.owned?.table===table?[entry.owned.id]:[]))];
+    if(!ids.length)continue;
+    const quantity=table==="inventory"||table==="decor"?sql` AND quantity>0`:sql``;
+    const quantityColumn=table==="inventory"||table==="decor"?sql`quantity`:sql`1 AS quantity`;
+    const found=await db.execute(sql`SELECT id, ${quantityColumn} FROM ${inventoryTables[table]} WHERE user_id=${userId}
+      AND id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})${quantity}`);
+    for(const row of found.rows)remaining.set(table+":"+row.id,Number(row.quantity));
+  }
+  return worldBagItems(state.bag.flatMap(entry=>{
+    if(!entry.owned)return [{id:entry.id,drops:[entry.drop]}];
+    const key=entry.owned.table+":"+entry.owned.id, available=remaining.get(key)??0;
+    const quantity=Math.min(entry.drop.quantity,available);
+    if(quantity<=0)return [];
+    remaining.set(key,available-quantity);
+    return [{id:entry.id,drops:[{...entry.drop,quantity}]}];
+  }));
+}

@@ -25,6 +25,11 @@ import { ClearingInventoryPanel } from "@/components/ClearingEquipmentPanels";
 import { useClearingEquipment } from "@/hooks/useClearingEquipment";
 import worldBagIcon from "@assets/generated_images/icon_powerup_bag.png";
 import { isWorldBagItems, sampleWorldRewardTrail, type WorldBagItem } from "@shared/worlds/worldBag";
+import { WORLD_TRAIL_LIMIT, WORLD_CHEST_OPEN_RADIUS, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
+import { useWorldExplorationCombat } from "@/hooks/useWorldExplorationCombat";
+import WorldExplorationLoot from "@/components/world/WorldExplorationLoot";
+import WorldExploreBag from "@/components/world/WorldExploreBag";
+import { Swords } from "lucide-react";
 import { fetchAuthenticatedUser } from "@/lib/queryClient";
 import { isJansonNpc, isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -119,6 +124,10 @@ export default function WorldScenePlayerPage({
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
   const [bagOpen, setBagOpen] = useState(false);
+  const visitId = useMemo(() => crypto.randomUUID(), [userId,worldId]);
+  const [trailVisible,setTrailVisible] = useState(true);
+  const [bagOrder,setBagOrder] = useState<string[]>([]);
+  useEffect(()=>setTrailVisible(true),[userId]);
   const [armorOpen, setArmorOpen] = useState(false);
   const [armorInventoryOpen, setArmorInventoryOpen] = useState(false);
   const equipment = useClearingEquipment(userId, armorOpen || armorInventoryOpen);
@@ -133,9 +142,9 @@ export default function WorldScenePlayerPage({
     }
   };
   const bag = useQuery<WorldBagItem[]>({
-    queryKey: ["world-exploration-bag", userId, worldId], enabled: !!userId,
+    queryKey: ["world-exploration-bag", userId, worldId, visitId], enabled: !!userId, refetchInterval: query=>query.state.data?.length?8_000:false,
     queryFn: async ({ signal }) => {
-      const response = await fetch("/api/worlds/" + encodeURIComponent(worldId) + "/exploration-bag",
+      const response = await fetch("/api/worlds/" + encodeURIComponent(worldId) + "/exploration-bag?visit="+encodeURIComponent(visitId),
         { credentials: "include", signal, cache: "no-store" });
       if (!response.ok) throw new Error("Could not load world rewards");
       const data: unknown = await response.json();
@@ -143,9 +152,11 @@ export default function WorldScenePlayerPage({
       return data;
     },
   });
+  const orderedBag = useMemo(()=>orderWorldBag(bag.data??[],bagOrder),[bag.data,bagOrder]);
+  const followers = trailVisible ? orderedBag.slice(0,WORLD_TRAIL_LIMIT) : [];
   const trailNodes = useRef<HTMLDivElement>(null);
   const trail = useRef<Point[]>([]);
-  useLayoutEffect(() => { trail.current = []; setBagOpen(false); setArmorOpen(false); setArmorInventoryOpen(false); }, [userId, worldId]);
+  useLayoutEffect(() => { trail.current = []; setBagOpen(false); setArmorOpen(false); setArmorInventoryOpen(false); setBagOrder([]); }, [userId, worldId]);
   const gait = useRef(REST_WORLD_GAIT);
   const rearFacing = useRef(false);
   const notified = useRef(false);
@@ -421,6 +432,9 @@ export default function WorldScenePlayerPage({
     ...(sceneContent?.questItems ?? []).map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
   ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
+  const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent);
+  const combatView = combat.view;
+  const combatPlacements = useMemo(()=>placements.filter(p=>p.kind==="enemy"&&p.enemyId&&enemiesById.has(p.enemyId)),[placements,enemiesById]);
   const renderPlacements = useMemo(() => placements.filter(p =>
     p.kind !== "terrain" || !isParkConnectedPath(p.effectType)), [placements]);
   const assetsById = useMemo(() => new Map((sceneContent?.assets ?? []).map(a => [a.id, a])),
@@ -526,6 +540,34 @@ export default function WorldScenePlayerPage({
   const walkEnabled = !!(entryReady && !bagOpen && !armorOpen && !armorInventoryOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
     !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction && !fishMarketOpen &&
     !beauWheel.state && !beauWheel.isOpening);
+  // Loot checks consume resolved actor feet, never joystick or screen
+  // coordinates. No React state update or network request per walking frame.
+  useEffect(()=>{
+    if(!walkEnabled||!combatView.chests.length)return;
+    const collect=()=>{
+      const command=nearbyWorldLoot(combatView.chests,actorPosition.current,worldSize,Date.now());
+      if(command)void combat.execute(command).catch(()=>{});
+    };
+    const timer=window.setInterval(collect,180);
+    return()=>window.clearInterval(timer);
+  },[walkEnabled,combatView.chests,worldSize,combat.execute]);
+  const openLootChest=(chest:WorldCombatChest)=>{
+    if(!walkEnabled||chest.openedAt!==null)return;
+    if(worldDistance(actorPosition.current,chest.position,worldSize)>WORLD_CHEST_OPEN_RADIUS){
+      toast({title:"Walk closer to the chest"});return;
+    }
+    void combat.execute({action:"open",chestId:chest.id,position:actorPosition.current}).catch(error=>{
+      toast({title:"Could not open treasure",description:error instanceof Error?error.message:undefined,variant:"destructive"});
+    });
+  };
+  const attackMonster=()=>{
+    if(!walkEnabled)return;
+    const target=nearestWorldEnemy(actorPosition.current,combatPlacements,combatView.enemies,worldSize);
+    if(!target){toast({title:"Move closer to a monster",description:"Get within striking distance, then tap Attack."});return;}
+    void combat.execute({action:"attack",placementId:target.id,position:actorPosition.current}).catch(error=>{
+      toast({title:"Could not attack",description:error instanceof Error?error.message:undefined,variant:"destructive"});
+    });
+  };
   const walk = usePetWalkController({
     bounds, spawn: WORLD_WALK_SPAWN, speed: 1, enabled: walkEnabled, keyboardEnabled: false,
     renderMotion: false, externalPointerLifecycle: true, onJoystickOffsetChange: paintThumb,
@@ -682,6 +724,15 @@ export default function WorldScenePlayerPage({
     p.kind === "effect" || p.decorEffects.length > 0), [renderPlacements]);
   const cullX = playerWorldCullOrigin(actualPan.x);
   const cullY = playerWorldCullOrigin(actualPan.y);
+  // As with other world artwork, keep distant chest/drop art out of the
+  // DOM. The server still retains rewards and collection uses world points.
+  const visibleChests = useMemo(()=>{
+    const margin=PLAYER_WORLD_CULL_CELL+PLAYER_WORLD_CAMERA_PADDING+160*camera.scale;
+    return combatView.chests.filter(chest=>{
+      const x=chest.position.x*camera.sceneWidth+cullX,y=chest.position.y*camera.sceneHeight+cullY;
+      return x>=-margin&&x<=viewport.width+margin&&y>=-margin&&y<=viewport.height+margin;
+    });
+  },[combatView.chests,camera.sceneWidth,camera.sceneHeight,camera.scale,cullX,cullY,viewport.width,viewport.height]);
   const sceneWindow = useMemo(() => ({
     x: -cullX - PLAYER_WORLD_CULL_CELL - PLAYER_WORLD_CAMERA_PADDING,
     y: -cullY - PLAYER_WORLD_CULL_CELL - PLAYER_WORLD_CAMERA_PADDING,
@@ -1055,7 +1106,7 @@ export default function WorldScenePlayerPage({
       const npc = p.npcId ? npcsById.get(p.npcId) : null;
       const miniPet = p.kind === "mini_pet" && p.miniPetId ? miniPetsById.get(p.miniPetId) : undefined;
       const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;
-      if (p.kind === "enemy" && !enemy) return null;
+      if (p.kind === "enemy" && (!enemy || combatView.enemies[p.id]?.defeated)) return null;
       const art = asset?.imageUrl ?? npc?.imageUrl ?? p.questItem?.imageUrl ?? null;
       const action = sceneActions.get(p.id);
       const isGardenPlot = p.kind === "terrain" && p.effectType === "garden_plot";
@@ -1141,6 +1192,11 @@ export default function WorldScenePlayerPage({
             <PetParkTerrainDetail type={p.effectType} tilled={isGardenPlot && !!savedPlot && gardenPlotIsTilled(savedPlot)} />}
         </span>
       </Surface>
+      {nearby && enemy && combatView.enemies[p.id] && <div aria-label={enemy.name+" health"} role="progressbar"
+        aria-valuemin={0} aria-valuemax={enemy.health} aria-valuenow={combatView.enemies[p.id].health}
+        className="absolute left-[20%] right-[20%] bottom-[5%] h-1.5 overflow-hidden rounded-full border border-amber-200/60 bg-black/75">
+        <div className="h-full bg-red-500 transition-[width]" style={{width:Math.max(0,Math.min(100,combatView.enemies[p.id].health/Math.max(1,enemy.health)*100))+"%"}}/>
+      </div>}
       {nearby && action === "beau-prize-wheel" && beauWheel.freeSpinAvailable && <span
         className="beau-free-spin-indicator" data-testid="haunted-spin-free-indicator"
         aria-label="Beau has a free spin available"><span aria-hidden="true">!</span></span>}
@@ -1149,7 +1205,7 @@ export default function WorldScenePlayerPage({
   }, [placementIndex, artworkQueue, placementDepths, assetsById, npcsById, miniPetsById, enemiesById, sleepingMiniPets, sceneActions, legacyMounts, savedPlots,
     cullX, cullY, viewport.width, viewport.height, camera.sceneWidth, camera.sceneHeight,
     camera.worldHeight, camera.worldWidth, camera.scale, !!avatar, lighting.daylightStrength, lighting.nightStrength,
-    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable]);
+    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies]);
 
   useEffect(() => {
     // Drop masks only when the artwork is no longer used by any placement in
@@ -1243,8 +1299,10 @@ export default function WorldScenePlayerPage({
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
         <SceneRoamArtwork scope="world" sceneId={worldId} worldWindow={roamWindow} sleeping={lighting.animalsSleeping} />
         {placementArtwork}
-        <div ref={trailNodes} className="contents" aria-hidden="true">{bag.data?.map(item=>
-          <img key={item.key} data-testid="world-reward-follower" src={item.imageUrl} alt="" draggable={false} className="invisible pointer-events-none absolute left-0 top-0 object-contain"
+        <WorldExplorationLoot onOpen={openLootChest} chests={visibleChests} width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
+          depthAt={point=>playerWorldStableActorDepth(parkDepthIndex({yPct:point.y,worldHeight:camera.worldHeight,kind:"pet",size:0}),sceneDepths)}/>
+        <div ref={trailNodes} className="contents" aria-hidden="true">{followers.map(item=>
+          <img key={item.key} data-testid="world-reward-follower" data-reward-key={item.key} src={item.imageUrl} alt="" draggable={false} className="invisible pointer-events-none absolute left-0 top-0 object-contain"
             style={{width:32*camera.scale,height:32*camera.scale}}/>)}</div>
         {avatar?.base && <div ref={actorRef} data-testid="player-world-avatar" className="world-scene-player-avatar absolute pointer-events-none"
           style={{ left: 0, top: 0,
@@ -1272,38 +1330,37 @@ export default function WorldScenePlayerPage({
         {entryReady && userId && !activeBuilding && <div data-testid="world-bottom-hud-backing" aria-hidden="true"
           className="absolute inset-x-0 bottom-0 z-[19] pointer-events-none"
           style={{
-            height: "max(116px, calc(env(safe-area-inset-bottom, 0px) + 92px))",
-            background: "linear-gradient(to bottom, transparent 0%, rgba(5,17,12,.25) 30%, rgba(5,17,12,.82) 74%, rgba(5,17,12,.94) 100%)",
+            height: "max(84px, calc(env(safe-area-inset-bottom, 0px) + 72px))",
+            background: "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,.32) 20%, rgba(0,0,0,.62) 40%, rgba(0,0,0,.68) 100%)",
           }} />}
         {walkEnabled && <WorldJoystick ref={joystickVisual} worldId={worldId} />}
       </>}
     </div>
     {entryReady && userId && !activeBuilding && <div className="absolute left-[max(12px,env(safe-area-inset-left))] bottom-[max(12px,env(safe-area-inset-bottom))] z-20 flex items-center gap-2">
       <button type="button" aria-label="Open armor" data-testid="world-armor-button" onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
-        className="flex h-12 w-12 touch-manipulation items-center justify-center rounded-full border border-amber-400/65 bg-[#10291d]/90 shadow-[0_2px_9px_#0009] focus-visible:ring-2 focus-visible:ring-amber-300">
-        <img src={armorIcon} alt="" className="h-10 w-10 object-contain drop-shadow-[0_2px_3px_#000]"/>
+        className="flex h-12 w-12 touch-manipulation items-center justify-center focus-visible:ring-2 focus-visible:ring-amber-300">
+        <img src={armorIcon} alt="" className="world-explore-toolbar-icon h-10 w-10 object-contain"/>
       </button>
-      <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); }}
+      <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); void bag.refetch(); }}
         className="h-14 w-14 touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
-        <img src={worldBagIcon} alt="" className="h-full w-full object-contain drop-shadow-[0_2px_4px_#000]"/>
+        <img src={worldBagIcon} alt="" className="world-explore-toolbar-icon h-full w-full object-contain"/>
       </button>
     </div>}
+    {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label="Attack" onClick={attackMonster}
+      disabled={!walkEnabled} className="absolute z-20 flex min-h-12 min-w-14 flex-col items-center justify-center gap-0.5 rounded-lg border border-amber-400/60 bg-[#10291d]/90 px-2 py-1 text-[10px] font-semibold text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+      style={{right:"max(14px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
+      <Swords size={23} aria-hidden="true"/>Attack
+    </button>}
     {userId && <ClearingEquipmentModal open={armorOpen} onOpenChange={setArmorOpen} onOpenInventory={()=>setArmorInventoryOpen(true)}
       avatar={avatar} inventory={equipment.inventory.data} loadout={equipment.loadout.data}
       pending={armorPending} loading={armorLoading} error={armorError} onRetry={()=>void equipment.refresh()}
       onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onUnequip={slot=>changeArmor(()=>equipment.unequip.mutateAsync(slot))}/>}
     {userId && armorInventoryOpen && <ClearingInventoryPanel open={armorInventoryOpen} onOpenChange={setArmorInventoryOpen} items={equipment.inventory.data}
       loadout={equipment.loadout.data} actionPending={armorPending} loading={armorLoading} error={armorError} onRetry={()=>void equipment.refresh()}
-      onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onSell={ids=>equipment.sell.mutateAsync(ids)}/>}
-    {bagOpen && <ViewportModalPortal><div className="absolute inset-0 z-[80] grid place-items-center bg-black/65 p-4">
-      <section role="dialog" aria-modal="true" aria-label="World bag" className="max-h-[70%] w-full max-w-sm overflow-auto rounded-xl border border-amber-500/50 bg-[#10291d] p-4 text-amber-100">
-        <div className="mb-3 flex items-center justify-between"><h2>World bag</h2><button type="button" onClick={() => setBagOpen(false)}>Done</button></div>
-        {bag.isLoading ? "Loading rewards…" : bag.isError ? <button type="button" onClick={() => void bag.refetch()}>Retry loading rewards</button> :
-          bag.data?.length ? bag.data.map(item=><div key={item.key} className="flex items-center gap-2 py-1">
-            <img src={item.imageUrl} alt="" className="h-9 w-9 object-contain"/>{item.name}<span className="ml-auto">×{item.quantity}</span></div>) :
-          <p>No rewards collected in this world yet.</p>}
-        <p className="mt-3 text-xs text-amber-100/80">Exploration rewards are kept separate from your main inventory. Selling and depositing at world merchants and banks will be available once those buildings are set up.</p>
-      </section></div></ViewportModalPortal>}
+      onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onSell={async ids=>{const result=await equipment.sell.mutateAsync(ids);void bag.refetch();return result;}}/>}
+    {bagOpen && <WorldExploreBag items={orderedBag} trailVisible={trailVisible} onToggle={()=>setTrailVisible(v=>!v)}
+      onReorder={(from,to)=>setBagOrder(moveWorldBagItem(orderedBag,from,to))}
+      onClose={()=>setBagOpen(false)} loading={bag.isLoading} error={bag.isError} onRetry={()=>void bag.refetch()}/>}
     {!avatar && avatarQuery.isError && !activeBuilding && <div role="status"
       className="absolute z-30 top-[max(64px,calc(env(safe-area-inset-top)+56px))] inset-x-3 flex justify-center pointer-events-none">
       <button type="button" className="pointer-events-auto rounded-lg border border-[#b99952] bg-[#143925] text-[#f4dda6] text-xs px-3 py-2"

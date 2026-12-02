@@ -133,6 +133,7 @@ import { registerWorldSceneContentRoutes } from "./routes/worldSceneContent.rout
 import { registerWorldBankRoutes } from "./routes/worldBanks.routes";
 import { registerWorldScenePublicationRoutes } from "./routes/worldScenePublication.routes";
 import { registerWorldBagRoutes } from "./routes/worldBag.routes";
+import { registerWorldExplorationCombatRoutes } from "./routes/worldExplorationCombat.routes";
 import { registerGardenAdminRoutes } from "./routes/gardenAdmin.routes";
 import { registerGardenRefillRoutes } from "./routes/gardenRefill.routes";
 import { registerGardenPlayerRoutes } from "./routes/gardenPlayer.routes";
@@ -1626,6 +1627,7 @@ export async function registerRoutes(
   registerWorldScenePublicationRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldQuestItemRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldBagRoutes(app, { db, isAuthenticated });
+  registerWorldExplorationCombatRoutes(app, { db, isAuthenticated });
   registerGardenAdminRoutes(app, { db, isAdmin, processWorldImage });
   registerGardenRefillRoutes(app, isAuthenticated);
   registerGardenPlayerRoutes(app, isAuthenticated);
