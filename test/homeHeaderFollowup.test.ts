@@ -25,7 +25,7 @@ test("Home name is lower and more legible; small coin shortcut sits beside the r
   assert.match(topBar, /borderRadius: 0/);
   assert.match(topBar, /gridRow: "1 \/ span 2"/);
   assert.match(topBar, /borderLeft: "2px solid rgba\(245, 205, 118/);
-  assert.match(nav, /"bag", "support",\s*\] as const;/);
+  assert.match(nav, /"support", "bag", "market", "keepers", "pvp", "quest", "map",\s*\] as const;/);
   assert.match(nav, /testId=\{`nav-item-\$\{item.id\}`\}/);
   assert.match(nav, /else handleRight\(id\)/);
   assert.doesNotMatch(nav, /data-testid="nav-item-coins"/);

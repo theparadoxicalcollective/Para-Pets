@@ -416,7 +416,9 @@ try {
       border: getComputedStyle(el).borderStyle,
       background: getComputedStyle(el).backgroundColor,
       outline: getComputedStyle(el.querySelector("img")).filter,
+      label: el.textContent.trim(),
     }));
+    assert.equal(coinStyle.label, "", sc.name+": Coin Bundles artwork has no plus badge");
     assert.equal(coinStyle.border, "none",
       sc.name+": no enclosing circle around coin-bundle artwork");
     assert.ok(coinStyle.outline.includes("drop-shadow("),
@@ -824,22 +826,18 @@ try {
     assert.equal(navigation.length,12,sc.name+": all twelve requested destinations remain");
     assert.equal(new Set(navigation.map(item=>item.id)).size,12,
       sc.name+": no duplicated destinations");
-    assert.deepEqual(navigation.map(item=>item.id),[
-      "nav-item-pethouse","nav-item-map","nav-item-quest","nav-item-pvp",
-      "nav-item-keepers","nav-item-badges","nav-item-market",
-      "nav-item-cards","nav-item-aquarium","nav-item-inventory","nav-item-bag","nav-item-support",
-    ],sc.name+": frequently used actions lead and Support remains last");
-    assert.equal(navigation[navigation.length-1].id,"nav-item-support",
-      sc.name+": Support is always the last navigation action");
     const book = await mainNav.boundingBox();
     const centerX = book.x + book.width / 2;
     const centerY = book.y + book.height / 2;
     const left = navigation.filter(item=>Math.abs((item.top+item.bottom)/2-centerY)<1);
     const up = navigation.filter(item=>Math.abs((item.left+item.right)/2-centerX)<1);
-    assert.deepEqual(left.map(item=>item.id),["nav-item-pethouse","nav-item-map","nav-item-quest","nav-item-pvp"],
-      sc.name+": House immediately right of Map across the bottom");
+    assert.deepEqual([...left].sort((a,b)=>a.left-b.left).map(item=>item.id),[
+      "nav-item-pethouse","nav-item-aquarium","nav-item-badges","nav-item-cards","nav-item-inventory",
+    ],sc.name+": bottom destinations read from left to right");
     assert.ok(up.length >= 1,sc.name+": remaining icons expand up the right edge");
-    if(sc.height>=700)assert.equal(up.length,8,sc.name+": all eight destinations fit in the right column");
+    if(sc.height>=700)assert.deepEqual([...up].sort((a,b)=>a.top-b.top).map(item=>item.id),[
+      "nav-item-map","nav-item-quest","nav-item-pvp","nav-item-keepers","nav-item-market","nav-item-bag","nav-item-support",
+    ],sc.name+": right column reads from top to bottom");
     assert.ok(left.every((item,i)=>item.right<=book.x && (i===0 || item.right<=left[i-1].left)),
       sc.name+": leftward row starts at book and runs toward the left");
     assert.ok(up.every((item,i)=>item.bottom<=book.y && (i===0 || item.bottom<=up[i-1].top)),

@@ -5,22 +5,22 @@ import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 import { execFileSync } from "node:child_process";
 import sharp from "sharp";
 
-/** Keep the uploaded masters untouched, but inline a small WebP thumbnail
- * when the avatar page imports a category icon. The eight PNG masters are
- * ~23 MB together and should never be shipped to phones at button size. */
-const wardrobeIconNames = new Set([
+/** Keep the uploaded masters untouched and inline small WebP thumbnails
+ * for artwork displayed at button size in the wardrobe and world HUD. */
+const smallIconNames = new Set([
   "ClothingAccesoryIcon.png", "HeadAccessoriesIcon.png",
   "HairIcon.png", "FaceIcon.png", "TopIcon.png", "BottomsIcon.png",
   "ShoeIcon.png", "BackAccessoryIcon.png",
+  "ElysianArmorEquipIcon.png", "ElysianInventoryIcon.png", "ElysianAttackButton.png",
 ]);
-function wardrobeIconThumbnailPlugin(): Plugin {
+function smallIconThumbnailPlugin(): Plugin {
   return {
-    name: "avatar-category-icon-thumbnails",
+    name: "small-icon-thumbnails",
     enforce: "pre",
     async load(id) {
       const file = id.split("?")[0].replace(/\\/g, "/");
       if (!file.includes("/attached_assets/uploads/") ||
-          !wardrobeIconNames.has(path.basename(file))) return null;
+          !smallIconNames.has(path.basename(file))) return null;
       const thumb = await sharp(file)
         .resize(192, 192, { fit: "inside", withoutEnlargement: true })
         .webp({ quality: 84, alphaQuality: 95, effort: 4 })
@@ -100,7 +100,7 @@ function fixedWorldMapCanvasPlugin(): Plugin {
 export default defineConfig({
   define: { __BUILD_ID__: JSON.stringify(buildId) },
   plugins: [
-    wardrobeIconThumbnailPlugin(),
+    smallIconThumbnailPlugin(),
     fixedWorldMapCanvasPlugin(),
     react(),
     runtimeErrorOverlay(),

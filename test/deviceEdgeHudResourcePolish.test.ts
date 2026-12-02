@@ -81,11 +81,10 @@ test("coin-bundle control is more visible without changing the coin shop destina
   assert.match(block, /borderRadius: 0/);
   assert.match(block, /boxShadow: "none"/);
   assert.match(block, /drop-shadow\(1px 0 0 rgba\(238,196,105,0\.85\)\)/);
-  assert.match(block, /linear-gradient\(145deg, #4f9258, #165130\)/);
   assert.match(block, /width: location === "\/" \? 30 : 43/);
   assert.match(block, /height: location === "\/" \? 30 : 43/);
   assert.match(block, /brightness\(1\.06\)/);
-  assert.match(block, />\s*\+\s*<\/span>/);
+  assert.doesNotMatch(block, />\s*\+\s*<\/span>/);
 });
 
 test("profile stays in the upper-left resource group while corner actions stay independent", () => {

@@ -98,7 +98,7 @@ test("the eight wardrobe categories use their uploaded artwork without extra pag
   assert.match(css, /\.player-avatar-page__details/);
   assert.match(css, /overflow-y: auto/);
   assert.match(html, /family=Great\+Vibes.*Playfair\+Display/);
-  assert.match(vite, /wardrobeIconThumbnailPlugin\(\)/);
+  assert.match(vite, /smallIconThumbnailPlugin\(\)/);
   assert.match(vite, /resize\(192, 192/);
   assert.match(vite, /\.webp\(\{ quality: 84/);
   assert.doesNotMatch(page, /\{slot === "back" \? "Back" : PLAYER_CLOTHING_CATEGORY_LABELS\[slot\]\}/,

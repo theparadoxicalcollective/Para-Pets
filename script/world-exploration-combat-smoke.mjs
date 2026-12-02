@@ -13,7 +13,11 @@ import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
 import StagePageSurface from "@/components/StagePageSurface";
 import FloatingNav from "@/components/FloatingNav";
 import {getQueryFn} from "@/lib/queryClient";
+import armorArt from "@assets/uploads/ElysianArmorEquipIcon.png";
+import bagArt from "@assets/uploads/ElysianInventoryIcon.png";
+import attackArt from "@assets/uploads/ElysianAttackButton.png";
 import "@/index.css";
+window.elysianToolbarArt=[armorArt,bagArt,attackArt];
 const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}>
  <StagePageSurface>
@@ -106,7 +110,16 @@ try{
   const [bookRect,armorRect,bagRect]=await Promise.all([book.boundingBox(),armor.boundingBox(),bagButton.boundingBox()]);
   assert.ok(Math.abs(bookRect.y+bookRect.height/2-armorRect.y-armorRect.height/2)<1);
   assert.ok(Math.abs(bookRect.y+bookRect.height/2-bagRect.y-bagRect.height/2)<1);
-  const icons=await page.locator(".world-explore-toolbar-icon").evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
+  const expectedArt=await page.evaluate(()=>window.elysianToolbarArt);
+  for(const [index,button] of [armor,bagButton,attack].entries()){
+    const img=button.locator("img");
+    const src=await img.getAttribute("src");
+    assert.equal(src,expectedArt[index]);
+    assert.ok(src.startsWith("data:image/webp;base64,"));
+    const width=await img.evaluate(async el=>{await el.decode();return el.naturalWidth;});
+    assert.equal(width,192);
+  }
+  const icons=await page.getByTestId("world-explore-toolbar").locator(".world-explore-toolbar-icon").evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
     await img.decode();
     const canvas=document.createElement("canvas");canvas.width=canvas.height=128;
     const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0,128,128);
@@ -118,7 +131,7 @@ try{
   assert.ok(Math.abs(icons[0].height-icons[1].height)<3,"visible armor and bag are equally sized");
   assert.ok(icons[1].elementHeight<56,"the bag is smaller than before");
   assert.equal(await attack.innerText(),"");
-  assert.equal(await attack.locator("svg.lucide-sword").count(),1);
+  assert.equal(await attack.locator("svg.lucide-sword").count(),0);
   await attack.tap();
   const hint=page.getByTestId("world-weapon-hint");
   await hint.waitFor({state:"visible"});
@@ -201,6 +214,9 @@ try{
   await hint.waitFor({state:"visible"});
   assert.equal(await rig.getAttribute("data-character-motion"),"idle");
   assert.deepEqual(commands,["attack","attack","open","pickup"]);
+  await page.goto("http://127.0.0.1:4299/world?world=haunted_woods",{waitUntil:"domcontentloaded"});
+  await attack.locator("svg.lucide-sword").waitFor({state:"visible"});
+  assert.equal(await attack.locator("img").count(),0);
   assert.deepEqual(errors,[]);
   console.log("PASS exploration attack, closed chest, animated scatter, walk pickup, touch reorder, trail toggle and overflow");
   await context.close();

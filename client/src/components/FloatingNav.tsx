@@ -79,21 +79,19 @@ const LEFT_ITEMS = [
 const RIGHT_ITEMS = [
   { id: "cards",    label: "Cards",    icon: cardsIcon },
   { id: "bag",      label: "Bag",      icon: bagNavIcon },
-  { id: "pethouse", label: "House",    icon: petHouseIcon },
+  { id: "pethouse", label: "Home",    icon: petHouseIcon },
   { id: "market",   label: "Market",   icon: marketIcon },
   { id: "aquarium", label: "Aquarium", icon: fishbowlIcon },
   { id: "keepers",  label: "Pet Park", icon: globeIcon },
   { id: "home",     label: "Main",     icon: activePetIcon },
 ];
 
-// Order is from the book outward: House sits immediately right of Map on
-// Home. Main is redundant there; Support remains the last right-edge action.
+// Both strips are listed outward from the book.
 const HOME_NAV_ORDER = [
-  "pethouse", "map", "quest", "pvp",
-  "keepers", "badges", "market", "cards",
-  "aquarium", "inventory", "bag", "support",
+  "inventory", "cards", "badges", "aquarium", "pethouse",
+  "support", "bag", "market", "keepers", "pvp", "quest", "map",
 ] as const;
-const HOME_NAV_LEFT_COUNT = 4;
+const HOME_NAV_LEFT_COUNT = 5;
 type NavItem = { id: string; label: string; icon: string };
 const ALL_ITEMS: NavItem[] = [...LEFT_ITEMS, ...RIGHT_ITEMS, { id: "support", label: "Support", icon: supportIcon }];
 const HOME_ITEMS = HOME_NAV_ORDER.map(id => ALL_ITEMS.find(item => item.id === id)!);
@@ -403,7 +401,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
           aria-label="Realm navigation" aria-hidden={!isOpen}
           className="realm-nav-panel" data-open={isOpen}
           style={{ "--nav-tile-width": `${tileWidth}px`, "--nav-tile-height": `${tileHeight}px`,
-            "--nav-icon-size": `${Math.min(34, tileHeight - 16)}px`, "--nav-strip-padding": `${STRIP_PADDING}px` } as CSSProperties}>
+            "--nav-icon-size": `${isHome ? tileHeight - 12 : Math.min(34, tileHeight - 16)}px`, "--nav-strip-padding": `${STRIP_PADDING}px` } as CSSProperties}>
           {renderStrip(horizontal, "left")}
           {columns.map((items, index) => renderStrip(items, "up", index))}
         </nav>}

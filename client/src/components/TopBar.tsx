@@ -247,33 +247,6 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
           filter: "brightness(1.06) drop-shadow(1px 0 0 rgba(238,196,105,0.85)) drop-shadow(-1px 0 0 rgba(238,196,105,0.65)) drop-shadow(0 1px 0 rgba(238,196,105,0.7)) drop-shadow(0 0 5px rgba(240,192,64,0.42)) drop-shadow(0 2px 4px rgba(0,0,0,0.62))",
         }}
       />
-      <span
-        aria-hidden="true"
-        className="font-fantasy"
-        style={{
-          position: "absolute",
-          top: -2,
-          right: -1,
-          width: location === "/" ? 12 : 15,
-          height: location === "/" ? 12 : 15,
-          display: "grid",
-          placeItems: "center",
-          borderRadius: 999,
-          background: location === "/"
-            ? "linear-gradient(145deg, #4f9258, #165130)"
-            : "linear-gradient(145deg, #ffe9a8 0%, #d4a017 58%, #8b5d0b 100%)",
-          border: "1px solid rgba(255,245,190,0.9)",
-          color: location === "/" ? "#fff4c8" : "#201204",
-          fontSize: 11,
-          fontWeight: 900,
-          lineHeight: 1,
-          boxShadow: location === "/"
-            ? "0 0 6px rgba(50,165,86,0.55)"
-            : "0 0 8px rgba(240,192,64,0.7)",
-        }}
-      >
-        +
-      </span>
     </button>
   );
 
