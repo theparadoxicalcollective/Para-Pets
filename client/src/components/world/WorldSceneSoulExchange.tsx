@@ -30,7 +30,7 @@ type Drag = { pointerId: number; pet: Pet; start: Point; moved: boolean };
 
 const nameOf = (pet: Pet) => pet.nickname || pet.name;
 const numberText = (value: number) => value.toLocaleString();
-const exchangeButton = "rounded-lg border border-[#b48acb]/70 bg-[#42205a] px-4 py-2.5 text-sm font-semibold text-[#fff1cc] disabled:opacity-50";
+const exchangeButton = "game-message-choice game-message-choice--primary min-h-11 text-sm disabled:opacity-50";
 
 /** A room-local tray and drag gesture, using the actual authored stone's
  * rendered bounds. Only the existing server transaction can exchange a pet. */
@@ -312,17 +312,17 @@ export default function WorldSceneSoulExchange({ stoneRef, geometryKey, onClose,
       {pending && <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-[150] bg-black/70" />
         <AlertDialog.Content data-testid="soul-exchange-confirmation"
-          className="fixed left-1/2 top-1/2 z-[151] flex w-[min(90vw,360px)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-2xl border border-[#c491db] bg-[#281337] p-5 text-center text-[#fff0ce] shadow-[0_0_32px_#9b4bcf60]"
+          className="fixed left-1/2 top-1/2 z-[151] flex w-[min(90vw,360px)] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 game-message-box p-2 max-h-[88%] overflow-y-auto text-center"
           onEscapeKeyDown={event => { if (submitting.current) event.preventDefault(); }}>
           <AlertDialog.Title className="font-serif text-xl font-bold">Confirm Soul Exchange</AlertDialog.Title>
           {pending.pet.imageUrl && <img src={pending.pet.imageUrl} alt="" className="h-24 w-24 object-contain" />}
           <AlertDialog.Description className="text-sm">
-            Exchange <strong>{nameOf(pending.pet)}</strong> for <strong className="text-[#a5f0b0]">{numberText(pending.pet.essenceValue)} Essence</strong>?
+            Exchange <strong>{nameOf(pending.pet)}</strong> for <strong className="text-[#315b2a]">{numberText(pending.pet.essenceValue)} Essence</strong>?
             This permanently removes the pet and cannot be undone.
           </AlertDialog.Description>
-          {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
+          {error && <p role="alert" className="text-sm game-message-note">{error}</p>}
           <div className="grid w-full grid-cols-2 gap-2">
-            <AlertDialog.Cancel disabled={busy} {...touchControl(cancel)} className="rounded-lg border border-[#b48acb]/70 px-4 py-2.5 text-sm disabled:opacity-50">Cancel</AlertDialog.Cancel>
+            <AlertDialog.Cancel disabled={busy} {...touchControl(cancel)} className="game-message-choice min-h-11 text-sm disabled:opacity-50">Cancel</AlertDialog.Cancel>
             <button type="button" disabled={busy} className={exchangeButton} {...touchControl(() => void confirmExchange())} onClick={() => void confirmExchange()}>{busy ? "Exchanging…" : "Confirm"}</button>
           </div>
         </AlertDialog.Content>

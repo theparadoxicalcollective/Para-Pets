@@ -158,6 +158,8 @@ try {
     const prompt=dialog.getByText("Would you like to learn about our services?",{exact:true});
     await prompt.waitFor();
     assert.equal(await dialog.getByAltText("Sage").getAttribute("src"),happy);
+    assert.match(await dialog.evaluate(el=>getComputedStyle(el).borderImageSource), /parchment\.webp/, "uses the uploaded parchment artwork");
+    assert.equal(await dialog.evaluate(el=>getComputedStyle(el).color), "rgb(66, 40, 9)", "parchment has dark readable text");
     const bounds=await dialog.boundingBox();
     assert.ok(bounds && bounds.width<=400 && bounds.height<height*.88);
     const figure=await dialog.getByTestId("banker-floating-portrait").boundingBox();
@@ -174,6 +176,8 @@ try {
     assert.equal(await dialog.getByText("Our little tour",{exact:false}).count(),0);
     const continueButton=dialog.getByRole("button",{name:"Continue",exact:true});
     const decline=dialog.getByRole("button",{name:"No Thank You",exact:true});
+    assert.match(await continueButton.getByTestId("bank-guide-choice-face").evaluate(el=>getComputedStyle(el).borderImageSource), /\/selected\.webp/);
+    assert.match(await decline.getByTestId("bank-guide-choice-face").evaluate(el=>getComputedStyle(el).borderImageSource), /\/unselected\.webp/);
     const [continueBounds,declineBounds]=await Promise.all([continueButton.boundingBox(),decline.boundingBox()]);
     assert.ok(continueBounds && declineBounds && continueBounds.x+continueBounds.width<=declineBounds.x &&
       Math.abs(continueBounds.y-declineBounds.y)<1,"welcome choices are side by side");

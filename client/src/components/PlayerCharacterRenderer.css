@@ -365,3 +365,7 @@
   opacity: 1 !important;
 }
 
+
+/* Mobile WebKit already composites the moving actor and camera. Do not
+   reserve another permanent filter surface for every tinted body rig. */
+.world-scene-player-avatar .player-character-renderer__skin-tint { will-change: auto; }

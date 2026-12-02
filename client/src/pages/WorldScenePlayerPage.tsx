@@ -1446,7 +1446,7 @@ export default function WorldScenePlayerPage({
         onClose={() => setSelectedWaterSourceId(null)}
         onRefilled={() => void queryClient.invalidateQueries({ queryKey: ["/api/inventory"] })} />
     </ViewportModalPortal>}
-    {selectedNpc && <div className="absolute inset-x-6 bottom-7 z-30 rounded-xl border border-[#b99952] bg-[#122a20] p-4 text-[#f6da97]"
+    {selectedNpc && <div className="absolute inset-x-6 bottom-7 z-30 game-message-box p-2"
       role="dialog" aria-label={selectedNpc.name}>
       <div className="flex justify-between items-center">
         <span>{selectedNpc.name}</span>
@@ -1455,7 +1455,7 @@ export default function WorldScenePlayerPage({
       </div>
       <p className="text-sm mt-2">{selectedNpc.message}</p>
     </div>}
-    {beauWheel.notice && <div role="status" className="pointer-events-none absolute inset-x-5 bottom-6 z-50 rounded-xl border border-[#b99952] bg-[#122a20]/95 p-3 text-center text-sm text-[#f6da97]">
+    {beauWheel.notice && <div role="status" className="pointer-events-none absolute inset-x-5 bottom-6 z-50 game-message-box game-message-box--compact p-2 text-center text-sm">
       {beauWheel.notice}
     </div>}
     {beauWheel.state && <BeauPrizeWheelDialog state={beauWheel.state} onClose={beauWheel.close} onStateChange={beauWheel.onStateChange} />}

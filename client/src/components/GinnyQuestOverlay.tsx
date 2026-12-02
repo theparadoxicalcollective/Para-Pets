@@ -170,17 +170,15 @@ function GuideHighlight({ target }: { target: GuideTarget | null }) {
       />
       <div
         data-testid="ginny-guide-copy"
+        className="game-message-box game-message-box--compact"
         style={{
           position, left: tooltipLeft, top: tooltipTop, width: tooltipWidth,
-          borderRadius: 14, padding: "9px 12px", textAlign: "center",
-          background: "rgba(12,8,18,.96)", border: "1px solid rgba(255,213,92,.72)",
-          boxShadow: "0 10px 30px rgba(0,0,0,.72),0 0 16px rgba(245,190,60,.2)",
-          color: "#fff3c4", pointerEvents: "none", zIndex: 2147483001,
+          padding: "4px 6px", textAlign: "center", pointerEvents: "none", zIndex: 2147483001,
           fontFamily: "Lora, serif",
         }}
       >
-        <strong style={{ display: "block", fontSize: 12, letterSpacing: ".08em", color: "#ffe083" }}>{target.label}</strong>
-        <span style={{ display: "block", marginTop: 3, fontSize: 10, lineHeight: 1.35, color: "rgba(255,244,218,.78)" }}>{target.detail}</span>
+        <strong style={{ display: "block", fontSize: 12, letterSpacing: ".08em", color: "#633b09" }}>{target.label}</strong>
+        <span style={{ display: "block", marginTop: 3, fontSize: 10, lineHeight: 1.35, color: "#422809" }}>{target.detail}</span>
         <span className="ginny-guide-arrow" aria-hidden style={{ display: "block", fontSize: 22, lineHeight: .85, marginTop: 3 }}>↓</span>
       </div>
     </div>,
@@ -498,14 +496,14 @@ export default function GinnyQuestOverlay() {
       <GuideHighlight target={!primaryGuideActive && guideActive && state.canEquipNow ? guideTarget : null} />
 
       {!primaryGuideActive && guideActive && state.status === "accepted" && !state.canEquipNow && createPortal(
-        <div data-testid="ginny-guide-needs-active-pet" style={{ position: overlayPosition, left: 12, right: 12, bottom: surface.inStage ? 18 : "max(18px,env(safe-area-inset-bottom))", margin: "0 auto", maxWidth: 420, zIndex: 2147483002, padding: "11px 14px", borderRadius: 14, background: "rgba(12,8,18,.97)", border: "1px solid rgba(255,213,92,.65)", color: "#fff0c1", font: "11px/1.4 Lora,serif", textAlign: "center", boxShadow: "0 8px 28px rgba(0,0,0,.72)" }}>
+        <div className="game-message-box game-message-box--compact" data-testid="ginny-guide-needs-active-pet" style={{ position: overlayPosition, left: 12, right: 12, bottom: surface.inStage ? 18 : "max(18px,env(safe-area-inset-bottom))", margin: "0 auto", maxWidth: 420, zIndex: 2147483002, padding: "4px 6px", font: "11px/1.4 Lora,serif", textAlign: "center" }}>
           Set a hatched pet as your active pet first, then return to Ginny's guide. Your Mini Pet choice is safely saved.
         </div>,
         surface.target,
       )}
 
       {completeNotice && createPortal(
-        <div data-testid="ginny-quest-complete-notice" role="status" style={{ position: overlayPosition, left: 12, right: 12, top: surface.inStage ? 16 : "max(16px,env(safe-area-inset-top))", margin: "0 auto", maxWidth: 390, zIndex: 2147483003, padding: "12px 15px", borderRadius: 15, background: "rgba(18,68,36,.97)", border: "1px solid rgba(171,255,187,.62)", color: "#e9ffec", font: "700 11px/1.4 Lora,serif", textAlign: "center", boxShadow: "0 8px 28px rgba(0,0,0,.72),0 0 20px rgba(68,220,116,.22)" }}>
+        <div className="game-message-box game-message-box--compact" data-testid="ginny-quest-complete-notice" role="status" style={{ position: overlayPosition, left: 12, right: 12, top: surface.inStage ? 16 : "max(16px,env(safe-area-inset-top))", margin: "0 auto", maxWidth: 390, zIndex: 2147483003, padding: "4px 6px", font: "700 11px/1.4 Lora,serif", textAlign: "center" }}>
           Quest complete! Claim your 500 coins from Ginny or your Quest page.
         </div>,
         surface.target,
@@ -515,19 +513,20 @@ export default function GinnyQuestOverlay() {
         <div className={`${overlayPosition} inset-0 z-[2147482000] flex items-center justify-center p-3`} style={{ background: "rgba(2,2,5,.78)", backdropFilter: "blur(5px)", pointerEvents: "auto" }} onPointerDown={event => event.stopPropagation()} onClick={() => setDialogOpen(false)}>
           <section
             data-testid="ginny-quest-dialog"
+            className="game-message-box"
             role="dialog"
             aria-modal="true"
             aria-labelledby="ginny-quest-title"
             onClick={event => event.stopPropagation()}
-            style={{ width: dialogWidth, maxHeight: dialogMaxHeight, overflowY: "auto", borderRadius: 20, padding: "16px 16px 18px", background: "linear-gradient(180deg,rgba(29,19,38,.99),rgba(8,10,16,.99))", border: "1px solid rgba(230,188,93,.55)", boxShadow: "0 22px 60px rgba(0,0,0,.78),0 0 30px rgba(132,83,160,.18)", color: "#f8ead0", fontFamily: "Lora,serif" }}
+            style={{ width: dialogWidth, maxHeight: dialogMaxHeight, overflowY: "auto", padding: 4 }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <div style={{ width: 82, height: 82, flexShrink: 0, borderRadius: 16, display: "grid", placeItems: "center", background: "radial-gradient(circle,rgba(130,83,155,.2),rgba(0,0,0,.2))", border: "1px solid rgba(226,190,107,.25)" }}>
                 {ginnyLocation?.iconUrl ? <img src={ginnyLocation.iconUrl} alt="Ginny" style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: 28 }}>✦</span>}
               </div>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <div id="ginny-quest-title" style={{ fontSize: 17, fontWeight: 800, letterSpacing: ".04em", color: "#ffe295" }}>Ginny</div>
-                <p style={{ margin: "5px 0 0", fontSize: 11, lineHeight: 1.45, color: "rgba(255,244,222,.82)" }}>
+                <div id="ginny-quest-title" style={{ fontSize: 17, fontWeight: 800, letterSpacing: ".04em", color: "#633b09" }}>Ginny</div>
+                <p style={{ margin: "5px 0 0", fontSize: 11, lineHeight: 1.45, color: "#422809" }}>
                   {state.status === "available"
                     ? "A little companion makes the Haunted Woods less lonely. Which one would you like to travel with?"
                     : state.status === "accepted"
@@ -537,7 +536,7 @@ export default function GinnyQuestOverlay() {
                         : "You and your little companion make a fine pair."}
                 </p>
               </div>
-              <button type="button" aria-label="Close Ginny dialog" onClick={() => setDialogOpen(false)} style={{ alignSelf: "flex-start", width: 34, height: 34, borderRadius: "50%", border: "1px solid rgba(255,221,135,.35)", background: "rgba(0,0,0,.25)", color: "#ffe4a8", cursor: "pointer", fontSize: 18 }}>×</button>
+              <button type="button" aria-label="Close Ginny dialog" onClick={() => setDialogOpen(false)} style={{ alignSelf: "flex-start", width: 34, height: 34, borderRadius: "50%", border: "1px solid rgba(255,221,135,.35)", background: "transparent", color: "#633b09", cursor: "pointer", fontSize: 18 }}>×</button>
             </div>
 
             {state.status === "available" && (
@@ -548,16 +547,17 @@ export default function GinnyQuestOverlay() {
                     <button
                       key={choice}
                       type="button"
+                      className="game-message-choice"
                       data-testid={`button-ginny-choose-${choice}`}
                       disabled={!option || chooseMutation.isPending}
                       onClick={() => option && chooseMutation.mutate(choice)}
-                      style={{ minWidth: 0, minHeight: 154, borderRadius: 15, padding: 10, border: "1px solid rgba(224,191,112,.34)", background: "rgba(0,0,0,.3)", color: "#fff0c4", cursor: option ? "pointer" : "not-allowed", opacity: option ? 1 : .45, touchAction: "manipulation" }}
+                      style={{ minWidth: 0, minHeight: 154, padding: 10, cursor: option ? "pointer" : "not-allowed", opacity: option ? 1 : .45, touchAction: "manipulation" }}
                     >
                       <div style={{ height: 92, display: "grid", placeItems: "center" }}>
                         {option?.imageUrl ? <img src={option.imageUrl} alt={option.name} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : <span style={{ fontSize: 30 }}>{choice === "bat" ? "◥" : "◌"}</span>}
                       </div>
                       <div style={{ marginTop: 5, fontSize: 12, fontWeight: 800 }}>{option?.name ?? (choice === "bat" ? "Bat" : "Ghost")}</div>
-                      <div style={{ marginTop: 3, color: "#e9c765", fontSize: 9 }}>{option ? "★".repeat(option.rarity) : "Not configured"}</div>
+                      <div style={{ marginTop: 3, color: "#80500b", fontSize: 9 }}>{option ? "★".repeat(option.rarity) : "Not configured"}</div>
                     </button>
                   );
                 })}
@@ -565,14 +565,14 @@ export default function GinnyQuestOverlay() {
             )}
 
             {state.status === "accepted" && (
-              <button type="button" data-testid="button-ginny-resume-guide" onClick={() => { setDialogOpen(false); resumeGuide(); }} style={{ width: "100%", marginTop: 14, padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(233,202,118,.58)", background: "linear-gradient(135deg,#4d3970,#71538c)", color: "#fff5d6", fontFamily: "Lora,serif", fontSize: 11, fontWeight: 800, letterSpacing: ".06em", cursor: "pointer" }}>SHOW ME HOW TO EQUIP IT</button>
+              <button type="button" data-testid="button-ginny-resume-guide" className="game-message-choice game-message-choice--primary" onClick={() => { setDialogOpen(false); resumeGuide(); }} style={{ width: "100%", marginTop: 14, fontFamily: "Lora,serif", fontSize: 11, fontWeight: 800, letterSpacing: ".06em", cursor: "pointer" }}>SHOW ME HOW TO EQUIP IT</button>
             )}
 
             {state.status === "completed" && (
-              <button type="button" data-testid="button-ginny-claim-at-npc" onClick={() => claimMutation.mutate()} disabled={claimMutation.isPending} style={{ width: "100%", marginTop: 14, padding: "10px 12px", borderRadius: 12, border: "1px solid rgba(233,202,118,.58)", background: "linear-gradient(135deg,#6e4a00,#a57400)", color: "#fff5d6", fontFamily: "Lora,serif", fontSize: 11, fontWeight: 800, letterSpacing: ".06em", cursor: claimMutation.isPending ? "wait" : "pointer" }}>{claimMutation.isPending ? "CLAIMING…" : "CLAIM 500 COINS"}</button>
+              <button type="button" data-testid="button-ginny-claim-at-npc" className="game-message-choice game-message-choice--primary" onClick={() => claimMutation.mutate()} disabled={claimMutation.isPending} style={{ width: "100%", marginTop: 14, fontFamily: "Lora,serif", fontSize: 11, fontWeight: 800, letterSpacing: ".06em", cursor: claimMutation.isPending ? "wait" : "pointer" }}>{claimMutation.isPending ? "CLAIMING…" : "CLAIM 500 COINS"}</button>
             )}
 
-            {message && <p role="status" style={{ margin: "10px 2px 0", fontSize: 10, lineHeight: 1.4, color: "#ffcf9b" }}>{message}</p>}
+            {message && <p role="status" style={{ margin: "10px 2px 0", fontSize: 10, lineHeight: 1.4, color: "#733516" }}>{message}</p>}
           </section>
         </div>,
         surface.target,

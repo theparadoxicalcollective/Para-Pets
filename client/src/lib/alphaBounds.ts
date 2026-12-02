@@ -144,7 +144,10 @@ function scan(url: string, srcImg?: HTMLImageElement): Promise<AlphaBounds> {
       }
     };
 
-    if (srcImg && srcImg.complete && srcImg.naturalWidth > 0) {
+    // A queued scan may run after a reused <img> has changed facing.
+    // Never cache the opposite sprite's bounds under this URL.
+    if (srcImg && srcImg.complete && srcImg.naturalWidth > 0 &&
+        (srcImg.currentSrc || srcImg.src) === new URL(url, document.baseURI).href) {
       useImg(srcImg);
       return;
     }

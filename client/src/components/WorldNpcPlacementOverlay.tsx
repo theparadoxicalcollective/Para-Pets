@@ -486,7 +486,7 @@ export default function WorldNpcPlacementOverlay() {
             )}
 
             {spokenMessage && (
-              <div
+              <div className="game-message-box game-message-box--compact"
                 role="status"
                 aria-live="polite"
                 data-testid={`npc-message-${loc.id}`}
@@ -498,12 +498,7 @@ export default function WorldNpcPlacementOverlay() {
                   zIndex: 14,
                   width: "max-content",
                   maxWidth: "min(220px, 72vw)",
-                  padding: "7px 10px",
-                  borderRadius: 10,
-                  border: "1px solid rgba(255,220,128,.72)",
-                  background: "rgba(18,12,20,.94)",
-                  boxShadow: "0 5px 18px rgba(0,0,0,.6), 0 0 12px rgba(255,205,90,.13)",
-                  color: "#fff2c7",
+                  padding: "3px 6px",
                   fontFamily: "Lora, serif",
                   fontSize: 10,
                   lineHeight: 1.35,
@@ -512,7 +507,7 @@ export default function WorldNpcPlacementOverlay() {
                   whiteSpace: "normal",
                 }}
               >
-                <strong style={{ display: "block", marginBottom: 2, color: "#ffd978", fontSize: 9 }}>{loc.name}</strong>
+                <strong style={{ display: "block", marginBottom: 2, color: "#633b09", fontSize: 9 }}>{loc.name}</strong>
                 {spokenMessage}
               </div>
             )}

@@ -7,8 +7,8 @@ import { BankRequestError, bankRequest } from "@/lib/worldBankApi";
 import { exchangeBalances, exchangeQuote, exchangeUnits, type ExchangeDirection, type ExchangeOrder, type ExchangeState } from "@shared/worlds/worldBankExchange";
 import type { BankState } from "@shared/worlds/worldBanks";
 
-const button = "min-h-11 rounded-lg border border-[#b99a4c]/65 bg-[#244931] px-2 py-2 text-sm font-semibold text-[#ffe2a0] disabled:opacity-45";
-const secondary = button + " bg-[#193525]";
+const button = "game-message-choice game-message-choice--primary min-h-11 text-sm disabled:opacity-45";
+const secondary = "game-message-choice min-h-11 text-sm disabled:opacity-45";
 const fmt = (n: number) => n.toLocaleString();
 const names = (direction: ExchangeDirection) => direction === "coins-to-essence" ? ["Coins", "Essence"] : ["Essence", "Coins"];
 function Currency({ name, amount }: { name: string; amount: number }) {
@@ -60,10 +60,10 @@ export default function WorldBankExchangePanel({ url, userId, onBack, onBusy }: 
     }
   }
   return <div className="space-y-3">
-    {state && <div className="grid grid-cols-2 gap-2 rounded-lg border border-[#b99a4c]/30 bg-[#193827] p-2 text-center"><Currency name="Coins" amount={state.coins}/><Currency name="Essence" amount={state.essence}/></div>}
+    {state && <div className="grid grid-cols-2 gap-2 rounded-lg border border-[#b99a4c]/30 bg-[#a46a20]/10 p-2 text-center"><Currency name="Coins" amount={state.coins}/><Currency name="Essence" amount={state.essence}/></div>}
     {query.isError && !confirmation ? <div role="alert" className="space-y-2 text-xs">The exchange counter is unavailable.<button className={secondary + " w-full"} onClick={() => void query.refetch()}>Try again</button></div>
       : confirmation ? <>
-        <div className="space-y-2 rounded-lg border border-[#b99a4c]/40 bg-[#193827] p-3 text-center">
+        <div className="space-y-2 rounded-lg border border-[#b99a4c]/40 bg-[#a46a20]/10 p-3 text-center">
           <p className="text-xs">You'll give</p><Currency name={names(confirmation.order.direction)[0]} amount={confirmation.order.amount}/>
           <p className="text-xs">And receive</p><Currency name={names(confirmation.order.direction)[1]} amount={confirmation.received}/>
         </div>
@@ -73,26 +73,26 @@ export default function WorldBankExchangePanel({ url, userId, onBack, onBusy }: 
           <button type="button" className={button} disabled={busy || (!uncertain && (query.isFetching || state?.rate.revision !== confirmation.order.revision))} onClick={() => void confirm()}>{busy ? "Exchanging…" : uncertain ? "Retry exchange" : "Confirm exchange"}</button>
         </div>
       </> : !state ? <p role="status" className="text-xs">Checking today's rates…</p>
-      : !state.rate.enabled ? <p className="rounded-lg bg-[#193827] p-3 text-sm">The exchange counter is closed for now. Come visit again soon.</p>
+      : !state.rate.enabled ? <p className="rounded-lg bg-[#a46a20]/10 p-3 text-sm">The exchange counter is closed for now. Come visit again soon.</p>
       : <form className="space-y-3" onSubmit={e => {
           e.preventDefault();
           if (!valid || !received || query.isFetching) return;
           setError(""); setNotice(""); setConfirmation({ order: { direction, amount: Number(amount), revision: state.rate.revision, actionId: crypto.randomUUID() }, received });
         }}>
-        <p className="text-center text-xs text-[#e6ce91]">Today's rate: {fmt(state.rate.coins)} Coins = {fmt(state.rate.essence)} Essence</p>
+        <p className="text-center text-xs text-[#633b09]">Today's rate: {fmt(state.rate.coins)} Coins = {fmt(state.rate.essence)} Essence</p>
         <button type="button" className={button + " flex w-full items-center justify-center gap-2"} aria-label="Switch exchange direction"
           onClick={() => { setDirection(direction === "coins-to-essence" ? "essence-to-coins" : "coins-to-essence"); setAmount(""); setError(""); setNotice(""); }}>{from} <ArrowLeftRight size={16}/> {to}</button>
         <label className="block space-y-1 text-xs">Amount of {from.toLowerCase()} to exchange
           <input aria-label="Exchange amount" type="text" inputMode="numeric" pattern="[0-9]+" maxLength={10} value={amount} onChange={e => { setAmount(e.target.value.replace(/[^0-9]/g, "")); setNotice(""); }}
-            placeholder="0" className="min-h-11 w-full rounded-lg border border-[#b99a4c]/60 bg-[#193827] px-3 text-center text-lg"/>
+            placeholder="0" className="min-h-11 w-full rounded-lg border border-[#b99a4c]/60 bg-[#a46a20]/10 px-3 text-center text-lg"/>
         </label>
-        <p className="text-xs text-[#e6ce91]">Exchange in multiples of {fmt(units!.from)} {from.toLowerCase()}.</p>
-        <div className="rounded-lg bg-[#193827] p-2 text-center"><p className="text-xs">You'll receive</p><Currency name={to} amount={received ?? 0}/></div>
+        <p className="text-xs text-[#633b09]">Exchange in multiples of {fmt(units!.from)} {from.toLowerCase()}.</p>
+        <div className="rounded-lg bg-[#a46a20]/10 p-2 text-center"><p className="text-xs">You'll receive</p><Currency name={to} amount={received ?? 0}/></div>
         {amount && !valid && <p role="status" className="text-xs">Choose a complete exchange amount within your balance and currency limit.</p>}
         <button type="submit" className={button + " w-full"} disabled={!valid || query.isFetching}>Review exchange</button>
       </form>}
-    {error && <p role="alert" className="text-xs text-[#ffe0ad]">{error}</p>}
-    {notice && <p role="status" className="text-xs text-[#f4d58e]">{notice}</p>}
+    {error && <p role="alert" className="text-xs game-message-note">{error}</p>}
+    {notice && <p role="status" className="text-xs text-[#633b09]">{notice}</p>}
     {!confirmation && <button type="button" className={secondary + " w-full"} onClick={onBack}>Back to banker</button>}
   </div>;
 }

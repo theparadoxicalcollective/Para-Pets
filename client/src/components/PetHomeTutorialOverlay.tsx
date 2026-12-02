@@ -311,6 +311,7 @@ export default function PetHomeTutorialOverlay({
 
       <div
         data-testid={`pet-home-tutorial-step-${step}`}
+        className="game-message-box"
         style={{
           position: "fixed",
           left: cardPosition.centerX,
@@ -322,29 +323,26 @@ export default function PetHomeTutorialOverlay({
           overflowY: "auto",
           WebkitOverflowScrolling: "touch",
           zIndex: 99004,
-          borderRadius: 18,
-          padding: "18px 18px 16px",
-          background: "linear-gradient(160deg, rgba(18,29,15,0.98) 0%, rgba(8,15,8,0.99) 100%)",
-          border: "1.5px solid rgba(240,192,64,0.62)",
-          boxShadow: "0 12px 42px rgba(0,0,0,0.82), 0 0 24px rgba(240,192,64,0.16)",
+          padding: 2,
           pointerEvents: "auto",
         }}
         onPointerDown={event => event.stopPropagation()}
         onPointerUp={event => event.stopPropagation()}
         onClick={event => event.stopPropagation()}
       >
-        <div style={{ color: "rgba(240,192,64,0.58)", fontFamily: "Lora, serif", fontSize: 9, letterSpacing: "0.18em", textTransform: "uppercase", marginBottom: 5 }}>
+        <div style={{ color: "#633b09", fontFamily: "Lora, serif", fontSize: 9, letterSpacing: "0.18em", textTransform: "uppercase", marginBottom: 5 }}>
           Pet Home Guide · {stepNumber} of {STEP_ORDER.length}
         </div>
-        <h2 style={{ color: "#f6d676", fontFamily: "Lora, serif", fontSize: 18, fontWeight: 700, margin: 0, textShadow: "0 0 12px rgba(240,192,64,0.22)" }}>
+        <h2 style={{ color: "#633b09", fontFamily: "Lora, serif", fontSize: 18, fontWeight: 700, margin: 0, textShadow: "0 0 12px rgba(240,192,64,0.22)" }}>
           {copy.title}
         </h2>
-        <p style={{ color: "rgba(240,237,220,0.86)", fontFamily: "Lora, serif", fontSize: 12, lineHeight: 1.55, margin: "9px 0 14px" }}>
+        <p style={{ color: "#422809", fontFamily: "Lora, serif", fontSize: 12, lineHeight: 1.55, margin: "9px 0 14px" }}>
           {copy.body}
         </p>
         <button
           type="button"
           data-testid="button-pet-home-tutorial-continue"
+          className="game-message-choice game-message-choice--primary"
           autoFocus
           disabled={completing}
           onClick={event => {
@@ -355,17 +353,12 @@ export default function PetHomeTutorialOverlay({
           style={{
             width: "100%",
             minHeight: 44,
-            borderRadius: 12,
-            border: "1.5px solid rgba(240,192,64,0.72)",
-            background: "linear-gradient(180deg, rgba(240,192,64,0.94), rgba(190,135,22,0.94))",
-            color: "#1c1202",
             fontFamily: "Lora, serif",
             fontSize: 12,
             fontWeight: 800,
             letterSpacing: "0.08em",
             cursor: completing ? "default" : "pointer",
             opacity: completing ? 0.65 : 1,
-            boxShadow: "0 0 14px rgba(240,192,64,0.22)",
             touchAction: "manipulation",
           }}
         >

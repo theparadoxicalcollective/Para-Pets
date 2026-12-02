@@ -250,23 +250,21 @@ export default function JansonQuestOverlay() {
           color: "#86efac", fontFamily: "Lora,serif", fontSize: 11, fontWeight: 700, letterSpacing: ".04em",
         }}
       >Sell Fish Here <span aria-hidden="true">↓</span></div>}
-       {spokenMessage && <div role="status" aria-live="polite" data-testid="npc-message-janson" style={{
+       {spokenMessage && <div className="game-message-box game-message-box--compact" role="status" aria-live="polite" data-testid="npc-message-janson" style={{
          position: "absolute", left: "50%", bottom: "98%", transform: "translate(-50%, -8px)", zIndex: 34,
-         width: "max-content", maxWidth: "min(220px, 72vw)", padding: "7px 10px", borderRadius: 10,
-         border: "1px solid rgba(255,220,128,.72)", background: "rgba(18,12,20,.94)",
-         boxShadow: "0 5px 18px rgba(0,0,0,.6), 0 0 12px rgba(255,205,90,.13)", color: "#fff2c7",
+         width: "max-content", maxWidth: "min(220px, 72vw)", padding: "3px 6px",
          fontFamily: "Lora, serif", fontSize: 10, lineHeight: 1.35, textAlign: "center", whiteSpace: "normal",
-       }}><strong style={{ display: "block", marginBottom: 2, color: "#ffd978", fontSize: 9 }}>Janson</strong>
-         {spokenMessage}<button type="button" data-testid="button-janson-market-from-message" onClick={openMarket}
-           style={{ ...actionStyle, display: "block", margin: "6px auto 0" }}>Open Fish Market</button>
+       }}><strong style={{ display: "block", marginBottom: 2, color: "#633b09", fontSize: 9 }}>Janson</strong>
+         {spokenMessage}<button type="button" className="game-message-choice game-message-choice--primary" data-testid="button-janson-market-from-message" onClick={openMarket}
+           style={{ fontSize: 10, display: "block", margin: "6px auto 0" }}>Open Fish Market</button>
        </div>}</>, npcMount)}
     {questListMount && logQuest && createPortal(<QuestCard quest={logQuest} busy={claim.isPending} onGo={() => onQuestGo(logQuest)} onClaim={() => claim.mutate(logQuest.questKey)} />, questListMount)}
     {dialogOpen && inBayou && createPortal(<div className={`${overlayPosition} inset-0 z-[2147482000] flex items-center justify-center p-3`} style={{ background: "rgba(2,10,7,.82)", pointerEvents: "auto" }} onPointerDown={event => event.stopPropagation()} onClick={() => setDialogOpen(false)}>
-      <section role="dialog" aria-modal="true" aria-label="Janson's fishing quests" data-testid="janson-quest-dialog" onClick={event => event.stopPropagation()}
-        style={{ width: dialogWidth, maxHeight: dialogMaxHeight, overflowY: "auto", padding: 18, borderRadius: 18, border: "1px solid rgba(184,219,142,.65)", background: "linear-gradient(#163528,#081b16)", boxShadow: "0 16px 45px #000a", color: "#f5ead0", fontFamily: "Lora,serif" }}>
+      <section className="game-message-box" role="dialog" aria-modal="true" aria-label="Janson's fishing quests" data-testid="janson-quest-dialog" onClick={event => event.stopPropagation()}
+        style={{ width: dialogWidth, maxHeight: dialogMaxHeight, overflowY: "auto", padding: 4 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {(catalogJanson?.imageUrl || janson?.iconUrl) && <img src={catalogJanson?.imageUrl || janson?.iconUrl || ""} alt="" style={{ width: 66, height: 66, objectFit: "contain" }} />}
-          <div style={{ flex: 1 }}><strong style={{ color: "#f3d88b", fontSize: 18 }}>Janson</strong>
+          <div style={{ flex: 1 }}><strong style={{ color: "#633b09", fontSize: 18 }}>Janson</strong>
             <p style={{ fontSize: 12, lineHeight: 1.45, margin: "5px 0" }}>
               {state.quests[0]?.status === "available" ? "The Bayou has plenty of fish. Catch a few and I'll show you the trade." :
                 state.quests[0]?.status === "accepted" ? "Try your luck at a fishing spot. Come back when you've caught enough." :
@@ -280,13 +278,13 @@ export default function JansonQuestOverlay() {
                         "The fish market is open. Come back tomorrow for another Gone Fishing quest."}
             </p>
           </div>
-          <button type="button" aria-label="Close Janson dialog" onClick={() => setDialogOpen(false)} style={{ alignSelf: "flex-start", border: 0, background: "transparent", color: "#fff", fontSize: 24 }}>×</button>
+          <button type="button" aria-label="Close Janson dialog" onClick={() => setDialogOpen(false)} style={{ alignSelf: "flex-start", border: 0, background: "transparent", color: "#633b09", fontSize: 24 }}>×</button>
         </div>
-        {current?.status === "available" && <button type="button" data-testid={`button-start-janson-${current.questKey}`} disabled={start.isPending} onClick={() => start.mutate(current.questKey)} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12 }}>{current.questKey === "catch_fish" || current.questKey === "daily_catch_fish" ? "! Gone Fishing" : "Start Sell Fish · Open Market"}</button>}
-        {current?.status === "accepted" && (current.questKey === "catch_fish" || current.questKey === "daily_catch_fish") && <button type="button" onClick={() => onQuestGo(current)} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12 }}>! Gone Fishing</button>}
-        {canSell && <button type="button" data-testid="button-janson-fish-market" onClick={openMarket} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12, background: repeatable?.status === "available" ? "#245a54" : actionStyle.background }}>Sell Fish</button>}
-        {current?.status === "completed" && <button type="button" data-testid={`button-claim-janson-at-npc-${current.questKey}`} disabled={claim.isPending} onClick={() => claim.mutate(current.questKey)} style={{ ...actionStyle, width: "100%", marginTop: 14, padding: 12 }}>{claim.isPending ? "CLAIMING…" : `CLAIM ${current.title.toUpperCase()} REWARD`}</button>}
-        {message && <p role="status" style={{ color: "#ffcb9a", fontSize: 11 }}>{message}</p>}
+        {current?.status === "available" && <button type="button" className="game-message-choice game-message-choice--primary" data-testid={`button-start-janson-${current.questKey}`} disabled={start.isPending} onClick={() => start.mutate(current.questKey)} style={{ width: "100%", marginTop: 14, minHeight: 44 }}>{current.questKey === "catch_fish" || current.questKey === "daily_catch_fish" ? "! Gone Fishing" : "Start Sell Fish · Open Market"}</button>}
+        {current?.status === "accepted" && (current.questKey === "catch_fish" || current.questKey === "daily_catch_fish") && <button type="button" className="game-message-choice game-message-choice--primary" onClick={() => onQuestGo(current)} style={{ width: "100%", marginTop: 14, minHeight: 44 }}>! Gone Fishing</button>}
+        {canSell && <button type="button" className={"game-message-choice" + (repeatable?.status === "available" ? "" : " game-message-choice--primary")} data-testid="button-janson-fish-market" onClick={openMarket} style={{ width: "100%", marginTop: 14, minHeight: 44 }}>Sell Fish</button>}
+        {current?.status === "completed" && <button type="button" className="game-message-choice game-message-choice--primary" data-testid={`button-claim-janson-at-npc-${current.questKey}`} disabled={claim.isPending} onClick={() => claim.mutate(current.questKey)} style={{ width: "100%", marginTop: 14, minHeight: 44 }}>{claim.isPending ? "CLAIMING…" : `CLAIM ${current.title.toUpperCase()} REWARD`}</button>}
+        {message && <p role="status" style={{ color: "#733516", fontSize: 11 }}>{message}</p>}
       </section>
     </div>, surface.target)}
   </>;

@@ -42,6 +42,8 @@ export interface PlayerCharacterRendererProps {
   rearFacing?: boolean;
   /** Distance-based outdoor locomotion; never applied to Home previews. */
   worldGait?: boolean;
+  /** Decoded alternate sprites owned by the outdoor rig. */
+  preparedImages?: ReadonlyMap<string, HTMLImageElement>;
   /** Only the outdoor rig initiates an attack with its equipped weapon arm. */
   worldAttackArm?: WorldAttackArm;
   /** One shared head motion/pivot for animated character previews. */
@@ -63,6 +65,7 @@ export default function PlayerCharacterRenderer({
   motion = "static",
   rearFacing = false,
   worldGait = false,
+  preparedImages,
   worldAttackArm,
   synchronizedIdleHead = true,
   selectedPartType = null,
@@ -73,15 +76,15 @@ export default function PlayerCharacterRenderer({
   // movement frame. The same real feet anchor controls depth and contact.
   const [, refreshGeometry] = useState(0);
   const rigRef = useRef<HTMLDivElement>(null);
-  const [partGeometry, setPartGeometry] = useState<Partial<Record<PlayerCharacterPartType,{url:string;aspect:number}>>>({});
+  const [partGeometry, setPartGeometry] = useState<Record<string, number>>({});
   const readPartGeometry = useCallback((part: VisiblePlayerCharacterPart, image: HTMLImageElement) => {
-    if (!image.complete || image.naturalWidth <= 0) return;
-    const geometry = { url: part.imageUrl, aspect: image.naturalHeight / image.naturalWidth };
-    setPartGeometry(old => old[part.partType]?.url === geometry.url && old[part.partType]?.aspect === geometry.aspect
-      ? old : { ...old, [part.partType]: geometry });
+    const stable = preparedImages?.get(part.imageUrl) ?? image;
+    if (!stable.complete || stable.naturalWidth <= 0) return;
+    const aspect = stable.naturalHeight / stable.naturalWidth;
+    setPartGeometry(old => old[part.imageUrl] === aspect ? old : { ...old, [part.imageUrl]: aspect });
     if (!getAlphaBoundsSync(part.imageUrl))
-      void getAlphaBounds(part.imageUrl, image).then(() => refreshGeometry(value => value + 1));
-  }, []);
+      void getAlphaBounds(part.imageUrl, stable).then(() => refreshGeometry(value => value + 1));
+  }, [preparedImages]);
   const readIdleHead = synchronizedIdleHead && motion === "idle" && !worldGait;
   useLayoutEffect(() => {
     if (!worldGait && !readIdleHead) return;
@@ -143,8 +146,10 @@ export default function PlayerCharacterRenderer({
   const syncIdleHead = readIdleHead && !!head;
   const geometryFor = (part: PlayerCharacterPart) => {
     if (!part.imageUrl) return undefined;
-    const geometry=partGeometry[part.partType],bounds=getAlphaBoundsSync(part.imageUrl);
-    return geometry?.url===part.imageUrl&&bounds?{bounds,aspect:geometry.aspect}:undefined;
+    const prepared = preparedImages?.get(part.imageUrl);
+    const aspect = prepared?.naturalWidth ? prepared.naturalHeight / prepared.naturalWidth : partGeometry[part.imageUrl];
+    const bounds = getAlphaBoundsSync(part.imageUrl);
+    return aspect && bounds ? { bounds, aspect } : undefined;
   };
   const headGeometry=head&&geometryFor(head);
   const neck = worldHeadJoint(head, headGeometry?.bounds, headGeometry?.aspect);
