@@ -206,8 +206,8 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
   }, [showAdminMsgsPopup]);
 
   const hasRewards = pendingRewards.length > 0;
-  // Home stacks Essence, Coins, then a small centered Coin Bundles shortcut;
-  // other pages retain their unchanged two-row resource-grid presentation.
+  // Keep the coin shop beside the vertically stacked balances on Home,
+  // with the same centered two-row placement on other pages.
   const coinBundleShopButton = (
     <button
       data-testid="button-coin-bag"
@@ -216,8 +216,8 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
       onClick={() => navigate("/coins")}
       className="transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffe5a1]"
       style={{
-        gridColumn: location === "/" ? 1 : 2,
-        gridRow: location === "/" ? 3 : "1 / span 2",
+        gridColumn: 2,
+        gridRow: "1 / span 2",
         width: location === "/" ? 44 : 46,
         height: location === "/" ? 44 : 46,
         alignSelf: "center",
@@ -530,10 +530,11 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
               data-testid="topbar-resource-cluster"
               style={{
                 display: "grid",
-                gridTemplateColumns: location === "/" ? "max-content" : "auto 44px",
-                gridTemplateRows: location === "/" ? "30px 30px 44px" : "30px 30px",
-                columnGap: 4,
+                gridTemplateColumns: location === "/" ? "max-content 44px" : "auto 44px",
+                gridTemplateRows: "30px 30px",
+                columnGap: location === "/" ? 8 : 4,
                 rowGap: 2,
+                justifyContent: location === "/" ? "start" : undefined,
                 marginTop: location === "/" ? 17 : 0,
                 flexBasis: location === "/" ? "100%" : undefined,
                 alignItems: "center",

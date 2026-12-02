@@ -23,10 +23,6 @@
   flex-direction: row-reverse;
   --nav-from-x: 12px;
 }
-.realm-nav-strip[data-nav-direction="down"] {
-  flex-direction: column;
-  --nav-from-y: -12px;
-}
 .realm-nav-strip[data-nav-direction="up"] {
   flex-direction: column-reverse;
   --nav-from-y: 12px;
