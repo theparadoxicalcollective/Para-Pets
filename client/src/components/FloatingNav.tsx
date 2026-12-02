@@ -27,6 +27,7 @@ import { AquariumPage } from "@/pages/AquariumPage";
 import ViewportHudPortal from "@/components/ViewportHudPortal";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import "./FloatingNavHome.css";
+import { REALM_NAV_BOOK_SIZE, REALM_NAV_BOOK_BOTTOM } from "@/lib/realmNavCorner";
 
 interface NavUser {
   id: string;
@@ -98,7 +99,7 @@ const ALL_ITEMS: NavItem[] = [...LEFT_ITEMS, ...RIGHT_ITEMS, { id: "support", la
 const HOME_ITEMS = HOME_NAV_ORDER.map(id => ALL_ITEMS.find(item => item.id === id)!);
 
 const HOME_BUTTON_SIZE = 54;
-const BUTTON_SIZE = 58;
+const BUTTON_SIZE = REALM_NAV_BOOK_SIZE;
 const NAV_GAP = 4;
 const STRIP_PADDING = 2;
 const MIN_TILE = 44;
@@ -388,7 +389,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
         className="absolute"
         style={{
           // Compact Home book, with the original non-Home corner unchanged.
-          bottom: isHome ? HOME_NAV_BOTTOM : 16,
+          bottom: isHome ? HOME_NAV_BOTTOM : REALM_NAV_BOOK_BOTTOM,
           right: 12,
           width: mainButtonSize,
           height: mainButtonSize,

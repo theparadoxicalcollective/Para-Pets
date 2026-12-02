@@ -11,6 +11,7 @@ import {createRoot} from "react-dom/client";
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
 import StagePageSurface from "@/components/StagePageSurface";
+import FloatingNav from "@/components/FloatingNav";
 import {getQueryFn} from "@/lib/queryClient";
 import "@/index.css";
 const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
@@ -20,6 +21,7 @@ createRoot(document.getElementById("root")).render(<QueryClientProvider client={
  <WorldScenePlayerPage worldId={new URLSearchParams(location.search).get("world")||"swamp"} userId="fixture-player"/>
  </Profiler>
  </StagePageSurface>
+ <FloatingNav user={{id:"fixture-player",username:"Explorer",coins:0,profileImage:null,isAdmin:false,activePetId:null}}/>
 </QueryClientProvider>);
 `;
 const server=await createServer({server:{host:"127.0.0.1",port:4299,strictPort:true},plugins:[{
@@ -48,13 +50,23 @@ try{
   const enemy={id:enemyId,name:"Mire Monster",health:20,atk:10,imageUrl:art,isBoss:false};
   const bag=Array.from({length:12},(_,i)=>({key:"item-"+i,kind:"item",assetId:"item-"+i,name:"Reward "+(i+1),imageUrl:art,quantity:1}));
   let snapshot={enemies:{},chests:[]};
-  let visit;
+  let visit,weaponEquipped=false;
+  const fit={xPct:50,yPct:50,widthPct:100,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:5};
+  const sword={inventoryId:"owned-sword",shopItemId:"sword-shop",stableKey:"fixture-sword",name:"Test Sword",imageUrl:art,slot:"weapon",stars:1,atkBonus:0,defBonus:0,hpBonus:0,quantity:1,eligibleForSale:true};
+  const swordArtwork={revision:1,shared:[{partType:"left_arm",slot:"piece_1",imageUrl:art,fit,canvasAligned:true,renderPlane:"with_part"}],fem:[],masc:[]};
+  const sleeve={category:"top",inventoryId:"owned-top",shopItemId:"top-shop",name:"Sleeve",imageUrl:art,segments:[{partType:"left_arm",imageUrl:art,fit,canvasAligned:false,renderPlane:"with_part"}]};
+  const loadout=()=>({helmet:null,weapon:weaponEquipped?{...sword,equipped:true}:null,armor:null,boots:null,charm:null,totals:{atk:0,def:0,hp:0},effectiveStats:null});
   const scene={groundLevel:1,groundTheme:"swamp",assets:[],placements:[],interiorItems:[],linkedPages:[],npcs:[],
     enemies:[enemy],enemyPlacements:[{id:placementId,enemyId,xPct:.52,yPct:.49,size:108,flipped:false,groundLevel:1}]};
   await page.route("**/api/**",async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname;
     if(path.endsWith("/player-scene"))return route.fulfill({json:scene});
-    if(path==="/api/player-avatar")return route.fulfill({json:{created:true,equippedArmor:[],base:{id:"base",name:"Masc",parts},equipped:[],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+    if(path==="/api/player-avatar")return route.fulfill({json:{created:true,equippedArmor:weaponEquipped?[{inventoryId:sword.inventoryId,shopItemId:sword.shopItemId,slot:"weapon",name:sword.name,artwork:swordArtwork}]:[],base:{id:"base",name:"Masc",parts},equipped:[sleeve],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+    if(path==="/api/clearing/inventory")return route.fulfill({json:[{...sword,equipped:weaponEquipped}]});
+    if(path==="/api/clearing/loadout")return route.fulfill({json:loadout()});
+    if(path==="/api/clearing/loadout/equip"){assert.equal(req.postDataJSON().inventoryId,sword.inventoryId);weaponEquipped=true;return route.fulfill({json:loadout()});}
+    if(path==="/api/clearing/loadout/unequip"){assert.equal(req.postDataJSON().slot,"weapon");weaponEquipped=false;return route.fulfill({json:loadout()});}
+    if(path==="/api/quests/daily"||path==="/api/quests/janson")return route.fulfill({json:{quests:[]}});
     if(path.endsWith("/exploration-bag")){
       assert.ok(url.searchParams.get("visit"),"bag read is scoped to a visit");
       return route.fulfill({json:bag});
@@ -65,6 +77,7 @@ try{
         visit??=body.visitId;assert.equal(visit,body.visitId);
         assert.ok(body.position.x>=0&&body.position.x<=1&&body.position.y>=0&&body.position.y<=1);
         if(body.action==="attack"){
+          assert.ok(weaponEquipped,"the unarmed client never sends a combat command");
           assert.equal(body.placementId,placementId);
           assert.equal("damage" in body,false);
           const health=(snapshot.enemies[placementId]?.health??20)-10;
@@ -85,7 +98,40 @@ try{
   await page.goto("http://127.0.0.1:4299/world?world=swamp",{waitUntil:"domcontentloaded"});
   const attack=page.getByTestId("world-attack-button");
   await attack.waitFor({state:"visible"});
-  await page.getByTestId("player-world-avatar").waitFor({state:"visible"});
+  const rig=page.getByTestId("player-world-avatar").getByTestId("player-character-renderer");
+  await rig.waitFor({state:"visible"});
+  const book=page.getByTestId("button-floating-nav"), armor=page.getByTestId("world-armor-button"), bagButton=page.getByRole("button",{name:"World bag",exact:true});
+  await book.waitFor({state:"visible"});
+  // Compare the real portaled navigation book with the scene-owned toolbar.
+  const [bookRect,armorRect,bagRect]=await Promise.all([book.boundingBox(),armor.boundingBox(),bagButton.boundingBox()]);
+  assert.ok(Math.abs(bookRect.y+bookRect.height/2-armorRect.y-armorRect.height/2)<1);
+  assert.ok(Math.abs(bookRect.y+bookRect.height/2-bagRect.y-bagRect.height/2)<1);
+  const icons=await page.locator(".world-explore-toolbar-icon").evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
+    await img.decode();
+    const canvas=document.createElement("canvas");canvas.width=canvas.height=128;
+    const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0,128,128);
+    const pixels=ctx.getImageData(0,0,128,128).data;
+    let top=128,bottom=0;
+    for(let y=0;y<128;y++)for(let x=0;x<128;x++)if(pixels[(y*128+x)*4+3]>=24){top=Math.min(top,y);bottom=Math.max(bottom,y+1);}
+    return {height:(bottom-top)*img.getBoundingClientRect().height/128,elementHeight:img.getBoundingClientRect().height};
+  })));
+  assert.ok(Math.abs(icons[0].height-icons[1].height)<3,"visible armor and bag are equally sized");
+  assert.ok(icons[1].elementHeight<56,"the bag is smaller than before");
+  assert.equal(await attack.innerText(),"");
+  assert.equal(await attack.locator("svg.lucide-sword").count(),1);
+  await attack.tap();
+  const hint=page.getByTestId("world-weapon-hint");
+  await hint.waitFor({state:"visible"});
+  assert.equal(await hint.innerText(),"Equip a weapon first");
+  assert.deepEqual(commands,[]);
+  assert.equal(await rig.getAttribute("data-character-motion"),"idle");
+  await armor.tap();
+  const equip=page.getByRole("dialog",{name:"Armor",exact:true});
+  await equip.getByRole("button",{name:"Equip weapon",exact:true}).tap();
+  await equip.getByRole("button",{name:/Test Sword/}).tap();
+  await rig.locator('[data-armor-slot="weapon"]').waitFor({state:"visible"});
+  await equip.getByRole("button",{name:"Close",exact:true}).tap();
+  await equip.waitFor({state:"hidden"});
   const followers=page.getByTestId("world-reward-follower");
   await page.waitForFunction(()=>document.querySelectorAll('[data-testid="world-reward-follower"]').length===10);
   await page.getByRole("button",{name:"World bag",exact:true}).tap();
@@ -109,6 +155,13 @@ try{
   await dialog.getByRole("button",{name:"Done",exact:true}).tap();
   await dialog.waitFor({state:"hidden"});
   await attack.tap();
+  await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="attack"]'));
+  const swing=await rig.evaluate(el=>{
+    const nodes=[...el.querySelectorAll('[data-world-attack-arm][data-attacking="true"]')];
+    return nodes.map(node=>({arm:node.getAttribute("data-world-attack-arm"),pivot:getComputedStyle(node).transformOrigin,animation:getComputedStyle(node).animationName}));
+  });
+  assert.equal(swing.length,3,"body arm, sleeve and fitted weapon swing together");
+  assert.ok(swing.every(x=>x.arm==="left_arm"&&x.pivot===swing[0].pivot&&x.animation===swing[0].animation&&x.animation.startsWith("pc-world-swing-")));
   await page.getByRole("progressbar",{name:"Mire Monster health"}).waitFor({state:"visible"});
   assert.equal(await page.getByRole("progressbar",{name:"Mire Monster health"}).getAttribute("aria-valuenow"),"10");
   await page.waitForTimeout(800);
@@ -131,6 +184,23 @@ try{
   await page.getByRole("button",{name:"World bag",exact:true}).tap();
   await dialog.getByText("Collected loot",{exact:true}).waitFor({state:"visible"});
   assert.equal(await followers.count(),10,"new collectible does not exceed the visible trail cap");
+  await dialog.getByRole("button",{name:"Done",exact:true}).tap();
+  await dialog.waitFor({state:"hidden"});
+  await page.waitForTimeout(750);
+  await attack.tap();
+  await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="attack"]'));
+  assert.deepEqual(commands,["attack","attack","open","pickup"],"an empty-space swing grants no damage or rewards");
+  await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="idle"]'));
+  await armor.tap();
+  await equip.getByRole("button",{name:"Equip weapon",exact:true}).tap();
+  await equip.getByRole("button",{name:"Unequip current item"}).tap();
+  await rig.locator('[data-armor-slot="weapon"]').waitFor({state:"detached"});
+  await equip.getByRole("button",{name:"Close",exact:true}).tap();
+  await equip.waitFor({state:"hidden"});
+  await attack.tap();
+  await hint.waitFor({state:"visible"});
+  assert.equal(await rig.getAttribute("data-character-motion"),"idle");
+  assert.deepEqual(commands,["attack","attack","open","pickup"]);
   assert.deepEqual(errors,[]);
   console.log("PASS exploration attack, closed chest, animated scatter, walk pickup, touch reorder, trail toggle and overflow");
   await context.close();

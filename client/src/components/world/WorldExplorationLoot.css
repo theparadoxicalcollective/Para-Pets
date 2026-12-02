@@ -15,7 +15,20 @@
   84% { transform: translateY(-4px) scale(1); }
   100% { transform: translate(0,0) scale(1); }
 }
+.world-explore-tool-button {
+  width: 52px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Armor's transparent padding is much larger than the bag's. Normalize
+   visible height (~41px), not just the square PNG element dimensions. */
+.world-explore-armor-icon { width: 56px; height: 56px; max-width: none; translate: 0 -3px; }
+.world-explore-bag-icon { width: 46px; height: 46px; }
 .world-explore-toolbar-icon {
+  object-fit: contain;
+  flex-shrink: 0;
   filter: drop-shadow(1px 0 0 #e7c270e0) drop-shadow(-1px 0 0 #e7c270cc) drop-shadow(0 1px 0 #e7c270e0) drop-shadow(0 -1px 0 #e7c270aa) drop-shadow(0 0 4px #eac67373) drop-shadow(0 2px 5px #000a);
 }
 @media (prefers-reduced-motion: reduce) {

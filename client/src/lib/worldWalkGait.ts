@@ -12,6 +12,24 @@ export function worldGaitHip(part: PlayerCharacterPart | undefined, bounds?: Alp
   return visibleTop >= 40 && visibleTop <= 80 ? Math.min(80, visibleTop + 2) : 60;
 }
 
+export type WorldAttackArm = "left_arm" | "right_arm";
+
+/** The padded body editor uses a centered image pivot, not the shoulder.
+ * Use the visible arm's inner top edge. Legacy cropped art has its own
+ * authored joint. The fallback still keeps every attached layer together. */
+export function worldArmJoint(part: PlayerCharacterPart | undefined, side: WorldAttackArm, bounds?: AlphaBounds | null, aspect = 1) {
+  const fallback = { x: side === "left_arm" ? 36 : 64, y: 45 };
+  if (!part) return fallback;
+  if (part.widthPct !== 100 || part.xPct !== 50 || part.yPct !== 50 ||
+      part.pivotXPct !== 50 || part.pivotYPct !== 50 || part.rotationDeg !== 0)
+    return { x: part.xPct, y: part.yPct };
+  if (!bounds || (bounds.width === 1 && bounds.height === 1) || !Number.isFinite(aspect)) return fallback;
+  const center = bounds.left + bounds.width / 2;
+  const x = (bounds.left + bounds.width * (center < .5 ? .7 : .3)) * 100;
+  const y = 50 + (bounds.top + Math.min(.025, bounds.height * .12) - .5) * 100 * aspect;
+  return { x: Math.max(0, Math.min(100,x)), y: Math.max(0, Math.min(100,y)) };
+}
+
 // Distance, not wall-clock time, drives the front-facing rig. A full cycle
 // contains two steps; at full world speed this is about 2.4 lively footfalls/second.
 export const WORLD_GAIT_CYCLE = 128;

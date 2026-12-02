@@ -166,7 +166,7 @@ test("published worlds capture touches immediately, separate taps from walking, 
   assert.doesNotMatch(css, /--world-step-x|--world-step-y/);
   assert.doesNotMatch(page, /walk.facingLeft/);
   assert.match(page, /topTucked=\{avatar.topTucked\}/);
-  assert.match(readFileSync("client/src/components/world/WorldWalkVisuals.tsx","utf8"),/motion=\{moving\?"walk":"idle"\} rearFacing=\{moving && rearFacing\} worldGait/);
+  assert.match(readFileSync("client/src/components/world/WorldWalkVisuals.tsx","utf8"),/motion=\{attackArm\?"attack":moving\?"walk":"idle"\}[\s\S]*?rearFacing=\{!attackArm && moving && rearFacing\} worldGait/);
   assert.doesNotMatch(css, /pc-world-walk-squash/);
 });
 

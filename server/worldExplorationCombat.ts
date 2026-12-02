@@ -8,7 +8,7 @@ import { parkGroundSize } from "@shared/petParkGround";
 import { defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { readWorldEnemyPlacements, reprojectWorldEnemy, worldEnemyKey } from "@shared/worlds/worldEnemyPlacements";
 import { isWorldDrop, worldBagItems, type WorldDrop, type WorldDropKind } from "@shared/worlds/worldBag";
-import { WORLD_ATTACK_COOLDOWN_MS, WORLD_CHEST_OPEN_RADIUS, WORLD_ENEMY_RESPAWN_MS, WORLD_LOOT_JUMP_MS,
+import { WORLD_ATTACK_COOLDOWN_MS, WORLD_WEAPON_REQUIRED_MESSAGE, WORLD_CHEST_OPEN_RADIUS, WORLD_ENEMY_RESPAWN_MS, WORLD_LOOT_JUMP_MS,
   WORLD_LOOT_LIFETIME_MS, WORLD_LOOT_PICKUP_RADIUS, worldDistance, worldEnemyFeet, worldEnemyInReach,
   worldLootLanding, type WorldCombatView, type WorldPoint } from "@shared/worlds/worldExplorationCombat";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
@@ -181,6 +181,7 @@ export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:
       const prior=state.encounters[p.id];
       if(prior?.chest)throw new WorldCombatError(409,"This monster has already been defeated");
       const loadout=await getClearingLoadout(tx,viewer.id);
+      if(!loadout.weapon)throw new WorldCombatError(409,WORLD_WEAPON_REQUIRED_MESSAGE);
       const damage=Math.max(1,Math.floor(10+loadout.totals.atk));
       const health=Math.max(0,Math.min(enemy.health,prior?.enemyId===enemy.id?prior.health:enemy.health)-damage);
       state.lastAttackAt=now;
