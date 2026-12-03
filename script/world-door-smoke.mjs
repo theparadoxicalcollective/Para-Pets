@@ -55,9 +55,12 @@ try {
       if(path.endsWith("/bank"))return route.fulfill({json:null});
       if(path.endsWith("/buttons"))return route.fulfill({json:{revision:0,buttons:[]}});
       if(path.endsWith("/placements")&&method==="POST"){
-        const data=req.postDataJSON();assert.equal(data.doorBuildingId,building.id);
-        const row={...base,...data,id:id(3),effectType:"scene_door:"+data.doorBuildingId};scene.placements.push(row);
+        const data=req.postDataJSON();assert.equal(data.doorBuildingId,building.id);assert.equal(data.attachedDoor,true);
+        const row={...base,...data,id:id(3),effectType:"scene_attached_door:"+data.doorBuildingId};scene.placements.push(row);
         return route.fulfill({status:201,json:row});
+      }
+      if(path.endsWith("/placements/"+building.id)&&method==="PATCH"){
+        Object.assign(building,req.postDataJSON());return route.fulfill({json:building});
       }
       if(path.endsWith("/placements/"+id(3))&&method==="PATCH"){
         const row=scene.placements.find(p=>p.id===id(3));Object.assign(row,req.postDataJSON());return route.fulfill({json:row});
@@ -77,23 +80,61 @@ try {
     });
     const goto=mode=>page.goto("http://127.0.0.1:4297/"+mode);
     const drag=async(el,dx,dy)=>{
+      await el.scrollIntoViewIfNeeded();
       const b=await el.boundingBox();assert.ok(b);
-      await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();
-      await page.mouse.move(b.x+b.width/2+dx,b.y+b.height/2+dy,{steps:8});await page.mouse.up();
+      const x=b.x+b.width/2,y=b.y+b.height/2;
+      if (!isWebKit) {
+        const cdp=await page.context().newCDPSession(page);
+        await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+        for(let i=1;i<=8;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+dx*i/8,y:y+dy*i/8}]});
+        await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+        await cdp.detach();
+      } else {
+        await page.mouse.move(x,y);await page.mouse.down();
+        await page.mouse.move(x+dx,y+dy,{steps:8});await page.mouse.up();
+      }
     };
     await goto("?admin");
-    await page.getByTestId("button-world-add-door").click();
-    await page.getByLabel("Door destination room").selectOption(building.id);
-    await page.getByRole("button",{name:"Place Door"}).click();
-    const door=page.getByTestId("world-scene-placement-"+id(3));
-    await door.getByTestId("world-editor-door-area").waitFor();
+    const toolbar=page.getByTestId("world-editor-toggle-tools");
+    await toolbar.waitFor();
+    assert.equal(await page.getByRole("button",{name:"+ Building",exact:true}).count(),1);
+    assert.equal(await page.getByTestId("button-world-add-door").count(),0);
+    await toolbar.tap();
+    assert.equal(await toolbar.getAttribute("aria-expanded"),"false");
+    assert.equal(await page.getByRole("button",{name:"+ Building",exact:true}).count(),0);
+    await toolbar.tap();
+    assert.equal(await toolbar.getAttribute("aria-expanded"),"true");
+    await toolbar.tap();
+    const facade=page.getByTestId("world-scene-placement-"+building.id);
+    await facade.press("Enter");
+    await page.getByRole("button",{name:"Edit selected object details"}).click();
+    await page.getByTestId("world-edit-building-doors").locator("summary").click();
+    await page.getByRole("button",{name:"+ Add door",exact:true}).click();
+    const door=page.getByTestId("world-building-door-"+id(3));
+    await door.waitFor();
+    assert.equal(await page.getByTestId("world-scene-placement-"+id(3)).count(),0,"door is not independent scenery");
     const before=scene.placements[1].yPct;
     const moved=page.waitForResponse(r=>r.url().endsWith("/placements/"+id(3))&&r.request().method()==="PATCH");
-    await drag(door,0,-35);await moved;assert.ok(scene.placements[1].yPct<before);
+    await drag(door,0,35);await moved;assert.ok(scene.placements[1].yPct>before);
+    await page.getByRole("button",{name:"Increase door size"}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-building-door-editor"]')?.textContent.includes("Door size 22%"));
+    assert.ok(scene.placements[1].yPct<=.89);
+    await page.getByRole("button",{name:"Close editor"}).click();
+    await facade.getByTestId("world-editor-door-area").waitFor();
+    const localFit={xPct:scene.placements[1].xPct,yPct:scene.placements[1].yPct,size:scene.placements[1].size};
     await page.getByRole("button",{name:"Increase selected object size"}).click();
-    await page.waitForFunction(()=>document.querySelector('[data-testid="world-scene-selected-controls"]')?.textContent.includes("Size 120"));
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-scene-selected-controls"]')?.textContent.includes("Size 260"));
+    await page.getByRole("button",{name:"Flip",exact:true}).click();
+    await page.getByRole("button",{name:"Rotate selected artwork right 5 degrees"}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-scene-rotation-angle"]')?.textContent==="5°");
+    assert.deepEqual({xPct:scene.placements[1].xPct,yPct:scene.placements[1].yPct,size:scene.placements[1].size},localFit,"parent transform preserves local fit");
+    await page.getByRole("button",{name:"Reset selected artwork rotation"}).click();
+    await page.getByRole("button",{name:"Flip",exact:true}).click();
     await page.getByRole("button",{name:"Deselect world object"}).click();
-    await page.getByTestId("world-scene-placement-"+building.id).press("Enter");
+    await toolbar.waitFor();
+    assert.equal(await toolbar.getAttribute("aria-expanded"),"false","toolbar remains hidden after looking at a building");
+    await toolbar.tap();
+    await facade.press("Enter");
     await page.getByRole("button",{name:"Enter Building"}).click();
     await page.getByTestId("button-world-add-room").click();
     await page.getByTestId("world-editor-room-door").waitFor();
@@ -104,8 +145,9 @@ try {
     // Place the foundation exactly over the saved outdoor doorway; spawn just
     // below it so the same stored door is walked into, never clicked.
     const savedDoor=scene.placements[1];
-    building.xPct=savedDoor.xPct;building.yPct=savedDoor.yPct-120/2700;
-    scene.entryPoint={xPct:savedDoor.xPct,yPct:savedDoor.yPct+(savedDoor.size/2+50)/2700};
+    building.rotation=0;building.flipped=false;
+    const doorCenter={xPct:building.xPct+(savedDoor.xPct-.5)*building.size/1800,yPct:building.yPct+(savedDoor.yPct-.5)*building.size/2700};
+    scene.entryPoint={xPct:doorCenter.xPct,yPct:doorCenter.yPct+(savedDoor.size*building.size/2000+50)/2700};
     await goto("?player");
     const actor=page.getByTestId("player-world-avatar");
     await actor.waitFor({state:"visible"});
@@ -135,7 +177,7 @@ try {
     assert.equal(await page.getByTestId("player-new-world-building").count(),0,"walking away does not reopen the room");
     await startWalk(-42);await page.getByTestId("player-new-world-building").waitFor();await page.mouse.up();
     assert.deepEqual(errors,[]);
-    console.log("PASS walk-in door creation, movement, resizing, room upload, invisible room hotspot, exit and re-entry",width,height);
+    console.log("PASS collapsible toolbar, attached door fitting, inherited transform, invisible entrance, room upload, exit and re-entry",width,height);
     await page.close();
   }
 } finally {await browser.close();await server.close();}
