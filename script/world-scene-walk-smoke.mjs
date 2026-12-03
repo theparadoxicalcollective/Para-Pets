@@ -808,9 +808,9 @@ try {
     // Oversized fence has two visible rails and support posts; feet pass behind the upper rail
     // and stop at the base.
     // A real transparent passage interrupts both rails on the right.
-    const wideFence=image('<g fill="#856241"><rect x="12" y="30" width="64" height="6"/><rect x="90" y="30" width="18" height="6"/><rect x="12" y="78" width="64" height="6"/><rect x="90" y="78" width="18" height="6"/><rect x="12" y="30" width="7" height="54"/><rect x="101" y="30" width="7" height="54"/></g>');
-    scene.assets.push({id:"wide-fence-art",name:"Wide fence",kind:"decor",worldId,imageUrl:wideFence});
-    scene.placements.push({...base,id:"wide-fence",assetId:"wide-fence-art",xPct:.32,yPct:.75,size:360});
+    const wideFence=image('<g fill="#856241"><rect x="12" y="30" width="64" height="6"/><rect x="90" y="30" width="18" height="6"/><rect x="12" y="58" width="64" height="6"/><rect x="90" y="58" width="18" height="6"/><rect x="12" y="30" width="7" height="54"/><rect x="69" y="30" width="7" height="54"/><rect x="90" y="30" width="7" height="54"/><rect x="101" y="30" width="7" height="54"/></g>');
+    scene.assets.push({id:"wide-fence-art",name:"Wooden decoration 01",kind:"decor",worldId,imageUrl:wideFence});
+    scene.placements.push({...base,id:"wide-fence",assetId:"wide-fence-art",xPct:.32,yPct:.75,size:360,decorSurface:"fence"});
     await page.reload();
     await loader.waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
@@ -829,6 +829,9 @@ try {
     await page.waitForTimeout(600);
     const wideStop=await position();
     assert.ok(wideStop.y>.764&&wideStop.y<.768,"oversized fence blocks at its ground footprint: "+JSON.stringify(wideStop));
+    assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex)) <
+      await page.getByTestId("player-new-world-object-wide-fence").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex)),
+      "explicit Fence with neutral name draws above player behind its ground line");
     await touch("touchEnd",[]);await hiddenJoystick();
     await start(0,-45,wideGround.x,wideGround.y);
     await waitFeet("y","below",.722);

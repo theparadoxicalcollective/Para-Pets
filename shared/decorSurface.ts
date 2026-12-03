@@ -8,23 +8,36 @@
 export const DECOR_SURFACES = ["barrier", "grass", "ground"] as const;
 export type DecorSurface = typeof DECOR_SURFACES[number];
 export type DecorRole = DecorSurface | "water";
+// Fence is an outdoor World Editor role, not a new Pet Park behavior.
+export type WorldDecorSurface = DecorSurface | "fence";
+export type WorldDecorRole = WorldDecorSurface | "water";
+type DecorRoleInput<S extends WorldDecorSurface = WorldDecorSurface> = {
+  isWaterSource?: boolean | null; decorSurface?: S | null;
+};
 
 export function isDecorSurface(value: unknown): value is DecorSurface {
   return value === "barrier" || value === "grass" || value === "ground";
 }
-export function decorRole(item: { isWaterSource?: boolean | null; decorSurface?: DecorSurface | null }): DecorRole {
-  return item.isWaterSource ? "water" : (isDecorSurface(item.decorSurface) ? item.decorSurface : "barrier");
+export function isWorldDecorSurface(value: unknown): value is WorldDecorSurface {
+  return value === "fence" || isDecorSurface(value);
 }
-export function decorRoleUpdate(role: DecorRole): { isWaterSource: boolean; decorSurface: DecorSurface } {
+export function decorRole(item: DecorRoleInput<DecorSurface>): DecorRole;
+export function decorRole(item: DecorRoleInput): WorldDecorRole;
+export function decorRole(item: DecorRoleInput): WorldDecorRole {
+  return item.isWaterSource ? "water" : (isWorldDecorSurface(item.decorSurface) ? item.decorSurface : "barrier");
+}
+export function decorRoleUpdate(role: DecorRole): { isWaterSource: boolean; decorSurface: DecorSurface };
+export function decorRoleUpdate(role: WorldDecorRole): { isWaterSource: boolean; decorSurface: WorldDecorSurface };
+export function decorRoleUpdate(role: WorldDecorRole): { isWaterSource: boolean; decorSurface: WorldDecorSurface } {
   return { isWaterSource: role === "water", decorSurface: role === "water" ? "barrier" : role };
 }
-export function decorAllowsWalking(item: { isWaterSource?: boolean | null; decorSurface?: DecorSurface | null }): boolean {
+export function decorAllowsWalking(item: DecorRoleInput): boolean {
   const role = decorRole(item);
   return role === "grass" || role === "ground";
 }
 
 /** All decor roles except Ground use their existing depth behavior. */
-export function decorDrawDepth(item: { isWaterSource?: boolean | null; decorSurface?: DecorSurface | null },
+export function decorDrawDepth(item: DecorRoleInput,
   originalDepth: number, groundDepth: number): number {
   return decorRole(item) === "ground" ? groundDepth : originalDepth;
 }
@@ -36,7 +49,7 @@ export function decorDrawDepth(item: { isWaterSource?: boolean | null; decorSurf
  * and can be used by the actor controller when a scene supports walking.
  */
 export function decorBlocksImagePoint(
-  item: { isWaterSource?: boolean | null; decorSurface?: DecorSurface | null },
+  item: DecorRoleInput,
   alphaHit: boolean,
 ): boolean {
   return !decorAllowsWalking(item) && alphaHit;

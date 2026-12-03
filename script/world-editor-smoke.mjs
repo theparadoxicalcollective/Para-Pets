@@ -750,6 +750,9 @@ try {
       name+": all decor behavior options are legible without an extra disclosure");
     assert.equal(await page.getByLabel("Water Source", { exact: true }).isVisible(), true,
       name+": water refill source remains a visible option");
+    await page.getByLabel("Fence", { exact: true }).check();
+    assert.equal(await page.getByLabel("Fence", { exact: true }).isChecked(), true,
+      name+": new decorations can be explicitly classified as Fence");
     await page.getByLabel("Grass", { exact: true }).check();
     assert.equal(await page.getByLabel("Grass", { exact: true }).isChecked(), true,
       name+": Grass can be selected without losing the other editor controls");
@@ -833,6 +836,19 @@ try {
     assert.equal(await decorName.inputValue(), "Haunted Fishing Leaderboard", name + ": reopening shows the saved name");
     const rolePanel = page.getByTestId("world-decoration-behavior");
     await rolePanel.waitFor({ state: "visible" });
+    await Promise.all([
+      page.waitForResponse(r => r.url().includes("/placements/" + secondDecor.id) && r.request().method() === "PATCH"),
+      rolePanel.getByRole("radio", { name: "Fence", exact: true }).check(),
+    ]);
+    await page.waitForFunction(id => document.querySelector(`[data-testid="world-scene-placement-${id}"]`)?.getAttribute("data-decor-role") === "fence",secondDecor.id);
+    assert.equal(await rolePanel.getByRole("radio",{name:"Fence",exact:true}).isChecked(),true);
+    assert.ok(worlds.haunted_woods.scene.placements.filter(p => p.kind === "decor" && p.assetId === firstDecor.assetId)
+      .every(p => p.decorSurface === "fence" && !p.isWaterSource),name+": Fence is saved for every linked copy");
+    await page.getByRole("button", { name: "Close editor" }).click();
+    await page.getByRole("button", { name: "Edit selected object details" }).click();
+    await rolePanel.getByRole("radio", {name:"Fence",exact:true}).waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-testid="world-decoration-behavior"] input[value="fence"]')?.checked);
+    assert.equal(await rolePanel.getByRole("radio",{name:"Fence",exact:true}).isChecked(),true,name+": Fence persists on reopening");
     await Promise.all([
       page.waitForResponse(r => r.url().includes("/placements/" + secondDecor.id) &&
         r.request().method() === "PATCH"),

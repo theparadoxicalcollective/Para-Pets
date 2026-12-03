@@ -460,19 +460,67 @@ test("local visual depth uses the adjacent visible artwork when feet are in a tr
   }
 });
 
-test("small rope fences connect their raised ropes to posts without snagging on upper art", () => {
+test("raised rope fences use a continuous ground line between posts, not elevated artwork", () => {
   const mask = worldWalkArtworkMask((u, v) =>
     (u > .1 && u < .9 && v > .43 && v < .47) ||
     ((u > .1 && u < .2) || (u > .8 && u < .9)) && v > .2 && v < .75);
-  for (const props of [{}, { flipped: true }, { rotation: 35 }]) {
-    const p = placement({ size: 90, ...props });
-    const fence = worldWalkCollision([p], world, () => mask, undefined, () => worldWalkBarrierHint("Rope Fence"));
+  for (const size of [90, 360, 720]) for (const props of [{}, { flipped: true }, { rotation: 35 }, { rotation: 90, flipped: true }]) {
+    const p = placement({ size, ...props, decorSurface: "fence" });
+    const fence = worldWalkCollision([p], world, () => mask);
     assert.equal(fence(pointAt(p, .15, .3)), false, "post top is overhead");
-    assert.equal(fence(pointAt(p, .5, .45)), true, "line between posts blocks");
-    assert.equal(fence.crosses(pointAt(p, .5, .35), pointAt(p, .5, .55)), true);
-    assert.equal(fence.crosses(pointAt(p, .18, .6), pointAt(p, .22, .6)), true,
-      "no gap at rope-to-post transition");
+    assert.equal(fence(pointAt(p, .5, .45)), false, "raised rope is overhead");
+    assert.equal(fence.crosses!(pointAt(p, .5, .6), pointAt(p, .5, .85)), true, "between posts feet cannot cross");
+    assert.equal(fence.crosses!(pointAt(p, .05, .6), pointAt(p, .05, .85)), false, "walk around the end");
+    assert.equal(fence.crosses!(pointAt(p, .5, .3), pointAt(p, .5, .6)), false, "walk behind the rope");
+    assert.equal(fence.crosses!(pointAt(p, .19, .6), pointAt(p, .21, .85)), true, "no gap at rope-to-post transition");
+    const inferred = worldWalkCollision([{...p, decorSurface: "barrier"}], world, () => mask, undefined, () => worldWalkBarrierHint("ElysianRopeFence01.png"));
+    assert.equal(inferred.crosses!(pointAt(p, .5, .6), pointAt(p, .5, .85)), true, "named legacy assets retain automatic fence behavior");
+    if (!props.rotation) {
+      const feet = pointAt(p,.5,.75);
+      const behind = pointAt(p,.5,.6), ahead = pointAt(p,.5,.85);
+      const localDepth = worldWalkPlacementDepthAt(p,world,feet.x,mask)!;
+      assert.ok(Math.abs(localDepth-(5_000_000+feet.y*world.height*32)) <= size*32/WORLD_WALK_MASK_SIZE+1);
+      assert.ok(5_000_000+behind.y*world.height*32 < localDepth);
+      assert.ok(5_000_000+ahead.y*world.height*32 > localDepth);
+    }
   }
+});
+
+test("explicit Fence follows a sloping foot line and preserves genuinely open passages", () => {
+  const mask = worldWalkArtworkMask((u,v) => {
+    if (u>.12 && u<.58) {
+      const rail = .28 + .45*u, base = .53 + .45*u;
+      return (v>rail-.05 && v<rail) || ((u<.18 || u>.52) && v>rail-.15 && v<base);
+    }
+    return u>.76 && u<.88 && v>.4 && v<.8;
+  });
+  for (const transform of [{},{flipped:true},{rotation:35},{rotation:325,flipped:true}]) {
+    const p = placement({size:480,decorSurface:"fence",...transform});
+    const blocks = worldWalkCollision([p],world,()=>mask);
+    const base = .53+.45*.35;
+    const foot = pointAt(p,.35,base);
+    assert.equal(blocks.crosses!(pointAt(p,.35,base-.12),pointAt(p,.35,base+.12)),true,"slanted foot line is continuous");
+    assert.equal(blocks.crosses!(pointAt(p,.35,.3),pointAt(p,.35,base-.12)),false,"raised rail isn't a collision wall");
+    assert.equal(blocks.crosses!(pointAt(p,.67,.3),pointAt(p,.67,.95)),false,"real gap is walkable");
+    if (!transform.rotation) assert.equal(worldWalkPlacementDepthAt(p,world,pointAt(p,.67,.65).x,mask,0),undefined);
+    const depth = worldWalkPlacementDepthAt(p,world,foot.x,mask)!;
+    const feetDepth = 5_000_000+foot.y*world.height*32;
+    assert.ok(Math.abs(depth-feetDepth)<480*32*.045,"collision and visual depth agree along the rotated foot line");
+    // Holding movement cannot tunnel through, even in one delayed frame.
+    const from=pointAt(p,.35,base-.12), to=pointAt(p,.35,base+.12);
+    const result=worldWalkStep(from,{x:from.x+(to.x-from.x)*world.width/WORLD_WALK_SPEED,y:from.y+(to.y-from.y)*world.height/WORLD_WALK_SPEED},world,blocks);
+    assert.equal(blocks.crosses!(from,result),false);
+    assert.ok(Math.hypot((result.x-to.x)*world.width,(result.y-to.y)*world.height)>10);
+    const grass={...p,decorSurface:"grass" as const};
+    assert.equal(worldWalkCollision([grass],world,()=>mask,undefined,()=>true).crosses!(from,to),false,"walkable role overrides a legacy name hint");
+  }
+});
+
+test("legacy uploaded fence names recognize camel case, underscores and numbered art",()=>{
+  for (const name of ["ElysianFencePiece01.png","Wooden_Fence_02","Railings","rope-fence3","SwampGate","Fence01"])
+    assert.equal(worldWalkBarrierHint(name),true,name);
+  for (const name of ["Ancient Oak Tree","GrassPatch","Trail Marker","Gatehouse"])
+    assert.equal(worldWalkBarrierHint(name),false,name);
 });
 test("large trees with broad roots allow crown passage but preserve real root collisions",()=>{
   const mask=worldWalkArtworkMask((u,v)=>(u>.1&&u<.9&&v>.1&&v<.5)||

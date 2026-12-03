@@ -26,7 +26,7 @@ import {
 } from "@shared/worlds/worldSceneContent";
 import { parkGroundSize } from "@shared/petParkGround";
 import { isValidParkLightColor } from "@shared/petParkEffects";
-import { isDecorSurface } from "@shared/decorSurface";
+import { isWorldDecorSurface } from "@shared/decorSurface";
 import { HOUSE_INTERIOR_DARKNESS_MIN, HOUSE_INTERIOR_DARKNESS_MAX } from "@shared/housing";
 import { validParkShopPlacements, type ParkShopPlacement } from "@shared/petParkShopPlacements";
 import { WORLD_DEFINITION_LIST, type WorldId } from "@shared/worlds/worldRegistry";
@@ -320,7 +320,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
     if (!["decor", "building", "effect", "npc", "mini_pet"].includes(kind) ||
       !validPlacementTransform(body) || !validDecorEffects(decorEffects) ||
       (!canRotateWorldSceneKind(kind) && (body.rotation ?? 0) !== 0) ||
-      typeof isWaterSource !== "boolean" || !isDecorSurface(decorSurface) || typeof isShop !== "boolean" || typeof isBank !== "boolean" || typeof isCostumeShop !== "boolean" ||
+      typeof isWaterSource !== "boolean" || !isWorldDecorSurface(decorSurface) || typeof isShop !== "boolean" || typeof isBank !== "boolean" || typeof isCostumeShop !== "boolean" ||
       Number(isShop) + Number(isBank) + Number(isCostumeShop) > 1 ||
       ((isBank || isCostumeShop) && legacyLocationId !== null) || !validShopIds(shopItemIds)) {
       return res.status(400).json({ message: "Invalid placement details" });
@@ -461,7 +461,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         changes.decorEffects = body.decorEffects;
       }
       if ("decorSurface" in body) {
-        if (saved.kind !== "decor" || !isDecorSurface(body.decorSurface))
+        if (saved.kind !== "decor" || !isWorldDecorSurface(body.decorSurface))
           return res.status(400).json({ message: "Invalid decoration behavior" });
         changes.decorSurface = body.decorSurface;
       }
@@ -480,7 +480,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         } else if (changes.decorSurface && !("isWaterSource" in body)) {
           changes.isWaterSource = false;
         } else {
-          return res.status(400).json({ message: "Water Source cannot also be Grass or Ground" });
+          return res.status(400).json({ message: "Water Source cannot also be Fence, Grass or Ground" });
         }
       }
       if ("legacyLocationId" in body) {

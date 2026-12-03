@@ -50,6 +50,25 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
       if (opaque((x + .5) / grid, (y + .5) / grid)) { floor[x] = y; break; }
     }
   }
+  // A fence with raised rails or ropes has open artwork between the feet
+  // of its posts. Bridge those abrupt rises at ground level, rather than
+  // treating the elevated rope as a wall that the player can walk beneath.
+  // Keep real, completely transparent columns as passages, and follow
+  // gradual sloping edges (including angled and mirrored fence pieces).
+  const fenceFloor = floor.slice();
+  const postJump = Math.ceil(grid * .025);
+  for (let x = 1; x < grid; x++) {
+    if (floor[x - 1] < 0 || floor[x] < 0 || floor[x - 1] - floor[x] < postJump) continue;
+    const left = x - 1;
+    let right = x + 1;
+    while (right < grid && floor[right] >= 0 && floor[right] - floor[right - 1] < postJump) right++;
+    if (right >= grid || floor[right] < 0) continue;
+    for (let i = x; i < right; i++) {
+      const base = floor[left] + (floor[right] - floor[left]) * (i - left) / (right - left);
+      fenceFloor[i] = Math.max(floor[i], Math.round(base));
+    }
+    x = right;
+  }
   const grounded = new Uint8Array(grid);
   for (const direction of [1, -1]) {
     for (let i = 0; i < grid; i++) {
@@ -111,8 +130,8 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
     values = new Float32Array(grid * 2).fill(-Infinity);
     const r = rotation * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
     const half = (Math.abs(c) + Math.abs(s)) / (2 * grid);
-    // The full silhouette profile uses visible pixels, not the base band.
-    // Build only when a rotated solid barrier needs it.
+    // For fences, project the same authored foot line used by collision,
+    // including its connected transitions, not the top of the painted rail.
     const project = (pixel: number) => {
       const x = pixel % grid, y = Math.floor(pixel / grid);
       const u = ((x + .5) / grid - .5) * (flipped ? -1 : 1), v = (y + .5) / grid - .5;
@@ -123,10 +142,12 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
       }
     };
     if (solid) {
-      for (let y = top; y <= bottom; y++) {
-        for (let x = firstInk; x <= lastInk; x++) {
-          if (opaque((x+.5)/grid,(y+.5)/grid)) project(y*grid+x);
-        }
+      for (let x = firstInk; x <= lastInk; x++) {
+        if (fenceFloor[x] < 0) continue;
+        let upper = fenceFloor[x];
+        if (x > 0 && fenceFloor[x - 1] >= 0) upper = Math.min(upper, fenceFloor[x - 1]);
+        if (x < grid - 1 && fenceFloor[x + 1] >= 0) upper = Math.min(upper, fenceFloor[x + 1]);
+        for (let y = upper; y <= fenceFloor[x]; y++) project(y * grid + x);
       }
     } else for (const pixel of contactPixels) project(pixel);
     profiles.set(key, values);
@@ -151,14 +172,16 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
       const x = Math.min(grid - 1, Math.floor(u * grid));
       if (floor[x] < 0 || (!followsFence && !grounded[x])) return false;
       const y = Math.min(grid - 1, Math.floor(v * grid));
-      // Connect adjacent fence columns at a rope-to-post transition. A
-      // completely empty column still leaves an authored opening.
-      let upper = floor[x];
+      // A fence's continuous foot line can extend below an elevated rail.
+      // Connect adjacent columns even on a steep diagonal; preserve authored
+      // openings by never bridging a completely transparent column.
+      const edge = followsFence ? fenceFloor : floor;
+      let upper = edge[x];
       if (followsFence) {
-        if (x > 0 && floor[x - 1] >= 0) upper = Math.min(upper, floor[x - 1]);
-        if (x < grid - 1 && floor[x + 1] >= 0) upper = Math.min(upper, floor[x + 1]);
+        if (x > 0 && edge[x - 1] >= 0) upper = Math.min(upper, edge[x - 1]);
+        if (x < grid - 1 && edge[x + 1] >= 0) upper = Math.min(upper, edge[x + 1]);
       }
-      return y <= floor[x] && y > upper - rows;
+      return y <= edge[x] && y > upper - rows;
     };
   };
   return {
@@ -189,7 +212,7 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
           const y = projected[i];
           return Number.isFinite(y) ? y : undefined;
         }
-        return (solid ? floor[i] >= 0 : grounded[i]) ? (floor[i] + 1) / grid : undefined;
+        return (solid ? fenceFloor[i] >= 0 : grounded[i]) ? ((solid ? fenceFloor[i] : floor[i]) + 1) / grid : undefined;
       };
       const center = sample(u === count / grid ? count - 1 : column);
       if (center !== undefined) return center;
@@ -213,10 +236,13 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
 /** Fences can have raised ropes between posts, so follow their entire
  * lower edge. Other obstacles use the supports nearest the ground. */
 export function worldWalkBarrierHint(name: string | undefined) {
-  return !!name && /\b(?:fences?|rails?|railings?|walls?|gates?|barricades?)\b/i.test(name);
+  const words = name?.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Za-z])([0-9])/g, "$1 $2").replace(/_/g, " ");
+  return !!words && /\b(?:fences?|rails?|railings?|walls?|gates?|barricades?)\b/i.test(words);
 }
 const usesFenceEdge = (placement: WorldScenePlacement, fence: boolean) =>
-  fence && placement.kind === "decor" && !decorAllowsWalking(placement) &&
+  (placement.decorSurface === "fence" || fence) &&
+  placement.kind === "decor" && !decorAllowsWalking(placement) &&
   (!placement.isWaterSource || placement.size < SMALL_REFILL_SIZE);
 
 /** Depth must agree with the decoded visible base, not an arbitrary 90%

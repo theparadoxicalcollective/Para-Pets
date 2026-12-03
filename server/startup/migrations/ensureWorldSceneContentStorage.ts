@@ -54,7 +54,29 @@ export async function ensureWorldSceneContentStorage(): Promise<void> {
       CHECK (rotation BETWEEN 0 AND 359);
     -- Additive shared decor-type role across placements of one world asset; existing drafts remain barriers.
     ALTER TABLE world_scene_placements ADD COLUMN IF NOT EXISTS decor_surface text NOT NULL DEFAULT 'barrier'
-      CHECK (decor_surface IN ('barrier', 'grass', 'ground'));
+      CHECK (decor_surface IN ('barrier', 'grass', 'ground', 'fence'));
+    -- Upgrade only the old world-role CHECK. Existing values, IDs and artwork
+    -- remain unchanged; Pet Park retains its own three-role constraint.
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'world_scene_placements'::regclass
+          AND conname = 'world_scene_placements_decor_surface_check'
+          AND position('fence' in pg_get_constraintdef(oid)) = 0
+      ) THEN
+        ALTER TABLE world_scene_placements
+          DROP CONSTRAINT world_scene_placements_decor_surface_check;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'world_scene_placements'::regclass
+          AND conname = 'world_scene_placements_decor_surface_check'
+      ) THEN
+        ALTER TABLE world_scene_placements ADD CONSTRAINT world_scene_placements_decor_surface_check
+          CHECK (decor_surface IN ('barrier', 'grass', 'ground', 'fence'));
+      END IF;
+    END $$;
     -- Existing saved buildings retain their positions and receive the prior 35% appearance.
     ALTER TABLE world_scene_placements
       ADD COLUMN IF NOT EXISTS interior_darkness integer NOT NULL DEFAULT 35;

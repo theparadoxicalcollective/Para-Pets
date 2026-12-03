@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-  isDecorSurface, decorRole, decorRoleUpdate, decorAllowsWalking,
+  isDecorSurface, isWorldDecorSurface, decorRole, decorRoleUpdate, decorAllowsWalking,
   decorDrawDepth, decorBlocksWorldPoint,
 } from "../shared/decorSurface";
 
@@ -19,6 +19,19 @@ test("legacy decorations default to barrier; old water-source refills are preser
   assert.deepEqual(decorRoleUpdate("grass"),{isWaterSource:false,decorSurface:"grass"});
   assert.deepEqual(decorRoleUpdate("ground"),{isWaterSource:false,decorSurface:"ground"});
   assert.deepEqual(decorRoleUpdate("water"),{isWaterSource:true,decorSurface:"barrier"});
+});
+
+test("Fence is an explicit world-only role that participates in normal depth and blocks walking", () => {
+  assert.equal(isWorldDecorSurface("fence"),true);
+  assert.equal(isDecorSurface("fence"),false,"Pet Park does not gain a different storage role");
+  assert.equal(decorRole({decorSurface:"fence"}),"fence");
+  assert.deepEqual(decorRoleUpdate("fence"),{isWaterSource:false,decorSurface:"fence"});
+  assert.equal(decorAllowsWalking({decorSurface:"fence"}),false);
+  assert.equal(decorDrawDepth({decorSurface:"fence"},5_400_000,2),5_400_000);
+  const migration=read("server/startup/migrations/ensureWorldSceneContentStorage.ts");
+  assert.match(migration,/DROP CONSTRAINT world_scene_placements_decor_surface_check/);
+  assert.match(migration,/CHECK \(decor_surface IN \('barrier', 'grass', 'ground', 'fence'\)\)/);
+  assert.match(read("client/src/components/DecorSurfaceSelector.tsx"),/worldFootprint \? \[OPTIONS\[0\], FENCE_OPTION/);
 });
 
 test("only grass and ground allow walking, independently of transparent alpha", () => {
@@ -94,7 +107,7 @@ test("backend shares each decor type role across linked copies and validates one
   const waterRoute = parkRoute.split('app.patch("/api/admin/pet-park/items/:id/water-source"')[1]
     ?.split('app.patch("/api/admin/pet-park/items/:id/color"')[0] ?? "";
   assert.match(waterRoute,/decorAppearanceWhere\(original\)/);
-  assert.match(worldRoute,/isDecorSurface\(decorSurface\)/);
+  assert.match(worldRoute,/isWorldDecorSurface\(decorSurface\)/);
   assert.match(worldRoute,/decorEffects, isWaterSource: sameType\?\.isWaterSource \?\? isWaterSource/);
   assert.match(worldRoute,/changes\.decorSurface = body\.decorSurface/);
   assert.match(worldRoute,/const \[sameType\] = kind === "decor"/);

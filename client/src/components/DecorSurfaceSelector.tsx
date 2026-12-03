@@ -1,4 +1,4 @@
-import type { DecorRole } from "@shared/decorSurface";
+import type { DecorRole, WorldDecorRole } from "@shared/decorSurface";
 
 const OPTIONS: { value: DecorRole; label: string; description: string }[] = [
   { value: "barrier", label: "Barrier", description: "Default. The visible artwork blocks walking; transparent pixels stay open." },
@@ -7,17 +7,23 @@ const OPTIONS: { value: DecorRole; label: string; description: string }[] = [
   { value: "water", label: "Water Source", description: "Keep the garden-tool refill interaction." },
 ];
 
+const FENCE_OPTION = { value: "fence", label: "Fence",
+  description: "A narrow solid line along the fence’s ground edge. Players can walk in front of or behind it, not through it." } as const;
+
+type CommonProps = { disabled?: boolean; name: string; testId: string };
+type SelectorProps = CommonProps & (
+  { value: DecorRole; onChange: (value: DecorRole) => void; worldFootprint?: false } |
+  { value: WorldDecorRole; onChange: (value: WorldDecorRole) => void; worldFootprint: true }
+);
+
 /** Single-choice controls make conflicting decor behavior settings impossible. */
-export default function DecorSurfaceSelector({
-  value, onChange, disabled = false, name, testId, worldFootprint = false,
-}: {
-  value: DecorRole;
-  onChange: (value: DecorRole) => void;
-  disabled?: boolean;
-  name: string;
-  testId: string;
-  worldFootprint?: boolean;
-}) {
+export default function DecorSurfaceSelector(props: SelectorProps) {
+  const { value, disabled = false, name, testId, worldFootprint = false } = props;
+  const options = worldFootprint ? [OPTIONS[0], FENCE_OPTION, ...OPTIONS.slice(1)] : OPTIONS;
+  const choose = (role: WorldDecorRole) => {
+    if (props.worldFootprint) props.onChange(role);
+    else if (role !== "fence") props.onChange(role);
+  };
   return <fieldset data-testid={testId}
     disabled={disabled}
     className="rounded-xl border border-[#c9a85d] bg-[#102c20] p-3 text-[#fae8b6]">
@@ -26,18 +32,18 @@ export default function DecorSurfaceSelector({
       Choose one. Existing decorations default to Barrier. All copies of the same decoration share this setting.
     </p>
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {OPTIONS.map(option => {
+      {options.map(option => {
         const selected = value === option.value;
         return <label key={option.value}
           className={`flex min-h-16 cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-[#fff1be] disabled:opacity-50 ${
             selected ? "border-[#ffe6a4] bg-[#31543b]" : "border-[#8e7845] bg-[#193829]"
           }`}>
           <input type="radio" name={name} aria-label={option.label} value={option.value} checked={selected}
-            disabled={disabled} onChange={() => onChange(option.value)}
+            disabled={disabled} onChange={() => choose(option.value)}
             className="mt-0.5 h-5 w-5 shrink-0 accent-[#f2d17f]" />
           <span className="min-w-0">
             <strong className="block text-sm font-semibold leading-5 text-[#ffebba]">{option.label}</strong>
-            <span className="mt-0.5 block text-xs leading-snug text-[#f5e4bb]">{worldFootprint && option.value === "barrier" ? "Default. Every visible pixel blocks walking, regardless of size or shape. Transparent areas stay open." : option.description}</span>
+            <span className="mt-0.5 block text-xs leading-snug text-[#f5e4bb]">{worldFootprint && option.value === "barrier" ? "Default. Blocks walking around the decoration’s ground footprint, while allowing walk-behind scenery." : option.description}</span>
           </span>
         </label>;
       })}
