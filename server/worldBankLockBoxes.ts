@@ -140,7 +140,7 @@ export async function getLockBoxContents(db: Store, worldId: string, buildingId:
     return contents(tx, buildingId, viewer.id, number);
   });
 }
-async function secureItem(tx: Tx, userId: string, id: string, source: LockBoxMutation["source"], owner: string) {
+export async function secureItem(tx: Tx, userId: string, id: string, source: LockBoxMutation["source"], owner: string) {
   const unavailable = () => new BankError(409, "That item is no longer available. Unequip or return it to your bag first.");
   if (source === "inventory") {
     const [row] = await tx.select().from(userInventory).where(and(eq(userInventory.id, id), eq(userInventory.userId, userId))).for("update");

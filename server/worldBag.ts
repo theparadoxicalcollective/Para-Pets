@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { asc, like, sql } from "drizzle-orm";
+import { asc, eq, like, sql } from "drizzle-orm";
 import { gameSettings } from "@shared/schema";
 import { isWorldPickup, worldBagItems, type WorldPickup, type WorldOwnedItem } from "@shared/worlds/worldBag";
 import type { db as database } from "./db";
@@ -40,7 +40,7 @@ const inventoryTables = {
 /** Stored placements and current chest rewards refer to real ownership rows.
  * Bank custody, sales and consumption remove unavailable items from the bag;
  * a single shared quantity budget avoids counting the same stack twice. */
-export async function ownedWorldBag(db: Pick<typeof database,"execute">,userId:string,pickups:readonly WorldPickup[]) {
+export async function availableWorldPickups(db: Pick<typeof database,"execute">,userId:string,pickups:readonly WorldPickup[]) {
   const remaining=new Map<string,number>();
   for(const table of Object.keys(inventoryTables) as WorldOwnedItem["table"][]){
     const ids=[...new Set(pickups.flatMap(entry=>entry.owned?.table===table?[entry.owned.id]:[]))];
@@ -50,14 +50,30 @@ export async function ownedWorldBag(db: Pick<typeof database,"execute">,userId:s
       WHERE user_id=${userId} AND id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})`);
     for(const row of found.rows)remaining.set(table+":"+row.id,Math.max(0,Number(row.quantity)));
   }
-  return worldBagItems(pickups.flatMap(entry=>{
+  return pickups.flatMap(entry=>{
     if(!entry.owned)return [entry];
     const key=entry.owned.table+":"+entry.owned.id, available=remaining.get(key)??0;
     const quantity=Math.min(entry.drops[0].quantity,available);
     if(quantity<=0)return [];
     remaining.set(key,available-quantity);
     return [{...entry,drops:[{...entry.drops[0],quantity}]}];
-  }));
+  });
+}
+
+export async function ownedWorldBag(db: Pick<typeof database,"execute">,userId:string,pickups:readonly WorldPickup[]) {
+  return worldBagItems(await availableWorldPickups(db,userId,pickups));
+}
+
+/** Decrement the exact bag receipt, not an unrelated native stack. */
+export async function takeWorldBagRecord(tx: Pick<typeof database,"select"|"update"|"delete">,userId:string,worldId:string,pickupId:string) {
+  const key=prefix(userId,worldId)+pickupId;
+  const [row]=await tx.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,key));
+  if(!row)return false;
+  const pickup:unknown=JSON.parse(row.value);
+  if(!isWorldPickup(pickup)||!pickup.owned)throw new Error("Invalid owned world pickup");
+  if(pickup.drops[0].quantity===1)await tx.delete(gameSettings).where(eq(gameSettings.key,key));
+  else await tx.update(gameSettings).set({value:JSON.stringify({...pickup,drops:[{...pickup.drops[0],quantity:pickup.drops[0].quantity-1}]})}).where(eq(gameSettings.key,key));
+  return true;
 }
 
 export async function readWorldBag(db: Pick<typeof database,"select"|"execute">,userId:string,worldId:string) {

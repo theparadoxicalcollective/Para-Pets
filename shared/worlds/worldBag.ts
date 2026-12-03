@@ -9,7 +9,12 @@ export type WorldDrop = {
 };
 export type WorldOwnedItem = { id: string; table: "inventory" | "fish" | "decor" | "bundle" };
 export type WorldPickup = { id: string; drops: WorldDrop[]; collectedAt?: number; owned?: WorldOwnedItem };
-export type WorldBagItem = WorldDrop & { key: string };
+export type WorldBagItem = WorldDrop & { key: string; canDrop?: boolean };
+
+export function canDropWorldPickup(pickup: WorldPickup) {
+  return !!pickup.owned && pickup.owned.table !== "bundle" &&
+    !["coin","essence","egg","miniPet"].includes(pickup.drops[0]?.kind);
+}
 
 // A trusted pickup can contain many currency units, but individual rewards
 // expand to one entry each. Reject pathological unstacked drop counts before
@@ -50,7 +55,7 @@ export function isWorldBagItems(value: unknown): value is WorldBagItem[] {
   return value.every(item => {
     if (!isRecord(item) || !nonemptyString(item.key)) return false;
     const key = item.key;
-    if (keys.has(key) || !isWorldDrop(item) || (!stacks(item.kind) && item.quantity !== 1)) return false;
+    if ((item.canDrop !== undefined && typeof item.canDrop !== "boolean") || keys.has(key) || !isWorldDrop(item) || (!stacks(item.kind) && item.quantity !== 1)) return false;
     keys.add(key);
     return true;
   });
@@ -70,11 +75,12 @@ export function worldBagItems(pickups: readonly WorldPickup[]): WorldBagItem[] {
           const quantity = row.quantity + drop.quantity;
           if (!Number.isSafeInteger(quantity)) throw new Error("World reward quantity exceeds safe integer range");
           row.quantity = quantity;
-        } else entries.set(key, { ...drop, key });
+          if (canDropWorldPickup(pickup)) row.canDrop = true;
+        } else entries.set(key, { ...drop, key, ...(canDropWorldPickup(pickup) ? {canDrop:true} : {}) });
       } else {
         for (let i = 0; i < drop.quantity; i++) {
           const key = JSON.stringify([pickup.id, index, i]);
-          entries.set(key, { ...drop, quantity: 1, key });
+          entries.set(key, { ...drop, quantity: 1, key, ...(canDropWorldPickup(pickup) ? {canDrop:true} : {}) });
         }
       }
     }

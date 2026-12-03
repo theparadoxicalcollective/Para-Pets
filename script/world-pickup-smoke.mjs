@@ -48,11 +48,42 @@ try{
   const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("Page error:",e.message);});
   let claims=0,stores=0,drops=0,saved,carried=null;
   const worldBag=[];
+  let groundDrops=[],groundVisit=null,returnedFromBag=0,placedFromBag=0;
   await page.route("**/api/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path==="/api/media/pickup-fixture-avatar")return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
     if(path.endsWith("/player-scene"))return route.fulfill({json:{...scene,carriedPickup:carried}});
     if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Fem",parts},equipped:[],equippedArmor:[],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+    if(path.endsWith("/exploration-bag/ground")){
+      if(req.method()==="GET"){
+        const visit=new URL(req.url()).searchParams.get("visit");
+        return route.fulfill({json:visit===groundVisit?groundDrops:[]});
+      }
+      const body=req.postDataJSON();
+      if(body.action==="leave"){groundDrops=[];return route.fulfill({json:{ground:[],returned:false}});}
+      if(body.action==="place"){
+        groundVisit=body.visitId;
+        const index=worldBag.findIndex(item=>item.key===body.key);
+        assert.ok(index>=0,"only bag items can be moved");
+        const [item]=worldBag.splice(index,1);
+        if(item.key==="stored-lamp"){
+          returnedFromBag++;scene.questItems=[lamp,distant];
+          return route.fulfill({json:{ground:groundDrops,returned:true}});
+        }
+        placedFromBag++;
+        assert.ok(body.position.x>=0&&body.position.x<=1&&body.position.y>=0&&body.position.y<=1);
+        groundDrops=[{...lamp,id:crypto.randomUUID(),name:item.name,itemId:item.assetId,
+          xPct:body.position.x,yPct:body.position.y,decorEffects:[],temporary:true}];
+        return route.fulfill({json:{ground:groundDrops,returned:false}});
+      }
+      if(body.action==="collect"){
+        const item=groundDrops.find(d=>d.id===body.id);
+        assert.ok(item);
+        worldBag.push({key:"bowl",kind:"item",assetId:item.itemId,name:item.name,imageUrl:art,quantity:1,canDrop:true});
+        groundDrops=[];
+        return route.fulfill({json:{ground:[],returned:false}});
+      }
+    }
     if(path.endsWith("/collect")){
       assert.ok(path.includes(lamp.id),"only the nearby lamp can be collected");
       const {position}=req.postDataJSON();assert.ok(Math.hypot(position.x-.5,position.y-.5)<.05);
@@ -62,7 +93,7 @@ try{
     if(path.endsWith("/drop")||path.endsWith("/store")){
       assert.equal(req.postDataJSON().holdId,carried.holdId);
       if(path.endsWith("/drop")){drops++;scene.questItems=[lamp,distant];}
-      else{stores++;worldBag.push({key:"stored-lamp",kind:"item",assetId:lamp.itemId,name:lamp.name,imageUrl:art,quantity:1});}
+      else{stores++;worldBag.push({key:"stored-lamp",kind:"item",assetId:lamp.itemId,name:lamp.name,imageUrl:art,quantity:1,canDrop:true});}
       carried=null;return route.fulfill({json:{questItems:scene.questItems,carriedPickup:null}});
     }
     if(path.endsWith("/exploration-bag"))return route.fulfill({json:worldBag});
@@ -94,6 +125,32 @@ try{
   await carry.waitFor({state:"detached"});assert.equal(stores,1);
   await page.getByRole("button",{name:"World bag",exact:true}).click();
   await page.getByRole("dialog",{name:"World bag"}).getByText("Lantern",{exact:true}).waitFor({state:"visible"});
+  // Drag the stored admin pickup outside the bottom sheet. The drop target
+  // is ignored by the server for authored objects; its original map spot is restored.
+  const dragOnMap=async name=>{
+    const from=await page.getByRole("button",{name:"Place "+name,exact:true}).boundingBox();
+    const viewport=await page.getByTestId("player-new-world-viewport").boundingBox();
+    const dialog=await page.getByRole("dialog",{name:"World bag"}).boundingBox();
+    const x=viewport.x+viewport.width/2,y=Math.max(viewport.y+60,dialog.y-40);
+    await page.mouse.move(from.x+from.width/2,from.y+from.height/2);
+    await page.mouse.down();await page.mouse.move(x,y,{steps:12});await page.mouse.up();
+  };
+  await dragOnMap("Lantern");
+  await page.waitForFunction(()=>!document.querySelector('[aria-label="World bag"] [aria-label="Place Lantern"]'));
+  await hand.waitFor({state:"visible"});
+  assert.equal(returnedFromBag,1);assert.equal(worldBag.length,0);
+  // An ordinary item can be placed independently on the current map.
+  worldBag.push({key:"bowl",kind:"item",assetId:"bowl",name:"Bowl",imageUrl:art,quantity:1,canDrop:true});
+  await page.getByRole("button",{name:"World bag",exact:true}).click();
+  await page.getByRole("button",{name:"Place Bowl",exact:true}).waitFor({state:"visible"});
+  await dragOnMap("Bowl");
+  await page.getByText("Item placed",{exact:true}).waitFor({state:"visible"});
+  const bowl=page.getByLabel("Pickup Bowl",{exact:true});
+  await bowl.waitFor({state:"visible"});
+  assert.equal(placedFromBag,1);assert.equal(worldBag.length,0);
+  await page.reload({waitUntil:"domcontentloaded"});
+  await page.getByTestId("player-world-avatar").waitFor({state:"visible"});
+  assert.equal(await bowl.count(),0,"a fresh visit does not display abandoned ground items");
   // The server's completion gate is carried by the building placement.
   // Players can still see the exterior, but tapping cannot enter until unlocked.
   const building={id:"locked-shop",worldId:"swamp",kind:"building",assetId:"shop-art",
