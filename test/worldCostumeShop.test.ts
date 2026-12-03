@@ -172,4 +172,26 @@ test("room settings route installs, moves, and protects Select Pet with optimist
   assert.equal(saved.costumeShop,undefined);
   assert.equal(costumeButtonsValid(saved.buttons,false),true);
   assert.deepEqual(installCostumeButton(saved.buttons),[extra,moved],"reenabling preserves authored oval geometry");
+  const hatcheryNpc={npcId:ownerId,position:config.ownerPosition};
+  const update=(fields:object)=>invoke({revision:saved.revision,buttons:saved.buttons,...fields});
+  assert.equal((await update({hatcheryNpc})).code,400,"cannot assign hatchery NPC outside a hatchery");
+  assert.equal((await update({roomPurpose:"hatchery"})).code,200);
+  ownerExists=false;
+  assert.equal((await update({hatcheryNpc})).code,400,"only an active catalog NPC can be assigned");
+  ownerExists=true;
+  assert.equal((await update({hatcheryNpc})).code,200);
+  assert.deepEqual(saved.hatcheryNpc,hatcheryNpc);
+  assert.equal((await update({hatcheryNpc:null,revision:saved.revision-1})).code,409);
+  assert.deepEqual(saved.hatcheryNpc,hatcheryNpc,"stale writes cannot remove the NPC");
+  const spot={id:"a9170000-"+randomUUID().slice(9),label:"Hatching Spot",x:.4,y:.4,width:.1,height:.1};
+  assert.equal((await update({buttons:[...saved.buttons,spot]})).code,200);
+  assert.deepEqual(saved.hatcheryNpc,hatcheryNpc,"hatching spot edits preserve NPC");
+  assert.equal((await update({hatcheryNpc:null})).code,200);
+  assert.equal(saved.hatcheryNpc,undefined);
+  assert.ok(saved.buttons.some(b=>b.id===spot.id),"removing NPC preserves spots");
+  assert.equal((await update({hatcheryNpc})).code,200);
+  assert.equal((await update({roomPurpose:"attraction"})).code,200);
+  assert.equal(saved.hatcheryNpc,undefined,"changing building type clears its NPC");
+  assert.ok(!saved.buttons.some(b=>b.id===spot.id));
+
 });

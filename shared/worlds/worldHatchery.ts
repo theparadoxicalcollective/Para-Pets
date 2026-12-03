@@ -2,6 +2,17 @@ import { isKnownWorldId } from "./worldRegistry";
 import { validSceneId } from "./worldSceneContent";
 import { ROOM_BUTTON_MIN, type RoomButton, type RoomButtonScene } from "./worldRoomButtons";
 
+import { parseBankerPosition, type Banker, type BankerPosition } from "./worldBanks";
+
+export type HatcheryNpcConfig = { npcId: string; position: BankerPosition };
+export type HatcheryNpcView = { npc: Banker; position: BankerPosition; specialSkill: string | null };
+export function parseHatcheryNpc(value: unknown): HatcheryNpcConfig | null {
+  if (!value || typeof value !== "object") return null;
+  const config = value as Partial<HatcheryNpcConfig>;
+  const position = parseBankerPosition(config.position);
+  return validSceneId(config.npcId) && position ? {npcId: config.npcId, position} : null;
+}
+
 export const ROOM_PURPOSES = ["hatchery", "mini_game", "attraction"] as const;
 export type RoomPurpose = typeof ROOM_PURPOSES[number];
 export const isRoomPurpose = (value: unknown): value is RoomPurpose =>

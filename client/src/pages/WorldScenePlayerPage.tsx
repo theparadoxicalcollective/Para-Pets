@@ -20,7 +20,8 @@ import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
 import { LonelleDialogue, LonelleLockedDialog, type LonelleRun } from "@/components/world/LonelleQuestDialog";
 import LonelleShopTour from "@/components/world/LonelleShopTour";
 import { isLonelleNpc, type LonelleQuestView } from "@shared/worlds/lonelleQuest";
-import WorldBankDialog from "@/components/world/WorldBankDialog";
+import WorldBankDialog, { BankerGuideFigure, GuideChoice } from "@/components/world/WorldBankDialog";
+import WorldBankPanel from "@/components/world/WorldBankPanel";
 import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, type WorldQuestItemView, type WorldQuestItemScene } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -1748,6 +1749,17 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   const [costumePickerOpen, setCostumePickerOpen] = useState(false);
   const [displayPet, setDisplayPet] = useState<CostumeDisplayPet | null>(null);
   const costumeShop = building.costumeShop;
+  const hatcheryNpc = !subRoom && building.roomPurpose === "hatchery" ? building.hatcheryNpc : undefined;
+  const [hatcheryDialogue,setHatcheryDialogue] = useState<string|null>(null);
+  const previousHatcheryMessage = useRef<string|null>(null);
+  useEffect(()=>{setHatcheryDialogue(null);previousHatcheryMessage.current=null;},[building.id,hatcheryNpc?.npc.id]);
+  const talkToHatcheryNpc = () => {
+    if (!hatcheryNpc) return;
+    const message = chooseNpcMessage(parseNpcMetadata(hatcheryNpc.specialSkill).messages, previousHatcheryMessage.current)
+      ?? "Welcome to the hatchery! Choose a hatching spot to place an egg, then check its progress while it grows.";
+    previousHatcheryMessage.current=message;
+    setHatcheryDialogue(message);
+  };
   const [tourStep,setTourStep]=useState<"select"|"head"|"left"|"right"|"equip"|"bed"|"farewell">("select");
   const [rewardPicker,setRewardPicker]=useState(false);
   const touring=lonelleQuest?.stage==="tour";
@@ -1834,7 +1846,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       // React portal events (e.g. checkout) bubble here even though their DOM
       // is outside the room; they must never start or pan the room camera.
       if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-      if (!ready || soulStone || bankAction || costumePickerOpen || miniPetPickerOpen || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+      if (!ready || soulStone || bankAction || hatcheryDialogue || costumePickerOpen || miniPetPickerOpen || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
       roomMoved.current = false;
       const tapTarget = event.target instanceof Element
         ? event.target.closest<HTMLButtonElement>("button:not(:disabled)") : null;
@@ -1897,6 +1909,8 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
         {kind === "decor" && building.isBank && bank.data?.banker && <WorldBankerArtwork banker={bank.data.banker}
           position={bank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={width} height={height}/>}
+        {kind === "decor" && hatcheryNpc && <WorldBankerArtwork banker={hatcheryNpc.npc} position={hatcheryNpc.position}
+          width={width} height={height} onTalk={talkToHatcheryNpc}/>}
         {kind === "decor" && costumeShop?.owner && <WorldBankerArtwork banker={costumeShop.owner} position={costumeShop.ownerPosition} width={width} height={height}/>}
         {items.filter(item => !isRoomDoor(item) && (kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep")).map(item => {
           const asset = item.kind === "decor" && item.assetId ? assets.get(item.assetId) : null;
@@ -1979,6 +1993,16 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         {bank.isFetching ? "Opening bank services…" : bank.isError ? "Bank unavailable · retry" : "Bank services unavailable · retry"}
       </button>
     </div>}
+    {hatcheryDialogue && hatcheryNpc && <ViewportModalPortal>
+      <WorldBankPanel title={hatcheryNpc.npc.name} dialogue closeLabel="Close hatchery dialogue"
+        floatingPortrait={<BankerGuideFigure banker={hatcheryNpc.npc} phase="talking_casual" testId="hatchery-guide-figure"/>}
+        portraitTestId="hatchery-floating-portrait" onClose={()=>setHatcheryDialogue(null)}>
+        <div className="space-y-3 pt-1 text-center">
+          <p className="text-sm leading-relaxed">{hatcheryDialogue}</p>
+          <GuideChoice primary onClick={()=>setHatcheryDialogue(null)}>Continue</GuideChoice>
+        </div>
+      </WorldBankPanel>
+    </ViewportModalPortal>}
     {costumePickerOpen && costumeShop && <ViewportModalPortal><WorldCostumePetPicker selected={displayPet}
       onSelect={pet => {setDisplayPet(pet); setMiniPetPickerOpen(false); setAccessoryPanelOpen(false); setCostumePickerOpen(false);if(touring)setTourStep("head");}} onClose={() => setCostumePickerOpen(false)}/></ViewportModalPortal>}
     {miniPetPickerOpen && costumeShop && displayPet && <ViewportModalPortal>

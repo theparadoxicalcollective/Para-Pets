@@ -23,14 +23,19 @@ const stock = [
   stockItem("flat", "Vintage Mini", "mini_pet"),
   stockItem("potion", "Potion", "potion"),
   stockItem("far", "Far Egg", "pet_egg"),
+  stockItem("jar", "Firefly Jar", "potion", { imageUrl: art("orange") }),
 ];
 const spare = stockItem("new-egg", "New Egg", "pet_egg");
 const layout = [
-  {itemId:"egg",xPct:.17,yPct:.36,size:8,rotation:16,flippedX:true},
+  {itemId:"egg",xPct:.17,yPct:.36,size:8,rotation:16,flippedX:true,
+    priceTagXPct:.77,priceTagYPct:.69,priceTagScale:110,priceTagRotation:24},
   {itemId:"mini",xPct:.43,yPct:.36,size:8},
   {itemId:"flat",xPct:.17,yPct:.65,size:8},
   {itemId:"potion",xPct:.43,yPct:.65,size:8},
   {itemId:"far",xPct:.90,yPct:.36,size:8},
+  // Same shelf, heavily overlapping, and stock order deliberately reversed.
+  // The slightly lower potion should cover the higher, later-stocked jar.
+  {itemId:"jar",xPct:.43,yPct:.643,size:8},
 ];
 const moduleId = "/__shop-motion.tsx";
 const fixture = `
@@ -128,17 +133,60 @@ try {
     await egg.waitFor({state:"visible"});
     assert.equal(await item("egg").getByTestId("world-interior-sparkle").count(),mode==="world"?1:0,"only player world merchandise gets the new sparkle");
     if(mode==="world")assert.equal(await item("egg").getByTestId("world-interior-sparkle").evaluate(el=>getComputedStyle(el).pointerEvents),"none");
-    assert.equal(await egg.getAttribute("src"),stock[0].eggImageUrl);
+    assert.equal(await egg.locator("img").first().getAttribute("src"),stock[0].eggImageUrl);
     assert.equal(await artwork("egg").evaluate(el=>el.style.transform),"rotate(16deg) scaleX(-1)");
     const itemBox=await item("egg").boundingBox();
     const tag=item("egg").getByTestId(mode==="admin"?"world-shop-price-tag":"pet-park-shop-price-tag");
-    const tagBox=await tag.boundingBox();
+    const anchor=item("egg").getByTestId(mode==="admin"?"world-shop-price-on-art":"pet-park-shop-price-on-art");
+    const center=box=>({x:box.x+box.width/2,y:box.y+box.height/2});
     near((await seek(egg,.25)).angle,0);
-    near((await seek(egg,.69)).angle,-1.35,.005);
-    near((await seek(egg,.71)).angle,1.35,.005);
-    assert.deepEqual(await item("egg").boundingBox(),itemBox,"wiggle never moves the hit box");
-    assert.deepEqual(await tag.boundingBox(),tagBox,"wiggle never moves the price tag");
+    const tagBox=await tag.boundingBox(), neutral=center(tagBox), anchorCenter=center(await anchor.boundingBox());
+    near(anchorCenter.x,itemBox.x+itemBox.width*.77,.15);
+    near(anchorCenter.y,itemBox.y+itemBox.height*.69,.15);
+    assert.equal(await tag.evaluate(el=>el.style.transform),"rotate(24deg)");
+    near(await tag.evaluate(el=>parseFloat(el.style.width)), itemBox.width*52/148*1.1,.05);
+    // The original authored artwork is rotated and flipped; its local
+    // wiggle pivot is 88% down. The neutral tag position stays independent
+    // of that static transform, and both now move about the same pivot.
+    const radians=16*Math.PI/180, c=center(itemBox);
+    const pivot={x:c.x-Math.sin(radians)*itemBox.height*.38,y:c.y+Math.cos(radians)*itemBox.height*.38};
+    for(const [frame,angle] of [[.69,-1.35],[.71,1.35]]){
+      near((await seek(egg,frame)).angle,angle,.005);
+      const rotated=-angle*Math.PI/180; // artwork mirror reverses wiggle direction
+      const dx=neutral.x-pivot.x,dy=neutral.y-pivot.y;
+      const expected={x:pivot.x+dx*Math.cos(rotated)-dy*Math.sin(rotated),
+        y:pivot.y+dx*Math.sin(rotated)+dy*Math.cos(rotated)};
+      const actual=center(await tag.boundingBox());
+      near(actual.x,expected.x,.12);near(actual.y,expected.y,.12);
+      assert.ok(Math.hypot(actual.x-neutral.x,actual.y-neutral.y)>.15,"attached price tag moves with the egg");
+      assert.deepEqual(await item("egg").boundingBox(),itemBox,"wiggle never moves the hit box");
+    }
     near((await seek(egg,.90)).angle,0);
+    for(const key of ["x","y","width","height"])near((await tag.boundingBox())[key],tagBox[key],.12);
+    // Paint AND click the nearer merchandise on top, not the last stocked item.
+    const front=item("potion"),back=item("jar");
+    await back.waitFor({state:"visible"});
+    const topAtOverlap=()=>front.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return document.elementsFromPoint(r.x+r.width/2,r.y+r.height/2)
+        .map(el=>el.closest("button")).find(button=>button?.dataset.testid?.startsWith("world-shop-merchandise-") || button?.dataset.testid?.startsWith("pet-park-shop-item-"))?.dataset.testid;
+    });
+    assert.ok(Number(await front.evaluate(el=>getComputedStyle(el).zIndex))>Number(await back.evaluate(el=>getComputedStyle(el).zIndex)));
+    assert.equal(await topAtOverlap(),await front.getAttribute("data-testid"));
+    if(mode==="admin"){
+      // Select the exposed edge of the upper jar; it must not jump in
+      // front and misrepresent the published layout while being edited.
+      const f=await front.boundingBox(),b=await back.boundingBox();
+      await back.tap({position:{x:b.width/2,y:(f.y-b.y)/2}});
+      assert.equal(await back.getAttribute("aria-pressed"),"true");
+      assert.equal(await topAtOverlap(),await front.getAttribute("data-testid"));
+      await page.getByRole("button",{name:"Done editing item"}).tap();
+    }else{
+      await front.tap();
+      await page.getByRole("dialog",{name:"Buy Potion"}).waitFor({state:"visible"});
+      await page.getByRole("button",{name:"Close purchase details"}).tap({position:{x:10,y:10}});
+      await page.getByRole("dialog",{name:"Buy Potion"}).waitFor({state:"hidden"});
+    }
     const mini=artwork("mini").getByTestId("shop-mini-pet");
     assert.equal(await mini.getAttribute("data-mini-pet-render-mode"),"layers");
     const breath=mini.locator(".shop-mini-pet-breath");
@@ -161,6 +209,12 @@ try {
     await page.waitForFunction(el=>getComputedStyle(el).animationPlayState==="paused",await far.elementHandle());
     await page.getByTestId("test-pan").tap();
     await page.waitForFunction(el=>getComputedStyle(el).animationPlayState==="running",await far.elementHandle());
+    const farTag=item("far").getByTestId(mode==="admin"?"world-shop-price-tag":"pet-park-shop-price-tag");
+    await seek(far,.25);
+    const farNeutral=center(await farTag.boundingBox());
+    await seek(far,.69);
+    const farMoved=center(await farTag.boundingBox());
+    assert.ok(Math.hypot(farMoved.x-farNeutral.x,farMoved.y-farNeutral.y)>.15,"unrotated egg's tag also follows");
     await page.getByTestId("test-pan").tap();
     if(mode==="admin"){
       await item("egg").tap();
@@ -184,6 +238,7 @@ try {
       assert.equal(await el.evaluate(el=>getComputedStyle(el).animationName),"none");
     assert.equal(await open.evaluate(el=>getComputedStyle(el).opacity),"1");
     assert.equal(await closed.evaluate(el=>getComputedStyle(el).opacity),"0");
+    for(const key of ["x","y","width","height"])near((await tag.boundingBox())[key],tagBox[key],.12);
     assert.deepEqual(errors,[]);
     await ctx.close();
     console.log(mode+": shop motion, layout, equipped isolation and interaction passed");
