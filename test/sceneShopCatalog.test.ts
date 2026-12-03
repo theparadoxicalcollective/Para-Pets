@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import type { db } from "../server/db";
 import { parseSceneShopCatalogQuery, readSceneShopCatalog, readLiveGameCatalog, readLiveCatalogItems } from "../server/sceneShopCatalog";
 import { SCENE_SHOP_CATALOG_PAGE_SIZE, SCENE_SHOP_FILTERS, sceneShopItemLabel } from "../shared/sceneShopCatalog";
@@ -33,6 +35,28 @@ test("both admin endpoints use the same bounded catalog and both shelves browse 
     assert.match(source, /page: String\(page\)/);
     assert.match(source, /catalog.data\?\.hasMore/);
     assert.match(source, /setFilter\(event.target.value as SceneShopFilter\); setPage\(0\)/);
+  }
+});
+
+test("only pickup catalog queries depend on native lamp metadata", async () => {
+  const statements: string[] = [];
+  const dialect = new PgDialect();
+  const database = { execute: async (query: SQL) => {
+    statements.push(dialect.sqlToQuery(query).sql);
+    return { rows: [] };
+  }} as unknown as typeof db;
+  for (const purpose of ["shop", "quest", "drop"] as const) {
+    await readLiveGameCatalog(database, {}, purpose);
+    await readLiveCatalogItems(database, ["live-decor"], purpose);
+  }
+  for (const query of statements) assert.doesNotMatch(query, /home_effect|homeEffect/);
+  statements.length = 0;
+  await readLiveGameCatalog(database, {}, "pickup");
+  await readLiveCatalogItems(database, ["live-decor"], "pickup");
+  for (const query of statements) {
+    assert.match(query, /"shop_items"\."home_effect" AS "homeEffect"/);
+    assert.match(query, /"home_decor_items"\."home_effect" AS "homeEffect"/);
+    assert.match(query, /NULL::text AS "homeEffect"/);
   }
 });
 
@@ -123,6 +147,31 @@ export async function exerciseSceneShopCatalog(database: typeof db,
   assert.equal(clothing.hasMore, false);
   assert.equal((await get("all", 0)).hasMore, true);
   assert.deepEqual(ids(await get("all", 100)), []);
+
+  // The original shop/quest/drop queries above deliberately ran against
+  // the minimal legacy fixture without Home effect columns. Pickups alone
+  // read the native lamp fields already provisioned by essential startup.
+  for (const table of ["shop_items", "home_decor_items"]) {
+    await execute(`ALTER TABLE ${table} ADD COLUMN home_effect text,
+      ADD COLUMN home_effect_x real NOT NULL DEFAULT 0.5,
+      ADD COLUMN home_effect_y real NOT NULL DEFAULT 0.5,
+      ADD COLUMN home_effect_size integer NOT NULL DEFAULT 40`);
+  }
+  await execute("UPDATE shop_items SET home_effect='lamp_light', home_effect_x=0.25, home_effect_y=0.75, home_effect_size=35 WHERE id='decor'");
+  await execute("UPDATE home_decor_items SET home_effect='lamp_light', home_effect_x=0.75, home_effect_y=0.25, home_effect_size=50 WHERE id='live-decor'");
+  const pickupItems = await readLiveCatalogItems(database, ["decor", "live-decor", "live-home", "fruit"], "pickup");
+  const byId = new Map(pickupItems.map(item => [item.id, item]));
+  for (const [id, x, y, size] of [["decor", 0.25, 0.75, 35], ["live-decor", 0.75, 0.25, 50]] as const) {
+    const lamp = byId.get(id)!;
+    assert.equal(lamp.homeEffect, "lamp_light");
+    assert.equal(lamp.homeEffectX, x);
+    assert.equal(lamp.homeEffectY, y);
+    assert.equal(lamp.homeEffectSize, size);
+  }
+  assert.equal(byId.get("live-home")?.homeEffect, null);
+  assert.equal(byId.get("fruit")?.homeEffect, null);
+  assert.deepEqual(ids(await readLiveGameCatalog(database, {q: "Z Uploaded Decor"}, "pickup")), ["live-decor"]);
+  assert.equal((await readLiveCatalogItems(database, ["decor"], "drop"))[0].homeEffect, undefined);
 }
 
 test("real catalog query pages more than 100 entries and filters before selecting artwork", {

@@ -1,3 +1,5 @@
+import { decorDrawDepth, type WorldDecorSurface } from "@shared/decorSurface";
+import { homePointDarkness } from "@/lib/homeItemEffects";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { useLocation } from "wouter";
@@ -61,7 +63,7 @@ import ViewportHudPortal from "@/components/ViewportHudPortal";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import { detectRuntimeMode } from "@/lib/runtimeMode";
 import { clearPetCarePhase, getPetCareRuntimeDecisions, readRecoverablePetCarePhase, reportRecoveredPetCarePhase, sanitizePetCareRoute, writePetCarePhase, type PetCarePhase, type PetCarePhaseRecord } from "@/lib/petCareSafeMode";
-import { HOME_SCENE_PLAYER_SIZE_DECREASE_STEP, HOME_SCENE_PLAYER_SIZE_INCREASE_STEP, HOUSE_INTERIOR_SLEEP_PET_Y_OFFSET_RATIO, PET_HOUSE_PLAYER_SCALE_DECREASE_STEP, PET_HOUSE_PLAYER_SCALE_INCREASE_STEP, clampHomeScenePlayerSize, clampPetHousePlayerScale, getHouseBuildingDecorLimit, getHouseBuildingPetLimit, getHouseInteriorPointDarkness, getHouseInteriorSleepSnapPosition, getHouseOutdoorDecorLimit, getHouseOutdoorPetLimit, homeSceneItemCountsTowardDecorLimit, isHouseInteriorPointOverActiveFire, isHouseInteriorSleepPosition, type BuildingSize, type HomeCatalogEffect, type HomeSceneItemType, type HouseBuildingType, type HouseInteriorEffect } from "@shared/housing";
+import { HOME_SCENE_PLAYER_SIZE_DECREASE_STEP, HOME_SCENE_PLAYER_SIZE_INCREASE_STEP, HOUSE_INTERIOR_SLEEP_PET_Y_OFFSET_RATIO, PET_HOUSE_PLAYER_SCALE_DECREASE_STEP, PET_HOUSE_PLAYER_SCALE_INCREASE_STEP, clampHomeScenePlayerSize, clampPetHousePlayerScale, getHouseBuildingDecorLimit, getHouseBuildingPetLimit, getHouseInteriorSleepSnapPosition, getHouseOutdoorDecorLimit, getHouseOutdoorPetLimit, homeSceneItemCountsTowardDecorLimit, isHouseInteriorPointOverActiveFire, isHouseInteriorSleepPosition, type BuildingSize, type HomeCatalogEffect, type HomeSceneItemType, type HouseBuildingType, type HouseInteriorEffect } from "@shared/housing";
 import { defaultPetHouseGroundPosition, PET_HOUSE_INTERIOR_PET_BASE_SIZE, PET_HOUSE_OUTDOOR_PET_BASE_SIZE, petHouseScenePetSize } from "@/lib/petHouseSizing";
 import { HOME_DECOR_PLACEMENT_BOUNDS, HOME_INVENTORY_DROP_BOUNDS, dragHomePlacement, homeCameraDropToPlacement } from "@/lib/homeAuthoredPlacement";
 
@@ -141,7 +143,7 @@ interface ActiveBundle extends HouseBundle {
 }
 interface OwnedBundle { id: string; bundleId: string; bundle: HouseBundle & { shopImageUrl: string | null }; }
 interface DecorInventoryItem { id: string; decorItemId: string; quantity: number; item: { id: string; name: string; imageUrl: string | null; price: number; type: HomeSceneItemType; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
-interface PlacedDecorItem { id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean; item: { decorSwim?: DecorSwimScene; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
+interface PlacedDecorItem { id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean; item: { decorSurface?: WorldDecorSurface; decorSwim?: DecorSwimScene; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const DEFAULT_BG_RATIO = 1920 / 2400;
@@ -755,7 +757,7 @@ function InteriorViewer({
         const top = item.yPct * containerH;
         const displaySize = item.size;
         const imageAspect = imgWidth / Math.max(containerH, 1);
-        const itemDarkness = getHouseInteriorPointDarkness(
+        const itemDarkness = homePointDarkness(
           darkness,
           roomLightEffects,
           offEffectIds,
@@ -769,7 +771,7 @@ function InteriorViewer({
           <div
             key={item.id}
             className="absolute"
-            style={{ zIndex: isSelected ? 22 : (topItemId === item.id ? 20 : 6), left, top, transform: "translate(-50%, -50%)", pointerEvents: "none" }}
+            style={{ zIndex: isSelected ? 22 : decorDrawDepth(item.item, topItemId === item.id ? 20 : 6, 3), left, top, transform: "translate(-50%, -50%)", pointerEvents: "none" }}
           >
             <HomeSceneAssetImage
               src={getHomeItemDisplayImage(item) ?? ""}
@@ -809,7 +811,7 @@ function InteriorViewer({
         const top = yPct * containerH;
         const petScale = clampPetHousePlayerScale(pet.homeScalePct ?? 100) / 100;
         const imageAspect = imgWidth / Math.max(containerH, 1);
-        const petDarkness = getHouseInteriorPointDarkness(darkness, roomLightEffects, offEffectIds, xPct, yPct, imageAspect, sunlightStrength);
+        const petDarkness = homePointDarkness(darkness, roomLightEffects, offEffectIds, xPct, yPct, imageAspect, sunlightStrength);
         const petBrightness = (100 - petDarkness) / 100;
         const isSelectedPet = popupPetId === pet.inventoryId;
         const isActivelyDragging = petDragRef.current?.inventoryId === pet.inventoryId;
@@ -2448,7 +2450,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
           <div
             key={item.id}
             className="absolute"
-            style={{ zIndex: isSelected ? 22 : (topOutdoorDecorId === item.id ? 20 : 6), left, top, transform: "translate(-50%, -50%)", pointerEvents: "none" }}
+            style={{ zIndex: isSelected ? 22 : decorDrawDepth(item.item, topOutdoorDecorId === item.id ? 20 : 6, 2), left, top, transform: "translate(-50%, -50%)", pointerEvents: "none" }}
           >
             <HomeSceneAssetImage
               src={getHomeItemDisplayImage(item) ?? ""}

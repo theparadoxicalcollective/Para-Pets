@@ -1,3 +1,5 @@
+import { decorDrawDepth, type WorldDecorSurface } from "@shared/decorSurface";
+import { homePointDarkness } from "@/lib/homeItemEffects";
 import DecorSwimFish from "@/components/DecorSwimFish";
 import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
@@ -19,7 +21,7 @@ import PetFireReaction from "@/components/PetFireReaction";
 import PetHomeVisitRewardCue from "@/components/PetHomeVisitRewardCue";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { clampPetHousePlayerScale, getHouseBuildingDecorLimit, getHouseBuildingPetLimit, getHouseInteriorPointDarkness, getHouseOutdoorDecorLimit, getHouseOutdoorPetLimit, homeSceneItemCountsTowardDecorLimit, isHouseInteriorPointOverActiveFire, isHouseInteriorSleepPosition, type BuildingSize, type HomeCatalogEffect, type HomeSceneItemType, type HouseBuildingType, type HouseInteriorEffect } from "@shared/housing";
+import { clampPetHousePlayerScale, getHouseBuildingDecorLimit, getHouseBuildingPetLimit, getHouseOutdoorDecorLimit, getHouseOutdoorPetLimit, homeSceneItemCountsTowardDecorLimit, isHouseInteriorPointOverActiveFire, isHouseInteriorSleepPosition, type BuildingSize, type HomeCatalogEffect, type HomeSceneItemType, type HouseBuildingType, type HouseInteriorEffect } from "@shared/housing";
 import { defaultPetHouseGroundPosition, PET_HOUSE_INTERIOR_PET_BASE_SIZE, PET_HOUSE_OUTDOOR_PET_BASE_SIZE, petHouseScenePetSize } from "@/lib/petHouseSizing";
 import { centeredHomeCameraPanX, clampHomeCameraPanX, homeCameraPointerDeltaX, HOME_TOUCH_SURFACE_STYLE, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
 
@@ -45,7 +47,7 @@ interface ActiveBundle {
 }
 interface PlacedDecorItem {
   id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean;
-  item: { decorSwim?: DecorSwimScene; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number };
+  item: { decorSurface?: WorldDecorSurface; decorSwim?: DecorSwimScene; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number };
 }
 interface EquippedAccessory {
   id: string; name: string; imageUrl: string | null;
@@ -413,7 +415,7 @@ function InteriorViewerVisit({ url, placedItems, placedPets, effects = [], darkn
         const itemEffectEnabled = itemEffectOverrides[item.id] ?? item.effectEnabled;
         const displayImage = getHomeItemDisplayImage(item, itemEffectEnabled);
         const imageAspect = imgWidth / Math.max(containerH, 1);
-        const itemDarkness = getHouseInteriorPointDarkness(
+        const itemDarkness = homePointDarkness(
           darkness,
           roomLightEffects,
           offEffectIds,
@@ -428,7 +430,7 @@ function InteriorViewerVisit({ url, placedItems, placedPets, effects = [], darkn
             key={item.id}
             className="absolute"
             data-home-item-effect={item.item.homeEffect ?? undefined}
-            style={{ zIndex: 6, left: panX + item.xPct * imgWidth, top: item.yPct * containerH, transform: "translate(-50%, -50%)", pointerEvents: isTapEffectHomeItem(item) ? "auto" : "none", cursor: isTapEffectHomeItem(item) ? "pointer" : "default", touchAction: "manipulation" }}
+            style={{ zIndex: decorDrawDepth(item.item, 6, 3), left: panX + item.xPct * imgWidth, top: item.yPct * containerH, transform: "translate(-50%, -50%)", pointerEvents: isTapEffectHomeItem(item) ? "auto" : "none", cursor: isTapEffectHomeItem(item) ? "pointer" : "default", touchAction: "manipulation" }}
             onPointerDown={isTapEffectHomeItem(item) ? event => event.stopPropagation() : undefined}
             onClick={isTapEffectHomeItem(item) ? event => { event.stopPropagation(); onToggleItemEffect(item); } : undefined}
           >
@@ -448,7 +450,7 @@ function InteriorViewerVisit({ url, placedItems, placedPets, effects = [], darkn
         const yPct = parsePetPct(pet.posTop) ?? 0.5;
         const petScale = clampPetHousePlayerScale(pet.homeScalePct ?? 100) / 100;
         const imageAspect = imgWidth / Math.max(containerH, 1);
-        const petDarkness = getHouseInteriorPointDarkness(darkness, roomLightEffects, offEffectIds, xPct, yPct, imageAspect, sunlightStrength);
+        const petDarkness = homePointDarkness(darkness, roomLightEffects, offEffectIds, xPct, yPct, imageAspect, sunlightStrength);
         const petBrightness = (100 - petDarkness) / 100;
         const isOnFire = isHouseInteriorPointOverActiveFire(
           effects,
@@ -1009,7 +1011,7 @@ export default function VisitPetHousePage() {
             key={item.id}
             className="absolute"
             data-home-item-effect={item.item.homeEffect ?? undefined}
-            style={{ zIndex: 6, left: panX + item.xPct * imgWidth, top: item.yPct * containerH, transform: "translate(-50%, -50%)", pointerEvents: isTapEffectHomeItem(item) ? "auto" : "none", cursor: isTapEffectHomeItem(item) ? "pointer" : "default", touchAction: "manipulation" }}
+            style={{ zIndex: decorDrawDepth(item.item, 6, 2), left: panX + item.xPct * imgWidth, top: item.yPct * containerH, transform: "translate(-50%, -50%)", pointerEvents: isTapEffectHomeItem(item) ? "auto" : "none", cursor: isTapEffectHomeItem(item) ? "pointer" : "default", touchAction: "manipulation" }}
             onPointerDown={isTapEffectHomeItem(item) ? event => event.stopPropagation() : undefined}
             onClick={isTapEffectHomeItem(item) ? event => { event.stopPropagation(); toggleVisitorItemEffect(item); } : undefined}
           >

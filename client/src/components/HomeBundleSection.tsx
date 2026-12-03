@@ -1,3 +1,5 @@
+import type { HomeDecorDetails } from "@shared/homeDecorCatalog";
+import type { WorldDecorSurface } from "@shared/decorSurface";
 import DecorSwimFish from "@/components/DecorSwimFish";
 import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
 import SceneRoamEditor from "@/components/SceneRoamEditor";
@@ -19,6 +21,7 @@ import { BUILDING_SIZE_CAPACITY, DEFAULT_OUTDOOR_DECOR_LIMIT, DEFAULT_OUTDOOR_PE
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface HomeDecorItem {
+  decorSurface?: WorldDecorSurface;
   decorSwim?: DecorSwimScene;
   id: string; name: string; imageUrl: string | null; price: number; homeSceneSize: number; homeEffect: HomeCatalogEffect | null;
   homeEffectX: number; homeEffectY: number; homeEffectSize: number; createdAt: string;
@@ -2020,10 +2023,15 @@ function DecorSubTab() {
   const [price, setPrice] = useState("");
   const [decorSwim, setDecorSwim] = useState(EMPTY_DECOR_SWIM);
   const [imageData, setImageData] = useState<string | null>(null);
-  const [editingItem, setEditingItem] = useState<HomeDecorItem | null>(null);
+  const [editingItem, setEditingItem] = useState<(Omit<HomeDecorItem, "price"> & {price: number | null; worldId?: string}) | null>(null);
   const imgRef = useRef<HTMLInputElement>(null);
 
   const { data: items = [], isLoading } = useQuery<HomeDecorItem[]>({ queryKey: ["/api/admin/home-decor"], staleTime: 0 });
+
+  const {data: worldAssets = [], isLoading: worldLoading, isError: worldError} = useQuery<(Omit<HomeDecorItem,"price"> & {price: null; worldId: string})[]>({
+    queryKey: ["/api/admin/home-decor/world-assets"], staleTime: 0
+  });
+  const catalogue = [...items, ...worldAssets];
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -2032,6 +2040,7 @@ function DecorSubTab() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/home-decor"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/home-decor/world-assets"] });
       toast({ title: "Decor item created!" });
       setShowForm(false); setName(""); setPrice(""); setImageData(null); setDecorSwim(EMPTY_DECOR_SWIM);
     },
@@ -2040,19 +2049,22 @@ function DecorSubTab() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => apiRequest("DELETE", `/api/admin/home-decor/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["/api/admin/home-decor"] }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["/api/admin/home-decor"] }); qc.invalidateQueries({queryKey: ["/api/admin/home-decor/world-assets"]}); },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
 
   const sizeMutation = useMutation({
-    mutationFn: async ({ id, homeSceneSize, homeEffect, effectTransform, swimAreas }: {
+    mutationFn: async ({ id, homeSceneSize, homeEffect, effectTransform, swimAreas, details, importAsset }: {
       id: string;
+      details?: HomeDecorDetails;
+      importAsset?: boolean;
       homeSceneSize: number;
       swimAreas?: WorldSwimArea[];
       homeEffect: HomeCatalogEffect | null;
       effectTransform?: { x: number; y: number; size: number };
     }) =>
-      apiRequest("PATCH", `/api/admin/home-decor/${id}`, {
+      apiRequest(importAsset ? "POST" : "PATCH", importAsset ? `/api/admin/home-decor/world-assets/${id}` : `/api/admin/home-decor/${id}`, {
+        ...details,
         homeSceneSize,
         homeEffect,
         swimAreas,
@@ -2064,6 +2076,7 @@ function DecorSubTab() {
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/home-decor"] });
+      qc.invalidateQueries({ queryKey: ["/api/admin/home-decor/world-assets"] });
       setEditingItem(null);
       toast({ title: "Decor settings saved!" });
     },
@@ -2073,31 +2086,33 @@ function DecorSubTab() {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <p className="font-fantasy text-[10px]" style={{ color: "rgba(255,215,0,0.5)" }}>{isLoading ? "Loading..." : `${items.length} item${items.length !== 1 ? "s" : ""}`}</p>
+        <p className="font-fantasy text-[10px]" style={{ color: "rgba(255,215,0,0.5)" }}>{isLoading ? "Loading..." : `${items.length} home · ${worldAssets.length} world artwork`}</p>
         <button data-testid="button-add-decor" onClick={() => setShowForm(true)} className="px-4 py-1.5 rounded-full font-fantasy text-[10px] tracking-wide" style={{ background: GOLD_DIM, border: `1px solid ${GOLD_BORDER}`, color: GOLD, cursor: "pointer" }}>+ Add Decor</button>
       </div>
 
+      {worldLoading && <p className="text-xs text-[#ffe4a1]">Loading world decor…</p>}
+      {worldError && <p className="text-xs text-red-300">World decor could not load. Refresh to try again.</p>}
       {isLoading ? (
         <div className="flex items-center justify-center h-24"><p className="font-fantasy text-xs animate-pulse" style={{ color: "rgba(255,215,0,0.4)" }}>Loading...</p></div>
-      ) : items.length === 0 ? (
+      ) : catalogue.length === 0 ? (
         <div className="flex flex-col items-center justify-center h-32"><p className="font-fantasy text-xs" style={{ color: "rgba(255,215,0,0.3)" }}>No decor items yet</p></div>
       ) : (
         <div className="flex flex-col gap-2">
-          {items.map(item => (
+          {catalogue.map(item => (
             <div key={item.id} data-testid={`row-decor-${item.id}`} className="flex items-center gap-3 rounded-xl px-3 py-2.5" style={{ background: BG_CARD, border: `1px solid ${GOLD_BORDER}` }}>
               <div className="w-12 h-12 rounded-lg flex items-center justify-center shrink-0 overflow-hidden" style={{ background: "rgba(255,215,0,0.08)", border: `1.5px solid ${GOLD_BORDER}` }}>
-                {item.imageUrl ? <img src={item.imageUrl} alt={item.name} className="w-full h-full object-contain" /> : <span className="font-fantasy text-lg" style={{ color: GOLD }}>🏺</span>}
+                {item.imageUrl ? <img loading="lazy" src={item.imageUrl} alt={item.name} className="w-full h-full object-contain" /> : <span className="font-fantasy text-lg" style={{ color: GOLD }}>🏺</span>}
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-fantasy text-[11px] tracking-wide truncate" style={{ color: GOLD }}>{item.name}</p>
-                <p className="font-fantasy text-[9px]" style={{ color: "rgba(255,215,0,0.4)" }}>{item.price.toLocaleString()} coins · {item.homeSceneSize ?? 250}px{item.homeEffect === "sleep" ? " · Sleep Spot" : item.homeEffect === "lamp_light" ? " · Lamp Light" : ""}</p>
+                <p className="font-fantasy text-[9px]" style={{ color: "rgba(255,215,0,0.4)" }}>{item.price == null ? "World artwork · Not added" : `${item.price.toLocaleString()} coins`} · {item.homeSceneSize ?? 250}px{item.decorSurface ? ` · ${item.decorSurface === "ground" ? "Ground Object" : item.decorSurface[0].toUpperCase() + item.decorSurface.slice(1)}` : ""}{item.homeEffect === "sleep" ? " · Sleep Spot" : item.homeEffect === "lamp_light" ? " · Lamp Light" : ""}</p>
               </div>
               <button data-testid={`button-edit-decor-${item.id}`} onClick={() => setEditingItem(item)} className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: "rgba(255,215,0,0.10)", border: "1px solid rgba(255,215,0,0.28)", cursor: "pointer" }}>
                 <Pencil className="w-3.5 h-3.5" style={{ color: GOLD }} />
               </button>
-              <button data-testid={`button-delete-decor-${item.id}`} onClick={() => deleteMutation.mutate(item.id)} disabled={deleteMutation.isPending} className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: "rgba(200,50,50,0.15)", border: "1px solid rgba(200,50,50,0.3)", cursor: "pointer" }}>
+              {item.price !== null && <button data-testid={`button-delete-decor-${item.id}`} onClick={() => deleteMutation.mutate(item.id)} disabled={deleteMutation.isPending} className="w-8 h-8 rounded-full flex items-center justify-center shrink-0" style={{ background: "rgba(200,50,50,0.15)", border: "1px solid rgba(200,50,50,0.3)", cursor: "pointer" }}>
                 <Trash2 className="w-3.5 h-3.5" style={{ color: "#f87171" }} />
-              </button>
+              </button>}
             </div>
           ))}
         </div>
@@ -2108,8 +2123,8 @@ function DecorSubTab() {
           item={editingItem as HomeSceneSizeEditorItem}
           itemLabel="Decor"
           onClose={() => setEditingItem(null)}
-          onSave={(homeSceneSize, homeEffect, _homeTapImageData, effectTransform, swimAreas) =>
-            sizeMutation.mutate({ id: editingItem.id, homeSceneSize, homeEffect, effectTransform, swimAreas })}
+          onSave={(homeSceneSize, homeEffect, _homeTapImageData, effectTransform, swimAreas, details) =>
+            sizeMutation.mutate({ id: editingItem.id, homeSceneSize, homeEffect, effectTransform, swimAreas, details, importAsset: editingItem.price === null })}
           saving={sizeMutation.isPending}
         />
       )}

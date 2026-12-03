@@ -3469,7 +3469,7 @@ export async function registerRoutes(
 
   app.get("/api/admin/live-item-catalog", isAdmin, async (req, res) => {
     try {
-      const purpose = req.query.purpose === "quest" ? "quest" : req.query.purpose === "drop" ? "drop" : "shop";
+      const purpose = req.query.purpose === "pickup" ? "pickup" : req.query.purpose === "quest" ? "quest" : req.query.purpose === "drop" ? "drop" : "shop";
       return res.json(await readLiveGameCatalog(db, req.query, purpose));
     } catch (error) {
       console.error("Live item catalog read failed", error);

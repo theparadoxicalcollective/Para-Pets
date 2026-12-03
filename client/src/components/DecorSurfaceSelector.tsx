@@ -10,7 +10,7 @@ const OPTIONS: { value: DecorRole; label: string; description: string }[] = [
 const FENCE_OPTION = { value: "fence", label: "Fence",
   description: "A narrow solid line along the fence’s ground edge. Players can walk in front of or behind it, not through it." } as const;
 
-type CommonProps = { disabled?: boolean; name: string; testId: string };
+type CommonProps = { includeWater?: boolean; disabled?: boolean; name: string; testId: string };
 type SelectorProps = CommonProps & (
   { value: DecorRole; onChange: (value: DecorRole) => void; worldFootprint?: false } |
   { value: WorldDecorRole; onChange: (value: WorldDecorRole) => void; worldFootprint: true }
@@ -19,7 +19,7 @@ type SelectorProps = CommonProps & (
 /** Single-choice controls make conflicting decor behavior settings impossible. */
 export default function DecorSurfaceSelector(props: SelectorProps) {
   const { value, disabled = false, name, testId, worldFootprint = false } = props;
-  const options = worldFootprint ? [OPTIONS[0], FENCE_OPTION, ...OPTIONS.slice(1)] : OPTIONS;
+  const options = (worldFootprint ? [OPTIONS[0], FENCE_OPTION, ...OPTIONS.slice(1)] : OPTIONS).filter(option => props.includeWater !== false || option.value !== "water");
   const choose = (role: WorldDecorRole) => {
     if (props.worldFootprint) props.onChange(role);
     else if (role !== "fence") props.onChange(role);
@@ -42,7 +42,7 @@ export default function DecorSurfaceSelector(props: SelectorProps) {
             disabled={disabled} onChange={() => choose(option.value)}
             className="mt-0.5 h-5 w-5 shrink-0 accent-[#f2d17f]" />
           <span className="min-w-0">
-            <strong className="block text-sm font-semibold leading-5 text-[#ffebba]">{option.label}</strong>
+            <strong className="block text-sm font-semibold leading-5 text-[#ffebba]">{props.includeWater === false && option.value === "ground" ? "Ground Object" : option.label}</strong>
             <span className="mt-0.5 block text-xs leading-snug text-[#f5e4bb]">{worldFootprint && option.value === "barrier" ? "Default. Blocks walking around the decoration’s ground footprint, while allowing walk-behind scenery." : option.description}</span>
           </span>
         </label>;

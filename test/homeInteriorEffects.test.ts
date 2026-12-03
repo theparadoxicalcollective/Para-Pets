@@ -160,7 +160,7 @@ test("interior pets use the same local light falloff as the room", () => {
   const owner = read("client/src/pages/PetHousePage.tsx");
   const visitor = read("client/src/pages/VisitPetHousePage.tsx");
   for (const source of [owner, visitor]) {
-    assert.match(source, /getHouseInteriorPointDarkness\([\s\S]{0,180}imageAspect[\s\S]{0,80}sunlightStrength/);
+    assert.match(source, /homePointDarkness\([\s\S]{0,180}imageAspect[\s\S]{0,80}sunlightStrength/);
     assert.match(source, /const petBrightness = \(100 - petDarkness\) \/ 100/);
     assert.match(source, /brightness\(\$\{petBrightness\}\)/);
   }
@@ -187,11 +187,11 @@ test("interior decor and objects use the same local room darkness as pets", () =
   const visitor = read("client/src/pages/VisitPetHousePage.tsx");
   const asset = read("client/src/components/HomeSceneAssetImage.tsx");
 
-  assert.match(owner, /const itemDarkness = getHouseInteriorPointDarkness\([\s\S]*item\.xPct,[\s\S]*item\.yPct,[\s\S]*imageAspect/);
+  assert.match(owner, /const itemDarkness = homePointDarkness\([\s\S]*item\.xPct,[\s\S]*item\.yPct,[\s\S]*imageAspect/);
   assert.match(owner, /const itemBrightness = \(100 - itemDarkness\) \/ 100/);
   assert.match(owner, /brightness=\{itemBrightness\}/);
 
-  assert.match(visitor, /const itemDarkness = getHouseInteriorPointDarkness\([\s\S]*item\.xPct,[\s\S]*item\.yPct,[\s\S]*imageAspect/);
+  assert.match(visitor, /const itemDarkness = homePointDarkness\([\s\S]*item\.xPct,[\s\S]*item\.yPct,[\s\S]*imageAspect/);
   assert.match(visitor, /const itemBrightness = \(100 - itemDarkness\) \/ 100/);
   assert.match(visitor, /brightness\(\$\{itemBrightness\}\)/);
 

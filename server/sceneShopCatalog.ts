@@ -57,7 +57,7 @@ export function parseSceneShopCatalogQuery(query: { q?: unknown; type?: unknown;
 
 export type LiveCatalogItem = SceneShopCatalogItem & {
   source: GameCatalogSource; description: string | null; specialType: string | null;
-  starRarity: number | null; clearingSlot: string | null; atkBoost: number | null; defBoost: number | null; healthBoost: number | null;
+  starRarity: number | null; clearingSlot: string | null; atkBoost: number | null; defBoost: number | null; healthBoost: number | null; homeEffect?:string|null; homeEffectX?:number; homeEffectY?:number; homeEffectSize?:number;
 };
 type Executor = Pick<typeof database, "execute">;
 const questTypes = ["decor", "home_decor", "object", "home_object", "edibles", "edible", "costume", "adornment", "accessory", "gift"];
@@ -71,20 +71,28 @@ const homeSourceFor = (purpose: GameCatalogPurpose, filter: SceneShopFilter) => 
 function liveCatalogQuery(purpose: GameCatalogPurpose, filter: SceneShopFilter, search: string, ids?: string[]): SQL {
   const escaped = search.replace(/[\\%_]/g, char => "\\" + char);
   const term = "%" + escaped + "%";
-  const shopFilter = purpose === "quest"
+  const shopFilter = purpose === "pickup" && filter === "all" ? sql`true` : purpose === "quest"
     ? and(inArray(shopItems.type, questTypes), merchandiseFilter(filter))
     : purpose === "drop" && filter === "all"
       ? or(merchandiseFilter("all"), eq(shopItems.type, "garden_fruit"))
       : merchandiseFilter(filter);
   const shopWhere = and(shopFilter, purpose === "shop" ? gte(shopItems.price, 0) : undefined,
     ids ? inArray(shopItems.id, ids) : undefined, search ? ilike(shopItems.name, term) : undefined);
+  // Only pickup placement needs native Home lamp metadata. Keep the
+  // established shop, quest and combat-drop projections independent of it.
+  const pickupEffects = (table: typeof shopItems | typeof homeDecorItems) => purpose === "pickup"
+    ? sql`, ${table.homeEffect} AS "homeEffect", ${table.homeEffectX} AS "homeEffectX", ${table.homeEffectY} AS "homeEffectY", ${table.homeEffectSize} AS "homeEffectSize"`
+    : sql``;
+  const noPickupEffects = purpose === "pickup"
+    ? sql`, NULL::text AS "homeEffect", NULL::real AS "homeEffectX", NULL::real AS "homeEffectY", NULL::int AS "homeEffectSize"`
+    : sql``;
   const queries = [sql`SELECT ${shopItems.id} AS id, ${shopItems.name} AS name,
       ${shopItems.type} AS type, ${shopItems.price} AS price, ${shopItems.fishingType} AS "fishingType",
       ${sceneShopImage} AS "imageUrl", ${shopItems.eggImageUrl} AS "eggImageUrl",
       ${shopItems.hatchedImageUrl} AS "hatchedImageUrl", ${shopItems.description} AS description,
       ${shopItems.specialType} AS "specialType", ${shopItems.starRarity} AS "starRarity",
       ${shopItems.clearingSlot} AS "clearingSlot", ${shopItems.atkBoost} AS "atkBoost",
-      ${shopItems.defBoost} AS "defBoost", ${shopItems.healthBoost} AS "healthBoost", 'shop'::text AS source
+      ${shopItems.defBoost} AS "defBoost", ${shopItems.healthBoost} AS "healthBoost", 'shop'::text AS source${pickupEffects(shopItems)}
     FROM ${shopItems} LEFT JOIN ${playerClothingDrafts} ON ${playerClothingDrafts.shopItemId} = ${shopItems.id}
     WHERE ${shopWhere}`];
   const home = homeSourceFor(purpose, filter);
@@ -92,7 +100,7 @@ function liveCatalogQuery(purpose: GameCatalogPurpose, filter: SceneShopFilter, 
       'home_decor'::text AS type, ${homeDecorItems.price} AS price, NULL::text AS "fishingType",
       ${homeDecorItems.imageUrl} AS "imageUrl", NULL::text AS "eggImageUrl", NULL::text AS "hatchedImageUrl",
       NULL::text AS description, NULL::text AS "specialType", NULL::int AS "starRarity", NULL::text AS "clearingSlot",
-      NULL::int AS "atkBoost", NULL::int AS "defBoost", NULL::int AS "healthBoost", 'home_decor'::text AS source
+      NULL::int AS "atkBoost", NULL::int AS "defBoost", NULL::int AS "healthBoost", 'home_decor'::text AS source${pickupEffects(homeDecorItems)}
     FROM ${homeDecorItems} WHERE ${and(sql`true`, purpose === "shop" ? gte(homeDecorItems.price, 0) : undefined,
       ids ? inArray(homeDecorItems.id, ids) : undefined, search ? ilike(homeDecorItems.name, term) : undefined)}`);
   if (home.bundle) queries.push(sql`SELECT ${houseBundles.id} AS id, ${houseBundles.name} AS name,
@@ -100,7 +108,7 @@ function liveCatalogQuery(purpose: GameCatalogPurpose, filter: SceneShopFilter, 
       coalesce(${houseBundles.shopImageUrl}, ${houseBundles.bgImageUrl}) AS "imageUrl",
       NULL::text AS "eggImageUrl", NULL::text AS "hatchedImageUrl", NULL::text AS description,
       NULL::text AS "specialType", NULL::int AS "starRarity", NULL::text AS "clearingSlot",
-      NULL::int AS "atkBoost", NULL::int AS "defBoost", NULL::int AS "healthBoost", 'home_bundle'::text AS source
+      NULL::int AS "atkBoost", NULL::int AS "defBoost", NULL::int AS "healthBoost", 'home_bundle'::text AS source${noPickupEffects}
     FROM ${houseBundles} WHERE ${and(sql`true`, purpose === "shop" ? gte(houseBundles.price, 0) : undefined,
       ids ? inArray(houseBundles.id, ids) : undefined, search ? ilike(houseBundles.name, term) : undefined)}`);
   return sql.join(queries, sql` UNION ALL `);

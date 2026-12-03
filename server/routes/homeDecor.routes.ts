@@ -1,9 +1,13 @@
+import { validHomeDecorName, validHomeDecorPrice } from "@shared/homeDecorCatalog";
+import { isWorldDecorSurface } from "@shared/decorSurface";
 import { DecorSwimInputError } from "../decorSwimAreas";
 import type { Express, RequestHandler } from "express";
 import { clampHomeScenePlayerSize, getHouseBuildingDecorLimit, getHouseOutdoorDecorLimit, homeSceneItemCountsTowardDecorLimit, sanitizeHomeCatalogEffect } from "@shared/housing";
 
 type HomeDecorStorage = Pick<typeof import("../storage").storage,
   | "getHomeDecorItems"
+  | "getHomeDecorWorldAssets"
+  | "importHomeDecorWorldAsset"
   | "createHomeDecorItem"
   | "updateHomeDecorItem"
   | "deleteHomeDecorItem"
@@ -66,11 +70,12 @@ export function registerHomeDecorRoutes(
   app.post("/api/admin/home-decor", isAdmin, async (req, res) => {
     try {
       const { name, price, imageData, swimAreas } = req.body;
-      if (!name) return res.status(400).json({ message: "name is required" });
+      if (!validHomeDecorName(name)) return res.status(400).json({ message: "name is required" });
+      if (!validHomeDecorPrice(price ?? 0)) return res.status(400).json({ message: "Price must be a non-negative whole number of coins" });
       let imageUrl: string | undefined;
       if (imageData) imageUrl = await processWorldImage(imageData, 2000);
       const item = await storage.createHomeDecorItem({
-        name,
+        name: name.trim(),
         price: price ?? 0,
         imageUrl,
       }, swimAreas);
@@ -81,9 +86,24 @@ export function registerHomeDecorRoutes(
     }
   });
 
-  app.patch("/api/admin/home-decor/:id", isAdmin, async (req, res) => {
+  app.get("/api/admin/home-decor/world-assets", isAdmin, async (_req, res) => {
+    try { return res.json(await storage.getHomeDecorWorldAssets()); }
+    catch (err: any) { return res.status(500).json({message: err.message}); }
+  });
+
+  const saveDecor = (importAsset: boolean): RequestHandler => async (req, res) => {
     try {
       const patch: Record<string, unknown> = {};
+      if (importAsset || req.body?.name !== undefined) {
+        if (!validHomeDecorName(req.body?.name)) return res.status(400).json({message: "Enter a name (up to 120 characters)"});
+        patch.name = req.body.name.trim();
+      }
+      if (importAsset || req.body?.price !== undefined) {
+        if (!validHomeDecorPrice(req.body?.price)) return res.status(400).json({message: "Price must be a non-negative whole number of coins"});
+        patch.price = req.body.price;
+      }
+      const surface = req.body?.decorSurface;
+      if (surface !== undefined && !isWorldDecorSurface(surface)) return res.status(400).json({message: "Invalid decoration behavior"});
       if (req.body?.homeSceneSize !== undefined) {
         const homeSceneSize = Math.max(60, Math.min(500, Math.round(Number(req.body.homeSceneSize))));
         if (!Number.isFinite(homeSceneSize)) return res.status(400).json({ message: "homeSceneSize must be a number" });
@@ -112,15 +132,20 @@ export function registerHomeDecorRoutes(
         if (!Number.isFinite(value)) return res.status(400).json({ message: "homeEffectSize must be a number" });
         patch.homeEffectSize = Math.max(10, Math.min(220, value));
       }
-      if (Object.keys(patch).length === 0 && req.body?.swimAreas === undefined) return res.status(400).json({ message: "No Home Decor changes supplied" });
-      const item = await storage.updateHomeDecorItem(req.params.id as string, patch as any, req.body?.swimAreas);
+      if (Object.keys(patch).length === 0 && req.body?.swimAreas === undefined && surface === undefined) return res.status(400).json({ message: "No Home Decor changes supplied" });
+      const item = importAsset
+        ? await storage.importHomeDecorWorldAsset(req.params.id as string, patch as any, req.body?.swimAreas, surface)
+        : await storage.updateHomeDecorItem(req.params.id as string, patch as any, req.body?.swimAreas, surface);
+      if (importAsset) return item ? res.status(201).json(item) : res.status(409).json({message: "World artwork no longer available or already in Home Decor"});
       if (!item) return res.status(404).json({message: "Decor not found"});
       return res.json(item);
     } catch (err: any) {
       if (err instanceof DecorSwimInputError) return res.status(400).json({message: err.message});
       return res.status(500).json({ message: err.message });
     }
-  });
+  };
+  app.patch("/api/admin/home-decor/:id", isAdmin, saveDecor(false));
+  app.post("/api/admin/home-decor/world-assets/:id", isAdmin, saveDecor(true));
 
   app.get("/api/admin/home-objects", isAdmin, async (_req, res) => {
     try {

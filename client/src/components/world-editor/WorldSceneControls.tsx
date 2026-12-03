@@ -393,8 +393,8 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={quickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
         <button type="button" className={quickAccent} aria-label="Paint terrain"
           onClick={props.onPaint}>Paint terrain</button>
-        <button type="button" className={quickButton} data-testid="button-world-add-quest-item" aria-label="Add Quest Item"
-          onClick={() => openCreator("questItem")}>+ Quest Item</button>
+        <button type="button" className={quickButton} data-testid="button-world-add-quest-item" aria-label="Add Pickup"
+          onClick={() => openCreator("questItem")}>+ Pickup</button>
         <button type="button" className={quickButton} data-testid="button-world-add-enemy"
           aria-label="Add Enemy" onClick={() => { setEnemySearch(""); openCreator("enemy"); }}>+ Enemy</button>
       </>}
@@ -462,7 +462,7 @@ export default function WorldSceneControls(props: Props) {
     </section>}
     {expanded && <div className="absolute inset-0 z-[90] flex items-end justify-center"
       role="dialog" aria-modal="true"
-      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : panel === "questItem" ? "Add Quest Item" : "Edit world object"}>
+      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : panel === "questItem" ? "Add Pickup" : "Edit world object"}>
       <button type="button" aria-label="Close add object" className="absolute inset-0 bg-black/65"
         onClick={() => setExpanded(false)} />
       <section data-testid="world-scene-creator-panel"
@@ -475,7 +475,7 @@ export default function WorldSceneControls(props: Props) {
               : panel === "npc" ? "Add NPC"
               : panel === "miniPet" ? "Add Mini Pet"
               : panel === "enemy" ? "Add Enemy"
-              : panel === "questItem" ? "Add Quest Item"
+              : panel === "questItem" ? "Add Pickup"
               : panel === "selected" ? "Edit " + selectedName
               : panel === "interior" ? "Building Interior" : "World Tools"}
           </h2>
@@ -499,8 +499,8 @@ export default function WorldSceneControls(props: Props) {
         
         {panel === "miniPet" && <SceneMiniPetPicker busy={busy} onPlace={pet => void addMiniPet(pet)} />}
         {panel === "questItem" && !props.activeBuilding && <section className="space-y-2">
-          <p className="text-xs text-amber-100/75">Choose Home Decor, Objects, Edibles, Adornments, Accessories or Gifts. New placements are Admin only until linked to an active quest.</p>
-          <AdminLiveItemPicker purpose="quest" disabled={busy} onChoose={item=>void addQuestItem(item)} />
+          <p className="text-xs text-amber-100/75">Choose any existing game item, including home bundle decor. Place it on the map, drag and resize it, and optionally link it to a quest.</p>
+          <AdminLiveItemPicker purpose="pickup" disabled={busy} onChoose={item=>void addQuestItem(item)} />
         </section>}
         {panel === "enemy" && !props.activeBuilding && <section data-testid="world-editor-enemy-picker" className="space-y-3">
           <p className="text-xs text-amber-100/75">Choose an enemy from the Enemy Database. Each placement roams near its saved position.</p>
@@ -595,16 +595,17 @@ export default function WorldSceneControls(props: Props) {
           {idleSelector}
           {props.selected?.kind === "quest_item" && props.selected.questItem && <section className="rounded-lg border border-[#b99a4c]/55 p-3 space-y-2">
             <h4 className="text-sm font-semibold">{props.selected.questItem.name}</h4>
-            <p className="text-xs text-amber-100/75">Visibility: {props.selected.questItem.questKey ? "Players with that active quest only" : "Admin only"}. Each player can collect this placement once.</p>
+            <p className="text-xs text-amber-100/75">Visibility: {props.selected.questItem.questKey ? "Players with that active quest only" : props.selected.questItem.pickup ? "All players" : "Admin only (legacy placement)"}. Each player can collect this placement once.</p>
             <label className="block text-xs">Activate in quest
               <select aria-label="Activate in quest" className={nameField} disabled={busy||questOptions.isLoading||questOptions.isError}
-                value={props.selected.questItem.questKey??""} onChange={e=>void patchSelected({questKey:e.target.value||null})}>
-                <option value="">Admin only — no quest assigned</option>
+                value={props.selected.questItem.questKey??""} onChange={e=>void patchSelected({questKey:e.target.value||null,pickup:true})}>
+                <option value="">{props.selected.questItem.pickup ? "All players — no quest assigned" : "Admin only — legacy placement"}</option>
                 {props.selected.questItem.questKey && !questOptions.data?.some(q=>q.key===props.selected?.questItem?.questKey) &&
                   <option value={props.selected.questItem.questKey}>Unavailable quest</option>}
                 {questOptions.data?.map(q=><option key={q.key} value={q.key}>{q.title}</option>)}
               </select>
             </label>
+            {!props.selected.questItem.pickup && <button type="button" className={quickButton} disabled={busy} onClick={()=>void patchSelected({pickup:true})}>Enable pickup</button>}
             {questOptions.isError&&<button type="button" onClick={()=>void questOptions.refetch()} className="text-xs text-red-200">Could not load quests. Retry</button>}
           </section>}
           {props.selected?.kind === "enemy" && <p className="rounded-lg border border-[#b99a4c]/50 p-3 text-xs">
@@ -668,12 +669,12 @@ export default function WorldSceneControls(props: Props) {
               }}/>
           </label>}
         </div>
-        {currentAsset && <details key={props.selected.id + ":effects"}
+        {(currentAsset || props.selected.questItem?.imageUrl) && <details key={props.selected.id + ":effects"}
           className={disclosure} open={props.selected.decorEffects.length > 0}
           data-testid="world-edit-decor-effects">
           <summary>Attached lights &amp; effects ({props.selected.decorEffects.length})</summary>
           <div className="pt-2"><WorldDecorEffectEditor
-            imageUrl={currentAsset.imageUrl} effects={props.selected.decorEffects} disabled={busy}
+            imageUrl={currentAsset?.imageUrl ?? props.selected.questItem!.imageUrl!} effects={props.selected.decorEffects} disabled={busy}
             onChange={effects => void patchSelected({ decorEffects: effects })}/></div>
         </details>}
         {currentAsset && <details className={disclosure}

@@ -1,3 +1,4 @@
+import { isHomeAttachedLamp } from "@/lib/homeItemEffects";
 import { useId, type PointerEvent as ReactPointerEvent } from "react";
 import { HOUSE_INTERIOR_DARKNESS_MAX, HOUSE_INTERIOR_DARKNESS_MIN, getHouseInteriorLightCutoutStrength, getHouseInteriorLightRadiusRatio, isHouseInteriorLightEffectType, isHouseOutdoorEffectType, type HouseInteriorEffect, type HouseInteriorEffectType, type HouseOutdoorEffectType } from "@shared/housing";
 
@@ -584,7 +585,7 @@ export function HomeInteriorDarknessLayer({
 
   const width = imgWidth ?? 1;
   const height = sceneHeight ?? 1;
-  const isWorldRoomLight = (effect: HouseInteriorEffect) => worldRoomCutouts && isWorldInteriorRoomLight(effect);
+  const isWorldRoomLight = (effect: HouseInteriorEffect) => (worldRoomCutouts && isWorldInteriorRoomLight(effect)) || isHomeAttachedLamp(effect);
   const lightRadius = (effect: HouseInteriorEffect) => isWorldRoomLight(effect)
     ? worldInteriorLampRadius(effect, height)
     : Math.max(12, getHouseInteriorLightRadiusRatio(effect) * height);

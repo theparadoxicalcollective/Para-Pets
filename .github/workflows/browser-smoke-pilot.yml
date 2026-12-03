@@ -146,6 +146,7 @@ jobs:
           node script/world-scene-player-smoke.mjs
           node script/world-scene-walk-smoke.mjs
           node script/world-exploration-combat-smoke.mjs
+          node script/world-pickup-smoke.mjs
           node script/world-scene-raster-smoke.mjs
           node script/world-scene-haunted-spin-smoke.mjs
           node script/world-scene-haunted-fishing-smoke.mjs

@@ -933,10 +933,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   style={selectedId === p.id && (p.kind === "building" || p.kind === "decor" || p.kind === "npc" || p.kind === "quest_item")
                     ? { filter: "drop-shadow(1px 0 0 #efca79) drop-shadow(-1px 0 0 #efca79) drop-shadow(0 0 4px #e7ba70)" }
                     : undefined} />}
-                {p.questItem && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 rounded bg-[#10291d]/90 px-1 py-0.5 text-[10px] text-amber-100 whitespace-nowrap">{p.questItem.questKey ? "Quest item" : "Admin only"}{!artworkUrl ? " · "+p.questItem.name : ""}</span>}
+                {p.questItem && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 rounded bg-[#10291d]/90 px-1 py-0.5 text-[10px] text-amber-100 whitespace-nowrap">{p.questItem.questKey ? "Quest pickup" : p.questItem.pickup ? "Pickup" : "Admin only"}{!artworkUrl ? " · "+p.questItem.name : ""}</span>}
                 {p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin sleeping={worldLighting.animalsSleeping} />}
                 {p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={p.size * camera.scale} sleeping={worldLighting.animalsSleeping} />}
-                {(p.kind === "decor" || p.kind === "building") && asset &&
+                {((p.kind === "decor" || p.kind === "building") && asset || p.kind === "quest_item") &&
                   <WorldDecorEffects effects={p.decorEffects}
                     sunlightStrength={worldLighting.daylightStrength}
                     nightStrength={worldLighting.nightStrength} fireflyStrength={worldLighting.fireflyStrength}

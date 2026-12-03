@@ -1,3 +1,7 @@
+import DecorSurfaceSelector from "@/components/DecorSurfaceSelector";
+import { validHomeDecorName, validHomeDecorPrice, type HomeDecorDetails } from "@shared/homeDecorCatalog";
+import type { WorldDecorSurface } from "@shared/decorSurface";
+import { broadenHomeAttachedLampIllumination } from "@/lib/homeItemEffects";
 import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
 import SceneRoamEditor from "@/components/SceneRoamEditor";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
@@ -8,7 +12,7 @@ import { Minus, Plus, X, Sparkles, MoonStar, MousePointerClick, Upload } from "l
 import fallbackHomePreview from "@assets/bg_home_v2.png";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { readFileAsDataUrl } from "@/lib/utils";
-import { HomeInteriorEffectsLayer } from "@/components/HomeInteriorEffect";
+import { HomeInteriorDarknessLayer, HomeInteriorEffectsLayer } from "@/components/HomeInteriorEffect";
 import type { HomeCatalogEffect, HouseInteriorEffect } from "@shared/housing";
 
 interface PreviewBundle {
@@ -24,6 +28,9 @@ interface PreviewBuilding {
 
 export interface HomeSceneSizeEditorItem {
   decorSwim?: DecorSwimScene;
+  price?: number | null;
+  decorSurface?: WorldDecorSurface;
+  worldId?: string;
   id: string;
   name: string;
   imageUrl: string | null;
@@ -51,9 +58,15 @@ export function HomeSceneSizeEditor({
     homeTapImageData?: string | null,
     effectTransform?: { x: number; y: number; size: number },
     swimAreas?: WorldSwimArea[],
+    details?: HomeDecorDetails,
   ) => void;
   saving: boolean;
 }) {
+  const [displayName, setDisplayName] = useState(item.name);
+  const [priceText, setPriceText] = useState(item.price == null ? "" : String(item.price));
+  const [decorSurface, setDecorSurface] = useState<WorldDecorSurface>(item.decorSurface ?? "barrier");
+  const [nightPreview, setNightPreview] = useState(false);
+  const detailsValid = validHomeDecorName(displayName) && priceText.trim() !== "" && validHomeDecorPrice(Number(priceText));
   const [decorSwimDraft, setDecorSwimDraft] = useState<DecorSwimScene | null>(null);
   const [size, setSize] = useState(Math.max(60, Math.min(500, item.homeSceneSize || 250)));
   const [homeEffect, setHomeEffect] = useState<HomeCatalogEffect | null>(item.homeEffect ?? null);
@@ -75,6 +88,9 @@ export function HomeSceneSizeEditor({
   const effectSuppressClickRef = useRef(false);
 
   useEffect(() => {
+    setDisplayName(item.name);
+    setPriceText(item.price == null ? "" : String(item.price));
+    setDecorSurface(item.decorSurface ?? "barrier");
     setSize(Math.max(60, Math.min(500, item.homeSceneSize || 250)));
     setHomeEffect(item.homeEffect ?? null);
     setEffectTransform({
@@ -323,6 +339,11 @@ export function HomeSceneSizeEditor({
           )}
         </div>
 
+        {nightPreview && <HomeInteriorDarknessLayer darkness={65}
+          effects={broadenHomeAttachedLampIllumination(previewEffect.map(effect => ({...effect, id: "home-item-lamp:editor"})))}
+          panX={0} imgWidth={previewDims.width} sceneHeight={previewDims.height} zIndex={15} keepMaskMounted />}
+        <button type="button" className="absolute right-3 bottom-3 rounded-lg bg-black/80 px-3 py-2 text-xs text-[#ffe4a1]"
+          style={{zIndex: 25}} onClick={() => setNightPreview(value => !value)}>{nightPreview ? "Day preview" : "Night preview"}</button>
         {previewEffect.length > 0 && (
           <HomeInteriorEffectsLayer
             effects={previewEffect}
@@ -351,6 +372,20 @@ export function HomeSceneSizeEditor({
         className="px-4 pt-4 pb-5 flex flex-col gap-3 overflow-y-auto"
         style={{ background: "rgba(10,12,8,0.98)", borderTop: "1px solid rgba(255,215,0,0.22)", maxHeight: "52dvh" }}
       >
+        {itemLabel === "Decor" && <section className="rounded-xl border border-[#8e7845] bg-[#102c20] p-3 space-y-3 text-[#ffe4a1]">
+          <h3 className="font-bold">Decor details</h3>
+          {item.worldId && <p className="text-xs">World artwork · Set a coin price to add it to the Home Decor catalogue.</p>}
+          <label className="block text-sm">Name
+            <input value={displayName} onChange={event => setDisplayName(event.target.value)} maxLength={120}
+              className="mt-1 block w-full rounded-lg border border-[#8e7845] bg-[#0d2118] p-2" />
+          </label>
+          <label className="block text-sm">Price (coins)
+            <input type="number" min={0} max={2147483647} step={1} value={priceText} placeholder="Enter coin price"
+              onChange={event => setPriceText(event.target.value)} className="mt-1 block w-full rounded-lg border border-[#8e7845] bg-[#0d2118] p-2" />
+          </label>
+          <DecorSurfaceSelector worldFootprint includeWater={false} name="home-decor-surface" testId="home-decor-surface"
+            value={decorSurface} onChange={role => {if(role !== "water") setDecorSurface(role);}} disabled={saving} />
+        </section>}
         <div className="flex items-center justify-between">
           <div>
             <p className="font-fantasy text-[10px]" style={{ color: "rgba(255,255,255,0.55)" }}>{itemLabel} base size</p>
@@ -537,7 +572,7 @@ export function HomeSceneSizeEditor({
           )}
         </div>
 
-        {itemLabel === "Decor" && <SceneRoamEditor scope="decor-home" sceneId={item.id} imageUrl={item.imageUrl} disabled={saving} />}
+        {itemLabel === "Decor" && !item.worldId && <SceneRoamEditor scope="decor-home" sceneId={item.id} imageUrl={item.imageUrl} disabled={saving} />}
         {itemLabel === "Decor" && <DecorSwimEditor imageUrl={item.imageUrl}
           value={decorSwimDraft ?? item.decorSwim ?? EMPTY_DECOR_SWIM} onChange={setDecorSwimDraft} disabled={saving} />}
         <button
@@ -549,12 +584,13 @@ export function HomeSceneSizeEditor({
             homeEffect === "tap" ? tapImageData : null,
             { x: effectTransform.x, y: effectTransform.y, size: effectTransform.size },
             itemLabel === "Decor" ? decorSwimDraft?.swimAreas : undefined,
+            itemLabel === "Decor" ? {name: displayName.trim(), price: Number(priceText), decorSurface} : undefined,
           )}
-          disabled={saving || (homeEffect === "tap" && !effectiveTapImage)}
+          disabled={saving || (itemLabel === "Decor" && !detailsValid) || (homeEffect === "tap" && !effectiveTapImage)}
           className="w-full py-3 rounded-xl font-fantasy text-sm tracking-widest disabled:opacity-50"
           style={{ background: "rgba(255,215,0,0.16)", border: "1px solid rgba(255,215,0,0.42)", color: "#ffd700" }}
         >
-          {saving ? "Saving..." : `Save ${itemLabel} Settings`}
+          {saving ? "Saving..." : item.worldId ? "Add to Home Decor" : `Save ${itemLabel} Settings`}
         </button>
       </div>}
 

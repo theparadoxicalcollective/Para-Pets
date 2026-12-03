@@ -1,4 +1,6 @@
+import { WORLD_INTERIOR_LAMP_FALLOFF, worldInteriorLampRadius } from "./worldInteriorLighting";
 import {
+  getHouseInteriorPointDarkness,
   type HomeCatalogEffect,
   type HomeSceneItemType,
   type HouseInteriorEffect,
@@ -110,4 +112,35 @@ export function buildHomeSleepDecorEffects(
   return items
     .filter(isSleepEffectHomeItem)
     .map(item => buildAttachedEffect(item, "sleep", sceneHeight, imageWidth, "home-decor-sleep"));
+}
+
+
+// Attached lamp sources use the same fully revealing, softly feathered
+// night mask as world-room lamps. Keep ordinary authored home lights intact.
+export function isHomeAttachedLamp(effect: HouseInteriorEffect): boolean {
+  return effect.type === "lamp_light" && effect.id.startsWith("home-item-lamp:");
+}
+
+export function homePointDarkness(
+  darkness: number, effects: readonly HouseInteriorEffect[], offEffectIds: ReadonlySet<string>,
+  x: number, y: number, imageAspect: number, sunlightStrength = 1,
+): number {
+  let remaining = getHouseInteriorPointDarkness(darkness,
+    effects.filter(effect => !isHomeAttachedLamp(effect)), offEffectIds, x, y, imageAspect, sunlightStrength);
+  if (!Number.isFinite(imageAspect) || imageAspect <= 0 || !Number.isFinite(x) || !Number.isFinite(y)) return remaining;
+  for (const effect of effects) {
+    if (!isHomeAttachedLamp(effect) || offEffectIds.has(effect.id)) continue;
+    const radius = worldInteriorLampRadius(effect, 1000) / 1000;
+    const percent = 100 * Math.hypot((x - effect.x) * imageAspect, y - effect.y) / radius;
+    if (percent >= 100) continue;
+    for (let index = 1; index < WORLD_INTERIOR_LAMP_FALLOFF.length; index++) {
+      const [end, endReveal] = WORLD_INTERIOR_LAMP_FALLOFF[index];
+      if (percent > end) continue;
+      const [start, startReveal] = WORLD_INTERIOR_LAMP_FALLOFF[index - 1];
+      const reveal = startReveal + (endReveal - startReveal) * (percent - start) / (end - start);
+      remaining *= 1 - reveal;
+      break;
+    }
+  }
+  return remaining;
 }
