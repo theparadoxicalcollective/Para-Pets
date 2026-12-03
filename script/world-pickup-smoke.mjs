@@ -87,7 +87,7 @@ try{
     if(path.endsWith("/collect")){
       assert.ok(path.includes(lamp.id),"only the nearby lamp can be collected");
       const {position}=req.postDataJSON();assert.ok(Math.hypot(position.x-.5,position.y-.5)<.05);
-      claims++;scene.questItems=[distant];carried={...lamp,holdId:crypto.randomUUID()};
+      claims++;scene.questItems=[distant];carried={...lamp,fit:saved??lamp.fit,holdId:crypto.randomUUID()};
       return route.fulfill({json:{questItems:scene.questItems,carriedPickup:carried}});
     }
     if(path.endsWith("/drop")||path.endsWith("/store")){
@@ -98,7 +98,7 @@ try{
     }
     if(path.endsWith("/exploration-bag"))return route.fulfill({json:worldBag});
     if(path==="/api/admin/player-character/bases")return route.fulfill({json:[{id:"base",name:"Fem",draftParts:parts,publishedParts:parts}]});
-    if(path==="/api/admin/player-character/pickups")return route.fulfill({json:[{...lamp,worldIds:["swamp"]}]});
+    if(path==="/api/admin/player-character/pickups")return route.fulfill({json:[{...lamp,fit:saved??lamp.fit,worldIds:["swamp"]}]});
     if(path==="/api/admin/player-character/pickups/home_decor/lamp"){saved=req.postDataJSON();return route.fulfill({json:saved});}
     if(path.endsWith("/exploration-combat"))return route.fulfill({json:{enemies:{},chests:[]}});
     return route.fulfill({json:[]});
@@ -109,6 +109,30 @@ try{
   await hand.click();
   const carry=page.getByTestId("world-carried-pickup");
   await carry.waitFor({state:"visible"});
+  const renderedFit=async locator=>locator.evaluate(el=>{
+    const art=el.querySelector(".player-character-renderer__pickup-art");
+    const rig=el.closest('[data-testid="player-character-renderer"]');
+    let matrix=new DOMMatrix();
+    for(let node=art;node;node=node.parentElement){
+      const transform=getComputedStyle(node).transform;
+      if(transform!=="none")matrix=new DOMMatrix(transform).multiply(matrix);
+      if(node===rig)break;
+    }
+    const rect=rig.getBoundingClientRect(),box=el.getBoundingClientRect();
+    return {xPct:(box.left+box.width/2-rect.left)*100/rect.width,
+      yPct:(box.top+box.height/2-rect.top)*100/rect.height,
+      angle:Math.atan2(matrix.b,matrix.a)*180/Math.PI,
+      xScale:Math.hypot(matrix.a,matrix.b),yScale:Math.hypot(matrix.c,matrix.d),
+      dot:matrix.a*matrix.c+matrix.b*matrix.d};
+  });
+  const assertRigid=(value,angle)=>{
+    assert.ok(Math.abs(value.angle-angle)<.03, "independent item rotation: "+JSON.stringify(value));
+    assert.ok(Math.abs(value.xScale-1)<.002);
+    assert.ok(Math.abs(value.yScale-1)<.002);
+    assert.ok(Math.abs(value.dot)<.002,"item must not skew");
+  };
+  assertRigid(await renderedFit(carry),0);
+  assert.equal(await page.getByText("Holding Lantern",{exact:true}).count(),1,"only the contextual action panel says what is held");
   assert.equal(await carry.getAttribute("data-attachment-part"),"right_arm");
   assert.equal(await page.getByTestId("player-world-avatar").getByTestId("player-character-renderer").getAttribute("data-world-carry-lamp"),"right_arm");
   assert.equal(worldBag.length,0,"holding does not store the item");
@@ -117,12 +141,14 @@ try{
   await page.getByRole("button",{name:"Drop Lantern",exact:true}).click();
   await carry.waitFor({state:"detached"});
   assert.equal(drops,1);assert.equal(worldBag.length,0);
+  assert.equal(await page.getByText("Returned to its pickup spot",{exact:true}).count(),0,"no redundant drop popup");
   await hand.click();
   await carry.waitFor({state:"visible"});
   assert.equal(claims,2,"dropping releases the original placement for another grab");
   await page.getByRole("button",{name:"Store",exact:true}).click();
   await page.getByRole("button",{name:"Attack",exact:true}).waitFor({state:"visible"});
   await carry.waitFor({state:"detached"});assert.equal(stores,1);
+  assert.equal(await page.getByText("Stored in world bag",{exact:true}).count(),0,"no redundant store popup");
   await page.getByRole("button",{name:"World bag",exact:true}).click();
   await page.getByRole("dialog",{name:"World bag"}).getByText("Lantern",{exact:true}).waitFor({state:"visible"});
   // Drag the stored admin pickup outside the bottom sheet. The drop target
@@ -175,14 +201,64 @@ try{
   await page.getByRole("button",{name:/Lantern/}).click();
   const handle=page.getByTestId("pickup-fit-drag");
   await handle.waitFor({state:"visible"});
-  const rect=await handle.boundingBox();
-  await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
-  await page.mouse.down();await page.mouse.move(rect.x+rect.width/2-20,rect.y+rect.height/2+10,{steps:5});await page.mouse.up();
+  const dragHandle=async (dx,dy,touch=false)=>{
+    await handle.scrollIntoViewIfNeeded();
+    const rect=await handle.boundingBox();
+    const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+    if(touch){
+      const cdp=await page.context().newCDPSession(page);
+      try{
+        await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+        for(let step=1;step<=8;step++)
+          await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+dx*step/8,y:y+dy*step/8}]});
+        await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      }finally{await cdp.detach();}
+    }else{
+      await page.mouse.move(x,y);
+      await page.mouse.down();await page.mouse.move(x+dx,y+dy,{steps:8});await page.mouse.up();
+    }
+  };
+  await dragHandle(-20,10);
+  await page.getByRole("button",{name:"Rotate right",exact:true}).click();
+  const rest=await renderedFit(carry);
+  assertRigid(rest,5);
+  assert.ok(rest.xPct<72&&rest.yPct>67);
   await page.getByLabel("Moves with").selectOption("left_arm");
-  await page.getByRole("button",{name:"Preview carry pose"}).click();
-  assert.equal(await page.getByTestId("world-carried-pickup").getAttribute("data-attachment-part"),"left_arm");
+  await page.getByRole("button",{name:"Edit held-out pose"}).click();
+  assert.equal(await carry.getAttribute("data-attachment-part"),"left_arm");
+  await handle.waitFor({state:"visible"});
+  const before=await renderedFit(carry);
+  await dragHandle(-12,-10,true);
+  const moved=await renderedFit(carry);
+  assert.ok(moved.xPct<before.xPct-2&&moved.yPct<before.yPct-2,"held-out drag follows the pointer, not the resting arm's axes");
+  await page.getByRole("button",{name:"Rotate left",exact:true}).click();
+  await page.getByRole("button",{name:"Rotate left",exact:true}).click();
+  const heldFit=await renderedFit(carry);
+  assertRigid(heldFit,-5);
+  assert.ok(Math.abs(heldFit.xPct-moved.xPct)<.1&&Math.abs(heldFit.yPct-moved.yPct)<.1,"rotation preserves the center");
+  await page.getByRole("button",{name:"Edit resting pose"}).click();
+  const restoredRest=await renderedFit(carry);
+  assert.ok(Math.abs(restoredRest.xPct-rest.xPct)<.1&&Math.abs(restoredRest.yPct-rest.yPct)<.1,"held-out editing leaves the resting fit untouched");
+  assertRigid(restoredRest,5);
   await Promise.all([page.waitForResponse(res=>res.url().endsWith("/pickups/home_decor/lamp")&&res.ok()),page.getByRole("button",{name:"Save fitting"}).click()]);
   assert.ok(saved&&saved.xPct<72&&saved.yPct>67&&saved.partType==="left_arm");
+  assert.equal(saved.rotationDeg,5);assert.equal(saved.carryPose.rotationDeg,-5);
+  assert.ok(Math.abs(saved.carryPose.xPct-heldFit.xPct)<.1&&Math.abs(saved.carryPose.yPct-heldFit.yPct)<.1);
+  // A fresh player scene must consume exactly the saved held-out fit.
+  scene.questItems=[lamp,distant];scene.placements=[];
+  await page.goto("http://127.0.0.1:4308/world",{waitUntil:"domcontentloaded"});
+  await hand.waitFor({state:"visible"});await hand.click();await carry.waitFor({state:"visible"});
+  const gameFit=await renderedFit(carry);
+  assertRigid(gameFit,-5);
+  assert.ok(Math.abs(gameFit.xPct-saved.carryPose.xPct)<.15&&Math.abs(gameFit.yPct-saved.carryPose.yPct)<.15);
+  // Exercise the live squash compensation and the reduced-motion override.
+  await page.getByTestId("player-world-avatar").evaluate(el=>{
+    el.style.setProperty("--world-body-squash",".92");
+    el.style.setProperty("--world-head-inverse",String(1/.92));
+  });
+  assertRigid(await renderedFit(carry),-5);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assertRigid(await renderedFit(carry),-5);
   assert.deepEqual(errors,[]);
-  console.log("World pickup smoke passed: contextual hand, hold reservation, lamp pose, drop, store, drag and save shared avatar fit.");
+  console.log("World pickup smoke passed: contextual hand, hold reservation, rigid lamp pose, quiet hold/drop/store, independent drag, rotate, save and render both avatar fits.");
 }finally{await browser.close();await server.close();}

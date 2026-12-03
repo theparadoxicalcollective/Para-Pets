@@ -11,7 +11,7 @@ import { LONELLE_ADORNMENT_SHOP_QUEST_KEY } from "../shared/worlds/elysianBayou"
 import { registerWorldQuestItemRoutes, loadWorldQuestItems } from "../server/routes/worldQuestItems.routes";
 import { readWorldBag, recordWorldPickup } from "../server/worldBag";
 import { applyWorldGround, readWorldGround, restoreLegacyLanternBag } from "../server/worldBagGround";
-import { worldQuestItemKey, worldQuestItemReceipt, type WorldQuestItemScene } from "../shared/worlds/worldQuestItems";
+import { DEFAULT_PICKUP_FIT, worldQuestItemKey, worldQuestItemReceipt, type WorldQuestItemScene } from "../shared/worlds/worldQuestItems";
 import { enemyDropKey } from "../shared/enemyDropCatalog";
 import { worldEnemyKey } from "../shared/worlds/worldEnemyPlacements";
 import { WORLD_ATTACK_COOLDOWN_MS, WORLD_LOOT_JUMP_MS } from "../shared/worlds/worldExplorationCombat";
@@ -156,8 +156,8 @@ export async function exerciseWorldPickupStore(db:typeof database){
   await db.execute(sql`INSERT INTO world_scene_drafts VALUES('swamp',1)`);
   await db.execute(sql`INSERT INTO home_decor_items(id,name,image_url,price) VALUES(${decorId},'Lantern','/lamp.png',100)`);
   await db.execute(sql`INSERT INTO game_settings(key,value) VALUES(${worldQuestItemKey("swamp")},${JSON.stringify([placement])})`);
-  let handler:any;
-  const app={get(){},put(){},patch(){},delete(){},post(path:string,_auth:any,fn:any){if(path.endsWith("/:action"))handler=fn;}};
+  let handler:any,fitHandler:any;
+  const app={get(){},put(path:string,_auth:any,fn:any){if(path.endsWith("/pickups/:source/:itemId"))fitHandler=fn;},patch(){},delete(){},post(path:string,_auth:any,fn:any){if(path.endsWith("/:action"))handler=fn;}};
   registerWorldQuestItemRoutes(app as any,{db,isAuthenticated:((_req:any,_res:any,next:any)=>next()),isAdmin:((_req:any,_res:any,next:any)=>next())});
   const call=async(action:string,body:any,user=owner)=>{
     let status=200,payload:any;
@@ -181,6 +181,20 @@ export async function exerciseWorldPickupStore(db:typeof database){
   assert.ok(held.holdId);
   assert.deepEqual(grab.payload.questItems,[]);
   assert.equal((await loadWorldQuestItems(db,"swamp",owner)).carriedPickup?.holdId,held.holdId);
+  const saveFit=async(body:any)=>{
+    let status=200,payload:any;
+    await fitHandler({params:{source:"home_decor",itemId:decorId},body},{status(code:number){status=code;return this;},json(data:any){payload=data;}});
+    return {status,payload};
+  };
+  const newFit={...DEFAULT_PICKUP_FIT,holdOut:true,rotationDeg:-10,
+    carryPose:{xPct:88,yPct:62,rotationDeg:18}};
+  assert.equal((await saveFit({...newFit,partType:"head"})).status,400);
+  assert.equal((await saveFit({...newFit,rotationDeg:181})).status,400);
+  const saved=await saveFit(newFit);
+  assert.equal(saved.status,200);assert.deepEqual(saved.payload,newFit);
+  const refreshed=(await loadWorldQuestItems(db,"swamp",owner)).carriedPickup;
+  assert.equal(refreshed?.holdId,held.holdId,"updating appearance must not change the reservation");
+  assert.deepEqual(refreshed?.fit,newFit);
   assert.equal((await loadWorldQuestItems(db,"swamp",other)).questItems.length,1,"other players retain their own placement");
   assert.deepEqual(await readWorldBag(db,owner.id,"swamp"),[]);
   assert.equal((await db.execute(sql`SELECT count(*)::int n FROM user_home_decor_inventory`)).rows[0].n,0);
@@ -190,6 +204,7 @@ export async function exerciseWorldPickupStore(db:typeof database){
   assert.equal(drop.payload.questItems[0].xPct,.5);assert.equal(drop.payload.questItems[0].yPct,.5);
   const again=await call("collect",{position:{x:.5,y:.5}});
   assert.notEqual(again.payload.carriedPickup.holdId,held.holdId);
+  assert.deepEqual(again.payload.carriedPickup.fit,newFit);
   assert.equal((await call("drop",{holdId:held.holdId})).status,409,"stale drop cannot clear later hold");
   const requests=await Promise.all([call("store",{holdId:again.payload.carriedPickup.holdId}),call("store",{holdId:again.payload.carriedPickup.holdId})]);
   assert.deepEqual(requests.map(r=>r.status).sort(),[200,409]);

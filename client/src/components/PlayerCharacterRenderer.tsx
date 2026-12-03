@@ -1,6 +1,6 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import { getAlphaBounds, getAlphaBoundsSync } from "@/lib/alphaBounds";
-import { worldGaitHip, worldHeadJoint, worldFeetAnchor, worldArmJoint, type WorldAttackArm } from "@/lib/worldWalkGait";
+import { worldGaitHip, worldHeadJoint, worldFeetAnchor, worldArmJoint, worldArmLocalPoint, type WorldAttackArm } from "@/lib/worldWalkGait";
 import { WORLD_ATTACK_MOTION_MS } from "@shared/worlds/worldExplorationCombat";
 import { playerCharacterCssTint } from "@/lib/playerCharacterCssTint";
 import { playerCharacterPartsForFacing, type PlayerCharacterPart, type PlayerCharacterPartType, type VisiblePlayerCharacterPart } from "@shared/playerCharacter";
@@ -49,6 +49,8 @@ export interface PlayerCharacterRendererProps {
   /** Only the outdoor rig initiates an attack with its equipped weapon arm. */
   worldAttackArm?: WorldAttackArm;
   carriedPickup?: CarriedPickup | null;
+  /** Admin-only drag handle, inside the actual rigid item drawing plane. */
+  pickupEditor?: ReactNode;
   pickupLampStrength?: number;
   /** One shared head motion/pivot for animated character previews. */
   synchronizedIdleHead?: boolean;
@@ -72,6 +74,7 @@ export default function PlayerCharacterRenderer({
   preparedImages,
   worldAttackArm,
   carriedPickup,
+  pickupEditor,
   pickupLampStrength = 1,
   synchronizedIdleHead = true,
   selectedPartType = null,
@@ -214,6 +217,21 @@ export default function PlayerCharacterRenderer({
   // saved joint. An identical wrapper moves the shin, foot, trousers and
   // shoes without opening seams or changing their authored layer order.
   const lampArm = pickupHoldingArm(carriedPickup);
+  const worldArmPose = (partType: WorldAttackArm) => {
+    const arm = partByType.get(partType), geometry = arm && geometryFor(arm);
+    const shoulder = worldArmJoint(arm, partType, geometry?.bounds, geometry?.aspect);
+    const onLeft = shoulder.x < 50;
+    const angle = lampArm
+      ? (onLeft ? 1 : -1) * (partType === lampArm ? 42 : -3)
+      : rearFacing && motion === "walk" ? (onLeft ? -5 : 5) : 0;
+    return {shoulder, onLeft, angle};
+  };
+  const pickupPose = worldGait && lampArm ? carriedPickup?.fit.carryPose : undefined;
+  const pickupArmPose = pickupPose && lampArm ? worldArmPose(lampArm) : undefined;
+  const pickupPosition = pickupPose && pickupArmPose
+    ? worldArmLocalPoint(pickupPose, pickupArmPose.shoulder, pickupArmPose.angle)
+    : carriedPickup?.fit;
+  const pickupRotation = pickupPose?.rotationDeg ?? carriedPickup?.fit.rotationDeg ?? 0;
   const gaitLayer = (partType: PlayerCharacterPartType, key: string, depth: number, child: ReactNode, preserveHead = partType === "head") => {
     // Keep every head-attached layer in its existing depth and coordinate
     // plane while compensating for the shared world body squash.
@@ -228,19 +246,15 @@ export default function PlayerCharacterRenderer({
     // All drawing planes rotate around one shoulder in character space.
     // A padded sleeve or weapon must NOT rotate around its own image center.
     if (worldGait && (partType === "left_arm" || partType === "right_arm")) {
-      const arm = partByType.get(partType), geometry = arm && geometryFor(arm);
-      const shoulder = worldArmJoint(arm, partType, geometry?.bounds, geometry?.aspect);
-      const attacking = motion === "attack" && worldAttackArm === partType;
-      const onLeft = shoulder.x < 50;
-      const walkRotation = lampArm
-        ? `rotate(${(onLeft ? 1 : -1) * (partType===lampArm ? 42 : -3)}deg)`
-        : rearFacing && motion === "walk" ? `rotate(${onLeft ? -5 : 5}deg)` : undefined;
+      const {shoulder, onLeft, angle} = worldArmPose(partType);
+      const attacking = !carriedPickup && motion === "attack" && worldAttackArm === partType;
+      const walkRotation = angle ? `rotate(${angle}deg)` : undefined;
       return <div key={key} className="player-character-renderer__world-arm"
         data-world-attack-arm={partType} data-attacking={attacking || undefined}
         style={{ zIndex: depth, transformOrigin: `${shoulder.x}% ${shoulder.y}%`,
-          transform: walkRotation,
+          transform: walkRotation, "--pc-pickup-arm-undo": `${-angle}deg`,
           animationDuration: WORLD_ATTACK_MOTION_MS + "ms", animationName: attacking
-            ? onLeft ? "pc-world-swing-left" : "pc-world-swing-right" : undefined }}>{child}</div>;
+            ? onLeft ? "pc-world-swing-left" : "pc-world-swing-right" : undefined } as CSSProperties}>{child}</div>;
     }
     if (!worldGait || !/^(left|right)_(leg|foot)$/.test(partType)) return child;
     const side = partType.startsWith("left") ? "left" : "right";
@@ -338,7 +352,7 @@ export default function PlayerCharacterRenderer({
       data-world-carry-lamp={worldGait ? lampArm ?? undefined : undefined}
       data-synchronized-idle-head={syncIdleHead || undefined}
       data-preview-eyes-closed={previewEyesClosed}
-      role="img" aria-label={ariaLabel}
+      role={pickupEditor ? "group" : "img"} aria-label={ariaLabel}
       className="player-character-renderer">
       {/* Filter the COMPLETE body silhouette, after all eight sprites are
           composited. Original alpha overlaps and painted light/dark shading
@@ -387,17 +401,19 @@ export default function PlayerCharacterRenderer({
           {garment.pieces.map(piece => renderClothingPiece(piece, true))}
         </div>
       ))}
-      {carriedPickup && gaitLayer(lampArm??carriedPickup.fit.partType,"carried-pickup",bodyMaxDepth+500,
+      {carriedPickup && pickupPosition && gaitLayer(lampArm??carriedPickup.fit.partType,"carried-pickup",bodyMaxDepth+500,
         <div key="carried-pickup" data-testid="world-carried-pickup"
           data-attachment-part={lampArm??carriedPickup.fit.partType}
           className="player-character-renderer__anchor"
-          style={{left:`${carriedPickup.fit.xPct}%`,top:`${carriedPickup.fit.yPct}%`,
+          style={{left:`${pickupPosition.xPct}%`,top:`${pickupPosition.yPct}%`,
             width:`${carriedPickup.fit.widthPct}%`,zIndex:bodyMaxDepth+500,transform:"translate(-50%,-50%)"}}>
-          <div className="relative aspect-square" style={{transform:carriedPickup.flipped?"scaleX(-1)":undefined}}>
+          <div className="player-character-renderer__pickup-art relative aspect-square"
+            style={{transform:`var(--pc-pickup-correction, scaleY(1)) rotate(${pickupRotation}deg) scaleX(${carriedPickup.flipped?-1:1})`}}>
             {carriedPickup.imageUrl ? <img src={carriedPickup.imageUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain"/>
               : <div className="absolute inset-0 grid place-items-center text-[10px] text-amber-100">{carriedPickup.name}</div>}
             <WorldDecorEffects effects={carriedPickup.decorEffects??[]} sunlightStrength={1-pickupLampStrength}
               lampStrength={pickupLampStrength} reducedMotion={false}/>
+            {pickupEditor}
           </div>
         </div>)}
     </div>

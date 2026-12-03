@@ -32,8 +32,36 @@ export default function PlayerPickupAdminPanel({bases,onDirtyChange}:{
   const parts=base?resolvePlayerCharacterParts(base.publishedParts??base.draftParts):[];
   const dirty=!!(selected&&fit&&JSON.stringify(fit)!==JSON.stringify(selected.fit));
   useEffect(()=>{onDirtyChange(dirty||saving);return ()=>onDirtyChange(false);},[dirty,saving,onDirtyChange]);
-  const lamp=!!pickupHoldingArm(selected);
+  const lamp=!!selected?.decorEffects?.some(effect=>effect.type==="lamp_light");
+  const heldOut=!!(selected&&fit&&pickupHoldingArm({...selected,fit}));
+  const editingCarry=pose&&heldOut;
+  const canDrag=!pose||editingCarry;
+  const rotation=editingCarry?fit?.carryPose?.rotationDeg??fit?.rotationDeg??0:fit?.rotationDeg??0;
+  const isArm=(part:PlayerCharacterPartType)=>part==="left_arm"||part==="right_arm";
   const edit=(delta:Partial<PickupFit>)=>setFit(old=>old?{...old,...delta}:old);
+  // Use the actual renderer's rectangle (including its foot-anchored
+  // world squash), not the surrounding card or screen dimensions.
+  const previewGeometry=()=>{
+    const rig=canvas.current?.querySelector('[data-testid="player-character-renderer"]');
+    const item=rig?.querySelector('[data-testid="world-carried-pickup"]');
+    if(!rig||!item)return;
+    const rect=rig.getBoundingClientRect(),box=item.getBoundingClientRect();
+    if(!rect.width||!rect.height)return;
+    return {rect,center:{xPct:bound((box.left+box.width/2-rect.left)/rect.width*100),
+      yPct:bound((box.top+box.height/2-rect.top)/rect.height*100)}};
+  };
+  const editPosition=(xPct:number,yPct:number)=>{
+    setFit(old=>old?editingCarry
+      ? {...old,carryPose:{xPct:bound(xPct),yPct:bound(yPct),rotationDeg:old.carryPose?.rotationDeg??old.rotationDeg??0}}
+      : {...old,xPct:bound(xPct),yPct:bound(yPct)}:old);
+  };
+  const editRotation=(rotationDeg:number)=>{
+    const angle=Math.max(-180,Math.min(180,rotationDeg));
+    if(editingCarry){
+      const center=fit?.carryPose??previewGeometry()?.center;
+      if(center)edit({carryPose:{xPct:center.xPct,yPct:center.yPct,rotationDeg:angle}});
+    }else edit({rotationDeg:angle});
+  };
   const choose=(item:PickupFitOption)=>{
     setChosen(itemKey(item));setFit({...item.fit});setPose(false);
   };
@@ -69,41 +97,72 @@ export default function PlayerPickupAdminPanel({bases,onDirtyChange}:{
           <select className={control+" w-full"} value={base?.id??""} onChange={e=>setBaseId(e.target.value)}>
             {bases.map(body=><option key={body.id} value={body.id}>{body.name}</option>)}
           </select></label>
-        <button className={control} type="button" aria-pressed={pose} onClick={()=>setPose(v=>!v)}>{pose?"Edit position":"Preview carry pose"}</button>
+        <button className={control} type="button" disabled={saving} aria-pressed={pose} onClick={()=>setPose(v=>!v)}>
+          {pose?"Edit resting pose":heldOut?"Edit held-out pose":"Preview carry pose"}
+        </button>
       </div>
       {!parts.length&&<p className="text-xs text-amber-100/75">Add or publish an avatar body to preview the fit.</p>}
       <div ref={canvas} className="relative mx-auto aspect-square w-full max-w-[320px] overflow-hidden rounded-lg border border-[#c5a760]/60 bg-[#071b13]" data-testid="pickup-fit-canvas">
         <div className={"absolute inset-0 pointer-events-none"+(pose?" world-scene-player-avatar":"")}>
           <PlayerCharacterRenderer parts={parts} worldGait={pose} motion={pose?"idle":"static"}
-            carriedPickup={pose?{...selected,fit}:null} ariaLabel="Avatar pickup preview"/>
+            carriedPickup={{...selected,fit}} ariaLabel="Avatar pickup preview"
+            pickupEditor={canDrag?<button type="button" aria-label="Drag pickup on avatar" data-testid="pickup-fit-drag"
+              className="pointer-events-auto absolute inset-0 touch-none border border-dashed border-amber-300/80 focus-visible:ring-2 focus-visible:ring-amber-300"
+              disabled={saving}
+              onPointerDown={e=>{
+                const geometry=previewGeometry();
+                if(!geometry)return;
+                const {rect,center}=geometry;
+                drag.current={id:e.pointerId,dx:center.xPct-(e.clientX-rect.left)/rect.width*100,
+                  dy:center.yPct-(e.clientY-rect.top)/rect.height*100};
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }} onPointerMove={e=>{
+                if(drag.current?.id!==e.pointerId)return;
+                const geometry=previewGeometry();
+                if(!geometry)return;
+                const {rect}=geometry;
+                editPosition((e.clientX-rect.left)/rect.width*100+drag.current.dx,
+                  (e.clientY-rect.top)/rect.height*100+drag.current.dy);
+              }} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
+              onLostPointerCapture={()=>{drag.current=null;}}
+              onKeyDown={e=>{
+                const dx=e.key==="ArrowLeft"?-1:e.key==="ArrowRight"?1:0,dy=e.key==="ArrowUp"?-1:e.key==="ArrowDown"?1:0;
+                if(dx||dy){
+                  e.preventDefault();const center=previewGeometry()?.center;
+                  if(center)editPosition(center.xPct+dx,center.yPct+dy);
+                }
+              }}/> : undefined}/>
         </div>
-        {!pose&&<button type="button" aria-label="Drag pickup on avatar" data-testid="pickup-fit-drag"
-          className="absolute aspect-square touch-none border border-dashed border-amber-300/80 focus-visible:ring-2 focus-visible:ring-amber-300"
-          disabled={saving} style={{left:fit.xPct+"%",top:fit.yPct+"%",width:fit.widthPct+"%",transform:"translate(-50%,-50%)"}}
-          onPointerDown={e=>{
-            const rect=canvas.current!.getBoundingClientRect();
-            drag.current={id:e.pointerId,dx:fit.xPct-(e.clientX-rect.left)/rect.width*100,dy:fit.yPct-(e.clientY-rect.top)/rect.height*100};
-            e.currentTarget.setPointerCapture(e.pointerId);
-          }} onPointerMove={e=>{
-            if(drag.current?.id!==e.pointerId||!canvas.current)return;
-            const rect=canvas.current.getBoundingClientRect();
-            edit({xPct:bound((e.clientX-rect.left)/rect.width*100+drag.current.dx),yPct:bound((e.clientY-rect.top)/rect.height*100+drag.current.dy)});
-          }} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
-          onLostPointerCapture={()=>{drag.current=null;}}
-          onKeyDown={e=>{
-            const dx=e.key==="ArrowLeft"?-1:e.key==="ArrowRight"?1:0,dy=e.key==="ArrowUp"?-1:e.key==="ArrowDown"?1:0;
-            if(dx||dy){e.preventDefault();edit({xPct:bound(fit.xPct+dx),yPct:bound(fit.yPct+dy)});}
-          }}>
-          {selected.imageUrl?<img src={selected.imageUrl} alt="" draggable={false} className="h-full w-full object-contain pointer-events-none" style={{transform:selected.flipped?"scaleX(-1)":undefined}}/>:selected.name}
-        </button>}
       </div>
       <label className="block text-sm">Moves with
         <select className={control+" w-full"} value={lamp&&!(["left_arm","right_arm"].includes(fit.partType))?"right_arm":fit.partType} disabled={saving}
-          onChange={e=>edit({partType:e.target.value as PlayerCharacterPartType})}>
+          onChange={e=>{
+            const partType=e.target.value as PlayerCharacterPartType;
+            edit({partType,carryPose:undefined,...(!isArm(partType)?{holdOut:undefined}:{})});
+            if(!isArm(partType))setPose(false);
+          }}>
           {PLAYER_CHARACTER_PART_TYPES.filter(type=>!lamp||type==="left_arm"||type==="right_arm").map(type=><option key={type} value={type}>{PLAYER_CHARACTER_PART_LABELS[type]}</option>)}
         </select>
       </label>
-      {lamp&&<p className="text-xs text-amber-100/75">Lamp Light uses a held-out arm; the other arm rests slightly down. Position the lamp on the resting hand, then preview the pose.</p>}
+      {!lamp&&isArm(fit.partType)&&<label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={!!fit.holdOut} disabled={saving} className="h-4 w-4 accent-amber-400"
+          onChange={e=>{edit({holdOut:e.target.checked,carryPose:undefined});setPose(e.target.checked);}}/>
+        Hold arm out while carrying
+      </label>}
+      {heldOut&&<p className="text-xs text-amber-100/75">{editingCarry
+        ?"Drag the item directly onto the held-out hand and rotate it. This position is saved separately."
+        :"Fit the resting hand here, then choose Edit held-out pose to place the item on the extended hand."}</p>}
+      {pose&&!heldOut&&<p className="text-xs text-amber-100/75">Switch to the resting pose to adjust the attachment position.</p>}
+      {editingCarry&&fit.carryPose&&<button type="button" className={control} disabled={saving}
+        onClick={()=>edit({carryPose:undefined})}>Use resting fit for held-out pose</button>}
+      <label className="block text-sm">Rotation · {Math.round(rotation)}°
+        <input aria-label="Pickup rotation" type="range" min={-180} max={180} step={1} value={rotation} disabled={saving}
+          className="block w-full accent-amber-400" onChange={e=>editRotation(Number(e.target.value))}/>
+      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className={control} disabled={saving||rotation<=-180} onClick={()=>editRotation(rotation-5)}>Rotate left</button>
+        <button type="button" className={control} disabled={saving||rotation>=180} onClick={()=>editRotation(rotation+5)}>Rotate right</button>
+      </div>
       <label className="block text-sm">Size · {Math.round(fit.widthPct)}%
         <input type="range" min={2} max={150} step={1} value={fit.widthPct} disabled={saving} className="block w-full accent-amber-400" onChange={e=>edit({widthPct:Number(e.target.value)})}/>
       </label>

@@ -369,3 +369,34 @@
 /* Mobile WebKit already composites the moving actor and camera. Do not
    reserve another permanent filter surface for every tinted body rig. */
 .world-scene-player-avatar .player-character-renderer__skin-tint { will-change: auto; }
+
+
+/* A pickup follows its attachment's position but is a rigid piece of
+   artwork, not a body sprite. Invert the parent's linear transform around
+   the item center BEFORE applying the independently authored rotation.
+   This preserves both aspect ratio and right angles during the gait. */
+.world-scene-player-avatar .player-character-renderer {
+  --pc-pickup-inverse: var(--world-head-inverse, 1.19047619);
+  --pc-pickup-correction: scaleY(var(--pc-pickup-inverse));
+}
+.world-scene-player-avatar .player-character-renderer__world-arm .player-character-renderer__pickup-art {
+  --pc-pickup-correction: rotate(var(--pc-pickup-arm-undo, 0deg)) scaleY(var(--pc-pickup-inverse));
+}
+.world-scene-player-avatar .player-character-renderer__world-head .player-character-renderer__pickup-art {
+  --pc-pickup-correction: rotate(calc(-1 * var(--world-head-lean, 0deg)));
+}
+.world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side="left"] .player-character-renderer__pickup-art {
+  --pc-pickup-correction: skewX(calc(-1 * var(--world-left-inward, 0deg))) scaleY(calc(var(--pc-pickup-inverse) / var(--world-left-scale, 1)));
+}
+.world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side="right"] .player-character-renderer__pickup-art {
+  --pc-pickup-correction: skewX(calc(-1 * var(--world-right-inward, 0deg))) scaleY(calc(var(--pc-pickup-inverse) / var(--world-right-scale, 1)));
+}
+@media (prefers-reduced-motion: reduce) {
+  .world-scene-player-avatar .player-character-renderer { --pc-pickup-inverse: 1.19047619; }
+  .world-scene-player-avatar .player-character-renderer__world-head .player-character-renderer__pickup-art {
+    --pc-pickup-correction: scaleY(1);
+  }
+  .world-scene-player-avatar [data-character-motion="walk"] [data-world-gait-side] .player-character-renderer__pickup-art {
+    --pc-pickup-correction: scaleY(var(--pc-pickup-inverse));
+  }
+}

@@ -679,7 +679,6 @@ export default function WorldScenePlayerPage({
           void queryClient.invalidateQueries({queryKey:[key]});
         void queryClient.invalidateQueries({queryKey:["world-exploration-bag",claimUser,claimWorld]});
       }
-      if(visitScope.current===scope)toast({title:action==="collect"?"Holding "+item.name:action==="store"?"Stored in world bag":"Returned to its pickup spot"});
     }catch(error){
       if(visitScope.current===scope)toast({title:"Could not update pickup",description:error instanceof Error?error.message:String(error),variant:"destructive"});
     }finally{
