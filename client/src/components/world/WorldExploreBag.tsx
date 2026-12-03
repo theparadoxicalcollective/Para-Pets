@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { LoaderCircle, RefreshCw, X } from "lucide-react";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import type { WorldBagItem } from "@shared/worlds/worldBag";
@@ -56,6 +56,14 @@ export default function WorldExploreBag({items,onReorder,onClose,loading,error,o
     return ()=>bag?.removeAttribute("inert");
   },[pending]);
   const available=!!pending&&items.some(item=>item.key===pending.key&&item.canDrop);
+  // The stage suppresses the synthetic click generated just after a touch drag.
+  // Activate the confirmation controls on a genuine, in-bounds touch release
+  // as well as keyboard/mouse clicks. The pending ref guards repeat activation.
+  const touchActivate=(event:PointerEvent<HTMLButtonElement>,activate:()=>void)=>{
+    if(event.pointerType==="touch"&&event.currentTarget.contains(document.elementFromPoint(event.clientX,event.clientY))){
+      event.preventDefault();activate();
+    }
+  };
   return <ViewportModalPortal><div className="absolute inset-0 z-[80] flex items-end justify-center bg-black/20 p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
     <section ref={panel} role="dialog" aria-modal={!pending} aria-hidden={pending?true:undefined} aria-label="World bag" className="flex max-h-[48%] w-full max-w-sm flex-col rounded-xl border border-amber-500/50 bg-[#10291d] p-3 text-amber-100 shadow-xl">
       <div className="flex justify-end pb-1">
@@ -130,8 +138,8 @@ export default function WorldExploreBag({items,onReorder,onClose,loading,error,o
         <h2 id="world-drop-title" className="game-message-title text-lg">Drop item?</h2>
         <p id="world-drop-message" className="mt-2 text-sm">{available?"Are you sure you want to drop "+pending.name+"?":"This item is no longer available."}</p>
         <div className="mt-4 flex gap-2">
-          <button ref={cancelButton} type="button" className="game-message-choice min-h-11 flex-1" onClick={dismissDrop}>Cancel</button>
-          <button ref={confirmButton} type="button" className="game-message-choice game-message-choice--primary min-h-11 flex-1" disabled={!available||placing} onClick={confirmDrop}>Confirm</button>
+          <button ref={cancelButton} type="button" className="game-message-choice min-h-11 flex-1 touch-manipulation" onPointerUp={event=>touchActivate(event,dismissDrop)} onClick={dismissDrop}>Cancel</button>
+          <button ref={confirmButton} type="button" className="game-message-choice game-message-choice--primary min-h-11 flex-1 touch-manipulation" disabled={!available||placing} onPointerUp={event=>touchActivate(event,confirmDrop)} onClick={confirmDrop}>Confirm</button>
         </div>
       </section>
     </div>}
