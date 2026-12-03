@@ -25,7 +25,9 @@ const server = await createServer({ server: { host: "127.0.0.1", port: 4207, str
       res.end(await server.transformIndexHtml(req.url, '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="game-stage" data-coordinate-owner="viewport" style="position:absolute;inset:0"><div id="root" style="position:absolute;inset:0"></div><div id="game-viewport-hud" style="position:absolute;inset:0;pointer-events:none;z-index:50"></div></div><script type="module" src="' + moduleId + '"></script></body></html>'));
     }); } }] });
 const image = (w,h,color) => "data:image/svg+xml;base64," + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${color}"/></svg>`).toString("base64");
-const art=image(200,200,"#b6a36c"), room=image(700,1100,"#273c25"), crown=image(80,80,"#f1d57c"), wings=image(80,80,"#dc71b2");
+const art=image(200,200,"#b6a36c"), widePetArt=image(200,100,"#b6a36c"), room=image(700,1100,"#273c25"), crown=image(80,80,"#f1d57c"), wings=image(80,80,"#dc71b2");
+// A short, padded fallback sprite must stand on the same point as the layered pet.
+const paddedPet="data:image/svg+xml;base64,"+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect x="20" y="30" width="160" height="80" fill="#a2ce7c"/></svg>').toString("base64");
 const bedPng=await sharp({create:{width:200,height:100,channels:4,background:"#af7959"}}).png().toBuffer();
 const bedUrl="/api/media/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const worldId="swamp", button={id:"c0000000-0000-4000-8000-000000000001",label:"Select Pet",x:.35,y:.42,width:.30,height:.12};
@@ -38,7 +40,7 @@ const scene={worldId,groundLevel:1,groundTheme:"swamp",assets:[{id:"art",worldId
   placements:[building],interiorItems:[decor],linkedPages:[],npcs:[]};
 const inventory=[
   {inventoryId:"pet-a",name:"Pet A",rarity:5,petLevel:20,petTemplateId:"pet-a-template",type:"pet",isHatched:true,hatchedImageUrl:art},
-  {inventoryId:"pet-b",name:"Pet B",rarity:4,petLevel:5,type:"pet",isHatched:true,hatchedImageUrl:art},
+  {inventoryId:"pet-b",name:"Pet B",rarity:4,petLevel:5,type:"pet",isHatched:true,hatchedImageUrl:paddedPet},
   {inventoryId:"pet-c",name:"Pet C",rarity:5,petLevel:40,type:"pet",isHatched:true,hatchedImageUrl:art},
   {inventoryId:"egg",name:"Mystery Egg",rarity:5,type:"pet",isHatched:false,hatchedImageUrl:art},
   {inventoryId:"listed",name:"Listed Pet",rarity:5,type:"pet",isHatched:true,isListed:true,hatchedImageUrl:art},
@@ -97,7 +99,7 @@ try {
       if(path==="/api/auth/me") return route.fulfill({json:{id:"qa",username:"QA",coins,essence:1000}});
       if(path.includes("/api/player-character")||path.includes("/api/player-avatar")) return route.fulfill({json:{created:false,base:null,equipped:[],ownedClothing:[],unavailableEquipmentSlots:[]}});
       if(path==="/api/inventory") return route.fulfill({json:inventory});
-      if(path==="/api/pet-template-parts/pet-a-template") return route.fulfill({json:{facing:"front",canFly:false,parts:[{id:"body",templateId:"pet-a-template",partType:"body",view:"front",imageUrl:art,posX:0,posY:0,width:1000,height:1000,zIndex:30,pivotX:50,pivotY:50,rotation:0}]}});
+      if(path==="/api/pet-template-parts/pet-a-template") return route.fulfill({json:{facing:"front",canFly:false,parts:[{id:"body",templateId:"pet-a-template",partType:"body",view:"front",imageUrl:widePetArt,posX:0,posY:200,width:1000,height:500,zIndex:30,pivotX:50,pivotY:50,rotation:0}]}});
       if(path.startsWith(bedUrl)) return route.fulfill({contentType:"image/png",body:bedPng});
       if(path==="/api/mini-pets/inventory") return route.fulfill({json:minis.map(m=>({...m,isEquipped:Object.values(miniEquipped).some(p=>p?.inventoryId===m.inventoryId)}))});
       const miniMatch=path.match(/^\/api\/pet\/(pet-[abc])\/mini-pet(?:\/(equip))?$/);
@@ -248,10 +250,12 @@ try {
     await playerBed.waitFor();
     assert.equal(await playerBed.isDisabled(),true,"bed is inactive without a selected pet");
     assert.equal(await page.getByTestId("world-costume-mini-pet-picker").count(),0);
+    assert.equal(await playerBed.getByTestId("equipped-mini-pet").count(),0);
     const choose=async name=>{await oval.tap();await page.getByRole("button",{name,exact:true}).tap();};
     await oval.tap();
     const list=page.getByTestId("world-costume-pet-list");
     await list.waitFor();
+    assert.equal(await page.getByRole("dialog",{name:"Select Pet"}).getByRole("searchbox").count(),0,"only the rarity filter is shown");
     assert.deepEqual(await list.locator("button").evaluateAll(items=>items.map(el=>el.getAttribute("aria-label"))),["Pet C","Pet A","Pet B"]);
     assert.equal(await list.getByRole("img",{name:"5 of 5 rarity stars"}).count(),2);
     assert.ok(await list.evaluate(el=>el.scrollWidth>el.clientWidth),"gallery is horizontally scrollable");
@@ -273,16 +277,34 @@ try {
     const portrait=list.getByTestId("world-costume-pet-pet-a");
     await portrait.getByTestId("adornment-fixed-a-crown-1").waitFor();
     await portrait.getByTestId("equipped-mini-pet").waitFor();
+    const unboxed=target=>target.evaluate(el=>{const s=getComputedStyle(el);return s.backgroundColor==="rgba(0, 0, 0, 0)" && s.borderTopWidth==="0px" && s.textShadow!=="none";});
+    assert.ok(await unboxed(portrait),"gallery portrait is unboxed with legible text shadow");
+    assert.ok(await portrait.getByTestId("pet-park-pet-portrait").evaluate(el=>getComputedStyle(el).filter!=="none"));
     console.log(`PASS costume shop swipe gallery with adorned pet and companion ${width}x${height}`);
     await page.getByRole("combobox",{name:"Filter by rarity"}).selectOption("4");
     assert.deepEqual(await list.locator("button").evaluateAll(items=>items.map(el=>el.getAttribute("aria-label"))),["Pet B"]);
     await page.getByRole("combobox",{name:"Filter by rarity"}).selectOption("0");
-    await page.getByRole("searchbox",{name:"Search pets"}).fill("Pet A");
-    assert.equal(await list.locator("button").count(),1);
     await list.getByRole("button",{name:"Pet A",exact:true}).tap();
     const slot=n=>page.getByTestId("slot-costume-"+n);
     await slot(1).getByAltText("Gold Crown").waitFor();
     await slot(4).getByAltText("Fairy Wings").waitFor();
+    const display=oval.getByTestId("world-costume-display-pet");
+    const companion=playerBed.getByTestId("equipped-mini-pet");
+    const assertCentered=async()=> {
+      const a=await oval.boundingBox(), b=await display.boundingBox();
+      assert.ok(a&&b);
+      assert.ok(Math.abs((a.x+a.width/2)-(b.x+b.width/2))<1,"pet is horizontally centered on oval");
+      assert.ok(Math.abs(a.y+a.height/2-(b.y+b.height))<1,"pet stands in the middle rather than above the oval");
+    };
+    await display.getByTestId("pet-animator-with-costumes").waitFor();
+    await assertCentered();
+    await companion.waitFor();
+    assert.equal(await companion.getAttribute("aria-label"),"Mini Companion");
+    assert.equal(await oval.getByTestId("equipped-mini-pet").count(),0,"room pet no longer has a second companion portrait");
+    const bedBounds=await playerBed.boundingBox(), miniBounds=await companion.boundingBox();
+    assert.ok(bedBounds&&miniBounds);
+    assert.ok(Math.abs((bedBounds.x+bedBounds.width/2)-(miniBounds.x+miniBounds.width/2))<1);
+    assert.ok(Math.abs(bedBounds.y+bedBounds.height*.55-(miniBounds.y+miniBounds.height))<1);
     assert.equal(await slot(5).getAttribute("aria-label"),"Choose adornment for Back");
     const bounds=await bar.boundingBox();
     const roomBounds=await page.getByTestId("player-new-world-room-viewport").boundingBox();
@@ -295,24 +317,38 @@ try {
       assert.ok(Math.abs(target.height-bounds.height*h/724)<1);
     }
     await choose("Pet B");
+    await companion.waitFor({state:"detached"});
+    await display.locator("img").waitFor();
+    await assertCentered();
+    // The fallback art must fit its visible pixels, not its transparent canvas.
+    await page.waitForFunction(()=>{const img=document.querySelector('[data-testid="world-costume-display-pet"] img');return img?.style.position==="absolute";});
+    const fallbackBounds=await display.locator("img").boundingBox(), standBounds=await display.boundingBox();
+    assert.ok(Math.abs(fallbackBounds.y+fallbackBounds.height*.55-(standBounds.y+standBounds.height))<standBounds.height*.04);
     assert.equal(await playerBed.isEnabled(),true);
     await playerBed.tap();
     const miniList=page.getByTestId("world-costume-mini-pet-list");
     await miniList.waitFor();
+    assert.equal(await page.getByRole("dialog",{name:"Mini Pet Companions"}).getByRole("searchbox").count(),0);
+    assert.ok(await unboxed(miniList.getByRole("button",{name:"Woodland Friend",exact:true})));
+    await page.getByRole("combobox",{name:"Filter Mini Pets by rarity"}).selectOption("5");
+    assert.deepEqual(await miniList.locator("button").evaluateAll(items=>items.map(el=>el.getAttribute("aria-label"))),["Woodland Friend"]);
+    await page.getByRole("combobox",{name:"Filter Mini Pets by rarity"}).selectOption("0");
     assert.ok(await miniList.evaluate(el=>el.scrollWidth>el.clientWidth),"Mini Pets are horizontally scrollable");
     assert.equal(await miniList.getByRole("button",{name:"Mini Companion",exact:true}).isDisabled(),true,"pet A's companion cannot be taken");
     assert.equal(await miniList.getByRole("button",{name:"Listed Companion",exact:true}).isDisabled(),true);
     await miniList.getByRole("button",{name:"Woodland Friend",exact:true}).tap();
     await page.getByText("Equipped companion",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Return to the shop"}).tap();
-    await oval.getByTestId("equipped-mini-pet").waitFor();
+    await companion.waitFor();
+    assert.equal(await companion.getAttribute("aria-label"),"Woodland Friend");
+    assert.equal(await oval.getByTestId("equipped-mini-pet").count(),0);
     assert.equal(miniEquipped["pet-a"].inventoryId,"mini");
     assert.deepEqual(miniWrites,["equip"]);
     await playerBed.tap();
     await page.getByRole("button",{name:"Unequip",exact:true}).tap();
     await page.getByText("Equipped companion",{exact:true}).waitFor({state:"detached"});
     await page.getByRole("button",{name:"Return to the shop"}).tap();
-    await oval.getByTestId("equipped-mini-pet").waitFor({state:"detached"});
+    await companion.waitFor({state:"detached"});
     assert.deepEqual(miniWrites,["equip","unequip"]);
     await slot(4).getByText("5,000").waitFor();
     await slot(5).getByText("10,000").waitFor();
@@ -335,6 +371,9 @@ try {
     await slot(5).getByText("10,000").waitFor({state:"detached"});
     assert.equal(coins,5000);
     await choose("Pet A");
+    await companion.waitFor();
+    assert.equal(await companion.getAttribute("aria-label"),"Mini Companion","switching pets restores their own companion");
+    await assertCentered();
     await slot(1).getByAltText("Gold Crown").waitFor();
     await slot(4).getByAltText("Fairy Wings").waitFor();
     assert.equal(await slot(5).getAttribute("aria-label"),"Choose adornment for Back");

@@ -49,6 +49,8 @@ interface PetAnimatorProps {
    *  opt-in so existing layouts (HomePage, PetHousePage, BattleArena
    *  prep) keep their current padded composition. */
   fitVisible?: boolean;
+  /** Room displays may anchor the silhouette's feet instead of its center. */
+  fitVisibleAnchor?: "center" | "bottom";
   /** Home team only: allow alpha-tight fitting even in low-memory mode.
    * The shared alpha scanner deduplicates URLs and limits concurrency to 2;
    * it does not add observers or enable expensive motion compositing. */
@@ -1390,7 +1392,7 @@ function buildHeadGroups(parts: PetPart[]): { head: PetPart; faceParts: PetPart[
   return groups;
 }
 
-export default function PetAnimator({ petTemplateId, artworkForm = "base", mode, view = "front", size = 200, fillContainer = false, fitVisible = false, preciseLowMemoryFit = false, expression = "neutral", className = "", style: externalStyle, performanceStatic = false, lowMemory = false, hiddenPartTypes, onCanvasLayout, fireReaction = false }: PetAnimatorProps) {
+export default function PetAnimator({ petTemplateId, artworkForm = "base", mode, view = "front", size = 200, fillContainer = false, fitVisible = false, fitVisibleAnchor = "center", preciseLowMemoryFit = false, expression = "neutral", className = "", style: externalStyle, performanceStatic = false, lowMemory = false, hiddenPartTypes, onCanvasLayout, fireReaction = false }: PetAnimatorProps) {
   // Stable random blink offset per instance — spreads eye animations across the
   // full 4 s blink cycle so pets don't all blink at the same time.
   const blinkOffset = useRef(`-${(Math.random() * 4).toFixed(2)}s`);
@@ -1640,7 +1642,10 @@ export default function PetAnimator({ petTemplateId, artworkForm = "base", mode,
         // bbox center in inner-div CSS pixels (innerSize spans the
         // 0..1000 logical range).
         const bboxCenterPx = ((minL + maxR) / 2) * (innerSize / CANVAS_SIZE);
-        const bboxCenterPy = ((minT + maxB) / 2) * (innerSize / CANVAS_SIZE);
+        // Grounded room displays keep the bottom of short/wide pets at the
+        // same standing point as tall ones, without changing the outfit fit.
+        const fitCenterY = fitVisibleAnchor === "bottom" ? maxB - span / 2 : (minT + maxB) / 2;
+        const bboxCenterPy = fitCenterY * (innerSize / CANVAS_SIZE);
         const tx = innerSize / 2 - bboxCenterPx;
         const ty = innerSize / 2 - bboxCenterPy;
         // Tightened from 0.94 → 0.99 (1 % total, 0.5 % per side) so
@@ -1658,7 +1663,7 @@ export default function PetAnimator({ petTemplateId, artworkForm = "base", mode,
         // The CSS square continuously follows its oval (including a swipe
         // animation) without a ResizeObserver or another alpha scan.
         const translation = responsiveHomeCanvas
-          ? petResponsiveFitTranslation((minL + maxR) / 2, (minT + maxB) / 2, CANVAS_SIZE)
+          ? petResponsiveFitTranslation((minL + maxR) / 2, fitCenterY, CANVAS_SIZE)
           : `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px)`;
         fitTransform = `scale(${partScale}) scale(${fitScale.toFixed(4)}) ${translation}`;
       }

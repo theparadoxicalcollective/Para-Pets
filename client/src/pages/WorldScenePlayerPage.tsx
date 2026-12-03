@@ -1710,14 +1710,16 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
           onClick={() => activateBank(action)}><WorldInteriorSparkle id={button.id}/></button>;
       })}
       {ready && costumeShop?.bed && <WorldCostumeBedArtwork bed={costumeShop.bed} width={width} height={height}
-        enabled={!!displayPet} onClick={()=>{if(displayPet)setMiniPetPickerOpen(true);}}/>}
+        enabled={!!displayPet} petInventoryId={displayPet?.inventoryId} onClick={()=>{if(displayPet)setMiniPetPickerOpen(true);}}/>}
       {ready && costumeShop && <button type="button" data-testid="world-costume-select-pet" data-world-interior-action="costume"
         aria-label="Select Pet" onClick={() => setCostumePickerOpen(true)}
         className="absolute z-20 touch-none rounded-full bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200"
         style={{left: costumeShop.button.x * 100 + "%", top: costumeShop.button.y * 100 + "%", width: costumeShop.button.width * 100 + "%", height: costumeShop.button.height * 100 + "%"}}>
-        {displayPet ? <><div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2"><PetParkPetPortrait petInventoryId={displayPet.inventoryId} petTemplateId={displayPet.petTemplateId}
-          hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle"/></div></> : null}
-        <WorldSelectPetCircle label={displayPet ? displayPet.petNickname || displayPet.name : "Select Pet"}/>
+        <WorldSelectPetCircle label={displayPet ? costumePetName(displayPet) : "Select Pet"} occupied={!!displayPet}/>
+        {displayPet && <div className="pointer-events-none absolute bottom-1/2 left-1/2 -translate-x-1/2" data-testid="world-costume-display-pet">
+          <PetParkPetPortrait key={displayPet.inventoryId} petInventoryId={displayPet.inventoryId} petTemplateId={displayPet.petTemplateId}
+            hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle" grounded showMiniPet={false}/>
+        </div>}
       </button>}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}

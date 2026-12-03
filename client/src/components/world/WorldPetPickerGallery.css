@@ -1,0 +1,27 @@
+/* Let the artwork sit directly on the shared parchment instead of
+   enclosing every pet in a separate opaque card. */
+.world-pet-picker-choice {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.25rem;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  color: #fff1c7;
+  text-shadow: 0 1px 2px #111, 0 -1px 2px #111, 1px 0 2px #111, -1px 0 2px #111, 0 0 6px #111;
+}
+.world-pet-picker-choice:focus-visible {
+  outline: 2px solid #315834;
+  outline-offset: -2px;
+  border-radius: 0.5rem;
+}
+.world-pet-picker-choice[aria-pressed="true"] .world-pet-picker-art {
+  filter: drop-shadow(0 0 3px #5e8d3e) drop-shadow(0 2px 4px #111);
+}
+.world-pet-picker-art {
+  filter: drop-shadow(0 1px 2px #111) drop-shadow(0 0 3px #1119);
+}

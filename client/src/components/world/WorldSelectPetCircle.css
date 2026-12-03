@@ -29,6 +29,12 @@
   text-shadow: 0 1px 3px #111c13, 0 0 8px #f7d48b, 0 0 20px #bdfaca;
   animation: costume-circle-float 4s ease-in-out infinite;
 }
+/* Keep the selected pet's name on the near side of the floor circle, not
+   across the pet's body or the center standing point. */
+.world-select-pet-label--occupied {
+  position: absolute;
+  top: 65%;
+}
 @keyframes costume-circle-shimmer {
   0%,100% { opacity: .78; }
   50% { opacity: 1; }

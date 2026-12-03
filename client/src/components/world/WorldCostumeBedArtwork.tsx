@@ -1,4 +1,5 @@
 import type { ComponentPropsWithoutRef } from "react";
+import MiniPetRenderer from "@/components/MiniPetRenderer";
 import type { CostumeBedConfig } from "@shared/worlds/worldCostumeShop";
 import { bankerSceneStyle } from "./WorldBankerArtwork";
 import WorldSceneArtwork from "./WorldSceneArtwork";
@@ -6,8 +7,8 @@ import WorldInteriorSparkle from "./WorldInteriorSparkle";
 
 /** Same world-unit geometry as room NPCs and decor; use the actual uploaded
  * artwork in both admin and player views, never a generic button. */
-export default function WorldCostumeBedArtwork({bed,width,height,editor=false,enabled=false,onClick,dragProps}:{
-  bed:CostumeBedConfig; width:number; height:number; editor?:boolean; enabled?:boolean; onClick?:()=>void;
+export default function WorldCostumeBedArtwork({bed,width,height,editor=false,enabled=false,petInventoryId,onClick,dragProps}:{
+  bed:CostumeBedConfig; width:number; height:number; editor?:boolean; enabled?:boolean; petInventoryId?:string; onClick?:()=>void;
   dragProps?:Pick<ComponentPropsWithoutRef<"div">,"onPointerDown"|"onPointerMove"|"onPointerUp"|"onPointerCancel"|"onLostPointerCapture">;
 }) {
   const style = bankerSceneStyle(bed.position,width,height);
@@ -23,6 +24,10 @@ export default function WorldCostumeBedArtwork({bed,width,height,editor=false,en
     className="pointer-events-auto absolute touch-none rounded-lg bg-transparent disabled:pointer-events-none focus-visible:outline focus-visible:outline-amber-200"
     style={{...style,zIndex:19}}>
     {artwork}
+    {enabled && petInventoryId && <span key={petInventoryId} data-testid="world-costume-bed-companion"
+      className="pointer-events-none absolute bottom-[45%] left-1/2 aspect-square w-[58%] -translate-x-1/2">
+      <MiniPetRenderer petInventoryId={petInventoryId}/>
+    </span>}
     {enabled && <WorldInteriorSparkle id={bed.imageUrl} edge/>}
   </button>;
 }

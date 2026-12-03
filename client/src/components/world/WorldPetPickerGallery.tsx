@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import cardStarImg from "@assets/uploads/CardStar.png";
+import "./WorldPetPickerGallery.css";
 
 export function WorldPetRarityStars({stars}:{stars:number}) {
   return <span className="flex items-center justify-center gap-0.5" role="img" aria-label={stars+" of 5 rarity stars"}>
     {Array.from({length:5},(_,i)=><img key={i} src={cardStarImg} alt="" draggable={false}
-      className="h-3.5 w-3.5 object-contain" style={{opacity:i<stars?1:.22}}/>)}
+      className="h-3.5 w-3.5 object-contain world-pet-picker-art" style={{opacity:i<stars?1:.22}}/>)}
   </span>;
 }
 
@@ -37,7 +38,7 @@ export default function WorldPetPickerGallery({children,testId,filterKey,count}:
   return <>
     <div className="flex items-center justify-between gap-2">
       <button type="button" className={navClass} aria-label="Previous pets" disabled={edges.start} onClick={()=>move(-1)}><ChevronLeft size={19}/></button>
-      <span className="text-center font-serif text-xs text-amber-100/80">Swipe to browse</span>
+      <span className="text-center font-serif text-xs text-[#633b09]">Swipe to browse</span>
       <button type="button" className={navClass} aria-label="Next pets" disabled={edges.end} onClick={()=>move(1)}><ChevronRight size={19}/></button>
     </div>
     <div ref={ref} data-testid={testId} onScroll={update}
