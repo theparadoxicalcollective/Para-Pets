@@ -1,3 +1,4 @@
+import { hatcherySpots } from "@shared/worlds/worldHatchery";
 import { worldDoorTarget, buildingWorldDoorFit, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
 import { useCostumeShopSettings } from "@/components/world-editor/WorldCostumeShopControls";
@@ -1075,6 +1076,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             </button>;
           })}
         </div>)}
+        {!buttonMode && roomCostume.query.data && hatcherySpots(roomCostume.query.data).map(spot=><div key={spot.id} className="pointer-events-none absolute z-10 rounded-full border border-dashed border-amber-200/75 bg-[#12291a]/40 grid place-items-center text-xs text-amber-100" style={{left:spot.x*100+"%",top:spot.y*100+"%",width:spot.width*100+"%",height:spot.height*100+"%"}}>Hatching Spot</div>)}
         {layoutBed && !buttonMode && !bankerMode && <WorldCostumeBedArtwork bed={layoutBed} width={interiorW} height={interiorH} editor
           dragProps={directLayout ? {...roomLayout.handlers,onPointerDown:event=>{
             const image=event.currentTarget.querySelector("img");
@@ -1136,7 +1138,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       )}
       {buttonMode && activeBuilding && roomArtworkReady && <WorldRoomButtonEditor key={worldId+":"+activeBuilding.id}
         worldId={worldId} buildingId={activeBuilding.id} width={interiorW} height={interiorH} panX={roomCamera.pan.x}
-        viewportWidth={size.width} center={roomPoint} selectPet={!!costumeConfig} onClose={()=>setButtonMode(false)}/>}
+        viewportWidth={size.width} center={roomPoint} selectPet={!!costumeConfig} hatchery={roomCostume.query.data?.roomPurpose==="hatchery"} onClose={()=>setButtonMode(false)}/>}
       {roamMode && (!activeBuilding || roomArtworkReady) && <SceneRoamEditor
         key={worldId+":"+(activeBuilding?.id??"outdoors")+":"+roamMode} scope="world"
         sceneId={activeBuilding?worldId+"-"+activeBuilding.id:worldId} initialMode={roamMode} sleeping={worldLighting.animalsSleeping}
@@ -1237,6 +1239,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         onPaint={() => { setEditingEntry(false); setPaintMode(true); }}
         onMoveBanker={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setBankerMode(true);}}}
         onMoveShopOwner={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setBankerMode(true);}}}
+        hatcheryRoom={roomCostume.query.data?.roomPurpose==="hatchery"}
         onRoomButtons={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setButtonMode(true);}}}
         onRoam={mode=>{if(!activeBuilding||roomArtworkReady){setEditingEntry(false);setSelectedId(null);setSelectedInteriorId(null);setRoamMode(mode);}}}
         onFish={() => { if (!activeBuilding || roomArtworkReady) { setEditingEntry(false); setSelectedId(null); setSelectedInteriorId(null); setFishMode(true); } }}

@@ -1,3 +1,4 @@
+import { isRoomPurpose } from "@shared/worlds/worldHatchery";
 import { MIN_WORLD_DOOR_SIZE, worldDoorReference, worldDoorTarget, attachedWorldDoorReference, isAttachedWorldDoor, validAttachedWorldDoorFit, buildingWorldDoorFit, isRoomDoor, roomDoorReference } from "@shared/worlds/worldDoors";
 import { DEFAULT_COSTUME_SHOP, SELECT_PET_BUTTON } from "@shared/worlds/worldCostumeShop";
 import { bankConfig, BankError, hasBankMembers, loadButtons, saveButtons, saveBankConfigInTransaction } from "../worldBanks";
@@ -333,7 +334,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const body = req.body ?? {};
     const { kind, assetId, effectType = null, effectColor = null, decorEffects = [],
-      isWaterSource = false, decorSurface = "barrier", isShop = false, isBank = false, isCostumeShop = false, legacyLocationId = null, shopItemIds = [], npcId = null, miniPetId = null, idleAnimation = null } = body;
+      isWaterSource = false, decorSurface = "barrier", isShop = false, isBank = false, isCostumeShop = false, roomPurpose = null, legacyLocationId = null, shopItemIds = [], npcId = null, miniPetId = null, idleAnimation = null } = body;
     const doorBuildingId = body.doorBuildingId;
     const isDoor = doorBuildingId !== undefined;
     const attached = body.attachedDoor === true;
@@ -345,8 +346,8 @@ export function registerWorldSceneContentRoutes(app: Express, {
       !validPlacementTransform(body) || !validDecorEffects(decorEffects) ||
       (!canRotateWorldSceneKind(kind) && (body.rotation ?? 0) !== 0) ||
       typeof isWaterSource !== "boolean" || !isWorldDecorSurface(decorSurface) || typeof isShop !== "boolean" || typeof isBank !== "boolean" || typeof isCostumeShop !== "boolean" ||
-      Number(isShop) + Number(isBank) + Number(isCostumeShop) > 1 ||
-      ((isBank || isCostumeShop) && legacyLocationId !== null) || !validShopIds(shopItemIds)) {
+      (roomPurpose !== null && !isRoomPurpose(roomPurpose)) || Number(isShop) + Number(isBank) + Number(isCostumeShop) + Number(roomPurpose !== null) > 1 ||
+      ((isBank || isCostumeShop || roomPurpose) && legacyLocationId !== null) || !validShopIds(shopItemIds)) {
       return res.status(400).json({ message: "Invalid placement details" });
     }
     if (kind === "effect" && effectType === "colored_light"
@@ -358,7 +359,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
     if (((kind !== "decor" && (isWaterSource || decorSurface !== "barrier")) ||
       (isWaterSource && decorSurface !== "barrier") ||
       (kind !== "decor" && kind !== "building" && decorEffects.length)) ||
-      (kind !== "building" && (isShop || isBank || isCostumeShop || shopItemIds.length)) ||
+      (kind !== "building" && (isShop || isBank || isCostumeShop || roomPurpose || shopItemIds.length)) ||
       (idleAnimation != null && ((kind !== "npc" && kind !== "mini_pet") || !isMiniPetAnimation(idleAnimation))) ||
       (kind === "mini_pet" ? !validSceneId(miniPetId) || assetId != null || effectType != null : miniPetId != null) ||
       (kind === "npc"
@@ -416,6 +417,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         isShop, legacyLocationId, shopItemIds, shopItemPlacements: [],
       }).returning();
       if (isBank) await saveBankConfigInTransaction(tx, worldId, placed.id, true, 0);
+      if (roomPurpose) await saveButtons(tx, worldId, placed.id, { revision: 1, buttons: [], roomPurpose });
       if (isCostumeShop) await saveButtons(tx, worldId, placed.id, { revision: 1, buttons: [SELECT_PET_BUTTON], costumeShop: DEFAULT_COSTUME_SHOP });
       return placed;
       });
@@ -588,7 +590,9 @@ export function registerWorldSceneContentRoutes(app: Express, {
             .where(and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).for("update");
           if (await bankConfig(tx, worldId, saved.id))
             throw new BankError(409, "Turn off Bank before changing this building into a shop or linking an old-world page.");
-          if ((await loadButtons(tx, worldId, saved.id)).costumeShop)
+          const settings = await loadButtons(tx, worldId, saved.id);
+          if (settings.roomPurpose) throw new BankError(409, "Turn off the other building type before changing this building into a shop or linking an old-world page.");
+          if (settings.costumeShop)
             throw new BankError(409, "Turn off Costume Shop before changing this building into a shop or linking an old-world page.");
         }
         const [placed] = await tx.update(worldScenePlacements).set(changes).where(

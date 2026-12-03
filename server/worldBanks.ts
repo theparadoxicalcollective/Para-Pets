@@ -68,7 +68,7 @@ export async function loadButtons(db: Store | Tx, worldId: string, buildingId: s
   const saved = JSON.parse(row.value);
   const buttons = parseRoomButtons(saved.buttons);
   if (!buttons || !Number.isSafeInteger(saved.revision) || saved.revision < 0) throw new BankError(409, "Room buttons need to be repaired before configuring this bank.");
-  return { revision: saved.revision, buttons, costumeShop: saved.costumeShop };
+  return { revision: saved.revision, buttons, costumeShop: saved.costumeShop, roomPurpose: saved.roomPurpose };
 }
 export async function saveButtons(tx: Tx, worldId: string, buildingId: string, scene: RoomButtonScene) {
   const key = roomButtonKey(worldId, buildingId), value = JSON.stringify(scene);
@@ -131,6 +131,7 @@ export async function saveBankConfigInTransaction(tx: Tx, worldId: string, build
     if (building.assetId) await tx.select({ id: worldSceneAssets.id }).from(worldSceneAssets)
       .where(and(eq(worldSceneAssets.worldId, worldId), eq(worldSceneAssets.id, building.assetId))).for("update");
     const scene = await loadButtons(tx, worldId, buildingId);
+    if (scene.roomPurpose) throw new BankError(409, "Turn off the other building type before enabling a bank.");
     if (scene.costumeShop) throw new BankError(409, "Turn off Costume Shop before enabling a bank.");
     const buttons = installBankButtons(scene.buttons);
     if (!buttons) throw new BankError(409, "Remove unused room buttons to make space for the three bank buttons.");

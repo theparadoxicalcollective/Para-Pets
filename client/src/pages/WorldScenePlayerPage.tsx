@@ -1,3 +1,4 @@
+import WorldHatchery from "@/components/world/WorldHatchery";
 import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
@@ -1632,7 +1633,7 @@ export default function WorldScenePlayerPage({
           subRoom={!!subRoom} onOpenRoom={setSubRoomId}
           lonelleQuest={!subRoom&&activeBuilding.lonelleQuestShop?lonelleQuest:undefined} runLonelle={runLonelle}
           lonelleBusy={lonelleBusy} lonelleError={lonelleError} onExit={()=>setInside(null)}
-          worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={subRoom ? {...activeBuilding, isShop:false, isBank:false, costumeShop:undefined} : activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
+          worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={subRoom ? {...activeBuilding, isShop:false, isBank:false, costumeShop:undefined, roomPurpose:undefined, hatchingSpots:undefined} : activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
           onTouchAction={() => { touchTapPending.current = true; }}
           items={subRoom ? [] : (sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} miniPets={miniPetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
@@ -1841,7 +1842,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       // The Soul Exchange stone uses the room's tap-versus-pan recognizer.
       // Capture its touch from the start so image decoding, iOS implicit
       // capture and small finger movements cannot swallow its release.
-      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank" || tapTarget?.dataset.worldInteriorAction === "costume" || tapTarget?.dataset.worldInteriorAction === "room");
+      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank" || tapTarget?.dataset.worldInteriorAction === "costume" || tapTarget?.dataset.worldInteriorAction === "room" || tapTarget?.dataset.worldInteriorAction === "hatchery");
       if (stoneTouch || !(event.target instanceof Element && event.target.closest("button, a, input, select, textarea, [data-interactive]"))) {
         safeSetPointerCapture(event.currentTarget, event.pointerId);
       }
@@ -1960,6 +1961,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
             hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle" grounded showMiniPet={false}/>
         </div>}
       </button>}
+      {ready && !subRoom && building.roomPurpose === "hatchery" && <WorldHatchery key={building.id+":"+userId} worldId={worldId} buildingId={building.id} userId={userId} spots={building.hatchingSpots??[]}/>}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}
         itemIds={building.shopItemIds} placements={building.shopItemPlacements}

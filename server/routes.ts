@@ -132,6 +132,7 @@ import { registerWorldSwimAreasRoutes } from "./routes/worldSwimAreas.routes";
 import { registerWorldSceneDraftRoutes } from "./routes/worldSceneDraft.routes";
 import { registerWorldSceneContentRoutes } from "./routes/worldSceneContent.routes";
 import { registerWorldBankRoutes } from "./routes/worldBanks.routes";
+import { registerWorldHatcheryRoutes } from "./routes/worldHatchery.routes";
 import { registerWorldScenePublicationRoutes } from "./routes/worldScenePublication.routes";
 import { registerWorldBagRoutes } from "./routes/worldBag.routes";
 import { registerWorldExplorationCombatRoutes } from "./routes/worldExplorationCombat.routes";
@@ -1611,6 +1612,7 @@ export async function registerRoutes(
   registerWorldSceneContentRoutes(app, { db, isAdmin, processWorldImage });
   registerWorldBankRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldScenePublicationRoutes(app, { db, isAdmin, isAuthenticated });
+  registerWorldHatcheryRoutes(app, { db, isAuthenticated });
   registerWorldQuestItemRoutes(app, { db, isAdmin, isAuthenticated });
   registerLonelleLostScarfRoutes(app, { db, isAuthenticated });
   registerWorldBagRoutes(app, { db, isAuthenticated });

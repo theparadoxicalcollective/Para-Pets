@@ -1,3 +1,4 @@
+import { hatcherySpots, isRoomPurpose } from "@shared/worlds/worldHatchery";
 import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { parseCostumeShop, isSelectPetButton, type CostumeShopView } from "@shared/worlds/worldCostumeShop";
 import { roomButtonKey, parseRoomButtons } from "@shared/worlds/worldRoomButtons";
@@ -246,9 +247,15 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const roomSettings = roomKeys.size ? await db.select({key: gameSettings.key, value: gameSettings.value})
         .from(gameSettings).where(inArray(gameSettings.key, [...roomKeys.keys()])) : [];
       const costumeViews = new Map<string, CostumeShopView>();
+      const specialRooms = new Map<string, {roomPurpose: import("@shared/worlds/worldHatchery").RoomPurpose; hatchingSpots: import("@shared/worlds/worldRoomButtons").RoomButton[]}>();
       for (const row of roomSettings) {
         let saved;
         try { saved = JSON.parse(row.value); } catch { continue; }
+        const buttons = parseRoomButtons(saved?.buttons);
+        if (isRoomPurpose(saved?.roomPurpose) && buttons && !saved.costumeShop) {
+          specialRooms.set(roomKeys.get(row.key)!, { roomPurpose: saved.roomPurpose, hatchingSpots: hatcherySpots({...saved, buttons}) });
+          continue;
+        }
         const config = parseCostumeShop(saved?.costumeShop);
         const button = parseRoomButtons(saved?.buttons)?.find(b => isSelectPetButton(b.id) && b.label === "Select Pet");
         if (!config || !button) continue;
@@ -265,7 +272,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const visiblePlacements = placements.filter(p => p.kind !== "npc" || !retiredIds.has(p.npcId ?? ""))
         .map(p => p.kind === "building" && bankIds.has(p.id) ? { ...p, isBank: true }
           : costumeViews.has(p.id) ? {...p,lonelleQuestShop:p.id===questShopId,
-            ...(p.id===lockedId?{costumeShopLocked:true}:{costumeShop:costumeViews.get(p.id)})} : p);
+            ...(p.id===lockedId?{costumeShopLocked:true}:{costumeShop:costumeViews.get(p.id)})} : specialRooms.has(p.id) ? {...p,...specialRooms.get(p.id)!} : p);
       const connectedNpcs = npcs.filter(npc => !retiredIds.has(npc.id)).map(npc => ({
         ...npc, legacyLocationId: resolveLegacyNpcLocation(worldId, npc.name, localNpcLocations)?.id ?? null,
       }));

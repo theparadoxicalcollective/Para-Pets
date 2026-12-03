@@ -20,6 +20,10 @@ on:
       - 'shared/worlds/worldCostumeShop.ts'
       - 'attached_assets/uploads/*CostumeBar.png'
       - 'script/world-costume-bar-smoke.mjs'
+      - 'script/world-hatchery-smoke.mjs'
+      - 'client/src/components/world/WorldHatchery*'
+      - 'shared/worlds/worldHatchery.ts'
+      - 'server/routes/worldHatchery.routes.ts'
       - 'client/src/components/world/WorldInteriorNightArtwork.tsx'
       - 'client/src/lib/worldInteriorLighting.ts'
       - 'client/src/components/world-editor/**'
@@ -136,6 +140,7 @@ jobs:
           set -euo pipefail
           # Validate the costume-shop room interaction first; all world regressions still run.
           node script/world-costume-bar-smoke.mjs
+          node script/world-hatchery-smoke.mjs
           node script/tranquil-scene-smoke.mjs
           node script/world-editor-smoke.mjs
           node script/world-swim-fish-smoke.mjs
