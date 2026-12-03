@@ -11,7 +11,6 @@ export const WORLD_LOOT_PICKUP_RADIUS = 38;
 export const WORLD_LOOT_JUMP_MS = 520;
 export const WORLD_ENEMY_RESPAWN_MS = 60_000;
 export const WORLD_LOOT_LIFETIME_MS = 5 * 60_000;
-export const WORLD_TRAIL_LIMIT = 10;
 
 export type WorldCombatEnemy = { health: number; defeated: boolean };
 export type WorldCombatDrop = WorldDrop & { id: string; position: WorldPoint };
@@ -35,6 +34,18 @@ export function worldEnemyFeet(p: {xPct: number; yPct: number; size: number}, wo
 export function worldEnemyInReach(position: WorldPoint, p: {xPct:number; yPct:number; size:number}, world: WorldSize) {
   // Include the small authored patrol and a modest allowance for wide artwork.
   return worldDistance(position, worldEnemyFeet(p, world), world) <= WORLD_ATTACK_RADIUS + Math.min(80, p.size * .25);
+}
+
+// Authored enemy placements define the combat zones; defeated enemies still
+// mark the area while their chest is collected / their spawn recovers.
+export const WORLD_PARTY_ENTER_RADIUS = 290;
+export const WORLD_PARTY_EXIT_RADIUS = 370;
+export const WORLD_PARTY_PET_SCALE = .68;
+export const WORLD_PARTY_TRAIL_SPACING = 82;
+export function worldPartyNearEnemies(position:WorldPoint,placements:readonly {xPct:number;yPct:number;size:number}[],
+  world:WorldSize,wasNearby=false){
+  const radius=wasNearby?WORLD_PARTY_EXIT_RADIUS:WORLD_PARTY_ENTER_RADIUS;
+  return placements.some(p=>worldDistance(position,worldEnemyFeet(p,world),world)<=radius+Math.min(80,p.size*.25));
 }
 
 export function nearestWorldEnemy<T extends {id:string; xPct:number; yPct:number; size:number}>(

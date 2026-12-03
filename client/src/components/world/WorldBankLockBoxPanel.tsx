@@ -78,6 +78,7 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
       cache.setQueryData([boxUrl, userId], receipt.contents); setBoxes(receipt.boxes);
       setNotice(selection.kind === "deposit" ? "Your treasure is safely stored." : "Your treasure is back in your bag.");
       setSelection(null); setMode("box");
+      void cache.invalidateQueries({queryKey:["world-exploration-bag",userId]});
       for (const key of [boxUrl + "/inventory", "/api/inventory", "/api/fishing/inventory", "/api/pet-house/decor/inventory"])
         void cache.invalidateQueries({ queryKey: [key] });
     });

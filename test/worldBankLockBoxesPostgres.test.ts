@@ -6,6 +6,7 @@ import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableColumns } from "drizzle-orm";
 import * as schema from "../shared/schema";
+import { readWorldBag, recordWorldPickup } from "../server/worldBag";
 import { BANK_DEFAULTS } from "../shared/worlds/worldBanks";
 import { defaultLockBoxTiles } from "../shared/worlds/worldBankLockBoxes";
 import { saveBankConfig, joinBank } from "../server/worldBanks";
@@ -119,6 +120,10 @@ test("PostgreSQL: lock box layouts, private ownership, atomic purchases, content
     await assert.rejects(saveLockBoxLayout(db,"swamp",bank,0,layout), /layout changed/);
     assert.deepEqual((await getPlayerLockBoxState(db,"haunted_woods",otherBank,player)).layout.tiles,defaultLockBoxTiles(12));
 
+    // A stored pickup's actual native row is a normal bank candidate.
+    await recordWorldPickup(db,player.id,"swamp",{id:randomUUID(),owned:{id:ids.pole,table:"inventory"},
+      drops:[{kind:"item",assetId:"pole",name:"Pole",imageUrl:"/pole",quantity:1}]});
+    assert.equal((await readWorldBag(db,player.id,"swamp")).length,1);
     const available = await getLockBoxCandidates(db,"swamp",bank,player,1);
     assert.deepEqual(new Set(available.map(i=>i.id)),new Set([ids.stack,ids.pole,ids.fish,ids.decor]));
     const deposit = (source: "inventory" | "fish" | "decor", itemId: string, actionId = randomUUID()) =>
@@ -132,6 +137,7 @@ test("PostgreSQL: lock box layouts, private ownership, atomic purchases, content
     const stored = await deposit("inventory",ids.pole);
     const poleSlot = stored.contents.slots.find(s=>s.name==="Pole")!;
     assert.ok(poleSlot);
+    assert.deepEqual(await readWorldBag(db,player.id,"swamp"),[],"bank custody removes the pickup from the world bag");
     assert.equal((await pool.query("SELECT user_id FROM user_inventory WHERE id=$1",[ids.pole])).rows[0].user_id.startsWith("bank-vault:"),true);
     await assert.rejects(pool.query("UPDATE user_inventory SET quantity=2 WHERE id=$1",[ids.pole]),/secured in a bank/);
     await assert.rejects(pool.query("INSERT INTO player_fishing_equipment(pole_inventory_id) VALUES ($1)",[ids.pole]),/Retrieve this item/);
@@ -141,6 +147,7 @@ test("PostgreSQL: lock box layouts, private ownership, atomic purchases, content
     const withdraw = (itemId: string, actionId = randomUUID()) => moveLockBoxItem(db,"swamp",bank,player,1,{kind:"withdraw",itemId,actionId});
     const attempt = randomUUID();
     await Promise.all([withdraw(poleSlot.id,attempt),withdraw(poleSlot.id,attempt)]);
+    assert.equal((await readWorldBag(db,player.id,"swamp")).length,1,"withdraw restores the native pickup");
     assert.deepEqual((await pool.query("SELECT user_id,pole_uses_left FROM user_inventory WHERE id=$1",[ids.pole])).rows,[{user_id:"player",pole_uses_left:7}]);
     const slots = (await getLockBoxContents(db,"swamp",bank,player,1)).slots;
     await assert.rejects(moveLockBoxItem(db,"swamp",bank,other,1,{kind:"withdraw",itemId:slots[0].id,actionId:randomUUID()}),/no longer in this lock box/);

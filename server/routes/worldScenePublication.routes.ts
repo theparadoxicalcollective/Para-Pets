@@ -1,3 +1,4 @@
+import { ELYSIAN_BAYOU_WORLD_ID, LONELLE_ADORNMENT_SHOP_QUEST_KEY } from "@shared/worlds/elysianBayou";
 import { parseCostumeShop, isSelectPetButton, type CostumeShopView } from "@shared/worlds/worldCostumeShop";
 import { roomButtonKey, parseRoomButtons } from "@shared/worlds/worldRoomButtons";
 import { catalogBanker } from "../worldBanks";
@@ -13,7 +14,7 @@ import type { Express, RequestHandler } from "express";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
   worldScenePublications, worldSceneDrafts, worldSceneAssets,
-  worldScenePlacements, worldSceneInteriorItems, shopItems, worldLocations, gameSettings, worldBanks,
+  worldScenePlacements, worldSceneInteriorItems, shopItems, worldLocations, gameSettings, worldBanks, userDailyQuestProgress,
 } from "@shared/schema";
 import {
   WORLD_DEFINITION_LIST, isKnownWorldId,
@@ -25,6 +26,19 @@ import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shar
 import { savedWorldEntryPoint, worldEntryPointKey } from "@shared/worlds/worldEntryPoint";
 import { defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { auditWorldActivation, resolveLegacyNpcLocation, retiredLocationKey, effectiveRetiredLocations } from "@shared/worlds/worldScenePublication";
+
+/** Until the new story quest exists, ordinary Bayou players cannot enter.
+ * Completion is permanent (any recorded quest day), not a daily unlock.
+ * Only administrators retain the existing preview privilege. */
+export async function lonelleAdornmentShopLocked(db:Pick<typeof database,"select">,worldId:string,
+  viewer?:{id?:string;isAdmin?:boolean;isModerator?:boolean}){
+  if(worldId!==ELYSIAN_BAYOU_WORLD_ID || canPreviewLockedWorld(viewer))return false;
+  if(!viewer?.id)return true;
+  const [completion]=await db.select({id:userDailyQuestProgress.id}).from(userDailyQuestProgress)
+    .where(and(eq(userDailyQuestProgress.userId,viewer.id),
+      eq(userDailyQuestProgress.questKey,LONELLE_ADORNMENT_SHOP_QUEST_KEY),eq(userDailyQuestProgress.completed,true))).limit(1);
+  return !completion;
+}
 
 /**
  * Every registered world reads its saved new scene. World locks are independent
@@ -243,9 +257,10 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         const npc = config.ownerNpcId ? await catalogBanker(db, config.ownerNpcId) : null;
         costumeViews.set(roomKeys.get(row.key)!, { button, owner: npc ? {id: npc.id, name: npc.name, imageUrl: npc.imageUrl} : null, ownerPosition: config.ownerPosition, bar: config.bar, ...(config.bed ? {bed:config.bed} : {}) });
       }
+      const costumeShopLocked = costumeViews.size>0 && await lonelleAdornmentShopLocked(db,worldId,viewer);
       const visiblePlacements = placements.filter(p => p.kind !== "npc" || !retiredIds.has(p.npcId ?? ""))
         .map(p => p.kind === "building" && bankIds.has(p.id) ? { ...p, isBank: true }
-          : costumeViews.has(p.id) ? {...p, costumeShop: costumeViews.get(p.id)} : p);
+          : costumeViews.has(p.id) ? costumeShopLocked ? {...p,costumeShopLocked:true} : {...p, costumeShop: costumeViews.get(p.id)} : p);
       const connectedNpcs = npcs.filter(npc => !retiredIds.has(npc.id)).map(npc => ({
         ...npc, legacyLocationId: resolveLegacyNpcLocation(worldId, npc.name, localNpcLocations)?.id ?? null,
       }));
@@ -261,7 +276,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
         entryPoint: savedWorldEntryPoint(entry[0]?.value, ground.groundLevel),
-        assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: visiblePlacements, interiorItems: interiorItems.map(decodeWorldInteriorItem), linkedPages, npcs: connectedNpcs,
+        assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: visiblePlacements, interiorItems: interiorItems.filter(item=>!costumeShopLocked || !costumeViews.has(item.buildingId)).map(decodeWorldInteriorItem), linkedPages, npcs: connectedNpcs,
         ...await loadWorldSwimScene(db, worldId, placements),
         miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))),
         ...await loadWorldEnemyScene(db, worldId),

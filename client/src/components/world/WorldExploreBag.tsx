@@ -2,12 +2,11 @@ import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import type { WorldBagItem } from "@shared/worlds/worldBag";
-import { WORLD_TRAIL_LIMIT } from "@shared/worlds/worldExplorationCombat";
 
 /** A handle owns the pointer while the rest of the compact list can scroll.
  * Keyboard move buttons offer the same ordering without a drag. */
-export default function WorldExploreBag({items,trailVisible,onToggle,onReorder,onClose,loading,error,onRetry}:{
-  items:readonly WorldBagItem[];trailVisible:boolean;onToggle:()=>void;
+export default function WorldExploreBag({items,onReorder,onClose,loading,error,onRetry}:{
+  items:readonly WorldBagItem[];
   onReorder:(from:string,to:string)=>void;onClose:()=>void;loading:boolean;error:boolean;onRetry:()=>void;
 }){
   const list=useRef<HTMLDivElement>(null);
@@ -18,13 +17,11 @@ export default function WorldExploreBag({items,trailVisible,onToggle,onReorder,o
     <section role="dialog" aria-modal="true" aria-label="World bag" className="flex max-h-[76%] w-full max-w-sm flex-col rounded-xl border border-amber-500/50 bg-[#10291d] p-3 text-amber-100 shadow-xl">
       <div className="flex items-center gap-2 pb-2">
         <h2 className="mr-auto font-semibold">World bag</h2>
-        <button type="button" role="switch" aria-checked={trailVisible} aria-label="Trail" onClick={onToggle}
-          className="min-h-11 touch-manipulation rounded-md border border-amber-500/50 px-3 text-xs">{trailVisible?"Trail: On":"Trail: Off"}</button>
         <button type="button" onPointerUp={event=>{
           if(event.pointerType==="touch"&&event.currentTarget.contains(document.elementFromPoint(event.clientX,event.clientY))){event.preventDefault();onClose();}
         }} onClick={onClose} className="min-h-11 touch-manipulation px-2 text-sm">Done</button>
       </div>
-      <p className="pb-2 text-xs text-amber-100/80">Drag to choose the first {WORLD_TRAIL_LIMIT} trail items. Collected rewards are already saved in your inventory.</p>
+      <p className="pb-2 text-xs text-amber-100/80">Stored pickups and collected rewards from this world.</p>
       <div ref={list} className="min-h-0 overflow-y-auto overscroll-contain">
       {loading?"Loading rewards…":error?<button type="button" onClick={onRetry} className="min-h-11">Retry loading rewards</button>:
         items.length?items.map((item,index)=><div key={item.key} data-world-bag-row={item.key} data-testid="world-bag-item"
@@ -50,14 +47,13 @@ export default function WorldExploreBag({items,trailVisible,onToggle,onReorder,o
             }} onPointerCancel={finish} onLostPointerCapture={finish}><GripVertical size={19}/></button>
           <img src={item.imageUrl} alt="" draggable={false} className="h-9 w-9 shrink-0 object-contain"/>
           <div className="min-w-0 flex-1 text-sm"><div className="truncate">{item.name}</div>
-            {index<WORLD_TRAIL_LIMIT&&<span className="text-[10px] text-amber-200/70">Trail {index+1}</span>}
           </div>
           <span className="text-xs">×{item.quantity}</span>
           <button type="button" aria-label={"Move "+item.name+" up"} disabled={index===0} onClick={()=>onReorder(item.key,items[index-1].key)}
             className="grid h-11 w-8 place-items-center disabled:opacity-25"><ArrowUp size={15}/></button>
           <button type="button" aria-label={"Move "+item.name+" down"} disabled={index===items.length-1} onClick={()=>onReorder(item.key,items[index+1].key)}
             className="grid h-11 w-8 place-items-center disabled:opacity-25"><ArrowDown size={15}/></button>
-        </div>):<p className="py-3 text-sm">No rewards collected in this world yet.</p>}
+        </div>):<p className="py-3 text-sm">No items stored or collected in this world yet.</p>}
       </div>
     </section>
   </div></ViewportModalPortal>;

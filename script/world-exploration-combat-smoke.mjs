@@ -62,9 +62,15 @@ try{
   const loadout=()=>({helmet:null,weapon:weaponEquipped?{...sword,equipped:true}:null,armor:null,boots:null,charm:null,totals:{atk:0,def:0,hp:0},effectiveStats:null});
   const scene={groundLevel:1,groundTheme:"swamp",assets:[],placements:[],interiorItems:[],linkedPages:[],npcs:[],
     enemies:[enemy],enemyPlacements:[{id:placementId,enemyId,xPct:.52,yPct:.49,size:108,flipped:false,groundLevel:1}]};
+  const pets=[{inventoryId:"party-one",type:"pet",name:"Party Pet",hatchedImageUrl:art,isHatched:true},
+    {inventoryId:"party-two",type:"pet",name:"Party Pet Two",hatchedImageUrl:art,isHatched:true},
+    {inventoryId:"unselected",type:"pet",name:"Not Selected",hatchedImageUrl:art,isHatched:true},
+    {inventoryId:"egg",type:"pet",name:"Egg",hatchedImageUrl:art,isHatched:false}];
   await page.route("**/api/**",async route=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname;
     if(path.endsWith("/player-scene"))return route.fulfill({json:scene});
+    if(path==="/api/player/pet-team")return route.fulfill({json:{petInventoryIds:["party-one","party-two","egg"],attackPower:100}});
+    if(path==="/api/inventory")return route.fulfill({json:pets});
     if(path==="/api/player-avatar")return route.fulfill({json:{created:true,equippedArmor:weaponEquipped?[{inventoryId:sword.inventoryId,shopItemId:sword.shopItemId,slot:"weapon",name:sword.name,artwork:swordArtwork}]:[],base:{id:"base",name:"Masc",parts},equipped:[sleeve],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
     if(path==="/api/clearing/inventory")return route.fulfill({json:[{...sword,equipped:weaponEquipped}]});
     if(path==="/api/clearing/loadout")return route.fulfill({json:loadout()});
@@ -145,14 +151,17 @@ try{
   await rig.locator('[data-armor-slot="weapon"]').waitFor({state:"visible"});
   await equip.getByRole("button",{name:"Close",exact:true}).tap();
   await equip.waitFor({state:"hidden"});
-  const followers=page.getByTestId("world-reward-follower");
-  await page.waitForFunction(()=>document.querySelectorAll('[data-testid="world-reward-follower"]').length===10);
+  const followers=page.getByTestId("world-party-follower");
+  await page.waitForFunction(()=>document.querySelectorAll('[data-testid="world-party-follower"]').length===2);
+  assert.deepEqual(await followers.evaluateAll(nodes=>nodes.map(n=>n.dataset.petId)),["party-one","party-two"]);
+  const actorBounds=await page.getByTestId("player-world-avatar").boundingBox(),petBounds=await followers.first().boundingBox();
+  assert.ok(petBounds.width<actorBounds.width&&petBounds.height<actorBounds.height,"party pets are smaller than the avatar");
   await page.getByRole("button",{name:"World bag",exact:true}).tap();
   const dialog=page.getByRole("dialog",{name:"World bag"});
-  assert.equal(await dialog.getByTestId("world-bag-item").count(),12,"overflow stays in the bag");
-  const toggle=dialog.getByRole("switch",{name:"Trail"});
-  await toggle.tap();assert.equal(await followers.count(),0);
-  await toggle.tap();assert.equal(await followers.count(),10);
+  await dialog.getByTestId("world-bag-item").first().waitFor({state:"visible"});
+  assert.equal(await dialog.getByTestId("world-bag-item").count(),12,"all rewards stay in the bag");
+  assert.equal(await dialog.getByRole("switch",{name:"Trail"}).count(),0);
+  assert.equal(await page.getByTestId("world-reward-follower").count(),0);
   const source=dialog.getByRole("button",{name:"Drag Reward 3",exact:true}),first=dialog.getByTestId("world-bag-item").first();
   const a=await source.boundingBox(),b=await first.boundingBox();
   assert.ok(a&&b);
@@ -163,7 +172,7 @@ try{
   await send("touchMove",b.x+b.width/2,b.y+b.height/2);
   await send("touchEnd");
   await page.waitForFunction(()=>document.querySelector('[data-testid="world-bag-item"]')?.getAttribute("data-world-bag-row")==="item-2");
-  assert.equal(await followers.first().getAttribute("data-reward-key"),"item-2");
+  assert.equal(await followers.first().getAttribute("data-pet-id"),"party-one");
   await page.waitForTimeout(180);
   await dialog.getByRole("button",{name:"Done",exact:true}).tap();
   await dialog.waitFor({state:"hidden"});
@@ -196,7 +205,7 @@ try{
   assert.deepEqual(commands,["attack","attack","open","pickup"]);
   await page.getByRole("button",{name:"World bag",exact:true}).tap();
   await dialog.getByText("Collected loot",{exact:true}).waitFor({state:"visible"});
-  assert.equal(await followers.count(),10,"new collectible does not exceed the visible trail cap");
+  assert.equal(await page.getByTestId("world-reward-follower").count(),0,"new collectibles do not follow");
   await dialog.getByRole("button",{name:"Done",exact:true}).tap();
   await dialog.waitFor({state:"hidden"});
   await page.waitForTimeout(750);
@@ -214,10 +223,16 @@ try{
   await hint.waitFor({state:"visible"});
   assert.equal(await rig.getAttribute("data-character-motion"),"idle");
   assert.deepEqual(commands,["attack","attack","open","pickup"]);
+  await send("touchStart",65,410);await send("touchMove",137,410);
+  await followers.first().waitFor({state:"detached"});
+  await send("touchEnd");
+  assert.equal(await followers.count(),0,"leaving the enemy area sends the party away");
+  scene.enemyPlacements[0].xPct=.9;
   await page.goto("http://127.0.0.1:4299/world?world=haunted_woods",{waitUntil:"domcontentloaded"});
   await attack.locator("svg.lucide-sword").waitFor({state:"visible"});
   assert.equal(await attack.locator("img").count(),0);
+  assert.equal(await followers.count(),0,"party stays hidden far from enemies");
   assert.deepEqual(errors,[]);
-  console.log("PASS exploration attack, closed chest, animated scatter, walk pickup, touch reorder, trail toggle and overflow");
+  console.log("PASS exploration attack, closed chest, animated scatter, walk pickup, touch reorder, selected party companions and overflow");
   await context.close();
 }finally{await browser.close();await server.close();}

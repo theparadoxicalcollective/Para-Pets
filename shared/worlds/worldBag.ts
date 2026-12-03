@@ -7,7 +7,8 @@ export type WorldDrop = {
   imageUrl: string;
   quantity: number;
 };
-export type WorldPickup = { id: string; drops: WorldDrop[]; collectedAt?: number };
+export type WorldOwnedItem = { id: string; table: "inventory" | "fish" | "decor" | "bundle" };
+export type WorldPickup = { id: string; drops: WorldDrop[]; collectedAt?: number; owned?: WorldOwnedItem };
 export type WorldBagItem = WorldDrop & { key: string };
 
 // A trusted pickup can contain many currency units, but individual rewards
@@ -37,6 +38,8 @@ export function isWorldDrop(value: unknown): value is WorldDrop {
 export function isWorldPickup(value: unknown): value is WorldPickup {
   return isRecord(value) && nonemptyString(value.id) && Array.isArray(value.drops) &&
     value.drops.every(isWorldDrop) &&
+    (value.owned === undefined || (isRecord(value.owned) && nonemptyString(value.owned.id) &&
+      ["inventory","fish","decor","bundle"].some(table => table === (value.owned as WorldOwnedItem).table) && value.drops.length === 1)) &&
     (value.collectedAt === undefined || (typeof value.collectedAt === "number" &&
       Number.isSafeInteger(value.collectedAt) && value.collectedAt >= 0));
 }
@@ -89,8 +92,8 @@ const MIN_HISTORY_SAMPLES = 256;
 /** Walk backwards through resolved world feet positions, never screen or
  * joystick coordinates. New followers reuse the walk already taken. Retain
  * enough history for the current chain plus a small buffer for new pickups. */
-export function sampleWorldRewardTrail(path: TrailPoint[], position: TrailPoint,
-  world: TrailSize, count: number): Array<TrailPoint | null> {
+export function sampleWorldFollowerTrail(path: TrailPoint[], position: TrailPoint,
+  world: TrailSize, count: number, spacing = FOLLOWER_SPACING): Array<TrailPoint | null> {
   const distance = (a: TrailPoint, b: TrailPoint) =>
     Math.hypot((a.x - b.x) * world.width, (a.y - b.y) * world.height);
   const last = path[path.length - 1];
@@ -99,20 +102,20 @@ export function sampleWorldRewardTrail(path: TrailPoint[], position: TrailPoint,
   if (last && distance(position, last) > 48) path.length = 0;
   if (!path.length || distance(position, path[path.length - 1]) >= SAMPLE_SPACING)
     path.push({ ...position });
-  const capacity = Math.max(MIN_HISTORY_SAMPLES, Math.ceil((count + 4) * FOLLOWER_SPACING / SAMPLE_SPACING) + 2);
+  const capacity = Math.max(MIN_HISTORY_SAMPLES, Math.ceil((count + 4) * spacing / SAMPLE_SPACING) + 2);
   if (path.length > capacity) path.splice(0, path.length - capacity);
 
   const points: Array<TrailPoint | null> = [];
   let cursor = path.length - 1, near = position, traveled = 0;
   for (let i = 0; i < count; i++) {
-    const target = (i + 1) * FOLLOWER_SPACING;
+    const target = (i + 1) * spacing;
     while (cursor >= 0 && traveled + distance(near, path[cursor]) < target) {
       traveled += distance(near, path[cursor]);
       near = path[cursor--];
     }
     if (cursor < 0) {
-      // Not enough actual walking history: let the follower emerge as the
-      // player moves rather than piling every reward directly on their feet.
+      // Not enough actual walking history: the caller can place a follower
+      // near the actor until there is a resolved path.
       points.push(null);
       continue;
     }

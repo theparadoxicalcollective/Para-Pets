@@ -16,7 +16,7 @@ import WorldInteriorSparkle from "@/components/world/WorldInteriorSparkle";
 import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
 import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
 import WorldBankDialog from "@/components/world/WorldBankDialog";
-import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, DEFAULT_PICKUP_FIT, type WorldQuestItemView, type PickupFit } from "@shared/worlds/worldQuestItems";
+import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, type WorldQuestItemView, type WorldQuestItemScene } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import DecorSwimFish from "@/components/DecorSwimFish";
@@ -37,8 +37,10 @@ import worldBagIcon from "@assets/generated_images/icon_powerup_bag.png";
 import elysianArmorIcon from "@assets/uploads/ElysianArmorEquipIcon.png";
 import elysianAttackIcon from "@assets/uploads/ElysianAttackButton.png";
 import elysianBagIcon from "@assets/uploads/ElysianInventoryIcon.png";
-import { isWorldBagItems, sampleWorldRewardTrail, type WorldBagItem } from "@shared/worlds/worldBag";
-import { WORLD_TRAIL_LIMIT, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
+import { isWorldBagItems, sampleWorldFollowerTrail, type WorldBagItem } from "@shared/worlds/worldBag";
+import { WORLD_PARTY_PET_SCALE, WORLD_PARTY_TRAIL_SPACING, worldPartyNearEnemies, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
+import { usePlayerPetTeam } from "@/hooks/usePlayerPetTeam";
+import { eligiblePetIds } from "@/lib/playerPetTeam";
 import { useWorldExplorationCombat } from "@/hooks/useWorldExplorationCombat";
 import WorldExplorationLoot from "@/components/world/WorldExplorationLoot";
 import WorldExploreBag from "@/components/world/WorldExploreBag";
@@ -78,7 +80,7 @@ import { clampPlayerWorldZoom, PLAYER_WORLD_ZOOM_STEP } from "@shared/worlds/wor
 import { worldSceneRotationCss, worldSceneRotatedSquareExtent, worldSleepSpots, worldMiniPetSleeping } from "@shared/worlds/worldSceneContent";
 import type { SceneMiniPet } from "@shared/miniPet";
 import type { WorldSceneAsset, WorldSceneInteriorItem, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
-import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds/elysianBayou";
+import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF, LONELLE_ADORNMENT_SHOP_LOCK_MESSAGE } from "@shared/worlds/elysianBayou";
 import { resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
@@ -125,8 +127,7 @@ export default function WorldScenePlayerPage({
   const questCollecting=useRef(new Set<string>());
   const [pickupTarget,setPickupTarget]=useState<string|null>(null);
   const pickupTargetRef=useRef<string|null>(null);
-  const [carriedPickup,setCarriedPickup]=useState<(WorldQuestItemView & {fit:PickupFit})|null>(null);
-  const [droppedPickups,setDroppedPickups]=useState<WorldQuestItemView[]>([]);
+  const [pickupPending,setPickupPending]=useState(false);
   const viewportRef = useRef<HTMLDivElement>(null);
   const artworkRef = useRef<HTMLDivElement>(null);
   const terrainMotionRef = useRef<HTMLDivElement>(null);
@@ -139,7 +140,7 @@ export default function WorldScenePlayerPage({
   const movingRig = useRef<WorldWalkRigHandle>(null);
   const artworkQueue = useMemo(() => new WorldArtworkQueue(), [worldId]);
   // One authoritative world-space feet position. Walking never drives a
-  // React render for each position sample; reward followers consume the
+  // React render for each position sample; party pets consume the
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
   const [bagOpen, setBagOpen] = useState(false);
@@ -152,9 +153,7 @@ export default function WorldScenePlayerPage({
   }, [weaponHint]);
   useEffect(() => setWeaponHint(0), [userId,worldId]);
   const visitId = useMemo(() => crypto.randomUUID(), [userId,worldId]);
-  const [trailVisible,setTrailVisible] = useState(true);
   const [bagOrder,setBagOrder] = useState<string[]>([]);
-  useEffect(()=>setTrailVisible(true),[userId]);
   const [armorOpen, setArmorOpen] = useState(false);
   const [armorInventoryOpen, setArmorInventoryOpen] = useState(false);
   const equipment = useClearingEquipment(userId, armorOpen || armorInventoryOpen);
@@ -180,10 +179,18 @@ export default function WorldScenePlayerPage({
     },
   });
   const orderedBag = useMemo(()=>orderWorldBag(bag.data??[],bagOrder),[bag.data,bagOrder]);
-  const followers = trailVisible ? orderedBag.slice(0,WORLD_TRAIL_LIMIT) : [];
+  const {selectedPetIds}=usePlayerPetTeam(userId);
+  const teamInventory=useQuery<CostumeDisplayPet[]>({queryKey:["/api/inventory"],enabled:!!userId&&selectedPetIds.length>0,staleTime:0});
+  const partyPets=useMemo(()=>{
+    const inventory=Array.isArray(teamInventory.data)?teamInventory.data:[];
+    const eligible=new Set(eligiblePetIds(inventory));
+    return selectedPetIds.filter(id=>eligible.has(id)).flatMap(id=>inventory.find(p=>p.inventoryId===id)??[]);
+  },[selectedPetIds,teamInventory.data]);
+  const [partyNearby,setPartyNearby]=useState(false);
+  const partyNearbyRef=useRef(false);
   const trailNodes = useRef<HTMLDivElement>(null);
   const trail = useRef<Point[]>([]);
-  useLayoutEffect(() => { trail.current = []; setBagOpen(false); setArmorOpen(false); setArmorInventoryOpen(false); setBagOrder([]); }, [userId, worldId]);
+  useLayoutEffect(() => { trail.current = []; partyNearbyRef.current=false; setPartyNearby(false); setBagOpen(false); setArmorOpen(false); setArmorInventoryOpen(false); setBagOrder([]); }, [userId, worldId]);
   const gait = useRef(REST_WORLD_GAIT);
   const rearFacing = useRef(false);
   const notified = useRef(false);
@@ -366,14 +373,27 @@ export default function WorldScenePlayerPage({
     if (!node) return;
     const geometry = renderedCamera.current.geometry;
     node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, calc(-1 * var(--world-foot-anchor, 94%)))`;
+    const nearEnemies=worldPartyNearEnemies(position,combatPlacements,worldSize,partyNearbyRef.current);
+    if(nearEnemies!==partyNearbyRef.current){partyNearbyRef.current=nearEnemies;setPartyNearby(nearEnemies);}
     const followers = trailNodes.current?.children;
-    const followerPositions = sampleWorldRewardTrail(trail.current, position, worldSize, followers?.length ?? 0);
+    const followerPositions = sampleWorldFollowerTrail(trail.current, position, worldSize, nearEnemies?followers?.length??0:0,WORLD_PARTY_TRAIL_SPACING);
     for (let i = 0; followers && i < followers.length; i++) {
       const icon = followers[i] as HTMLElement;
-      const point = followerPositions[i];
+      // At a spawn beside an enemy there may be no walk history yet. Place
+      // companions around the feet on nearby passable ground until they can
+      // follow the resolved path, instead of hiding them until a long walk.
+      let point = followerPositions[i];
+      if(nearEnemies&&!point){
+        for(let attempt=0;attempt<8;attempt++){
+          const angle=Math.PI/2+(i-2)*Math.PI/4+attempt*Math.PI/4;
+          const distance=75+Math.floor(i/3)*55;
+          const candidate={x:position.x+Math.cos(angle)*distance/worldSize.width,y:position.y+Math.sin(angle)*distance/worldSize.height};
+          if(candidate.x>=bounds.xMin && candidate.x<=bounds.xMax && candidate.y>=bounds.yMin && candidate.y<=bounds.yMax && !blocked(candidate)){point=candidate;break;}
+        }
+      }
       icon.style.visibility = point ? "visible" : "hidden";
       if (!point) continue;
-      icon.style.transform = `translate3d(${point.x * geometry.sceneWidth}px,${point.y * geometry.sceneHeight}px,0) translate(-50%,-85%)`;
+      icon.style.transform = `translate3d(${point.x * geometry.sceneWidth}px,${point.y * geometry.sceneHeight}px,0) translate(-50%,-100%)`;
       icon.style.zIndex = String(playerWorldStableActorDepth(parkDepthIndex({
         yPct: point.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
       }), sceneDepths));
@@ -454,13 +474,13 @@ export default function WorldScenePlayerPage({
   });
   const lighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
   const sceneContent = scene.data;
+  const carriedPickup=sceneContent?.carriedPickup??null;
   const retiredNpcIds = useMemo(() => new Set((sceneContent?.npcs ?? []).filter(n => isRetiredWorldNpc(n.name)).map(n => n.id)), [sceneContent?.npcs]);
   const placements = useMemo(() => [
     ...(sceneContent?.placements ?? []).filter(p => p.kind !== "npc" || !retiredNpcIds.has(p.npcId ?? "")),
     ...(sceneContent?.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
     ...(sceneContent?.questItems ?? []).map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
-    ...droppedPickups.map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
-  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, droppedPickups, worldId, groundLevel]);
+  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
   const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent);
   const combatView = combat.view;
@@ -493,7 +513,7 @@ export default function WorldScenePlayerPage({
     }
     return result;
   }, [placements, npcsById, linkedById, worldId]);
-  const activeBuilding = placements.find(item => item.id === inside && item.kind === "building") ?? null;
+  const activeBuilding = placements.find(item => item.id === inside && item.kind === "building" && !item.costumeShopLocked) ?? null;
   const activeAsset = activeBuilding?.assetId ? assetsById.get(activeBuilding.assetId) : null;
   const linkedPage = activeBuilding?.legacyLocationId ? linkedById.get(activeBuilding.legacyLocationId) : null;
   // Preserve authored room art and its day/night pair; linked art is a fallback.
@@ -510,7 +530,7 @@ export default function WorldScenePlayerPage({
     [camera.worldWidth, camera.worldHeight]);
   const bounds = useMemo(() => worldWalkBounds(worldSize), [worldSize]);
   const doors = useMemo(() => {
-    const destinations = new Set(placements.filter(p => p.kind === "building" &&
+    const destinations = new Set(placements.filter(p => p.kind === "building" && !p.costumeShopLocked &&
       (!!assetsById.get(p.assetId ?? "")?.interiorImageUrl || !!linkedById.get(p.legacyLocationId ?? "")?.bgUrl)).map(p => p.id));
     return worldDoorAreas(placements, worldSize, destinations);
   }, [placements, worldSize, assetsById, linkedById]);
@@ -609,49 +629,43 @@ export default function WorldScenePlayerPage({
     if(target!==pickupTargetRef.current){pickupTargetRef.current=target;setPickupTarget(target);}
   };
   useEffect(()=>{updatePickupTarget(actorPosition.current);},[pickups,worldSize]);
-  useEffect(()=>{setCarriedPickup(null);setDroppedPickups([]);questCollecting.current.clear();},[userId,worldId]);
-  function collectPickup(item:WorldQuestItemView) {
-    if(!walkEnabled || carriedPickup || !item.collectible || questCollecting.current.size ||
-        !pickupReachable(actorPosition.current,item,worldSize))return;
-    // This item was already claimed once. A local drop is only a visual
-    // placement; picking it back up must never award inventory a second time.
-    if(droppedPickups.some(drop=>drop.id===item.id)){
-      setDroppedPickups(previous=>previous.filter(drop=>drop.id!==item.id));
-      setCarriedPickup({...item,fit:item.fit??DEFAULT_PICKUP_FIT});
-      return;
-    }
-    questCollecting.current.add(item.id);
-    const claimUser=userId, claimWorld=worldId;
-    void apiRequest("POST",`/api/worlds/${encodeURIComponent(worldId)}/quest-items/${encodeURIComponent(item.id)}/collect`,{position:actorPosition.current})
-      .then(res=>res.json() as Promise<WorldQuestItemView>).then(result=>{
-        queryClient.setQueryData<PlayerScene>(playerWorldSceneQuery(claimWorld,claimUser).queryKey,prev=>prev?{
-          ...prev,questItems:prev.questItems?.filter(item=>item.id!==result.id),
-        }:prev);
-        if (visitScope.current===claimWorld+":"+claimUser) {
-          setCarriedPickup({...result,fit:result.fit??DEFAULT_PICKUP_FIT});
-          toast({title:"Pickup collected",description:result.name});
-        }
-        void queryClient.invalidateQueries({queryKey:["/api/inventory"]});
-        void queryClient.invalidateQueries({queryKey:["/api/pet-house/decor/inventory"]});
-        void bag.refetch();
-      }).catch(error=>toast({title:"Could not collect pickup",description:String(error),variant:"destructive"}))
-      .finally(()=>{questCollecting.current.delete(item.id);void queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(claimWorld,claimUser).queryKey});});
-  }
+  useEffect(()=>{questCollecting.current.clear();setPickupPending(false);},[userId,worldId]);
   const visitScope=useRef("");
   visitScope.current=worldId+":"+userId;
+  async function changePickup(action:"collect"|"store"|"drop",item:WorldQuestItemView,holdId?:string){
+    if(!walkEnabled || questCollecting.current.size)return;
+    if(action==="collect" && (carriedPickup || !item.collectible || !pickupReachable(actorPosition.current,item,worldSize)))return;
+    const claimUser=userId, claimWorld=worldId, scope=visitScope.current;
+    const queryKey=playerWorldSceneQuery(claimWorld,claimUser).queryKey;
+    questCollecting.current.add(item.id);setPickupPending(true);
+    try{
+      await queryClient.cancelQueries({queryKey});
+      const result=await(await apiRequest("POST",`/api/worlds/${encodeURIComponent(claimWorld)}/quest-items/${encodeURIComponent(item.id)}/${action}`,
+        action==="collect"?{position:actorPosition.current}:{holdId})).json() as WorldQuestItemScene;
+      queryClient.setQueryData<PlayerScene>(queryKey,prev=>prev?{...prev,...result}:prev);
+      if(action==="store"){
+        for(const key of ["/api/inventory","/api/pet-house/decor/inventory","/api/fishing/inventory"])
+          void queryClient.invalidateQueries({queryKey:[key]});
+        void queryClient.invalidateQueries({queryKey:["world-exploration-bag",claimUser,claimWorld]});
+      }
+      if(visitScope.current===scope)toast({title:action==="collect"?"Holding "+item.name:action==="store"?"Stored in world bag":"Returned to its pickup spot"});
+    }catch(error){
+      if(visitScope.current===scope)toast({title:"Could not update pickup",description:error instanceof Error?error.message:String(error),variant:"destructive"});
+    }finally{
+      if(visitScope.current===scope){questCollecting.current.delete(item.id);setPickupPending(false);}
+      void queryClient.invalidateQueries({queryKey});
+    }
+  }
+  function releasePickup(action:"store"|"drop"){
+    if(!carriedPickup || pickupPending)return;
+    walk.stopMovement();clearGesture();
+    void changePickup(action,carriedPickup,carriedPickup.holdId);
+  }
   const attackMonster=()=>{
     if(!walkEnabled||questCollecting.current.size)return;
-    if(carriedPickup){
-      walk.stopMovement();clearGesture();
-      const point=actorPosition.current;
-      setDroppedPickups(previous=>[...previous.filter(drop=>drop.id!==carriedPickup.id),{
-        ...carriedPickup, xPct:point.x, yPct:point.y, groundLevel, collectible:true,
-      }]);
-      setCarriedPickup(null);
-      return;
-    }
+    if(carriedPickup){releasePickup("drop");return;}
     const pickup=nearestWorldPickup(actorPosition.current,pickups,worldSize);
-    if(pickup){walk.stopMovement();clearGesture();collectPickup(pickup);return;}
+    if(pickup){walk.stopMovement();clearGesture();void changePickup("collect",pickup);return;}
     if(!avatar?.equippedArmor?.some(item=>item.slot==="weapon")){
       showWeaponHint();
       return;
@@ -1157,6 +1171,9 @@ export default function WorldScenePlayerPage({
       return;
     }
     setSelectedGardenPlotId(null);
+    if(item.kind==="building" && item.costumeShopLocked){
+      toast({title:"Adornment shop closed",description:LONELLE_ADORNMENT_SHOP_LOCK_MESSAGE});return;
+    }
     const action = sceneActions.get(item.id);
     if (action === "mixing-tree") {
       navigate(ELYSIAN_MIXING_TREE_HREF);
@@ -1423,9 +1440,12 @@ export default function WorldScenePlayerPage({
         {placementArtwork}
         <WorldExplorationLoot onOpen={openLootChest} chests={visibleChests} width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
           depthAt={point=>playerWorldStableActorDepth(parkDepthIndex({yPct:point.y,worldHeight:camera.worldHeight,kind:"pet",size:0}),sceneDepths)}/>
-        <div ref={trailNodes} className="contents" aria-hidden="true">{followers.map(item=>
-          <img key={item.key} data-testid="world-reward-follower" data-reward-key={item.key} src={item.imageUrl} alt="" draggable={false} className="invisible pointer-events-none absolute left-0 top-0 object-contain"
-            style={{width:32*camera.scale,height:32*camera.scale}}/>)}</div>
+        <div ref={trailNodes} className="contents" aria-hidden="true">{partyNearby && !activeBuilding && partyPets.map(pet=>
+          <div key={pet.inventoryId} data-testid="world-party-follower" data-pet-id={pet.inventoryId}
+            className="invisible pointer-events-none absolute left-0 top-0" style={{width:WORLD_AVATAR_SIZE*camera.scale*WORLD_PARTY_PET_SCALE,height:WORLD_AVATAR_SIZE*camera.scale*WORLD_PARTY_PET_SCALE}}>
+            <PetParkPetPortrait petInventoryId={pet.inventoryId} petTemplateId={pet.petTemplateId}
+              hatchedImageUrl={pet.hatchedImageUrl} mode="idle" grounded size={WORLD_AVATAR_SIZE*camera.scale*WORLD_PARTY_PET_SCALE}/>
+          </div>)}</div>
         {avatar?.base && <div ref={actorRef} data-testid="player-world-avatar" className="world-scene-player-avatar absolute pointer-events-none"
           style={{ left: 0, top: 0,
             width: WORLD_AVATAR_SIZE * camera.scale, height: WORLD_AVATAR_SIZE * camera.scale,
@@ -1472,14 +1492,22 @@ export default function WorldScenePlayerPage({
       </button>
     </div>}
     {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} title={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
-      disabled={!walkEnabled} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+      disabled={!walkEnabled||pickupPending} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
       {(carriedPickup || pickupTarget) ? <Hand size={28} aria-hidden="true"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
         : <Sword size={26} aria-hidden="true"/>}
     </button>}
-    {entryReady && !activeBuilding && carriedPickup && <button type="button" onClick={()=>setCarriedPickup(null)}
-      className="absolute z-20 right-3 rounded-lg border border-amber-400/60 bg-[#10291d]/95 px-3 py-1.5 text-xs text-amber-100"
-      style={{bottom:"max(144px, calc(env(safe-area-inset-bottom, 0px) + 132px))"}}>Put away {carriedPickup.name}</button>}
+    {entryReady && !activeBuilding && carriedPickup && <div data-testid="world-held-pickup-actions"
+      className="absolute z-20 right-3 max-w-[calc(100%-24px)] rounded-lg border border-amber-400/60 bg-[#10291d]/95 p-2 text-xs text-amber-100"
+      style={{bottom:"max(144px, calc(env(safe-area-inset-bottom, 0px) + 132px))"}}>
+      <p className="mb-1 text-center truncate">Holding {carriedPickup.name}</p>
+      <div className="flex gap-2">
+        <button type="button" disabled={pickupPending} className="min-h-10 rounded-md border border-amber-400/60 bg-[#204a32] px-3 disabled:opacity-50"
+          onClick={()=>releasePickup("store")}>Store</button>
+        <button type="button" disabled={pickupPending} className="min-h-10 rounded-md border border-amber-400/60 px-3 disabled:opacity-50"
+          onClick={()=>releasePickup("drop")}>Drop</button>
+      </div>
+    </div>}
     {entryReady && !activeBuilding && weaponHint>0 && !carriedPickup && <div role="status" data-testid="world-weapon-hint"
       className="pointer-events-none absolute right-3 z-20 rounded-md border border-amber-400/60 bg-[#10291d]/95 px-3 py-1.5 text-xs text-amber-100 shadow-md"
       style={{bottom:"max(144px, calc(env(safe-area-inset-bottom, 0px) + 132px))"}}>
@@ -1492,7 +1520,7 @@ export default function WorldScenePlayerPage({
     {userId && armorInventoryOpen && <ClearingInventoryPanel open={armorInventoryOpen} onOpenChange={setArmorInventoryOpen} items={equipment.inventory.data}
       loadout={equipment.loadout.data} actionPending={armorPending} loading={armorLoading} error={armorError} onRetry={()=>void equipment.refresh()}
       onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onSell={async ids=>{const result=await equipment.sell.mutateAsync(ids);void bag.refetch();return result;}}/>}
-    {bagOpen && <WorldExploreBag items={orderedBag} trailVisible={trailVisible} onToggle={()=>setTrailVisible(v=>!v)}
+    {bagOpen && <WorldExploreBag items={orderedBag}
       onReorder={(from,to)=>setBagOrder(moveWorldBagItem(orderedBag,from,to))}
       onClose={()=>setBagOpen(false)} loading={bag.isLoading} error={bag.isError} onRetry={()=>void bag.refetch()}/>}
     {!avatar && avatarQuery.isError && !activeBuilding && <div role="status"

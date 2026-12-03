@@ -6,6 +6,11 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import type { db as database } from "../server/db";
 import { applyWorldCombatCommand, readWorldCombat, readWorldVisitBag } from "../server/worldExplorationCombat";
+import { lonelleAdornmentShopLocked } from "../server/routes/worldScenePublication.routes";
+import { LONELLE_ADORNMENT_SHOP_QUEST_KEY } from "../shared/worlds/elysianBayou";
+import { registerWorldQuestItemRoutes, loadWorldQuestItems } from "../server/routes/worldQuestItems.routes";
+import { readWorldBag } from "../server/worldBag";
+import { worldQuestItemKey, worldQuestItemReceipt, type WorldQuestItemScene } from "../shared/worlds/worldQuestItems";
 import { enemyDropKey } from "../shared/enemyDropCatalog";
 import { worldEnemyKey } from "../shared/worlds/worldEnemyPlacements";
 import { WORLD_ATTACK_COOLDOWN_MS, WORLD_LOOT_JUMP_MS } from "../shared/worlds/worldExplorationCombat";
@@ -21,13 +26,26 @@ CREATE TABLE user_clearing_loadouts(user_id varchar PRIMARY KEY, helmet_inventor
 CREATE TABLE users(id varchar PRIMARY KEY,coins integer DEFAULT 0,essence integer DEFAULT 0,total_coins_earned integer DEFAULT 0);
 CREATE TABLE shop_items(id varchar PRIMARY KEY,name text,type text,price integer,world_id varchar,fishing_type text,
  image_url text,egg_image_url text,hatched_image_url text,description text,special_type text,star_rarity integer,
- clearing_slot text,atk_boost integer,def_boost integer,health_boost integer,pole_max_uses integer,is_refillable boolean,clearing_attack_style text);
+ clearing_slot text,atk_boost integer,def_boost integer,health_boost integer,pole_max_uses integer,is_refillable boolean,clearing_attack_style text,home_effect text,home_effect_x real,home_effect_y real,home_effect_size integer);
 CREATE TABLE player_clothing_drafts(shop_item_id varchar,shop_image_url text,universal boolean,deleted_at timestamp,
  published_at timestamp,published_category text,published_segments jsonb);
-CREATE TABLE home_decor_items(id varchar PRIMARY KEY,name text,price integer,image_url text);
+CREATE TABLE home_decor_items(id varchar PRIMARY KEY,name text,price integer,image_url text,home_effect text,home_effect_x real,home_effect_y real,home_effect_size integer);
 CREATE TABLE house_bundles(id varchar PRIMARY KEY,name text,price integer,shop_image_url text,bg_image_url text);
 CREATE TABLE user_inventory(id varchar PRIMARY KEY DEFAULT gen_random_uuid(),user_id varchar,shop_item_id varchar,
- quantity integer,hatch_started_at timestamp,pole_uses_left integer,garden_water_left integer,acquired_at timestamp DEFAULT now(),is_listed boolean DEFAULT false);
+ quantity integer,hatch_started_at timestamp,pole_uses_left integer,garden_water_left integer,acquired_at timestamp DEFAULT now(),is_listed boolean DEFAULT false,
+ is_hatched boolean DEFAULT false,pet_atk integer,pet_def integer,pet_level integer DEFAULT 1,pet_level_points integer DEFAULT 0,
+ xp_boost_until timestamp,xp_boost_pct integer DEFAULT 0);
+CREATE TABLE pvp_battle_groups(user_id varchar PRIMARY KEY,pet_inventory_ids text[]);
+CREATE TABLE player_progression(user_id varchar PRIMARY KEY,level integer DEFAULT 1,total_xp integer DEFAULT 0,stars integer DEFAULT 1,cycle_start_xp integer DEFAULT 0,updated_at timestamp DEFAULT now());
+CREATE TABLE player_xp_receipts(id varchar PRIMARY KEY DEFAULT gen_random_uuid(),user_id varchar,source text,event_id varchar,amount integer,
+ level_after integer,total_xp_after integer,created_at timestamp DEFAULT now(),UNIQUE(user_id,source,event_id));
+CREATE TABLE daily_quests(quest_key text,is_active boolean);
+CREATE TABLE user_daily_quest_progress(id varchar PRIMARY KEY DEFAULT gen_random_uuid(),quest_key text,user_id varchar,quest_date text,completed boolean);
+CREATE TABLE user_janson_quests(user_id varchar,quest_key text,accepted_at timestamp,completed_at timestamp,reward_claimed_at timestamp);
+CREATE TABLE user_janson_daily_quests(user_id varchar,quest_day date,accepted_at timestamp,completed_at timestamp,reward_claimed_at timestamp);
+CREATE TABLE user_ginny_mini_pet_quests(user_id varchar,accepted_at timestamp,completed_at timestamp,reward_claimed_at timestamp);
+CREATE TABLE user_home_decor_inventory(id varchar PRIMARY KEY DEFAULT gen_random_uuid(),user_id varchar,decor_item_id varchar,quantity integer);
+
 `;
 export async function exerciseWorldCombatStore(db:typeof database) {
   const user={id:"player-one"},other={id:"player-two"},enemyId=randomUUID(),placementId=randomUUID(),itemId=randomUUID(),visitId=randomUUID();
@@ -53,15 +71,35 @@ export async function exerciseWorldCombatStore(db:typeof database) {
   await db.execute(sql`UPDATE user_inventory SET is_listed=true WHERE id=${ownedSword}`);
   await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now),/Equip a weapon first/);
   await db.execute(sql`UPDATE user_inventory SET is_listed=false WHERE id=${ownedSword}`);
+  const petSku=randomUUID(),petA=randomUUID(),petB=randomUUID(),egg=randomUUID(),foreign=randomUUID(),unselected=randomUUID();
+  await db.execute(sql`INSERT INTO shop_items(id,name,type,price) VALUES(${petSku},'Pet','pet',0)`);
+  await db.execute(sql`INSERT INTO user_inventory(id,user_id,shop_item_id,quantity,is_hatched,pet_level_points,xp_boost_pct,xp_boost_until)
+    VALUES(${petA},${user.id},${petSku},1,true,132,50,now()+interval '1 day'),
+    (${petB},${user.id},${petSku},1,true,0,0,null),
+    (${egg},${user.id},${petSku},1,false,0,0,null),
+    (${unselected},${user.id},${petSku},1,true,0,0,null),
+    (${foreign},${other.id},${petSku},1,true,0,0,null)`);
+  await db.execute(sql`INSERT INTO pvp_battle_groups VALUES(${user.id},ARRAY[${petA},${egg},${foreign}])`);
   const first=await applyWorldCombatCommand(db,user,"swamp",attack,now);
   assert.equal(first.enemies[placementId].health,10);
   await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now+1),/recovering/);
   await db.execute(sql`UPDATE user_clearing_loadouts SET weapon_inventory_id=null WHERE user_id=${user.id}`);
   await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now+WORLD_ATTACK_COOLDOWN_MS),/Equip a weapon first/);
   await db.execute(sql`UPDATE user_clearing_loadouts SET weapon_inventory_id=${ownedSword} WHERE user_id=${user.id}`);
+  // A team change between hits preserves the first participant and adds the
+  // new selected pet, but never eggs, outsiders or unselected pets.
+  await db.execute(sql`UPDATE pvp_battle_groups SET pet_inventory_ids=ARRAY[${petB}] WHERE user_id=${user.id}`);
   const second=await applyWorldCombatCommand(db,user,"swamp",attack,now+WORLD_ATTACK_COOLDOWN_MS);
   const chest=second.chests[0];
   assert.equal(second.enemies[placementId].defeated,true);
+  await assert.rejects(applyWorldCombatCommand(db,user,"swamp",attack,now+2*WORLD_ATTACK_COOLDOWN_MS),/already been defeated/);
+  const xp=Object.fromEntries((await db.execute(sql`SELECT id,pet_level,pet_level_points FROM user_inventory WHERE shop_item_id=${petSku}`)).rows
+    .map(row=>[row.id,[row.pet_level,row.pet_level_points]]));
+  assert.deepEqual(xp[petA],[2,5],"boosted XP uses existing pet curve");
+  assert.deepEqual(xp[petB],[1,5]);
+  for(const id of [egg,unselected,foreign])assert.deepEqual(xp[id],[1,0]);
+  assert.equal((await db.execute(sql`SELECT total_xp FROM player_progression WHERE user_id=${user.id}`)).rows[0].total_xp,3);
+  assert.equal((await db.execute(sql`SELECT count(*)::int n FROM player_xp_receipts WHERE user_id=${user.id}`)).rows[0].n,1);
   assert.equal(chest.openedAt,null);
   assert.deepEqual(chest.drops,[]);
   assert.deepEqual((await readWorldCombat(db,other,"swamp")).enemies,{});
@@ -94,7 +132,7 @@ export async function exerciseWorldCombatStore(db:typeof database) {
   assert.equal((await readWorldVisitBag(db,user.id,"swamp",visitId)).length,1);
 }
 
-test("world combat persists one-time native reward grants, private chests and visit-only trails (Postgres)",{
+test("world combat persists one-time native reward grants, private chests and visit-only chest bags and one-time team/player XP (Postgres)",{
   skip:!process.env.PURCHASE_TEST_DATABASE_URL,
 },async()=>{
   const schema="world_combat_"+randomUUID().replaceAll("-","");
@@ -108,4 +146,67 @@ test("world combat persists one-time native reward grants, private chests and vi
   }finally{
     await pool.end();await setup.query(`DROP SCHEMA "${schema}" CASCADE`);await setup.end();
   }
+});
+
+export async function exerciseWorldPickupStore(db:typeof database){
+  const owner={id:"pickup-owner"},other={id:"pickup-other"},placementId=randomUUID(),decorId=randomUUID();
+  const placement={id:placementId,itemId:decorId,source:"home_decor",questKey:null,pickup:true,xPct:.5,yPct:.5,size:90,flipped:false,groundLevel:1};
+  await db.execute(sql`INSERT INTO users(id) VALUES(${owner.id}),(${other.id})`);
+  await db.execute(sql`INSERT INTO world_scene_drafts VALUES('swamp',1)`);
+  await db.execute(sql`INSERT INTO home_decor_items(id,name,image_url,price) VALUES(${decorId},'Lantern','/lamp.png',100)`);
+  await db.execute(sql`INSERT INTO game_settings(key,value) VALUES(${worldQuestItemKey("swamp")},${JSON.stringify([placement])})`);
+  let handler:any;
+  const app={get(){},put(){},patch(){},delete(){},post(path:string,_auth:any,fn:any){if(path.endsWith("/:action"))handler=fn;}};
+  registerWorldQuestItemRoutes(app as any,{db,isAuthenticated:((_req:any,_res:any,next:any)=>next()),isAdmin:((_req:any,_res:any,next:any)=>next())});
+  const call=async(action:string,body:any,user=owner)=>{
+    let status=200,payload:any;
+    await handler({params:{worldId:"swamp",placementId,action},body,user},{status(code:number){status=code;return this;},json(data:any){payload=data;}});
+    return {status,payload};
+  };
+  assert.equal(await lonelleAdornmentShopLocked(db,"swamp",owner),true);
+  assert.equal(await lonelleAdornmentShopLocked(db,"haunted_woods",owner),false);
+  assert.equal(await lonelleAdornmentShopLocked(db,"swamp",{...owner,isAdmin:true}),false);
+  await db.execute(sql`INSERT INTO user_daily_quest_progress(quest_key,user_id,quest_date,completed) VALUES
+    ('lonelle_old_scarf',${owner.id},'2026-01-01',true),
+    (${LONELLE_ADORNMENT_SHOP_QUEST_KEY},${other.id},'2026-01-01',true),
+    (${LONELLE_ADORNMENT_SHOP_QUEST_KEY},${owner.id},'2026-01-01',false)`);
+  assert.equal(await lonelleAdornmentShopLocked(db,"swamp",owner),true,"old, other-player and incomplete quests cannot unlock");
+  await db.execute(sql`UPDATE user_daily_quest_progress SET completed=true WHERE user_id=${owner.id} AND quest_key=${LONELLE_ADORNMENT_SHOP_QUEST_KEY}`);
+  assert.equal(await lonelleAdornmentShopLocked(db,"swamp",owner),false,"completion remains valid on a later day");
+  assert.equal((await call("collect",{position:{x:.9,y:.9}})).status,400);
+  const grab=await call("collect",{position:{x:.5,y:.5}});
+  assert.equal(grab.status,200);
+  const held=(grab.payload as WorldQuestItemScene).carriedPickup!;
+  assert.ok(held.holdId);
+  assert.deepEqual(grab.payload.questItems,[]);
+  assert.equal((await loadWorldQuestItems(db,"swamp",owner)).carriedPickup?.holdId,held.holdId);
+  assert.equal((await loadWorldQuestItems(db,"swamp",other)).questItems.length,1,"other players retain their own placement");
+  assert.deepEqual(await readWorldBag(db,owner.id,"swamp"),[]);
+  assert.equal((await db.execute(sql`SELECT count(*)::int n FROM user_home_decor_inventory`)).rows[0].n,0);
+  assert.equal((await call("store",{holdId:held.holdId},other)).status,409);
+  const drop=await call("drop",{holdId:held.holdId,position:{x:.9,y:.9}});
+  assert.equal(drop.status,200);assert.equal(drop.payload.carriedPickup,null);
+  assert.equal(drop.payload.questItems[0].xPct,.5);assert.equal(drop.payload.questItems[0].yPct,.5);
+  const again=await call("collect",{position:{x:.5,y:.5}});
+  assert.notEqual(again.payload.carriedPickup.holdId,held.holdId);
+  assert.equal((await call("drop",{holdId:held.holdId})).status,409,"stale drop cannot clear later hold");
+  const requests=await Promise.all([call("store",{holdId:again.payload.carriedPickup.holdId}),call("store",{holdId:again.payload.carriedPickup.holdId})]);
+  assert.deepEqual(requests.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await db.execute(sql`SELECT quantity FROM user_home_decor_inventory WHERE user_id=${owner.id}`)).rows[0].quantity,1);
+  assert.equal((await readWorldBag(db,owner.id,"swamp"))[0].name,"Lantern");
+  assert.deepEqual(await readWorldBag(db,owner.id,"haunted_woods"),[]);
+  assert.equal((await loadWorldQuestItems(db,"swamp",owner)).questItems.length,0);
+  assert.equal((await call("collect",{position:{x:.5,y:.5}})).status,409);
+  assert.equal((await db.execute(sql`SELECT count(*)::int n FROM game_settings WHERE key=${worldQuestItemReceipt(owner.id,placementId)}`)).rows[0].n,1);
+}
+
+test("Postgres pickup reservations survive reload, return to original location, and store once in native and world inventory",{
+  skip:!process.env.PURCHASE_TEST_DATABASE_URL,
+},async()=>{
+  const schema="world_pickup_"+randomUUID().replaceAll("-","");
+  const url=process.env.PURCHASE_TEST_DATABASE_URL!;
+  const setup=new pg.Pool({connectionString:url});await setup.query(`CREATE SCHEMA "${schema}"`);
+  const pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema}`});
+  try{await pool.query(combatFixtureDDL);await exerciseWorldPickupStore(drizzle(pool) as unknown as typeof database);}
+  finally{await pool.end();await setup.query(`DROP SCHEMA "${schema}" CASCADE`);await setup.end();}
 });

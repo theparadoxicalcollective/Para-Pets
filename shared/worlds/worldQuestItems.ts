@@ -52,7 +52,12 @@ export const worldQuestItemSchema = z.object({
 }).strict();
 export type WorldQuestItem = z.infer<typeof worldQuestItemSchema>;
 export type WorldQuestItemView = WorldQuestItem & { name: string; imageUrl: string | null; collectible?: boolean; fit?: PickupFit };
-export type WorldQuestItemScene = { questItems: WorldQuestItemView[] };
+export const heldWorldPickupSchema = worldQuestItemSchema.extend({
+  holdId: z.string().uuid(), name:z.string(), imageUrl:z.string().nullable(), fit:pickupFitSchema,
+});
+export type WorldHeldPickup = z.infer<typeof heldWorldPickupSchema>;
+export type WorldQuestItemScene = { questItems: WorldQuestItemView[]; carriedPickup?: WorldHeldPickup | null };
+export const worldHeldPickupKey = (userId:string,worldId:string) => "world-held-pickup:"+userId+":"+worldId;
 export type WorldQuestOption = { key: string; title: string };
 export function parseWorldQuestItems(raw?: string | null): WorldQuestItem[] | null {
   try {

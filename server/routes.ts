@@ -19,7 +19,7 @@ import fs from "fs";
 import path from "path";
 import { storage } from "./storage";
 import { insertUserSchema, updateUsernameSchema, insertShopItemSchema, rewardBundles, rewardBundleItems, userRewards, userInventory, houseBundles as houseBundlesTable, users as usersTable, coinPurchases, deletedAccounts, gameSettings, petAnimationProfileSchema, petParkBuildings, petParkSettings, shopItems, playerClothingDrafts, worldScenePlacements } from "@shared/schema";
-import { xpForLevel } from "@shared/petLevelXp";
+import { applyPetXp } from "@shared/petLevelXp";
 import { isHomeXpAnchor } from "@shared/homeXpAnchor";
 import { playerTimeZoneSchema } from "@shared/accountValidation";
 import { executeRewardClaim } from "./rewardClaim";
@@ -191,21 +191,6 @@ async function incrementQuestProgress(userId: string, questKey: string): Promise
   } catch (err) {
     console.error("Quest progress error:", err);
   }
-}
-
-// ── Pet leveling helper ───────────────────────────────────────────────────────
-// Apply `pointsToAdd` XP to a pet's current level/points and return the new values.
-function applyPetXp(currentLevel: number, currentPoints: number, pointsToAdd: number): { newLevel: number; newPoints: number } {
-  let totalPoints = currentPoints + pointsToAdd;
-  let newLevel = currentLevel;
-  while (newLevel < 100) {
-    const needed = xpForLevel(newLevel);
-    if (totalPoints < needed) break;
-    totalPoints -= needed;
-    newLevel++;
-  }
-  if (newLevel >= 100) totalPoints = 0;
-  return { newLevel, newPoints: totalPoints };
 }
 
 // ── In-memory caches for static/rarely-changing data ─────────────────────────
