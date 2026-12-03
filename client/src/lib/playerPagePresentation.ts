@@ -21,7 +21,6 @@ const NAV_HIDDEN_EXACT = new Set([
   "/privacy",
   "/admin",
   "/admin/tranquil",
-  "/equip-accessories",
   "/pvp",
   "/games/molten-blocks",
   "/games/lava-crawl",
@@ -38,7 +37,6 @@ const NAV_HIDDEN_PREFIXES = [
   "/reset-password/",
   "/visit/",
   "/pet-care/",
-  "/equip-accessories/",
   "/pet-level-up/",
   "/pet-power-up/",
   "/world-editor/",
@@ -67,7 +65,7 @@ export function isIsolatedPlayerRoute(path: string) {
 
 /**
  * Floating navigation visibility is kept separate from route isolation: some
- * stage-owned pages (Closet, Pet Care, mini-games, etc.) intentionally own all
+ * stage-owned pages (Pet Care, mini-games, etc.) intentionally own all
  * player input while open.
  */
 export function shouldHideFloatingNav(path: string) {

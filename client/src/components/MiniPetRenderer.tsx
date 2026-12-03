@@ -49,7 +49,7 @@ export default function MiniPetRenderer({ petInventoryId, access = "owner", anim
   // The hidden anchor identifies the dedicated Active Pet Mini Pet host. On the
   // Active Pet page we portal the companion into display-active-pet itself so
   // its placement is relative to the pet artwork area, not the taller page/stage
-  // container. Closet/admin Mini Pet renderers remain in-place.
+  // container. Shop/admin Mini Pet renderers remain in-place.
   const anchorRef = useRef<HTMLSpanElement>(null);
   const [activePetStage, setActivePetStage] = useState<HTMLElement | null>(null);
 
@@ -57,7 +57,7 @@ export default function MiniPetRenderer({ petInventoryId, access = "owner", anim
     queryKey: ["/api/pet", petInventoryId, "mini-pet", access],
     queryFn: async () => (await apiRequest("GET", `/api/pet/${petInventoryId}/mini-pet${access === "public" ? "/public" : ""}`)).json(),
     enabled: !!petInventoryId,
-    // An equip/unequip happens on the Closet page and this renderer can remain
+    // An equip/unequip happens in an adornment shop and this renderer can remain
     // mounted behind it. Always treat the equipped-companion lookup as live
     // state so returning to the Active Pet page cannot reuse a stale `null`.
     staleTime: animated ? 0 : 60_000,
@@ -229,11 +229,8 @@ export function sceneNpcIdleClass(animation: unknown, animated = true): string {
 
 const MINI_PET_MOTION = `
 /* The Active Pet companion is intentionally above the pet artwork. Hide that
-   portaled layer whenever the pet action ring or Closet is open so it can never
-   bleed over full-screen menus/drawers. The Mini Pet rendered inside the Closet
-   itself is not targeted by this selector. */
-body:has([data-testid="backdrop-action-menu"]) [data-testid="active-pet-mini-pet-stage-layer"],
-body:has([data-testid="button-close-equip-accessories"]) [data-testid="active-pet-mini-pet-stage-layer"]{
+   portaled layer whenever the pet action ring is open so it cannot bleed over it. */
+body:has([data-testid="backdrop-action-menu"]) [data-testid="active-pet-mini-pet-stage-layer"]{
   display:none!important;
 }
 

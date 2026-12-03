@@ -8,8 +8,8 @@ const viewport = readFileSync("client/src/lib/stageViewport.ts", "utf8");
 
 const nativeGameplay = [
   "/", "/map", "/world/haunted-forest", "/coins", "/pet-house", "/badges",
-  "/market", "/pvp", "/pets", "/bag", "/cards", "/equip-accessories",
-  "/equip-accessories/pet-123", "/pet-care/pet-123", "/pet-level-up/pet-123",
+  "/market", "/pvp", "/pets", "/bag", "/cards",
+  "/pet-care/pet-123", "/pet-level-up/pet-123",
   "/games/molten-blocks", "/games/lava-crawl", "/friends", "/raid",
   "/raid/leaderboard", "/raid/battle", "/explore/elysian-bayou-clearing",
   "/visit/player-123",

@@ -62,7 +62,7 @@ export function usePetPagePlacement(page: PetPageKey, enabled = true) {
       client.setQueryData([url], value);
       // Other pages may inherit the Active Pet size.
       if (page === "active") {
-        for (const dependent of ["levelUp", "closet"] as const) {
+        for (const dependent of ["levelUp"] as const) {
           client.invalidateQueries({ queryKey: [`/api/pet-page-placement/${dependent}`] });
         }
       }

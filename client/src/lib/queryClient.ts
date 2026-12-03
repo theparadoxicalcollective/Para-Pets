@@ -108,7 +108,7 @@ export function fetchAuthenticatedUserCached(staleTime = 5_000): Promise<any | n
 }
 
 // Mutable player-owned state must not inherit the app-wide `staleTime: Infinity`
-// policy. These query prefixes are shared by Home, Pet Inventory, The Closet,
+// policy. These query prefixes are shared by Home, Pet Inventory, adornment shops,
 // Market and upgrade flows, so a stale cache here can make one screen disagree
 // with another even after the server mutation succeeded. Keep static authored
 // content long-lived, but make ownership/auth state periodically re-validatable.

@@ -72,11 +72,11 @@ test("Ginny quest UI attaches to the placed NPC and guides through stable cross-
   assert.match(source, /data-testid="ginny-quest-marker"/);
   assert.match(source, /button-ginny-choose-\$\{choice\}/);
   assert.match(source, /button-floating-nav/);
-  assert.match(source, /nav-item-home/);
-  assert.match(source, /button-open-pet-menu/);
-  assert.match(source, /button-action-equip-accessories/);
-  assert.match(source, /button-open-mini-pets/);
-  assert.match(source, /mini-pet-option-/);
+  assert.match(source, /nav-item-map/);
+  assert.match(source, /world-costume-select-pet/);
+  assert.match(source, /world-costume-pet-list/);
+  assert.match(source, /world-costume-bed/);
+  assert.match(source, /world-costume-mini-pet-/);
   assert.match(source, /getBoundingClientRect\(\)/);
   assert.match(source, /window\.visualViewport/);
   assert.match(source, /orientationchange/);

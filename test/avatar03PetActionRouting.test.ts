@@ -20,7 +20,6 @@ test("every inventory pet-action link retains the pet ID and a safe return-to-in
   assert.equal(petInventoryActionHref("care", id), "/pet-care/pet-inventory-123?from=pets");
   assert.equal(petInventoryActionHref("levelUp", id), "/pet-level-up/pet-inventory-123?from=pets");
   assert.equal(petInventoryActionHref("powerUp", id), "/pet-power-up/pet-inventory-123?from=pets");
-  assert.equal(petInventoryActionHref("closet", id), "/equip-accessories/pet-inventory-123?from=pets");
   assert.equal(petInventoryActionHref("powerUp", "abc/def"), "/pet-power-up/abc%2Fdef?from=pets");
   assert.throws(() => petInventoryActionHref("care", " "));
 });

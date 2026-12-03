@@ -48,16 +48,3 @@ test("Power-Up pet, orbit nodes and platform move as one while the old editor is
   assert.match(page, /onPreview=\{setPowerUpPreview\}/);
   assert.doesNotMatch(page, /AdminPetPagePlacement/);
 });
-
-test("Closet shows the same oval at the feet and preserves equipment interactions", () => {
-  const page = read("client/src/components/PetEquipAccessoriesPage.tsx");
-  const adornments = read("client/src/components/PetCostumeEquipmentSection.tsx");
-  assert.match(page, /data-testid="closet-pet-preview"[\s\S]*?left: "5%"[\s\S]*?top: "28%"/);
-  assert.match(page, /PetPageOvalPlacement page="closet" admin=\{user\?\.isAdmin === true\}/);
-  assert.match(page, /rgba\(2,18,13,\.88\)/);
-  assert.match(page, /data-testid="button-open-mini-pets"/);
-  assert.match(page, /data-testid="closet-authored-background"/);
-  assert.match(page, /aria-label="Accessory slots"/);
-  assert.match(adornments, /aria-label="Adornment slots"/);
-  assert.match(adornments, /rgba\(22,16,7,\.91\)/);
-});

@@ -41,7 +41,7 @@ test("suppressed player diagnostic creates no flash or blocking toast surface", 
 test("routine pet and closet confirmations stop obscuring artwork but data refresh remains", () => {
   const inventory = read("client/src/components/PetInventory.tsx");
   const costumes = read("client/src/components/PetCostumeEquipmentSection.tsx");
-  const accessories = read("client/src/components/PetEquipAccessoriesPage.tsx");
+  const accessories = read("client/src/components/world/WorldPetAccessoryPanel.tsx");
   const hook = read("client/src/hooks/use-toast.ts");
   const toaster = read("client/src/components/ui/toaster.tsx");
 
@@ -55,12 +55,12 @@ test("routine pet and closet confirmations stop obscuring artwork but data refre
   assert.match(costumes, /queryClient\.setQueryData<CostumeResponse>/);
 
   assert.doesNotMatch(accessories, /title: "Slot unlocked!"/);
-  assert.match(accessories, /setUnlockConfirm\(false\)/);
-  assert.match(accessories, /refreshAccessories\(\)/);
+  assert.match(accessories, /setConfirm\(null\)/);
+  assert.match(accessories, /qc\.invalidateQueries/);
 
   // Keep the shared viewport-aligned host and the route-specific warnings.
   assert.match(toaster, /<ViewportModalPortal blocking=\{false\}>/);
   assert.match(hook, /if \(!shouldShowToastToPlayer\(props\.title, props\.variant, isAdmin\)\)/);
   assert.match(costumes, /Could not unlock adornment slot/);
-  assert.match(accessories, /Could not unlock/);
+  assert.match(accessories, /role="alert"/);
 });

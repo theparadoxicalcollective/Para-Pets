@@ -13,12 +13,12 @@ test("pet menu is a viewport HUD control independent of pet gestures", () => {
   assert.doesNotMatch(source, /petActionRingImg/);
 });
 
-test("all four existing pet destinations remain accessible without stats action", () => {
-  for (const id of ["power-up", "level-up", "equip-accessories", "care-feed"]) {
+test("all remaining pet destinations remain accessible without stats action", () => {
+  for (const id of ["power-up", "level-up", "care-feed"]) {
     assert.match(source, new RegExp(`data-testid="button-action-${id}"`));
   }
   assert.doesNotMatch(source, /data-testid="button-action-pet-stats"/);
-  assert.match(source, /navigate\("\/equip-accessories"\)/);
+  assert.doesNotMatch(source, /navigate\("\/equip-accessories"\)/);
   assert.match(source, /pet-level-up/);
   assert.match(source, /pet-care/);
 });

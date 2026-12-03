@@ -155,11 +155,11 @@ test("admins can set and edit a validated Mini Pet coin price", () => {
   assert.match(routes, /price: parsed\.data\.price/);
 });
 
-test("Closet and Active Pet screens render the Mini Pet entry points without moving existing controls", () => {
-  const closet = readFileSync(new URL("../client/src/components/PetEquipAccessoriesPage.tsx", import.meta.url), "utf8");
+test("Adornment shops and Active Pet screens render the Mini Pet entry points without moving existing controls", () => {
+  const shop = readFileSync(new URL("../client/src/pages/WorldScenePlayerPage.tsx", import.meta.url), "utf8");
   const home = readFileSync(new URL("../client/src/pages/HomePage.tsx", import.meta.url), "utf8");
-  assert.match(closet, /button-open-mini-pets/);
-  assert.match(closet, /mini-pet-inventory/);
+  assert.match(shop, /<WorldCostumeBedArtwork/);
+  assert.match(shop, /<WorldCostumeMiniPetPicker/);
   assert.match(home, /active-pet-mini-pet-overlay/);
   assert.match(home, /left: "3%"/);
 });

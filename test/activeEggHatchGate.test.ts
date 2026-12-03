@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 const home = readFileSync("client/src/pages/HomePage.tsx", "utf8");
-test("unhatched active pet blocks all four pet actions with the same message", () => {
+test("unhatched active pet blocks all three remaining pet actions with the same message", () => {
   assert.ok(home.includes('toast({ title: "Must hatch Egg first" })'));
-  for (const action of ["power-up", "level-up", "equip-accessories", "care-feed"]) {
+  for (const action of ["power-up", "level-up", "care-feed"]) {
     const start = home.indexOf(`data-testid="button-action-${action}"`);
     assert.ok(start >= 0, `${action} button exists`);
     const end = home.indexOf("</button>", start);

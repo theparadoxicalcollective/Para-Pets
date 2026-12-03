@@ -35,7 +35,7 @@ test("unhatched pet menu warnings dispatch and render text", () => {
   const toaster = read("client/src/components/ui/toaster.tsx");
 
   assert.ok(home.includes('toast({ title: "Must hatch Egg first" })'));
-  for (const action of ["power-up", "level-up", "equip-accessories", "care-feed"]) {
+  for (const action of ["power-up", "level-up", "care-feed"]) {
     const line = home.split("\n").find(value => value.includes(`data-testid="button-action-${action}"`));
     assert.ok(line?.includes("requireHatchedActivePet()"), `${action} must guard unhatched eggs`);
   }

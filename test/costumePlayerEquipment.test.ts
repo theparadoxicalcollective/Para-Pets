@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const section = readFileSync("client/src/components/PetCostumeEquipmentSection.tsx", "utf8");
-const accessoryPage = readFileSync("client/src/components/PetEquipAccessoriesPage.tsx", "utf8");
+const accessoryPage = readFileSync("client/src/components/world/WorldPetAccessoryPanel.tsx", "utf8");
 const petDetailPage = readFileSync("client/src/components/PetDetailPage.tsx", "utf8");
 const routes = readFileSync("server/routes/costumePlayer.routes.ts", "utf8");
 const appRoutes = readFileSync("server/routes.ts", "utf8");
@@ -13,30 +13,15 @@ const marketplace = readFileSync("server/marketplace/transactions.ts", "utf8");
 const adminEditor = readFileSync("client/src/components/PetDatabasePanel.tsx", "utf8");
 const costumeFeature = readFileSync("shared/costumeFeature.ts", "utf8");
 
-test("The Closet uses the supplied artwork and keeps accessory and costume controls together", () => {
-  assert.match(accessoryPage, /NewActivePetBG\.png/);
-  assert.match(accessoryPage, /ClosetCloseButton\.png/);
-  assert.doesNotMatch(accessoryPage, />THE CLOSET</);
-  assert.match(accessoryPage, /data-testid="closet-pet-name"/);
-  assert.match(accessoryPage, /data-testid="closet-pet-preview"[\s\S]*?left: "5%", top: "28%", width: "90%", aspectRatio: "1"/);
-  assert.match(accessoryPage, /aria-label="Accessory slots"/);
-  assert.match(accessoryPage, /data-testid="accessory-bag-drawer"/);
-  assert.doesNotMatch(accessoryPage, /data-testid="button-open-accessory-bag"/);
-  assert.match(accessoryPage, /OPEN BAG/);
-  assert.match(accessoryPage, /import PetCostumeEquipmentSection/);
-  const accessories = accessoryPage.indexOf('aria-label="Accessory slots"');
-  const costumes = accessoryPage.indexOf("<PetCostumeEquipmentSection");
-  assert.ok(accessories >= 0 && costumes > accessories);
-  assert.match(accessoryPage, /closetMode/);
+test("Adornment shop retains all five authored slots and inventory interactions", () => {
   assert.match(section, /data-testid="section-costume-equipment"/);
   assert.match(section, /ADORNMENTS/);
-  assert.match(section, /TAP AN EMPTY SLOT TO CHOOSE AN ADORNMENT/);
+  assert.match(section, /<WorldCostumeBarArtwork config=\{bar\} fill>/);
   assert.match(section, /setSelectedSlot\(slot\)/);
   assert.match(section, /data-testid="costume-slot-inventory"/);
   assert.match(section, /slot: selectedSlot/);
-  assert.doesNotMatch(section, /nextEmptySlot/);
+  assert.doesNotMatch(section, /nextEmptySlot|closetMode/);
   assert.match(section, /Array\.from\(\{ length: COSTUME_SLOT_COUNT \}/);
-  assert.doesNotMatch(section, /gridColumnStart/);
 });
 
 test("Player costume controls use five slots with three free and two paid", () => {
@@ -53,7 +38,6 @@ test("Player costume controls use five slots with three free and two paid", () =
   assert.match(section, /coins: result\.coins/);
   assert.match(routes, /return \{ extraSlots: extraSlots \+ 1, coins: updatedUser\.coins, cost \}/);
   assert.match(section, /item\.type === "costume"/);
-  assert.match(accessoryPage, /petInventoryId=\{petInventoryId\}/);
   assert.doesNotMatch(section, /EquippedCostumePreview/);
   assert.doesNotMatch(accessoryPage, /depth="back"|depth="front"/);
 });
@@ -148,7 +132,7 @@ test("public costume display is read-only and does not require pet ownership", (
 });
 
 
-test("The accessory bag uses the same player inventory flow as costumes", () => {
+test("Shop accessories use the same player inventory flow as adornments", () => {
   assert.match(accessoryPage, /queryKey: \["\/api\/inventory"\]/);
   assert.match(accessoryPage, /queryKey: \["\/api\/user\/equipped-accessory-ids"\]/);
   assert.match(accessoryPage, /!item\.isListed/);
@@ -159,20 +143,15 @@ test("The accessory bag uses the same player inventory flow as costumes", () => 
   assert.match(accessoryPage, /Could not load accessories/);
 });
 
-test("Accessory availability is refreshed before the Closet decides the bag is empty", () => {
-  assert.match(accessoryPage, /isFetching: equippedIdsFetching/);
-  assert.match(accessoryPage, /refetch: refetchEquippedIds/);
-  assert.match(accessoryPage, /isRefetchError: equippedIdsRefetchError/);
+test("Shop accessory inventory waits for fresh ownership data before allowing actions", () => {
   assert.match(accessoryPage, /refetchOnMount: "always"/);
-  assert.match(accessoryPage, /void refetchEquippedIds\(\)/);
-  assert.match(accessoryPage, /equippedIdsLoading \|\| equippedIdsFetching/);
+  assert.match(accessoryPage, /!q.isError && !q.isFetching && q.data !== undefined/);
   assert.equal((petDetailPage.match(/queryKey: \["\/api\/user\/equipped-accessory-ids"\]/g) ?? []).length, 2);
 });
 
-test("Unequipping immediately restores the accessory and opens the bag", () => {
-  assert.match(accessoryPage, /onSuccess: \(_data, accessoryInventoryId\)/);
-  assert.match(accessoryPage, /current\.filter\(\(id\) => id !== accessoryInventoryId\)/);
-  assert.match(accessoryPage, /item\.accessoryInventoryId !== accessoryInventoryId/);
-  assert.match(accessoryPage, /setBagOpen\(true\)/);
+test("Shop accessory mutations refresh equipped rows, ownership and player coins", () => {
+  assert.match(accessoryPage, /qc.invalidateQueries\(\{queryKey:\["\/api\/pet", petInventoryId, "accessories"\]/);
+  assert.match(accessoryPage, /qc.invalidateQueries\(\{queryKey:\["\/api\/user\/equipped-accessory-ids"\]/);
+  assert.match(accessoryPage, /qc.invalidateQueries\(\{queryKey:\["\/api\/inventory"\]/);
   assert.doesNotMatch(accessoryPage, /availableAccessories/);
 });

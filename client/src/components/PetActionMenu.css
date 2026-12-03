@@ -16,10 +16,10 @@
 }
 
 /* Featured pet action panel: one anchored target, no viewport drift or
-   overlapping cards. Four iconic actions bloom in a shallow, readable arc. */
+   overlapping cards. Three iconic actions bloom in a shallow, readable arc. */
 .pet-action-inline-panel {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: end;
   gap: clamp(2px, 1.5vw, 10px);
   box-sizing: border-box;
@@ -48,8 +48,7 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.pet-action-inline-option:nth-child(2),
-.pet-action-inline-option:nth-child(3) { padding-bottom: 9px; }
+.pet-action-inline-option:nth-child(2) { padding-bottom: 9px; }
 .pet-action-inline-option img {
   width: clamp(42px, 12vw, 55px);
   height: clamp(42px, 12vw, 55px);

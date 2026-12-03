@@ -2,10 +2,10 @@ import type { PetAction } from "@/lib/petActionRoutes";
 
 /**
  * Position an inventory action arc on the viewport HUD, not on the
- * scrolling pet card. The four 48px artwork buttons mirror inward and
+ * scrolling pet card. The three 48px artwork buttons mirror inward and
  * open below the trigger when it is too close to the top of the screen.
  */
-export const PET_MENU_WIDTH = 194;
+export const PET_MENU_WIDTH = 146;
 export const PET_MENU_HEIGHT = 134;
 export const PET_MENU_BUTTON_SIZE = 48;
 
@@ -17,8 +17,7 @@ export const PET_MENU_ACTIONS: ReadonlyArray<{
 }> = [
   { action: "care", label: "Pet Care", x: 0, y: 53 },
   { action: "levelUp", label: "Level Up", x: 49, y: 0 },
-  { action: "powerUp", label: "Power Up", x: 98, y: 0 },
-  { action: "closet", label: "Closet", x: 146, y: 53 },
+  { action: "powerUp", label: "Power Up", x: 98, y: 53 },
 ];
 
 export type PetMenuAnchor = {
@@ -48,7 +47,7 @@ export function positionPetActionMenu(
     viewport.height - anchor.bottom >= PET_MENU_HEIGHT + 20 ? "down" : "up";
   const desiredLeft = side === "right"
     ? anchor.centerX - PET_MENU_BUTTON_SIZE / 2
-    : anchor.centerX - (PET_MENU_ACTIONS[3].x + PET_MENU_BUTTON_SIZE / 2);
+    : anchor.centerX - (PET_MENU_ACTIONS[PET_MENU_ACTIONS.length - 1].x + PET_MENU_BUTTON_SIZE / 2);
   const desiredTop = direction === "down"
     ? anchor.bottom + 14
     : anchor.top - PET_MENU_HEIGHT - 8;
@@ -62,5 +61,5 @@ export function positionPetActionMenu(
 }
 
 export function petMenuBubbleLeft(x: number, side: "left" | "right"): number {
-  return side === "right" ? x : PET_MENU_ACTIONS[3].x - x;
+  return side === "right" ? x : PET_MENU_ACTIONS[PET_MENU_ACTIONS.length - 1].x - x;
 }

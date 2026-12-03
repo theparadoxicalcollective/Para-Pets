@@ -25,7 +25,6 @@ import PortraitOrientationBlocker from "@/components/PortraitOrientationBlocker"
 import StagePageSurface from "@/components/StagePageSurface";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import { isIsolatedPlayerRoute, shouldHideFloatingNav } from "@/lib/playerPagePresentation";
-import { petActionReturnPath } from "@/lib/petActionRoutes";
 import { canEnterDuringMaintenance } from "@shared/maintenanceAccess";
 
 // ── Eagerly imported (always or near-always needed at startup) ──────────────
@@ -73,7 +72,6 @@ const PetInventoryPage   = lazy(() => import("@/pages/PetInventoryPage"));
 const PlayerAvatarPage    = lazy(() => import("@/pages/PlayerAvatarPage"));
 const BagInventoryPage   = lazy(() => import("@/pages/BagInventoryPage"));
 const CardsCollectionPage = lazy(() => import("@/pages/CardsCollectionPage"));
-const EquipAccessoriesPage = lazy(() => import("@/pages/EquipAccessoriesPage"));
 const PetCarePage          = lazy(() => import("@/pages/PetCarePage"));
 const PetLevelUpRoute       = lazy(() => import("@/pages/PetLevelUpRoute"));
 const PetPowerUpRoute       = lazy(() => import("@/pages/PetPowerUpRoute"));
@@ -633,12 +631,7 @@ function AppRouter() {
           </StagePageSurface>
         )}
         {(location === "/equip-accessories" || location.startsWith("/equip-accessories/")) && (
-          <StagePageSurface layout="viewport">
-            <EquipAccessoriesPage
-              petInventoryId={location.startsWith("/equip-accessories/") ? location.split("/")[2] : undefined}
-              returnPath={petActionReturnPath(window.location.search, location.startsWith("/equip-accessories/") ? "/pet-house" : "/")}
-            />
-          </StagePageSurface>
+          <Redirect to="/pets" replace />
         )}
         {location.startsWith("/pet-care/") && (
           <StagePageSurface key={location} layout="viewport">

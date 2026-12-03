@@ -12,9 +12,9 @@ test("pet menu quest guide follows actual HUD geometry rather than root referenc
   assert.match(guide, /rect\.width \/ Math\.max\(1, logicalWidth\)/);
 });
 
-test("Pet Menu and Closet retain their configured artwork", () => {
+test("Pet Menu retains their configured artwork", () => {
   assert.match(home, /data-testid="active-pet-side-menu"/);
-  for (const asset of ["NewPetMenuButton.PNG", "NewClosetBotton.PNG", "NewPowerUpButton.PNG", "NewLevelUpButton.PNG", "NewPetCareButton.PNG"]) {
+  for (const asset of ["NewPetMenuButton.PNG", "NewPowerUpButton.PNG", "NewLevelUpButton.PNG", "NewPetCareButton.PNG"]) {
     assert.ok(home.includes(`@assets/uploads/${asset}?url`), `Missing pet menu artwork: ${asset}`);
   }
 });

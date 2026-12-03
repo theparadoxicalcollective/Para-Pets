@@ -5,7 +5,7 @@ import { getWingReplacementPartTypes } from "../shared/costumeFeature";
 
 const animator = readFileSync("client/src/components/PetAnimator.tsx", "utf8");
 const animatorCore = readFileSync("client/src/components/PetAnimatorCore.tsx", "utf8");
-const equipment = readFileSync("client/src/components/PetEquipAccessoriesPage.tsx", "utf8");
+const equipment = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
 const home = readFileSync("client/src/pages/HomePage.tsx", "utf8");
 const feeding = readFileSync("client/src/features/pet-care/FeedingOverlay.tsx", "utf8");
 const house = readFileSync("client/src/pages/PetHousePage.tsx", "utf8");
@@ -152,7 +152,7 @@ test("owned-pet surfaces pass inventory identity explicitly without dressing unr
   assert.match(animator, /enabled: !!resolvedPetInventoryId/);
   assert.doesNotMatch(animator, /closest\(|querySelectorAll<HTMLElement>|activePetId/);
   assert.match(home, /petInventoryId=\{activePet\.inventoryId\}/);
-  assert.match(equipment, /petInventoryId=\{petInventoryId\}/);
+  assert.match(equipment, /petInventoryId=\{displayPet\.inventoryId\}/);
   assert.match(feeding, /petInventoryId=\{pet\.inventoryId\}/);
   assert.match(house, /petInventoryId=\{pet\.inventoryId\}/);
   assert.match(walk, /petInventoryId=\{activePetInventoryId \?\? undefined\}/);
@@ -164,7 +164,7 @@ test("owned-pet surfaces pass inventory identity explicitly without dressing unr
 
 test("the equipment page uses only the shared animated renderer", () => {
   assert.doesNotMatch(equipment, /EquippedCostumePreview|depth="back"|depth="front"/);
-  assert.match(equipment, /<PetAnimator[\s\S]*?petInventoryId=\{petInventoryId\}/);
+  assert.match(equipment, /<PetParkPetPortrait[\s\S]*?petInventoryId=\{displayPet\.inventoryId\}/);
 });
 
 test("public animated pet surfaces render equipped costumes through read-only access", () => {

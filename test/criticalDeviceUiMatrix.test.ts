@@ -57,13 +57,9 @@ test("Active Pet keeps pet menu on HUD and does not restore legacy background", 
   assert.doesNotMatch(home, /@assets\/uploads\/ActivePetBG\.png/);
 });
 
-test("Closet and Level Up share new background without a duplicate canonical image", () => {
-  const closet = read("client/src/components/PetEquipAccessoriesPage.tsx");
+test("Level Up retains background without a duplicate canonical image", () => {
   const level = read("client/src/components/PetLevelUpPage.tsx");
-  assert.match(closet, /NewActivePetBG\.png/);
   assert.match(level, /NewActivePetBG\.png/);
-  assert.doesNotMatch(closet, /data-canonical-visual-layer="duplicate-backdrop"/);
-  assert.match(closet, /data-testid="button-close-equip-accessories"/);
   assert.match(level, /data-testid="zone-levelup-pet-drop"/);
   assert.match(level, /ref=\{zoneRef\}/);
 });

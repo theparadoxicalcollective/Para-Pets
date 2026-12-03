@@ -73,7 +73,7 @@ test("desktop gameplay routes use the same native centered portrait contract", (
   const routes = [
     "/", "/map", "/world/haunted-forest", "/pet-house",
     "/pets", "/bag", "/pet-level-up/pet-1", "/pet-care/pet-1",
-    "/equip-accessories/pet-1", "/games/molten-blocks", "/games/lava-crawl",
+    "/games/molten-blocks", "/games/lava-crawl",
     "/explore/elysian-bayou-clearing", "/pvp", "/raid/battle",
   ];
   for (const [width, height] of [[1024, 768], [1366, 768], [1440, 900], [1920, 1080], [2560, 1440]] as const) {

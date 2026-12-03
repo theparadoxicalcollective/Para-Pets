@@ -47,6 +47,7 @@ const inventory=[
   {inventoryId:"crown",shopItemId:"crown-shop",name:"Gold Crown",type:"costume",adornmentSlot:"head",imageUrl:crown,quantity:2,isListed:false},
   {inventoryId:"wings",shopItemId:"wings-shop",name:"Fairy Wings",type:"costume",adornmentSlot:"wings",imageUrl:wings,quantity:1,isListed:false},
 ];
+inventory.push({inventoryId:"stat-charm",shopItemId:"stat-charm-shop",name:"Guard Charm",type:"accessory",imageUrl:crown,quantity:1,isListed:false,defBoost:3});
 const fittedShopItemIds=["crown-shop","wings-shop"];
 const costume=(slot,id,name,imageUrl,item)=>({slot,id,name,imageUrl,costumeInventoryId:item,copyIndex:0,adornmentEffect:"dont_move",placements:[{view:"front",anchorPart:"independent",depth:"front",dontMove:true,posX:350,posY:150,width:200,height:200,pivotX:50,pivotY:50}]});
 const url="http://127.0.0.1:4207";
@@ -68,6 +69,8 @@ try {
     };
     let coins=20000, barWrites=0, placedDecor={...decor};
     const miniWrites=[];
+    const accessoryWrites=[];
+    const accessories={"pet-a":{extraSlots:2,equipped:[{id:"legacy-stat",slot:0,accessoryInventoryId:"stat-charm",name:"Guard Charm",imageUrl:crown,defBoost:3}]},"pet-b":{extraSlots:0,equipped:[]}};
     const makeMini=(id,name,rarity)=>({inventoryId:id,shopItemId:id+"-shop",name,imageUrl:art,rarity,atkBoost:0,healthBoost:0,defBoost:0,animationStyle:"breath",parts:[],isListed:false});
     const minis=[makeMini("mini","Mini Companion",3),makeMini("mini-b","Woodland Friend",5),makeMini("mini-c","Fairy Friend",2),{...makeMini("mini-listed","Listed Companion",4),isListed:true}];
     const miniEquipped={"pet-a":minis[0],"pet-b":null};
@@ -115,6 +118,16 @@ try {
           miniWrites.push(action||"unequip");
         }
         return route.fulfill({json:{equipped:miniEquipped[id]??null}});
+      }
+      if(path==="/api/user/equipped-accessory-ids")return route.fulfill({json:Object.values(accessories).flatMap(a=>a.equipped.map(e=>e.accessoryInventoryId))});
+      const stat=path.match(/^\/api\/pet\/(pet-[ab])\/(accessories|equip|unequip|unlock-accessory-slot)$/);
+      if(stat){
+        const [,id,action]=stat;
+        if(action==="accessories")return route.fulfill({json:accessories[id]});
+        accessoryWrites.push({id,action});
+        if(action==="unequip"){assert.equal(req.postDataJSON().accessoryInventoryId,"stat-charm");accessories[id].equipped=[];}
+        if(action==="equip"){assert.equal(req.postDataJSON().accessoryInventoryId,"stat-charm");accessories[id].equipped=[{id:"stat-new",slot:0,accessoryInventoryId:"stat-charm",name:"Guard Charm",imageUrl:crown,defBoost:3}];}
+        return route.fulfill({json:{success:true}});
       }
       if(path==="/api/user/equipped-costume-counts") return route.fulfill({json:Object.values(pets).flatMap(p=>p.equipped).reduce((acc,c)=>(acc[c.costumeInventoryId]=(acc[c.costumeInventoryId]??0)+1,acc),{})});
       const match=path.match(/^\/api\/pet\/(pet-[ab])\/costumes(?:\/(equip|unequip|unlock))?$/);
@@ -312,6 +325,22 @@ try {
     assert.ok(Math.abs((bedBounds.x+bedBounds.width/2)-(miniBounds.x+miniBounds.width/2))<1);
     assert.ok(Math.abs(bedBounds.y+bedBounds.height*.55-(miniBounds.y+miniBounds.height))<1);
     assert.equal(await slot(5).getAttribute("aria-label"),"Choose adornment for Back");
+    assert.equal(await slot(4).getByTestId("costume-slot-price-4").count(),0);
+    assert.equal(await slot(5).getByTestId("costume-slot-price-5").count(),0);
+    assert.deepEqual(writes,[],"previously bought slots incur no charge or write");
+    assert.equal(coins,20000);
+    await page.getByTestId("world-pet-accessories").tap();
+    const accessoriesPanel=page.getByTestId("world-pet-accessory-panel");
+    await accessoriesPanel.getByText("Pet A · 1/5 equipped",{exact:true}).waitFor();
+    await accessoriesPanel.getByTestId("world-accessory-remove-stat-charm").tap();
+    await accessoriesPanel.getByRole("button",{name:"Confirm",exact:true}).tap();
+    await accessoriesPanel.getByTestId("world-accessory-equip-stat-charm").waitFor();
+    await accessoriesPanel.getByTestId("world-accessory-equip-stat-charm").tap();
+    await accessoriesPanel.getByTestId("world-accessory-remove-stat-charm").waitFor();
+    await page.getByRole("button",{name:"Close accessories"}).tap();
+    assert.deepEqual(accessoryWrites,[{id:"pet-a",action:"unequip"},{id:"pet-a",action:"equip"}]);
+    assert.equal(accessories["pet-a"].extraSlots,2);
+    assert.equal(coins,20000);
     const bounds=await bar.boundingBox();
     const roomBounds=await page.getByTestId("player-new-world-room-viewport").boundingBox();
     assert.ok(Math.abs(bounds.width/roomBounds.width-.90)<.01);
@@ -402,6 +431,9 @@ try {
     await slot(1).getByAltText("Gold Crown").waitFor();
     await slot(4).getByAltText("Fairy Wings").waitFor();
     assert.equal(await slot(5).getAttribute("aria-label"),"Choose adornment for Back");
+    assert.equal(await slot(4).getByTestId("costume-slot-price-4").count(),0);
+    assert.equal(await slot(5).getByTestId("costume-slot-price-5").count(),0);
+    assert.equal(coins,5000,"restoring the old pet's paid spaces does not spend coins again");
     assert.deepEqual(writes.map(w=>w.action),["equip","unequip","unlock","unlock"]);
     assert.equal(pets["pet-a"].extraSlots,2);
     assert.deepEqual(errors,[]);

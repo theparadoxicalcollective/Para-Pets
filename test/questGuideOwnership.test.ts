@@ -13,7 +13,7 @@ test("retired primary onboarding does not block independent NPC quest spotlights
   assert.doesNotMatch(app, /BeginJourneyOverlay|NpcQuestDiscoveryGuide/);
   assert.equal(isPrimaryQuestGuideActive(), false);
   assert.match(ginny, /usePrimaryQuestGuideActive\(\)/);
-  assert.match(ginny, /target=\{!primaryGuideActive && guideActive && state\.canEquipNow \? guideTarget : null\}/);
+  assert.match(ginny, /target=\{!primaryGuideActive && guideActive && state\.status === "accepted" \? guideTarget : null\}/);
 });
 
 test("shared quest spotlight cannot darken or trap players unless explicitly blocking", () => {

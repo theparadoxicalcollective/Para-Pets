@@ -194,7 +194,7 @@ function petHouseDisplaySize(baseSize: number, pet: HousePet): number {
 
 function HousePetControlPanel({
   left, top, petName, pending,
-  onDecrease, onIncrease, onFlip, onCloset, onRemove,
+  onDecrease, onIncrease, onFlip, onRemove,
 }: {
   left: number;
   top: number;
@@ -203,7 +203,6 @@ function HousePetControlPanel({
   onDecrease: () => void;
   onIncrease: () => void;
   onFlip: () => void;
-  onCloset: () => void;
   onRemove: () => void;
 }) {
   const smallButtonStyle: React.CSSProperties = {
@@ -231,20 +230,6 @@ function HousePetControlPanel({
         <button type="button" data-testid="button-pet-home-flip" onClick={onFlip} style={smallButtonStyle}>↔</button>
       </div>
       <div className="flex items-center justify-center gap-1.5">
-        <button
-          type="button"
-          data-testid="button-pet-home-closet"
-          onClick={onCloset}
-          style={{
-            minWidth: 82, minHeight: 34, padding: "6px 9px", borderRadius: 9,
-            background: "rgba(35,20,55,0.96)",
-            border: "1px solid rgba(192,132,252,0.72)",
-            color: "#ead7ff", boxShadow: "0 2px 9px rgba(0,0,0,0.46)",
-            fontFamily: "Lora, serif", fontSize: 9, fontWeight: 700, cursor: "pointer",
-          }}
-        >
-          Closet
-        </button>
         <button
           type="button"
           data-testid="button-remove-pet-from-home"
@@ -276,7 +261,7 @@ function InteriorViewer({
   url, placedItems, placedPets, panStateRef,
   effects = [], darkness = 0, sunlightStrength = 1, fishSleeping = false, leaveButtonX = 0.92, leaveButtonY = 0.06,
   offEffectIds, onToggleLightEffect, petLimit, decorLimit,
-  onUpdateItem, onRemoveItem, onMovePet, onOpenCloset, onRemovePet, removingPetId, onClose,
+  onUpdateItem, onRemoveItem, onMovePet, onRemovePet, removingPetId, onClose,
 }: {
   url: string;
   placedItems: PlacedDecorItem[];
@@ -295,7 +280,6 @@ function InteriorViewer({
   onUpdateItem: (id: string, data: { xPct?: number; yPct?: number; size?: number; flipped?: boolean; effectEnabled?: boolean }) => void;
   onRemoveItem: (id: string) => void;
   onMovePet: (inventoryId: string, xPct: number, yPct: number, scalePct: number, flipped: boolean) => Promise<void>;
-  onOpenCloset: (inventoryId: string) => void;
   onRemovePet: (inventoryId: string) => Promise<void>;
   removingPetId: string | null;
   onClose: () => void;
@@ -910,7 +894,6 @@ function InteriorViewer({
             const yPct = popupPetLivePosition?.yPct ?? parsePetPct(popupPet.posTop) ?? 0.5;
             void onMovePet(popupPet.inventoryId, xPct, yPct, clampPetHousePlayerScale(popupPet.homeScalePct ?? 100), !popupPet.homeFlipped);
           }}
-          onCloset={() => onOpenCloset(popupPet.inventoryId)}
           onRemove={async () => {
             if (removingPetId) return;
             try {
@@ -2438,7 +2421,6 @@ export default function PetHousePage({ user }: PetHousePageProps) {
               flipped: !outdoorPopupPet.homeFlipped,
             });
           }}
-          onCloset={() => navigate(`/equip-accessories/${encodeURIComponent(outdoorPopupPet.inventoryId)}`)}
           onRemove={() => { void removePetFromHome(outdoorPopupPet.inventoryId).catch(() => undefined); }}
         />
       )}
@@ -2976,7 +2958,6 @@ export default function PetHousePage({ user }: PetHousePageProps) {
             onMovePet={async (inventoryId, xPct, yPct, scalePct, flipped) => {
               await placePetMutation.mutateAsync({ inventoryId, xPct, yPct, location: openInterior.buildingId, scalePct, flipped });
             }}
-            onOpenCloset={(inventoryId) => navigate(`/equip-accessories/${encodeURIComponent(inventoryId)}`)}
             onRemovePet={removePetFromHome}
             removingPetId={removePetFromSceneMutation.isPending ? (removePetFromSceneMutation.variables ?? null) : null}
             onClose={() => { setOpenInterior(null); interiorPanRef.current = null; }}
