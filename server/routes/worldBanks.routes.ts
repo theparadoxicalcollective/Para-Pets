@@ -80,7 +80,8 @@ export function registerWorldBankRoutes(app: Express, { db, isAdmin, isAuthentic
   app.post(playerPath + "/join", isAuthenticated, handle(async req => {
     const { worldId, buildingId } = ids(req);
     if (!validBankAmount(req.body?.quotedFee)) throw new BankError(400, "Invalid membership quote.");
-    return joinBank(db, worldId, buildingId, viewer(req), req.body.quotedFee);
+    if (!validLockBoxNumber(req.body?.freeBoxNumber)) throw new BankError(400, "Choose your included numbered lock box.");
+    return joinBank(db, worldId, buildingId, viewer(req), req.body.quotedFee, req.body.freeBoxNumber);
   }));
   app.post(playerPath + "/transfer", isAuthenticated, handle(async req => {
     const { worldId, buildingId } = ids(req);

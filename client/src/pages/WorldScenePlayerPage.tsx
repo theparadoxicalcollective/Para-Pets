@@ -1534,6 +1534,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank);
   const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank);
   const [bankBoxNumber, setBankBoxNumber] = useState<number | undefined>();
+  const bankBoxCamera = useRef<Point | null>(null);
+  const restoreBankCamera = () => {
+    if (bankBoxCamera.current) setCenter(bankBoxCamera.current);
+    bankBoxCamera.current = null;
+  };
   useEffect(() => { if (bank.data === null || !building.isBank) setBankAction(null); }, [bank.data, building.isBank]);
   const activateBank = (action: BankAction, number?: number) => {
     setBankBoxNumber(number);
@@ -1556,6 +1561,12 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
     return observeHomeViewport(node, measure, "artwork-scene");
   }, []);
   const { width, height, pan } = playerWorldRoomCamera(viewport, ratio ?? 4 / 3, center);
+  const boxButton = bank.data?.buttons.find(button => bankButtonAction(button.id) === "lockBoxes");
+  const boxGeometry = boxButton && viewport.width > 0 && viewport.height > 0 ? {
+    x: pan.x + boxButton.x * width, y: pan.y + boxButton.y * height,
+    width: boxButton.width * width, height: boxButton.height * height,
+    viewportWidth: viewport.width, viewportHeight: viewport.height,
+  } : undefined;
   const ready = ratio !== null && viewport.width > 0 && viewport.height > 0;
   useEffect(() => { roomDrag.current = null; }, [viewport.width, viewport.height, ratio]);
   const endRoomDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1731,7 +1742,16 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
     </ViewportModalPortal>}
     {bankAction && bank.data && userId && <WorldBankDialog key={bankAction + ":" + bankBoxNumber} url={playerBankUrl(worldId, building.id)}
       userId={userId} initialAction={bankAction} initialNumber={bankBoxNumber} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
-      onClose={() => setBankAction(null)}/>}
+      lockBoxes={lockBoxes.data} boxGeometry={boxGeometry} boxesRefreshing={lockBoxes.isFetching}
+      refreshLockBoxes={() => lockBoxes.refetch()}
+      focusLockBoxes={() => {
+        if (boxButton) {
+          bankBoxCamera.current ??= center;
+          setCenter({ x: boxButton.x + boxButton.width / 2, y: boxButton.y + boxButton.height / 2 });
+        }
+      }}
+      restoreBankCamera={restoreBankCamera}
+      onClose={() => { restoreBankCamera(); setBankAction(null); }}/>}
     {soulStone && <Suspense fallback={<div role="status" className="pointer-events-none absolute inset-x-3 bottom-3 rounded-lg border border-[#b99952] bg-[#122a20]/95 p-3 text-center text-amber-100">Opening Soul Exchange…</div>}>
       <WorldSceneSoulExchange key={soulStone.id} stoneRef={soulStoneRef}
         geometryKey={`${width}:${height}:${pan.x}:${pan.y}:${soulStone.xPct}:${soulStone.yPct}:${soulStone.size}:${soulStone.rotation ?? 0}`}

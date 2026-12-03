@@ -51,10 +51,15 @@ test("PostgreSQL: lock box layouts, private ownership, atomic purchases, content
       CREATE TABLE user_ginny_mini_pet_quests (mini_pet_inventory_id varchar, reward_claimed_at timestamp);
       CREATE TABLE historical_purchase (inventory_id varchar REFERENCES user_inventory(id) ON DELETE RESTRICT);
     `);
-    for (const ddl of [...migration("server/startup/migrations/ensureWorldBankStorage.ts"), ...migration("server/startup/migrations/ensureWorldBankLockBoxStorage.ts")]) {
+    for (const ddl of migration("server/startup/migrations/ensureWorldBankStorage.ts")) {
       await pool.query(ddl); await pool.query(ddl);
     }
-    await pool.query("INSERT INTO users VALUES ('player', 4000),('other', 500)");
+    const boxDDL = migration("server/startup/migrations/ensureWorldBankLockBoxStorage.ts");
+    // Simulate an already-deployed bank with the original positive-only
+    // price constraint before applying the new migration twice.
+    await pool.query(boxDDL[0].split("-- Existing paid boxes")[0].replace("price_paid >= 0", "price_paid > 0"));
+    for (const ddl of boxDDL) { await pool.query(ddl); await pool.query(ddl); }
+    await pool.query("INSERT INTO users VALUES ('player', 4000),('other', 500),('legacy', 500)");
     await pool.query("INSERT INTO world_scene_assets VALUES ($1,'swamp','Elysian Bank','/interior'),($2,'haunted_woods','Other Bank','/interior')", [art, otherArt]);
     await pool.query("INSERT INTO world_scene_placements VALUES ($1,'swamp','building',false,NULL,$3),($2,'haunted_woods','building',false,NULL,$4)", [bank, otherBank, art, otherArt]);
     await pool.query("INSERT INTO game_settings VALUES ('world-locked:swamp','false'),('world-locked:haunted_woods','false')");
@@ -79,9 +84,23 @@ test("PostgreSQL: lock box layouts, private ownership, atomic purchases, content
     await saveBankConfig(db, "swamp", bank, true, 0, BANK_DEFAULTS);
     await saveBankConfig(db, "haunted_woods", otherBank, true, 0, BANK_DEFAULTS);
     await assert.rejects(purchaseLockBox(db, "swamp", bank, player, 1, 100), /Open an account/);
-    await joinBank(db, "swamp", bank, player, 100);
-    await joinBank(db, "swamp", bank, other, 100);
-    await joinBank(db, "haunted_woods", otherBank, player, 300);
+    await joinBank(db, "swamp", bank, player, 100, 4);
+    assert.deepEqual((await getPlayerLockBoxState(db,"swamp",bank,player)).boxes.owned,[{number:4,occupied:0}]);
+    assert.deepEqual((await getLockBoxContents(db,"swamp",bank,player,4)).slots,[]);
+    assert.equal((await purchaseLockBox(db,"swamp",bank,player,4,100)).coins,3900,"the included box cannot be bought again");
+    await pool.query("ALTER TABLE world_bank_lock_boxes ADD CONSTRAINT reject_test_box CHECK (number <> 8)");
+    await assert.rejects(joinBank(db, "swamp", bank, other, 100, 8));
+    assert.deepEqual((await pool.query("SELECT coins FROM users WHERE id='other'")).rows,[{coins:500}]);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM world_bank_accounts WHERE user_id='other'")).rows[0].n,0);
+    await pool.query("ALTER TABLE world_bank_lock_boxes DROP CONSTRAINT reject_test_box");
+    await joinBank(db, "swamp", bank, other, 100, 4);
+    await joinBank(db, "haunted_woods", otherBank, player, 300, 6);
+    // Existing memberships cannot be re-opened to obtain another free box.
+    await pool.query("INSERT INTO world_bank_accounts(building_id,user_id,opening_fee,balance) VALUES ($1,'legacy',100,0)", [bank]);
+    await pool.query("INSERT INTO world_bank_lock_boxes(building_id,user_id,number,price_paid) VALUES ($1,'legacy',2,100)",[bank]);
+    assert.equal((await joinBank(db,"swamp",bank,{id:"legacy"},100,3)).coins,500);
+    assert.deepEqual((await getPlayerLockBoxState(db,"swamp",bank,{id:"legacy"})).boxes.owned,[{number:2,occupied:0}]);
+    assert.equal((await pool.query("SELECT price_paid FROM world_bank_lock_boxes WHERE user_id='legacy'")).rows[0].price_paid,100);
     await assert.rejects(purchaseLockBox(db, "swamp", bank, player, 13, 100), /not available/);
     await assert.rejects(purchaseLockBox(db, "swamp", bank, player, 1, 99), /price changed/);
     const bought = await Promise.all([purchaseLockBox(db, "swamp", bank, player, 1, 100), purchaseLockBox(db, "swamp", bank, player, 1, 100)]);
@@ -89,8 +108,11 @@ test("PostgreSQL: lock box layouts, private ownership, atomic purchases, content
     await purchaseLockBox(db, "swamp", bank, player, 12, 100);
     await purchaseLockBox(db, "swamp", bank, other, 1, 100);
     await purchaseLockBox(db, "haunted_woods", otherBank, player, 1, 100);
-    assert.equal((await getPlayerLockBoxState(db,"swamp",bank,player)).boxes.owned.length,2);
-    assert.equal((await getPlayerLockBoxState(db,"swamp",bank,other)).boxes.owned.length,1);
+    assert.deepEqual((await pool.query("SELECT number,price_paid FROM world_bank_lock_boxes WHERE building_id=$1 AND user_id='player' ORDER BY number",[bank])).rows,
+      [{number:1,price_paid:100},{number:4,price_paid:0},{number:12,price_paid:100}]);
+    await assert.rejects(pool.query("INSERT INTO world_bank_lock_boxes(building_id,user_id,number,price_paid) VALUES ($1,'player',5,-1)",[bank]),/check constraint/);
+    assert.equal((await getPlayerLockBoxState(db,"swamp",bank,player)).boxes.owned.length,3);
+    assert.equal((await getPlayerLockBoxState(db,"swamp",bank,other)).boxes.owned.length,2);
     await assert.rejects(saveBankConfig(db,"swamp",bank,true,1,{...BANK_DEFAULTS,lockBoxCount:11}), /member owns/);
     const layout = defaultLockBoxTiles(12); layout[0].corners[1].x -= .02;
     assert.deepEqual((await saveLockBoxLayout(db,"swamp",bank,0,layout)).tiles,layout);

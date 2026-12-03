@@ -37,6 +37,14 @@ test("real PostgreSQL bank migrations, membership progression, isolation and ide
     assert.ok(sql);
     await pool.query(sql);
     await pool.query(sql);
+    // Membership now writes its starter box in the same transaction. Use
+    // the production lock-box table and CHECK upgrade without the item fixtures.
+    const lockBoxStorage = readFileSync("server/startup/migrations/ensureWorldBankLockBoxStorage.ts", "utf8")
+      .match(/await db\.execute\(sql`([\s\S]*?)`\);/)?.[1];
+    assert.ok(lockBoxStorage);
+    const boxDDL = lockBoxStorage.split("CREATE TABLE IF NOT EXISTS world_bank_lock_box_slots")[0];
+    await pool.query(boxDDL);
+    await pool.query(boxDDL);
     await pool.query("INSERT INTO users VALUES ('player', 2000, 1000), ('other-player', 500, 1000)");
     await pool.query("INSERT INTO world_scene_assets VALUES ($1,'swamp','Elysian Bank','/interior'),($2,'haunted_woods','Haunted Bank','/other')", [asset, otherAsset]);
     await pool.query("INSERT INTO world_scene_placements VALUES ($1,'swamp','building',false,NULL,$4),($2,'haunted_woods','building',false,NULL,$5),($3,'swamp','building',false,NULL,$4)", [a,b,c,asset,otherAsset]);
@@ -80,16 +88,24 @@ test("real PostgreSQL bank migrations, membership progression, isolation and ide
     await assert.rejects(getBankState(db, "haunted_woods", a, player), /Building not found/);
     await assert.rejects(transferBankCoins(db, "swamp", a, player, "deposit", 1, randomUUID()), /Open an account/);
     // Concurrent duplicate joins spend only once; second bank's quote advances.
-    const joined = await Promise.all([joinBank(db, "swamp", a, player, 100), joinBank(db, "swamp", a, player, 100)]);
+    await assert.rejects(joinBank(db, "swamp", a, player, 100, 13), /no longer available/);
+    assert.equal((await getBankState(db, "swamp", a, player))?.coins, 2000);
+    assert.equal((await getBankState(db, "swamp", a, player))?.account, null);
+    const joined = await Promise.all([joinBank(db, "swamp", a, player, 100, 4), joinBank(db, "swamp", a, player, 100, 7)]);
     assert.deepEqual(joined.map(s => s.coins), [1900, 1900]);
+    const firstBoxes = (await pool.query("SELECT number, price_paid FROM world_bank_lock_boxes WHERE building_id=$1 AND user_id='player'", [a])).rows;
+    assert.equal(firstBoxes.length, 1);
+    assert.ok([4,7].includes(firstBoxes[0].number));
+    assert.equal(firstBoxes[0].price_paid, 0);
     assert.equal((await getBankState(db, "haunted_woods", b, player))?.openingFee, 300);
-    const simultaneous = await Promise.allSettled([joinBank(db, "haunted_woods", b, player, 300), joinBank(db, "swamp", c, player, 300)]);
+    const simultaneous = await Promise.allSettled([joinBank(db, "haunted_woods", b, player, 300, 2), joinBank(db, "swamp", c, player, 300, 3)]);
     assert.equal(simultaneous.filter(result => result.status === "fulfilled").length, 1);
     const remaining = await getBankState(db, "swamp", c, player);
     const remainingWorld = remaining?.account ? "haunted_woods" : "swamp";
     const remainingBank = remaining?.account ? b : c;
     assert.equal((await getBankState(db, remainingWorld, remainingBank, player))?.openingFee, 500);
-    await joinBank(db, remainingWorld, remainingBank, player, 500);
+    await joinBank(db, remainingWorld, remainingBank, player, 500, 5);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM world_bank_lock_boxes WHERE user_id='player' AND price_paid=0")).rows[0].n, 3);
     const action = randomUUID();
     const deposited = await Promise.all([transferBankCoins(db, "swamp", a, player, "deposit", 600, action),
       transferBankCoins(db, "swamp", a, player, "deposit", 600, action)]);

@@ -7,12 +7,32 @@ export async function ensureWorldBankLockBoxStorage(): Promise<void> {
     CREATE TABLE IF NOT EXISTS world_bank_lock_boxes (
       building_id varchar NOT NULL, user_id varchar NOT NULL,
       number integer NOT NULL CHECK (number BETWEEN 1 AND 100),
-      price_paid integer NOT NULL CHECK (price_paid > 0),
+      price_paid integer NOT NULL CHECK (price_paid >= 0),
       purchased_at timestamp NOT NULL DEFAULT now(),
       PRIMARY KEY (building_id,user_id,number),
       CONSTRAINT world_bank_boxes_account_fk FOREIGN KEY (building_id,user_id)
         REFERENCES world_bank_accounts(building_id,user_id) ON DELETE CASCADE
     );
+    -- Existing paid boxes retain their prices. A new membership may include
+    -- exactly one zero-price box, recorded in the same ownership table.
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'world_bank_lock_boxes'::regclass
+          AND conname = 'world_bank_lock_boxes_price_paid_check'
+          AND position('>=' in pg_get_constraintdef(oid)) = 0
+      ) THEN
+        ALTER TABLE world_bank_lock_boxes DROP CONSTRAINT world_bank_lock_boxes_price_paid_check;
+      END IF;
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'world_bank_lock_boxes'::regclass
+          AND conname = 'world_bank_lock_boxes_price_paid_check'
+      ) THEN
+        ALTER TABLE world_bank_lock_boxes ADD CONSTRAINT world_bank_lock_boxes_price_paid_check CHECK (price_paid >= 0);
+      END IF;
+    END $$;
     CREATE TABLE IF NOT EXISTS world_bank_lock_box_slots (
       id varchar PRIMARY KEY, building_id varchar NOT NULL, user_id varchar NOT NULL,
       number integer NOT NULL, slot integer NOT NULL CHECK (slot BETWEEN 1 AND 13),

@@ -6,7 +6,7 @@ import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shar
 import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { EMPTY_ROOM_BUTTONS, parseRoomButtons, roomButtonKey, type RoomButtonScene } from "@shared/worlds/worldRoomButtons";
 import { BANK_DEFAULTS, DEFAULT_BANKER_PLACEMENT, bankerPlacementKey, parseBankerPosition, bankButtonAction, bankOpeningFee, bankTransfer, installBankButtons, type BankBalances, type BankConfig, type Banker, type BankerPlacement, type BankerPosition, type BankSettings, type BankState, type BankTransferKind } from "@shared/worlds/worldBanks";
-import { lockBoxLayoutKey } from "@shared/worlds/worldBankLockBoxes";
+import { lockBoxLayoutKey, validLockBoxNumber } from "@shared/worlds/worldBankLockBoxes";
 import { randomUUID } from "node:crypto";
 import type { db as database } from "./db";
 
@@ -180,18 +180,24 @@ export async function getBankState(db: Store, worldId: string, buildingId: strin
     return { ...state, name, buttons: scene.buttons.filter(b => !!bankButtonAction(b.id)), banker, bankerPlacement: banker ? bankerPlacement : null };
   });
 }
-export async function joinBank(db: Store, worldId: string, buildingId: string, viewer: Viewer, quotedFee: number): Promise<BankBalances> {
+export async function joinBank(db: Store, worldId: string, buildingId: string, viewer: Viewer, quotedFee: number, freeBoxNumber: number): Promise<BankBalances> {
   return db.transaction(async tx => {
     const resolved = await resolveBank(tx, worldId, buildingId, viewer, true);
     if (!resolved) throw new BankError(404, "Bank not found.");
     const state = await balances(tx, resolved.bank, viewer.id, true);
     if (state.account) return state; // lost response / repeated tap cannot charge twice
+    if (!validLockBoxNumber(freeBoxNumber) || freeBoxNumber > resolved.bank.lockBoxCount)
+      throw new BankError(409, "That lock box is no longer available. Choose another box.");
     const fee = state.openingFee;
     if (fee === null || fee !== quotedFee) throw new BankError(409, "Your membership fee has changed. Review the new price.");
     if (state.coins < fee) throw new BankError(400, "You don't have enough coins to join this bank.");
     const coins = state.coins - fee;
     await tx.update(users).set({ coins }).where(eq(users.id, viewer.id));
     await tx.insert(worldBankAccounts).values({ buildingId, userId: viewer.id, openingFee: fee, balance: 0 });
+    // Both the membership and chosen box commit (or roll back) with the
+    // wallet debit. The building/player locks and account guard above
+    // prevent repeat joins from creating additional free boxes.
+    await tx.insert(worldBankLockBoxes).values({ buildingId, userId: viewer.id, number: freeBoxNumber, pricePaid: 0 });
     return { coins, account: { balance: 0, openingFee: fee }, openingFee: null };
   });
 }
