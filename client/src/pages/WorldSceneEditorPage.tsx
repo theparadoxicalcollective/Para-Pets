@@ -1,3 +1,4 @@
+import { worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
 import { useCostumeShopSettings } from "@/components/world-editor/WorldCostumeShopControls";
 import { isSelectPetButton, moveCostumeBar, DEFAULT_COSTUME_BAR_POSITION, type CostumeBarConfig, type CostumeBedConfig } from "@shared/worlds/worldCostumeShop";
@@ -888,6 +889,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             // thousands of transparent hit targets that block panning.
             if (connected) return null;
             const garden = p.kind === "terrain" && p.effectType === "garden_plot";
+            const doorTarget = worldDoorTarget(p);
+            const doorBuilding = doorTarget ? content.placements.find(item => item.id === doorTarget && item.kind === "building") : undefined;
+            const doorName = doorBuilding ? assetFor(doorBuilding.assetId)?.name ?? "Building" : "Unavailable room";
             const height = p.size * camera.scale * (p.kind === "terrain" ? parkTerrainHeightRatio(p.effectType) : 1);
             return <button key={p.id} type="button"
               data-testid={`world-scene-placement-${p.id}`}
@@ -899,7 +903,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               style={{
                 left: position.xPct * camera.sceneWidth, top: position.yPct * camera.sceneHeight,
                 width: p.size * camera.scale, height,
-                zIndex: sleepingOnSpot ? 12_000_001 : p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
+                zIndex: doorTarget ? 12_000_002 : sleepingOnSpot ? 12_000_001 : p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
                   kind: p.kind === "building" ? "building" : "item",
                   yPct: position.yPct, worldHeight: camera.worldHeight, size: p.size,
                   contact: 0.9,
@@ -908,7 +912,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                 transform: `translate(-50%, -50%)${worldSceneRotationCss(p.rotation)}`,
 
               }}
-              aria-label={asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.effectType ?? p.kind}
+              aria-label={doorTarget ? "Door to " + doorName : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.effectType ?? p.kind}
               onClick={event => {
                 // Pointer selection is handled at pointer-up on opaque art.
                 // Ignore rectangular button clicks in transparent PNG padding.
@@ -941,7 +945,12 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                     sunlightStrength={worldLighting.daylightStrength}
                     nightStrength={worldLighting.nightStrength} fireflyStrength={worldLighting.fireflyStrength}
                      lampStrength={worldLighting.lampStrength} reducedMotion={false} />}
-                {p.kind === "effect" && p.effectType && <span className="absolute inset-0"
+                {doorTarget && <span data-testid="world-editor-door-area" className={"absolute inset-0 grid place-items-center rounded-md border-2 border-dashed " +
+                  (selectedId === p.id ? "border-[#f8e4a0] bg-[#376f4e]/50" : "border-[#e7bb61] bg-[#173e27]/35")}>
+                  <span className="rounded bg-[#10291d]/90 px-1 text-[10px] text-[#ffe1a2]">Door</span>
+                  <span className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-[#10291d]/90 px-1 text-[10px] text-[#ffe1a2]">{doorName}</span>
+                </span>}
+                {p.kind === "effect" && p.effectType && !doorTarget && <span className="absolute inset-0"
                   style={{ opacity: parkOutdoorEffectOpacity(p.effectType, worldLighting.nightStrength, worldLighting.fireflyStrength, worldLighting.lampStrength),
                     transition: "opacity 1200ms linear" }}>
                   <ParkEffectVisual type={p.effectType as ParkEffectType} color={p.effectColor ?? undefined}
@@ -1023,16 +1032,17 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             const sleepingOnSpot = !!miniPet && worldMiniPetSleeping({ ...item, ...pos }, roomSleepSpots, interiorW, interiorH, interiorW / 850);
             const sleeping = !!miniPet && (sleepingOnSpot || worldLighting.animalsSleeping);
             const px = item.size * interiorW / 850;
+            const roomDoor = isRoomDoor(item);
             return <button key={item.id} type="button"
               data-testid={`world-interior-item-${item.id}`}
               className="pointer-events-auto absolute touch-none rounded border border-transparent focus-visible:border-[#f5ce73]"
               style={{
                 left: pos.xPct * interiorW, top: pos.yPct * interiorH, width: px, height: px,
                 pointerEvents:buttonMode || bankerMode ? "none" : undefined,
-                transform: `translate(-50%, -50%)${worldSceneRotationCss(item.rotation)}`, zIndex: sleepingOnSpot ? 20001 : item.effectType === "sleep" ? 20000 : Math.round(pos.yPct * 10000),
+                transform: `translate(-50%, -50%)${worldSceneRotationCss(item.rotation)}`, zIndex: roomDoor ? 20002 : sleepingOnSpot ? 20001 : item.effectType === "sleep" ? 20000 : Math.round(pos.yPct * 10000),
 
               }}
-              aria-label={asset?.name ?? miniPet?.name ?? item.effectType ?? item.kind}
+              aria-label={roomDoor ? "Room Door" : asset?.name ?? miniPet?.name ?? item.effectType ?? item.kind}
               onPointerDown={event => startObject(event, item, "interior")}
               onPointerMove={moveObject} onPointerUp={finishObject}
               onPointerCancel={cancelObject} onLostPointerCapture={cancelObject}
@@ -1050,7 +1060,11 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                   animated={selectedInteriorId !== item.id || sleeping} />}
                 {item.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} admin sleeping={worldLighting.animalsSleeping} />}
                 {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={px} sleeping={worldLighting.animalsSleeping} />}
-                {item.kind === "effect" && item.effectType &&
+                {roomDoor && <span data-testid="world-editor-room-door" className={"absolute inset-0 grid place-items-center rounded-md border-2 border-dashed " +
+                  (selectedInteriorId === item.id ? "border-[#f8e4a0] bg-[#376f4e]/50" : "border-[#e7bb61] bg-[#173e27]/35")}>
+                  <span className="rounded bg-[#10291d]/90 px-1 text-[10px] text-[#ffe1a2]">{roomDoorImage(item) ? "Room Door" : "Upload Room"}</span>
+                </span>}
+                {item.kind === "effect" && item.effectType && !roomDoor &&
                   <span className="absolute inset-0" style={{
                     opacity: item.effectType === "warm_glow" ? previewSunlightStrength : 1,
                     transition: "opacity 1200ms linear",

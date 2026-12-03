@@ -1,3 +1,4 @@
+import { MIN_WORLD_DOOR_SIZE, worldDoorReference, worldDoorTarget, isRoomDoor, roomDoorReference } from "@shared/worlds/worldDoors";
 import { DEFAULT_COSTUME_SHOP, SELECT_PET_BUTTON } from "@shared/worlds/worldCostumeShop";
 import { bankConfig, BankError, hasBankMembers, loadButtons, saveButtons, saveBankConfigInTransaction } from "../worldBanks";
 import {roomButtonKey} from "@shared/worlds/worldRoomButtons";
@@ -61,6 +62,22 @@ async function findPlacement(db: Store, worldId: string, id: unknown): Promise<P
   const [item] = await db.select().from(worldScenePlacements).where(
     and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, id)));
   return item;
+}
+/** Lock the destination while creating or retargeting a door, so deletion
+ * cannot leave a newly created reference dangling. */
+async function validDoorDestination(db: Pick<Store, "select">, worldId: string, id: unknown): Promise<boolean> {
+  if (!validSceneId(id)) return false;
+  const [building] = await db.select().from(worldScenePlacements).where(and(
+    eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, id),
+    eq(worldScenePlacements.kind, "building"))).for("update");
+  if (!building) return false;
+  const [asset] = await db.select({ interior: worldSceneAssets.interiorImageUrl }).from(worldSceneAssets)
+    .where(and(eq(worldSceneAssets.worldId, worldId), eq(worldSceneAssets.id, building.assetId!)));
+  if (asset?.interior) return true;
+  if (!building.legacyLocationId) return false;
+  const [legacy] = await db.select({ id: worldLocations.id }).from(worldLocations).where(and(
+    eq(worldLocations.id, building.legacyLocationId), isNotNull(worldLocations.bgUrl), ne(worldLocations.bgUrl, "")));
+  return !!legacy;
 }
 async function validGlobalCatalogItems(db: Store, ids: string[]): Promise<boolean> {
   if (!ids.length) return true;
@@ -317,7 +334,10 @@ export function registerWorldSceneContentRoutes(app: Express, {
     const body = req.body ?? {};
     const { kind, assetId, effectType = null, effectColor = null, decorEffects = [],
       isWaterSource = false, decorSurface = "barrier", isShop = false, isBank = false, isCostumeShop = false, legacyLocationId = null, shopItemIds = [], npcId = null, miniPetId = null, idleAnimation = null } = body;
-    if (!["decor", "building", "effect", "npc", "mini_pet"].includes(kind) ||
+    const doorBuildingId = body.doorBuildingId;
+    const isDoor = doorBuildingId !== undefined;
+    if ((isDoor && (kind !== "effect" || !validSceneId(doorBuildingId) || effectType !== null || body.size < MIN_WORLD_DOOR_SIZE)) ||
+      !["decor", "building", "effect", "npc", "mini_pet"].includes(kind) ||
       !validPlacementTransform(body) || !validDecorEffects(decorEffects) ||
       (!canRotateWorldSceneKind(kind) && (body.rotation ?? 0) !== 0) ||
       typeof isWaterSource !== "boolean" || !isWorldDecorSurface(decorSurface) || typeof isShop !== "boolean" || typeof isBank !== "boolean" || typeof isCostumeShop !== "boolean" ||
@@ -340,7 +360,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       (kind === "npc"
         ? assetId != null || effectType != null || !validSceneId(npcId)
         : npcId != null || (kind === "effect"
-          ? !validEffect(effectType) || assetId != null : effectType != null))) {
+          ? (!isDoor && !validEffect(effectType)) || assetId != null : effectType != null))) {
       return res.status(400).json({ message: "Invalid object-specific settings" });
     }
     try {
@@ -377,9 +397,11 @@ export function registerWorldSceneContentRoutes(app: Express, {
         eq(worldScenePlacements.assetId, assetId),
       )).orderBy(asc(worldScenePlacements.createdAt)).limit(1) : [];
       const placed = await db.transaction(async tx => {
+      if (isDoor && !(await validDoorDestination(tx, worldId, doorBuildingId)))
+        throw new BankError(400, "Choose an existing building in this world with an interior.");
       const [placed] = await tx.insert(worldScenePlacements).values({
         worldId, kind, assetId: kind === "effect" || kind === "npc" || kind === "mini_pet" ? null : assetId,
-        npcId: kind === "npc" ? npcId : null, effectType,
+        npcId: kind === "npc" ? npcId : null, effectType: isDoor ? worldDoorReference(doorBuildingId) : effectType,
         miniPetId: kind === "mini_pet" ? miniPetId : null,
         idleAnimation: kind === "npc" || kind === "mini_pet" ? sceneIdleAnimation(idleAnimation, miniPet?.animationStyle) : null,
         effectColor: kind === "effect" && (effectType === "colored_light" || effectType === "lamp_light") ? effectColor : null,
@@ -414,7 +436,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         changes[key] = body[key];
       }
       if ("size" in body) {
-        if (!validSize(body.size)) return res.status(400).json({ message: "Invalid size" });
+        if (!validSize(body.size) || (worldDoorTarget(saved) && body.size < MIN_WORLD_DOOR_SIZE)) return res.status(400).json({ message: "Invalid size" });
         changes.size = body.size;
       }
       if ("flipped" in body) {
@@ -434,6 +456,11 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if ("layer" in body) {
         if (!validLayer(body.layer)) return res.status(400).json({ message: "Invalid layer" });
         changes.layer = body.layer;
+      }
+      if ("doorBuildingId" in body) {
+        if (!worldDoorTarget(saved) || !validSceneId(body.doorBuildingId))
+          return res.status(400).json({ message: "Invalid door destination" });
+        changes.effectType = worldDoorReference(body.doorBuildingId);
       }
       if ("effectColor" in body) {
         if (saved.kind !== "effect" || (saved.effectType !== "colored_light" && saved.effectType !== "lamp_light") ||
@@ -510,6 +537,8 @@ export function registerWorldSceneContentRoutes(app: Express, {
       }
       if (!Object.keys(changes).length) return res.status(400).json({ message: "No changes supplied" });
       const updated = await db.transaction(async tx => {
+        if ("doorBuildingId" in body && !(await validDoorDestination(tx, worldId, body.doorBuildingId)))
+          throw new BankError(400, "Choose an existing building in this world with an interior.");
         if (changes.isShop === true || changes.legacyLocationId) {
           await tx.select({ id: worldScenePlacements.id }).from(worldScenePlacements)
             .where(and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).for("update");
@@ -562,6 +591,8 @@ export function registerWorldSceneContentRoutes(app: Express, {
           and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, id)))
           .returning({ id: worldScenePlacements.id, kind: worldScenePlacements.kind });
         if (removed[0]?.kind === "building") {
+          await tx.delete(worldScenePlacements).where(and(eq(worldScenePlacements.worldId, worldId),
+            eq(worldScenePlacements.kind, "effect"), eq(worldScenePlacements.effectType, worldDoorReference(id))));
           await tx.delete(gameSettings).where(eq(gameSettings.key, worldRoomExitKey(worldId, id)));
           await tx.delete(gameSettings).where(eq(gameSettings.key, roomButtonKey(worldId,id)));
         }
@@ -667,7 +698,9 @@ export function registerWorldSceneContentRoutes(app: Express, {
     const worldId = worldFrom(req);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const body = req.body ?? {};
-    if (!validSceneId(body.buildingId) || !["decor", "effect", "mini_pet"].includes(body.kind) ||
+    const roomDoor = body.roomDoor === true;
+    if (("roomDoor" in body && (!roomDoor || body.kind !== "effect" || body.effectType != null || body.size < MIN_WORLD_DOOR_SIZE)) ||
+        !validSceneId(body.buildingId) || !["decor", "effect", "mini_pet"].includes(body.kind) ||
         !validPosition(body.xPct) || !validPosition(body.yPct) ||
         !validSize(body.size) || typeof body.flipped !== "boolean" ||
         (body.rotation !== undefined && !validWorldSceneRotation(body.rotation)) ||
@@ -687,7 +720,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       } else if (body.kind === "mini_pet") {
         if (!validSceneId(body.assetId) || body.effectType != null || !(await loadSceneMiniPets(db, [body.assetId]))[0])
           return res.status(400).json({ message: "Select a Mini Pet from the shared catalog" });
-      } else if (!validEffect(body.effectType) || body.assetId != null) {
+      } else if ((!roomDoor && !validEffect(body.effectType)) || body.assetId != null) {
         return res.status(400).json({ message: "Invalid interior effect" });
       }
       if (body.effectColor != null && !validInteriorEffectColor(body.kind, body.effectType, body.effectColor))
@@ -698,7 +731,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       const [created] = await db.insert(worldSceneInteriorItems).values({
         worldId, buildingId: building.id, kind: body.kind === "mini_pet" ? "effect" : body.kind,
         assetId: body.kind === "decor" ? body.assetId : null,
-        effectType: body.kind === "mini_pet" ? roomMiniPetEffectReference(body.assetId) : body.kind === "effect" ? body.effectType : null,
+        effectType: roomDoor ? roomDoorReference() : body.kind === "mini_pet" ? roomMiniPetEffectReference(body.assetId) : body.kind === "effect" ? body.effectType : null,
         effectColor: body.effectColor ?? null,
         xPct: body.xPct, yPct: body.yPct, size: body.size, flipped: body.flipped, rotation: body.rotation ?? 0,
       }).returning();
@@ -720,6 +753,12 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (!saved) return res.status(404).json({ message: "Interior item not found" });
       const body = req.body ?? {};
       const changes: Partial<typeof worldSceneInteriorItems.$inferInsert> = {};
+      if ("roomImageData" in body) {
+        if (!isRoomDoor(saved)) return res.status(400).json({message: "Select a room door first"});
+        const error = artworkValidationMessage(body.roomImageData, "Room artwork");
+        if (error) return res.status(error.status).json({message: error.message});
+        changes.effectType = roomDoorReference(await processWorldImage(body.roomImageData, 2400));
+      }
       if ("effectColor" in body) {
         if (!validInteriorEffectColor(saved.kind, saved.effectType, body.effectColor))
           return res.status(400).json({ message: "Invalid interior lamp light color" });
@@ -730,7 +769,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         changes[key] = body[key];
       }
       if ("size" in body) {
-        if (!validSize(body.size)) return res.status(400).json({ message: "Invalid size" });
+        if (!validSize(body.size) || (isRoomDoor(saved) && body.size < MIN_WORLD_DOOR_SIZE)) return res.status(400).json({ message: "Invalid size" });
         changes.size = body.size;
       }
       if ("flipped" in body) {

@@ -1,3 +1,4 @@
+import { DEFAULT_WORLD_DOOR_SIZE, MIN_WORLD_DOOR_SIZE, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import { WorldBuildingTypes, WorldCostumeShopRoomTools } from "./WorldCostumeShopControls";
 import AdminLiveItemPicker from "@/components/AdminLiveItemPicker";
 import type { SceneShopCatalogItem } from "@shared/sceneShopCatalog";
@@ -29,7 +30,7 @@ import type {
 import type { ParkEffectType } from "@shared/petParkEffects";
 import type { WorldEnemyCatalogEntry } from "@shared/worlds/worldEnemyPlacements";
 
-type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet" | "enemy" | "questItem";
+type Panel = "library" | "effects" | "selected" | "interior" | "npc" | "miniPet" | "enemy" | "questItem" | "door";
 const EFFECT_CHOICES: Array<{
   type: ParkEffectType; label: string; description: string; size: number; group: "outdoor" | "water";
 }> = [
@@ -80,6 +81,7 @@ export default function WorldSceneControls(props: Props) {
   const [decorNameDraft, setDecorNameDraft] = useState("");
   const [lampLightColor, setColoredLightColor] = useState(DEFAULT_PARK_LIGHT_COLOR);
   const [expanded, setExpanded] = useState(false);
+  const [doorDestination, setDoorDestination] = useState("");
   const creatorScrollRef = useRef<HTMLDivElement>(null);
   // The existing device stage already tracks the visual viewport when the
   // keyboard opens. Keep a focused name field in the sheet's own scroll area,
@@ -128,6 +130,18 @@ export default function WorldSceneControls(props: Props) {
     setPanel(props.activeBuilding ? "interior" : "library");
   }, [props.activeBuilding?.id]);
 
+  const selectedDoor = worldDoorTarget(props.selected);
+  const selectedRoomDoor = isRoomDoor(props.selectedInterior);
+  const selectedRoomImage = roomDoorImage(props.selectedInterior);
+  const selectedEntrance = !!selectedDoor || selectedRoomDoor;
+  const doorBuildings = props.scene.placements.flatMap(item => {
+    if (item.kind !== "building") return [];
+    const asset = props.scene.assets.find(a => a.id === item.assetId);
+    return asset && (asset.interiorImageUrl || item.legacyLocationId) ? [{ id: item.id, name: asset.name }] : [];
+  });
+  const destinationOptions = doorBuildings.map((item, i) => <option key={item.id} value={item.id}>
+    {item.name}{doorBuildings.some((other, index) => index !== i && other.name === item.name) ? " (" + (i + 1) + ")" : ""}
+  </option>);
   const currentAsset = props.scene.assets.find(asset => asset.id === props.selected?.assetId);
   const interiorAsset = props.scene.assets.find(asset => asset.id === props.activeBuilding?.assetId);
   useEffect(() => { setBuildingNameDraft(currentAsset?.name ?? ""); }, [currentAsset?.id, currentAsset?.name]);
@@ -152,6 +166,15 @@ export default function WorldSceneControls(props: Props) {
       kind, assetId, effectType, effectColor: (effectType === "colored_light" || effectType === "lamp_light") ? lampLightColor : null,
       xPct: props.placementPoint.xPct, yPct: props.placementPoint.yPct,
       size, flipped: false, layer: 0, decorEffects: [], isWaterSource: false, decorSurface: "barrier", isShop: false, shopItemIds: [],
+    }) as WorldScenePlacement | null;
+    if (result) { props.onSelect(result.id); setPanel("selected"); setExpanded(false); }
+  };
+  const addDoor = async () => {
+    if (!doorBuildings.some(item => item.id === doorDestination)) return;
+    const result = await mutate("POST", "/placements", {
+      kind: "effect", assetId: null, doorBuildingId: doorDestination,
+      xPct: props.placementPoint.xPct, yPct: props.placementPoint.yPct,
+      size: DEFAULT_WORLD_DOOR_SIZE, flipped: false, layer: 0,
     }) as WorldScenePlacement | null;
     if (result) { props.onSelect(result.id); setPanel("selected"); setExpanded(false); }
   };
@@ -198,6 +221,14 @@ export default function WorldSceneControls(props: Props) {
       buildingId: props.activeBuilding.id, kind, assetId, effectType,
       effectColor: (effectType === "colored_light" || effectType === "lamp_light") ? lampLightColor : null,
       xPct: props.placementPoint.xPct, yPct: props.placementPoint.yPct, size, flipped: false,
+    }) as WorldSceneInteriorItem | null;
+    if (result) { props.onSelectInterior(result.id); setPanel("selected"); setExpanded(false); }
+  };
+  const addRoom = async () => {
+    if (!props.activeBuilding) return;
+    const result = await mutate("POST", "/interior-items", {
+      kind: "effect", assetId: null, roomDoor: true, buildingId: props.activeBuilding.id,
+      xPct: props.placementPoint.xPct, yPct: props.placementPoint.yPct, size: DEFAULT_WORLD_DOOR_SIZE, flipped: false,
     }) as WorldSceneInteriorItem | null;
     if (result) { props.onSelectInterior(result.id); setPanel("selected"); setExpanded(false); }
   };
@@ -315,6 +346,7 @@ export default function WorldSceneControls(props: Props) {
 
   const openCreator = (mode: Panel, kind: "decor" | "building" | null = null) => {
     setAssetKindFilter(kind);
+    if (mode === "door") setDoorDestination("");
     setPanel(mode);
     setExpanded(true);
   };
@@ -330,9 +362,10 @@ export default function WorldSceneControls(props: Props) {
   const idleSelector = characterSelected && <SceneIdleAnimationSelector
     value={sceneIdleAnimation(props.selected?.idleAnimation, selectedMiniPet?.animationStyle)}
     disabled={busy} onChange={value => void changeIdleAnimation(value)} />;
-  const selectedName = props.activeBuilding
+  const selectedName = selectedRoomDoor ? "Room Door" : props.activeBuilding
     ? (props.selectedInterior?.kind === "mini_pet" ? props.scene.miniPets?.find(p => p.shopItemId === props.selectedInterior?.assetId)?.name ?? "Missing Mini Pet" : props.scene.assets.find(asset => asset.id === props.selectedInterior?.assetId)?.name) ??
       props.selectedInterior?.effectType?.replaceAll("_", " ") ?? "Interior object"
+    : selectedDoor ? "Door · " + (doorBuildings.find(item => item.id === selectedDoor)?.name ?? "Unavailable room")
     : props.scene.assets.find(asset => asset.id === props.selected?.assetId)?.name ??
       props.selected?.questItem?.name ?? selectedNpc?.name ?? selectedMiniPet?.name ?? selectedEnemy?.name ?? (props.selected?.kind === "enemy" ? "Missing enemy" : null) ?? props.selected?.effectType?.replaceAll("_", " ") ?? "World object";
   const roomQuickButton = "min-h-11 min-w-0 rounded-lg border border-[#b99a4c]/65 bg-[#10291d]/95 px-1 py-1 text-[11px] leading-tight font-semibold text-[#ffe2a0] shadow-sm disabled:opacity-40";
@@ -372,6 +405,7 @@ export default function WorldSceneControls(props: Props) {
           </span>
         </div>
         <button type="button" className={roomQuickButton} onClick={() => openCreator("library", "decor")}>+ Decor</button>
+        <button type="button" className={roomQuickButton} aria-label="Add Room" data-testid="button-world-add-room" disabled={busy} onClick={() => void addRoom()}>+ Room</button>
         <button type="button" className={roomQuickButton} onClick={() => openCreator("effects")}>+ Effects</button>
         <button type="button" className={roomQuickButton} onClick={props.onFish}>+ Fish</button>
         <button type="button" className={roomQuickButton} onClick={() => openCreator("miniPet")}>+ Mini Pet</button>
@@ -383,6 +417,7 @@ export default function WorldSceneControls(props: Props) {
         <WorldCostumeShopRoomTools key={"costume:" + props.activeBuilding.id} worldId={props.worldId} buildingId={props.activeBuilding.id} buttonClass={roomQuickButton} onMoveOwner={props.onMoveShopOwner} onRoomButtons={props.onRoomButtons}/>
       </> : <>
         <button type="button" className={quickButton} onClick={() => openCreator("library", "building")}>+ Building</button>
+        <button type="button" className={quickButton} aria-label="Add Door" data-testid="button-world-add-door" onClick={() => openCreator("door")}>+ Door</button>
         <button type="button" className={quickButton} onClick={() => openCreator("npc")}>+ NPC</button>
         <button type="button" className={quickButton} onClick={() => openCreator("miniPet")}>+ Mini Pet</button>
         <button type="button" className={quickButton} onClick={() => openCreator("library", "decor")}>+ Decor</button>
@@ -412,21 +447,21 @@ export default function WorldSceneControls(props: Props) {
       </div>
       <div className="grid grid-cols-4 gap-1.5">
         <button type="button" aria-label="Decrease selected object size" className={control}
-          disabled={busy || selectedItem.size <= 1}
+          disabled={busy || selectedItem.size <= (selectedEntrance ? MIN_WORLD_DOOR_SIZE : 1)}
           onClick={() => void (props.activeBuilding
-            ? patchInterior({ size: Math.max(1, selectedItem.size - 20) })
-            : patchSelected({ size: Math.max(1, selectedItem.size - 20) }))}>− Size</button>
+            ? patchInterior({ size: Math.max(selectedEntrance ? MIN_WORLD_DOOR_SIZE : 1, selectedItem.size - 20) })
+            : patchSelected({ size: Math.max(selectedEntrance ? MIN_WORLD_DOOR_SIZE : 1, selectedItem.size - 20) }))}>− Size</button>
         <button type="button" aria-label="Increase selected object size" className={control}
           disabled={busy || selectedItem.size >= 1000}
           onClick={() => void (props.activeBuilding
             ? patchInterior({ size: Math.min(1000, selectedItem.size + 20) })
             : patchSelected({ size: Math.min(1000, selectedItem.size + 20) }))}>+ Size</button>
-        <button type="button" className={control} disabled={busy}
+        <button type="button" className={control} disabled={busy || selectedEntrance}
           onClick={() => void (props.activeBuilding
             ? patchInterior({ flipped: !selectedItem.flipped })
             : patchSelected({ flipped: !selectedItem.flipped }))}>Flip</button>
         <button type="button" className={quickAccent}
-          aria-label="Edit selected object details" onClick={() => openCreator("selected")}>Edit</button>
+          aria-label="Edit selected object details" onClick={() => openCreator("selected")}>{selectedRoomDoor ? "Room Image" : "Edit"}</button>
       </div>
       {idleSelector}
       {canRotate && <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-1.5" aria-label="Artwork rotation">
@@ -462,7 +497,7 @@ export default function WorldSceneControls(props: Props) {
     </section>}
     {expanded && <div className="absolute inset-0 z-[90] flex items-end justify-center"
       role="dialog" aria-modal="true"
-      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : panel === "questItem" ? "Add Pickup" : "Edit world object"}>
+      aria-label={panel === "library" ? "Add world object" : panel === "effects" ? "Add world effects" : panel === "enemy" ? "Add Enemy" : panel === "questItem" ? "Add Pickup" : panel === "door" ? "Add Door" : "Edit world object"}>
       <button type="button" aria-label="Close add object" className="absolute inset-0 bg-black/65"
         onClick={() => setExpanded(false)} />
       <section data-testid="world-scene-creator-panel"
@@ -476,6 +511,7 @@ export default function WorldSceneControls(props: Props) {
               : panel === "miniPet" ? "Add Mini Pet"
               : panel === "enemy" ? "Add Enemy"
               : panel === "questItem" ? "Add Pickup"
+              : panel === "door" ? "Add Door"
               : panel === "selected" ? "Edit " + selectedName
               : panel === "interior" ? "Building Interior" : "World Tools"}
           </h2>
@@ -498,6 +534,17 @@ export default function WorldSceneControls(props: Props) {
           }}/>}
         
         {panel === "miniPet" && <SceneMiniPetPicker busy={busy} onPlace={pet => void addMiniPet(pet)} />}
+        {panel === "door" && !props.activeBuilding && <section className="space-y-3">
+          <p className="text-sm text-amber-100/80">Choose the room this entrance opens. Drag the door marker onto the entrance artwork, then resize it to fit the walkable doorway.</p>
+          <label className="block space-y-1 text-sm">Destination room
+            <select aria-label="Door destination room" className={nameField} value={doorDestination} onChange={e => setDoorDestination(e.target.value)}>
+              <option value="">Choose a building interior</option>
+              {destinationOptions}
+            </select>
+          </label>
+          {!doorBuildings.length && <p className="text-xs text-amber-100/75">Add a building with interior artwork first.</p>}
+          <button type="button" className={quickAccent + " w-full"} disabled={busy || !doorDestination} onClick={() => void addDoor()}>Place Door</button>
+        </section>}
         {panel === "questItem" && !props.activeBuilding && <section className="space-y-2">
           <p className="text-xs text-amber-100/75">Choose any existing game item, including home bundle decor. Place it on the map, drag and resize it, and optionally link it to a quest.</p>
           <AdminLiveItemPicker purpose="pickup" disabled={busy} onChoose={item=>void addQuestItem(item)} />
@@ -593,6 +640,29 @@ export default function WorldSceneControls(props: Props) {
 
         {panel === "selected" && <div className="space-y-3" data-testid="world-scene-details-panel">
           {idleSelector}
+          {selectedRoomDoor && <section className={disclosure}>
+            <h3 className={heading}>Room artwork</h3>
+            <p className="text-xs text-amber-100/75">Players tap the invisible door area to see this room. Move and resize the marker on the main room artwork.</p>
+            {selectedRoomImage && <img src={selectedRoomImage} alt="Uploaded room preview" className="max-h-64 w-full object-contain rounded-lg"/>}
+            <label className={quickButton + " block text-center cursor-pointer"}>
+              {selectedRoomImage ? "Replace Room Image" : "Upload Room Image"}
+              <input type="file" accept={WORLD_ARTWORK_ACCEPT} aria-label="Upload room image" className="sr-only" disabled={busy} onChange={async event => {
+                const file = event.currentTarget.files?.[0];
+                if (!file) return;
+                try { await patchInterior({ roomImageData: await readWorldArtwork(file, 2400) }); }
+                catch (error) { toast({ title: "Artwork could not be read", description: String(error), variant: "destructive" }); }
+              }}/>
+            </label>
+          </section>}
+          {selectedDoor && !props.activeBuilding && <section className={disclosure}>
+            <label className="block space-y-1 text-sm">Destination room
+              <select aria-label="Door destination room" className={nameField} disabled={busy} value={selectedDoor} onChange={e => void patchSelected({ doorBuildingId: e.target.value })}>
+                {!doorBuildings.some(item => item.id === selectedDoor) && <option value={selectedDoor}>Unavailable room</option>}
+                {destinationOptions}
+              </select>
+            </label>
+            <p className="text-xs text-amber-100/75">Only admins see this area. Walking into it opens the selected room; the surrounding artwork stays solid.</p>
+          </section>}
           {props.selected?.kind === "quest_item" && props.selected.questItem && <section className="rounded-lg border border-[#b99a4c]/55 p-3 space-y-2">
             <h4 className="text-sm font-semibold">{props.selected.questItem.name}</h4>
             <p className="text-xs text-amber-100/75">Visibility: {props.selected.questItem.questKey ? "Players with that active quest only" : props.selected.questItem.pickup ? "All players" : "Admin only (legacy placement)"}. Each player can collect this placement once.</p>

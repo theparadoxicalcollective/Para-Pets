@@ -1,3 +1,4 @@
+import { worldDoorContains, type WorldDoorArea } from "@shared/worlds/worldDoors";
 import { decorAllowsWalking } from "@shared/decorSurface";
 import { worldSceneRotatedSquareExtent, type WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { worldEditorClampCamera } from "./worldEditorCamera";
@@ -320,7 +321,8 @@ export function worldWalkArtworkAffectsTraversal(p: WorldScenePlacement) {
 }
 export function worldWalkCollision(placements: readonly WorldScenePlacement[], world: Size,
   samplerFor: (placement: WorldScenePlacement) => WorldWalkArtworkMask | undefined,
-  maskRevision?: () => number, barrierHint?: (p: WorldScenePlacement) => boolean | undefined) {
+  maskRevision?: () => number, barrierHint?: (p: WorldScenePlacement) => boolean | undefined,
+  doors: readonly WorldDoorArea[] = []) {
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
     invSize: number; passable: boolean; followsFence: boolean; revision?: number;
     mask?: WorldWalkArtworkMask; physicalSample?: Sampler };
@@ -372,6 +374,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       nearby = cells.get(cx + ":" + cy) ?? [];
     }
     const version = maskRevision?.();
+    const inDoor = doors.some(door => worldDoorContains(door, point));
     for (const entry of nearby) {
       const { p, cos, sin, invSize, passable } = entry;
       const dx = x - entry.x, dy = y - entry.y;
@@ -386,7 +389,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       const sampleX = p.flipped ? 1 - u : u;
       if (passable) {
         if (p.decorSurface === "ground" && mask?.opaque(sampleX, v)) ground = true;
-      } else if (entry.physicalSample?.(sampleX, v)) return true;
+      } else if (!inDoor && entry.physicalSample?.(sampleX, v)) return true;
     }
     return water && !ground;
   };
@@ -407,7 +410,19 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
         if (Math.max(a.x, b.x) < 0 || Math.min(a.x,b.x) > 1 ||
             Math.max(a.y,b.y) < 0 || Math.min(a.y,b.y) > 1) continue;
         maskFor(entry, version);
-        if (entry.physicalSample && worldWalkMaskCrosses(a, b, entry.physicalSample)) return true;
+        if (entry.physicalSample) {
+          const sample = entry.physicalSample;
+          // Swept pixels remain solid outside the exact authored doorway.
+          // Transform back to world coordinates, including flipped/rotated art.
+          const physical: Sampler = doors.length ? (u, v) => {
+            const dx = ((entry.p.flipped ? 1 - u : u) - .5) * entry.p.size;
+            const dy = (v - .5) * entry.p.size;
+            const point = { x: (entry.x + dx * entry.cos - dy * entry.sin) / world.width,
+              y: (entry.y + dx * entry.sin + dy * entry.cos) / world.height };
+            return sample(u, v) && !doors.some(door => worldDoorContains(door, point));
+          } : sample;
+          if (worldWalkMaskCrosses(a, b, physical)) return true;
+        }
       }
     }
     return false;
@@ -431,13 +446,14 @@ type WalkRecovery = {
   failed?: { point: Point; revision: number };
   revision: () => number;
   recordStep?: (from: Point, to: Point) => void;
+  stopAt?: (from: Point, to: Point) => boolean;
 };
 
 /** One resolver per published collision index. Late masks are read live;
  * remember a safe position and don't repeat hundreds of escape probes on
  * every frame when a live edit places the player inside overlapping art. */
-export function createWorldWalkResolver(world: Size, blocked: WorldWalkBlocker, revision: () => number) {
-  const recovery: WalkRecovery = { revision };
+export function createWorldWalkResolver(world: Size, blocked: WorldWalkBlocker, revision: () => number, stopAt?: (from: Point, to: Point) => boolean) {
+  const recovery: WalkRecovery = { revision, stopAt };
   // Keep a short trail so a newly decoded rail can stop a crossing even
   // when both the previous and current frame ended on transparent pixels.
   const trail: Point[] = [];
@@ -525,7 +541,11 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
   const tx = -fy, ty = fx;
   for (let i = 0; i < count; i++) {
     const direct = clearStep(current, sx, sy);
-    if (direct) { recovery?.recordStep?.(current, direct); current = direct; continue; }
+    if (direct) {
+      recovery?.recordStep?.(current, direct);
+      if (recovery?.stopAt?.(current, direct)) return direct;
+      current = direct; continue;
+    }
     let best = clearStep(current, sx / 2, sy / 2);
     let progress = best ? stepLength * stepLength / 2 : 0;
     const consider = (x: number, y: number) => {
@@ -573,6 +593,7 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
     }
     if (!best) break;
     recovery?.recordStep?.(current, best);
+    if (recovery?.stopAt?.(current, best)) return best;
     current = best;
   }
   return current;

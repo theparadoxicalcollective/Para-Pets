@@ -1,3 +1,4 @@
+import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
 import WorldCostumeMiniPetPicker from "@/components/world/WorldCostumeMiniPetPicker";
 import { costumePetName } from "@/lib/costumeShopPets";
@@ -234,6 +235,8 @@ export default function WorldScenePlayerPage({
   const [selectedNpc, setSelectedNpc] = useState<{ name: string; message: string } | null>(null);
   const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks, forTap: artworkMaskForTap, revision: maskRevision, collisionRevision, isSettled: artworkMaskSettled, depthSettled: artworkDepthSettled } = useWorldArtworkMasks(() => points.current.size > 0);
   const [inside, setInside] = useState<string | null>(null);
+  const [subRoomId, setSubRoomId] = useState<string | null>(null);
+  const doorArrival = useRef<string | null>(null);
   const [selectedGardenPlotId, setSelectedGardenPlotId] = useState<string | null>(null);
   const [wateringGardenPlotId, setWateringGardenPlotId] = useState<string | null>(null);
   const [selectedWaterSourceId, setSelectedWaterSourceId] = useState<string | null>(null);
@@ -254,7 +257,7 @@ export default function WorldScenePlayerPage({
 
   useEffect(() => {
     cameraNeedsReset.current = true;
-    setZoom(PLAYER_WORLD_INITIAL_ZOOM); setPan(null); setInside(null);
+    setZoom(PLAYER_WORLD_INITIAL_ZOOM); setPan(null); setInside(null); doorArrival.current = null;
     setFishingAction(null); setFishMarketOpen(false);
     setSelectedGardenPlotId(null); setWateringGardenPlotId(null); setSelectedWaterSourceId(null);
     cancelCameraFrame(); cancelZoomSettle(); clearGesture(); notified.current = false;
@@ -463,7 +466,7 @@ export default function WorldScenePlayerPage({
   const combatView = combat.view;
   const combatPlacements = useMemo(()=>placements.filter(p=>p.kind==="enemy"&&p.enemyId&&enemiesById.has(p.enemyId)),[placements,enemiesById]);
   const renderPlacements = useMemo(() => placements.filter(p =>
-    p.kind !== "terrain" || !isParkConnectedPath(p.effectType)), [placements]);
+    !worldDoorTarget(p) && (p.kind !== "terrain" || !isParkConnectedPath(p.effectType))), [placements]);
   const assetsById = useMemo(() => new Map((sceneContent?.assets ?? []).map(a => [a.id, a])),
     [sceneContent?.assets]);
   const obstacleHints = useMemo(() => new Map([...assetsById].map(([id, asset]) => [id, worldWalkBarrierHint(asset.name)])), [assetsById]);
@@ -495,6 +498,8 @@ export default function WorldScenePlayerPage({
   const linkedPage = activeBuilding?.legacyLocationId ? linkedById.get(activeBuilding.legacyLocationId) : null;
   // Preserve authored room art and its day/night pair; linked art is a fallback.
   const interiorUrl = activeAsset?.interiorImageUrl ?? linkedPage?.bgUrl ?? null;
+  const subRoom = roomDoorImage(sceneContent?.interiorItems.find(item => item.id === subRoomId && item.buildingId === activeBuilding?.id));
+  useEffect(() => { setSubRoomId(null); }, [inside]);
 
   const terrain = useMemo(() => ({
     dirt: placements.filter(p => p.kind === "terrain" && p.effectType === "dirt_path"),
@@ -504,6 +509,11 @@ export default function WorldScenePlayerPage({
   const worldSize = useMemo(() => ({ width: camera.worldWidth, height: camera.worldHeight }),
     [camera.worldWidth, camera.worldHeight]);
   const bounds = useMemo(() => worldWalkBounds(worldSize), [worldSize]);
+  const doors = useMemo(() => {
+    const destinations = new Set(placements.filter(p => p.kind === "building" &&
+      (!!assetsById.get(p.assetId ?? "")?.interiorImageUrl || !!linkedById.get(p.legacyLocationId ?? "")?.bgUrl)).map(p => p.id));
+    return worldDoorAreas(placements, worldSize, destinations);
+  }, [placements, worldSize, assetsById, linkedById]);
   const sleepingMiniPets = useMemo(() => {
     const spots = worldSleepSpots(renderPlacements);
     return new Set(renderPlacements.filter(p => worldMiniPetSleeping(p, spots, worldSize.width, worldSize.height, 1, lighting.animalsSleeping)).map(p => p.id));
@@ -522,8 +532,14 @@ export default function WorldScenePlayerPage({
   const blocked = useMemo(() => worldWalkCollision(placements, worldSize, p => {
     const url = assetsById.get(p.assetId ?? "")?.imageUrl;
     return url ? artworkMasks.current.get(url) : undefined;
-  }, () => collisionRevision.current, p => obstacleHints.get(p.assetId ?? "")), [placements, worldSize, assetsById, collisionRevision, obstacleHints]);
-  const resolveWorldStep = useMemo(() => createWorldWalkResolver(worldSize, blocked, () => collisionRevision.current), [worldId, userId, worldSize, blocked, collisionRevision]);
+  }, () => collisionRevision.current, p => obstacleHints.get(p.assetId ?? ""), doors), [placements, worldSize, assetsById, collisionRevision, obstacleHints, doors]);
+  const resolveWorldStep = useMemo(() => createWorldWalkResolver(worldSize, blocked, () => collisionRevision.current,
+    doors.length ? (from, to) => {
+      const door = worldDoorEntered(doors, from, to);
+      if (!door) return false;
+      doorArrival.current = door.buildingId;
+      return true;
+    } : undefined), [worldId, userId, worldSize, blocked, collisionRevision, doors]);
   const entryReady = useWorldEntryReady(viewportRef, JSON.stringify([worldId, userId]),
     !!(sceneContent && viewportReady && (!userId || !avatarQuery.isPending)), root => {
       const canvas = root.querySelector<HTMLCanvasElement>('canvas[data-testid="pet-park-painterly-terrain"]');
@@ -679,6 +695,14 @@ export default function WorldScenePlayerPage({
       actorPosition.current = position;
       updatePickupTarget(position);
       paintActor(position);
+      if (doorArrival.current) {
+        const destination = doorArrival.current;
+        doorArrival.current = null;
+        touchTapPending.current = true;
+        walk.stopMovement();
+        clearGesture();
+        setInside(destination);
+      }
       const current = latestCamera.current;
       const geometry = current.zoom === renderedCamera.current.zoom ? renderedCamera.current.geometry
         : worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
@@ -1482,17 +1506,18 @@ export default function WorldScenePlayerPage({
       data-testid="player-new-world-building" data-gameplay-touch-gesture="true" role="dialog" aria-modal="true"
       aria-label={activeAsset?.name ?? linkedPage?.name ?? "Building"}>
       <div className="absolute inset-0">
-        {interiorUrl ? <PlayerRoom key={activeBuilding.id + ":" + interiorUrl}
-          imageUrl={interiorUrl}
-          nightImageUrl={activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
-          worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
+        {interiorUrl ? <PlayerRoom key={activeBuilding.id + ":" + (subRoom ? subRoomId : interiorUrl)}
+          imageUrl={subRoom ?? interiorUrl}
+          nightImageUrl={!subRoom && activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
+          subRoom={!!subRoom} onOpenRoom={setSubRoomId}
+          worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={subRoom ? {...activeBuilding, isShop:false, isBank:false, costumeShop:undefined} : activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
           onTouchAction={() => { touchTapPending.current = true; }}
-          items={(sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
+          items={subRoom ? [] : (sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} miniPets={miniPetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
           : <div className="flex items-center justify-center h-full">This room has no interior artwork yet.</div>}
-        <RoomLeaveButton onClose={() => { touchTapPending.current = true; setInside(null); }} />
+        <RoomLeaveButton room={!!subRoom} onClose={() => { touchTapPending.current = true; if (subRoom) setSubRoomId(null); else setInside(null); }} />
       </div>
-      {linkedPage && <button data-testid="player-new-world-enter-linked-page"
+      {linkedPage && !subRoom && <button data-testid="player-new-world-enter-linked-page"
         type="button" className="touch-manipulation absolute inset-x-4 z-40 py-3 rounded-full bg-[#204d34] border border-[#b99952]" style={{ bottom: "max(16px, calc(env(safe-area-inset-bottom) + 8px))" }}
         onClick={() => navigate(`/world/${encodeURIComponent(linkedPage.worldId)}?legacyLocationId=${encodeURIComponent(linkedPage.id)}&returnWorld=${encodeURIComponent(worldId)}`)}>
         Enter {linkedPage.name}
@@ -1552,9 +1577,9 @@ export default function WorldScenePlayerPage({
 
 /** A single compact fallback, not a title bar, guarantees an exit in old
  * rooms, during artwork loading, and when an uploaded sign is off-screen. */
-function RoomLeaveButton({ onClose }: { onClose: () => void }) {
+function RoomLeaveButton({ onClose, room = false }: { onClose: () => void; room?: boolean }) {
   const press = useRef<{ id: number; x: number; y: number } | null>(null);
-  return <button type="button" aria-label="Leave building" data-ios-edge-control="true"
+  return <button type="button" aria-label={room ? "Leave room" : "Leave building"} data-ios-edge-control="true"
     data-testid="player-new-world-close-building" data-room-leave="true"
     className="pointer-events-auto touch-manipulation absolute z-40 flex min-h-11 min-w-11 items-center justify-center rounded-full border border-[#b99952] bg-[#122a20]/95 px-4 text-sm text-[#f1d899]"
     style={{ top: "max(12px, calc(env(safe-area-inset-top) + 8px))", right: "max(16px, env(safe-area-inset-right))" }}
@@ -1569,14 +1594,15 @@ function RoomLeaveButton({ onClose }: { onClose: () => void }) {
       event.preventDefault();
       onClose();
     }}
-    onClick={onClose}>Leave</button>;
+    onClick={onClose}>{room ? "Back" : "Leave"}</button>;
 }
 
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish }: Partial<WorldSwimScene> & {
+function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish, subRoom = false, onOpenRoom }: Partial<WorldSwimScene> & {
   worldId: string; userId?: string; userCoins: number; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
   onTouchAction: () => void;
+  subRoom?: boolean; onOpenRoom: (id: string) => void;
   items: WorldSceneInteriorItem[]; assets: Map<string, WorldSceneAsset>; miniPets: Map<string, SceneMiniPet>;
   lighting: ReturnType<typeof useHomeOutdoorLighting>;
 }) {
@@ -1670,7 +1696,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       // The Soul Exchange stone uses the room's tap-versus-pan recognizer.
       // Capture its touch from the start so image decoding, iOS implicit
       // capture and small finger movements cannot swallow its release.
-      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank" || tapTarget?.dataset.worldInteriorAction === "costume");
+      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank" || tapTarget?.dataset.worldInteriorAction === "costume" || tapTarget?.dataset.worldInteriorAction === "room");
       if (stoneTouch || !(event.target instanceof Element && event.target.closest("button, a, input, select, textarea, [data-interactive]"))) {
         safeSetPointerCapture(event.currentTarget, event.pointerId);
       }
@@ -1712,10 +1738,10 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       {ready && nightImageUrl && lighting.nightInteriorArtworkActive && <WorldInteriorNightArtwork
         imageUrl={nightImageUrl} visible width={width} height={height} effects={lights}
         cssSize={Math.max(viewport.width, viewport.height)} testId="player-new-world-interior-night" />}
-      {ready && <WorldSwimFish areas={swimAreas} fish={swimFish} buildingId={building.id} groundLevel={1} sleeping={lighting.animalsSleeping}
+      {ready && !subRoom && <WorldSwimFish areas={swimAreas} fish={swimFish} buildingId={building.id} groundLevel={1} sleeping={lighting.animalsSleeping}
         width={width} height={height} scale={width / 850} panX={pan.x} panY={pan.y}
         viewportWidth={viewport.width} viewportHeight={viewport.height} />}
-      {ready && <SceneRoamArtwork scope="world" sceneId={worldId+"-"+building.id} sleeping={lighting.animalsSleeping} />}
+      {ready && !subRoom && <SceneRoamArtwork scope="world" sceneId={worldId+"-"+building.id} sleeping={lighting.animalsSleeping} />}
       {ready && <HomeInteriorDarknessLayer darkness={building.interiorDarkness ?? 35}
         effects={lights} panX={0} imgWidth={width} sceneHeight={height}
         sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldRoomCutouts />}
@@ -1724,7 +1750,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         {kind === "decor" && building.isBank && bank.data?.banker && <WorldBankerArtwork banker={bank.data.banker}
           position={bank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={width} height={height}/>}
         {kind === "decor" && costumeShop?.owner && <WorldBankerArtwork banker={costumeShop.owner} position={costumeShop.ownerPosition} width={width} height={height}/>}
-        {items.filter(item => kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep").map(item => {
+        {items.filter(item => !isRoomDoor(item) && (kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep")).map(item => {
           const asset = item.kind === "decor" && item.assetId ? assets.get(item.assetId) : null;
           const miniPet = item.kind === "mini_pet" ? miniPets.get(item.assetId ?? "") : undefined;
           const sleepingOnSpot = !!miniPet && worldMiniPetSleeping(item, sleepSpots, width, height, width / 850);
@@ -1755,7 +1781,12 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
           </div>;
         })}
       </div>)}
-      {ready && bank.data?.buttons.map(button => {
+      {ready && items.filter(item => !!roomDoorImage(item)).map(item => <button key={item.id}
+        type="button" aria-label="Enter room" data-testid={`player-room-door-${item.id}`} data-world-interior-action="room"
+        className="pointer-events-auto absolute z-20 touch-none border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200"
+        style={{left: item.xPct*width, top: item.yPct*height, width: item.size*width/850, height: item.size*width/850, transform:"translate(-50%, -50%)"}}
+        onClick={() => onOpenRoom(item.id)}/>)}
+      {ready && !subRoom && bank.data?.buttons.map(button => {
         const action = bankButtonAction(button.id);
         if (action === "lockBoxes" && lockBoxes.data) {
           return <div key={button.id} className="pointer-events-none absolute z-20"
