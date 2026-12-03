@@ -13,6 +13,10 @@ import StagePageSurface from "@/components/StagePageSurface";
 import {getQueryFn} from "@/lib/queryClient";
 import {Toaster} from "@/components/ui/toaster";
 import "@/index.css";
+import openHandArt from "@assets/uploads/OpenHand.png";
+import closedHandArt from "@assets/uploads/ClosedHand.png";
+import attackArt from "@assets/uploads/ElysianAttackButton.png";
+window.pickupHudArt={open:openHandArt,closed:closedHandArt,attack:attackArt};
 const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}>
  {location.pathname==="/admin-pickups" ? <PlayerCharacterAdminPanel/> : <StagePageSurface>
@@ -104,11 +108,33 @@ try{
     return route.fulfill({json:[]});
   });
   await page.goto("http://127.0.0.1:4308/world",{waitUntil:"domcontentloaded"});
+  const hud=page.getByTestId("world-attack-button");
+  const expectedHudArt=await page.evaluate(()=>window.pickupHudArt);
+  const assertHud=async (mode,name)=>{
+    await page.waitForFunction(({mode,name})=>{
+      const button=document.querySelector('[data-testid="world-attack-button"]');
+      return button?.getAttribute("aria-label")===name && button.querySelector("img")?.src===window.pickupHudArt[mode];
+    },{mode,name});
+    assert.equal(await hud.locator("img").getAttribute("src"),expectedHudArt[mode]);
+    const geometry=await hud.evaluate(async button=>{
+      const img=button.querySelector("img");await img.decode();
+      const box=button.getBoundingClientRect(),art=img.getBoundingClientRect(),css=getComputedStyle(button);
+      return {width:box.width,height:box.height,radius:parseFloat(css.borderTopLeftRadius),artWidth:art.width,artHeight:art.height,
+        naturalWidth:img.naturalWidth,naturalHeight:img.naturalHeight,fit:getComputedStyle(img).objectFit};
+    });
+    assert.ok(geometry.width>=44&&Math.abs(geometry.width-geometry.height)<1);
+    assert.ok(geometry.radius>=geometry.width/2,"action button has a circular surface");
+    assert.equal(geometry.fit,"contain");
+    assert.equal(geometry.naturalWidth,192);assert.equal(geometry.naturalHeight,192);
+    assert.ok(geometry.artWidth<=geometry.width&&geometry.artHeight<=geometry.height);
+  };
   const hand=page.getByRole("button",{name:"Pick up item",exact:true});
   await hand.waitFor({state:"visible"});
-  await hand.click();
+  await assertHud("open","Pick up item");
+  await hand.tap();
   const carry=page.getByTestId("world-carried-pickup");
   await carry.waitFor({state:"visible"});
+  await assertHud("closed","Drop Lantern");
   const renderedFit=async locator=>locator.evaluate(el=>{
     const art=el.querySelector(".player-character-renderer__pickup-art");
     const rig=el.closest('[data-testid="player-character-renderer"]');
@@ -138,15 +164,17 @@ try{
   assert.equal(worldBag.length,0,"holding does not store the item");
   await page.reload({waitUntil:"domcontentloaded"});
   await carry.waitFor({state:"visible"});
-  await page.getByRole("button",{name:"Drop Lantern",exact:true}).click();
+  await assertHud("closed","Drop Lantern");
+  await hud.tap();
   await carry.waitFor({state:"detached"});
+  await assertHud("open","Pick up item");
   assert.equal(drops,1);assert.equal(worldBag.length,0);
   assert.equal(await page.getByText("Returned to its pickup spot",{exact:true}).count(),0,"no redundant drop popup");
   await hand.click();
   await carry.waitFor({state:"visible"});
   assert.equal(claims,2,"dropping releases the original placement for another grab");
   await page.getByRole("button",{name:"Store",exact:true}).click();
-  await page.getByRole("button",{name:"Attack",exact:true}).waitFor({state:"visible"});
+  await assertHud("attack","Attack");
   await carry.waitFor({state:"detached"});assert.equal(stores,1);
   assert.equal(await page.getByText("Stored in world bag",{exact:true}).count(),0,"no redundant store popup");
   await page.getByRole("button",{name:"World bag",exact:true}).click();
