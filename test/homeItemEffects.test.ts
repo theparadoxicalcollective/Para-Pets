@@ -264,3 +264,14 @@ test("visitors can toggle Lamp or Tap Image Objects locally without changing the
   assert.match(visitor, /getHomeItemDisplayImage\(item, itemEffectEnabled\)/);
   assert.doesNotMatch(visitor, /apiRequest\("PATCH"[\s\S]{0,120}pet-house\/decor\/placed/);
 });
+
+test("active Home decor lamps fully reveal nearby night scenery without changing distant darkness", async () => {
+  const {homePointDarkness, isHomeAttachedLamp} = await import("../client/src/lib/homeItemEffects");
+  const lit = placement("lantern", "decor", "lamp_light", true);
+  const effects = broadenHomeAttachedLampIllumination(buildHomeLampItemEffects([lit], 800));
+  assert.ok(isHomeAttachedLamp(effects[0]));
+  assert.equal(homePointDarkness(65, effects, new Set(), lit.xPct, lit.yPct, 2), 0);
+  assert.equal(homePointDarkness(65, effects, new Set(), 0, 0, 2), 65);
+  assert.equal(homePointDarkness(65, effects, new Set([effects[0].id]), lit.xPct, lit.yPct, 2), 65);
+  assert.equal(homePointDarkness(65, buildHomeLampItemEffects([{...lit, effectEnabled: false}], 800), new Set(), lit.xPct, lit.yPct, 2), 65);
+});

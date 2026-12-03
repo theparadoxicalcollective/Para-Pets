@@ -70,6 +70,8 @@ function setup(options: {
 
   registerHomeDecorRoutes(app as any, {
     storage: {
+      getHomeDecorWorldAssets: async () => [{id:"asset-1", name:"World lamp", price:null}] as any,
+      importHomeDecorWorldAsset: async (id, data, _swimAreas, surface) => ({id, ...data, decorSurface:surface}) as any,
       getHomeDecorItems: async () => {
         calls.catalog++;
         return [{ id: "decor-1" }] as any;
@@ -190,7 +192,9 @@ async function handler(
 const expected = [
   "GET /api/admin/home-decor",
   "POST /api/admin/home-decor",
+  "GET /api/admin/home-decor/world-assets",
   "PATCH /api/admin/home-decor/:id",
+  "POST /api/admin/home-decor/world-assets/:id",
   "GET /api/admin/home-objects",
   "PATCH /api/admin/home-objects/:id",
   "DELETE /api/admin/home-decor/:id",
@@ -542,6 +546,8 @@ test("Home Decor error status codes remain unchanged", async () => {
 
   registerHomeDecorRoutes(app as any, {
     storage: {
+      getHomeDecorWorldAssets: async () => [],
+      importHomeDecorWorldAsset: async () => null,
       getHomeDecorItems: async () => { throw new Error("catalog failed"); },
       createHomeDecorItem: async () => { throw new Error("create failed"); },
       updateHomeDecorItem: async () => { throw new Error("decor size failed"); },
@@ -602,4 +608,30 @@ test("legacy route registry has one Home Decor module boundary and no inline Hom
       path,
     );
   }
+});
+
+test("admin can import world art and edit name, price and behavior without touching world placements", async () => {
+  const {app, calls} = setup();
+  const list = await handler(app, "GET", "/api/admin/home-decor/world-assets", {});
+  assert.equal(list.body[0].price, null);
+  const imported = await handler(app, "POST", "/api/admin/home-decor/world-assets/:id", {
+    params:{id:"asset-1"}, body:{name:" World lamp ", price:100, decorSurface:"fence", homeEffect:"lamp_light"},
+  });
+  assert.equal(imported.statusCode, 201);
+  assert.equal(imported.body.name, "World lamp");
+  assert.equal(imported.body.price, 100);
+  assert.equal(imported.body.decorSurface, "fence");
+  assert.equal(calls.image.length, 0);
+  const updated = await handler(app, "PATCH", "/api/admin/home-decor/:id", {
+    params:{id:"decor-1"}, body:{name:"Lantern", price:25, decorSurface:"ground"},
+  });
+  assert.equal(updated.statusCode, 200);
+  assert.deepEqual(calls.decorSizes.at(-1), ["decor-1", {name:"Lantern", price:25}]);
+  for (const body of [{name:" "}, {price:-1}, {price:1.5}, {decorSurface:"water"}]) {
+    const invalid = await handler(app, "PATCH", "/api/admin/home-decor/:id", {params:{id:"decor-1"},body});
+    assert.equal(invalid.statusCode,400);
+  }
+  assert.equal((await handler(app,"POST","/api/admin/home-decor/world-assets/:id",{
+    params:{id:"asset-1"},body:{name:"No price"}
+  })).statusCode,400);
 });

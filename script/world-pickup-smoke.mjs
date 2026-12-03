@@ -69,8 +69,13 @@ try{
   await carry.waitFor({state:"visible"});
   assert.equal(await carry.getAttribute("data-attachment-part"),"right_arm");
   assert.equal(await page.getByTestId("player-world-avatar").getByTestId("player-character-renderer").getAttribute("data-world-carry-lamp"),"right_arm");
-  await page.getByRole("button",{name:"Attack",exact:true}).waitFor({state:"visible"});
+  await page.getByRole("button",{name:"Drop Lantern",exact:true}).click();
+  await carry.waitFor({state:"detached"});
+  await hand.click();
+  await carry.waitFor({state:"visible"});
+  assert.equal(claims,1,"a dropped item can be picked back up without another award");
   await page.getByRole("button",{name:"Put away Lantern"}).click();
+  await page.getByRole("button",{name:"Attack",exact:true}).waitFor({state:"visible"});
   await carry.waitFor({state:"detached"});assert.equal(claims,1);
   await page.goto("http://127.0.0.1:4308/admin-pickups",{waitUntil:"domcontentloaded"});
   await page.getByRole("tab",{name:"Pickup",exact:true}).click();

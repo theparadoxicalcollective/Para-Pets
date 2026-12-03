@@ -15,7 +15,7 @@ import WorldInteriorSparkle from "@/components/world/WorldInteriorSparkle";
 import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
 import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
 import WorldBankDialog from "@/components/world/WorldBankDialog";
-import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, DEFAULT_PICKUP_FIT, type WorldQuestItemView, type CarriedPickup } from "@shared/worlds/worldQuestItems";
+import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, DEFAULT_PICKUP_FIT, type WorldQuestItemView, type PickupFit } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import DecorSwimFish from "@/components/DecorSwimFish";
@@ -124,7 +124,8 @@ export default function WorldScenePlayerPage({
   const questCollecting=useRef(new Set<string>());
   const [pickupTarget,setPickupTarget]=useState<string|null>(null);
   const pickupTargetRef=useRef<string|null>(null);
-  const [carriedPickup,setCarriedPickup]=useState<CarriedPickup|null>(null);
+  const [carriedPickup,setCarriedPickup]=useState<(WorldQuestItemView & {fit:PickupFit})|null>(null);
+  const [droppedPickups,setDroppedPickups]=useState<WorldQuestItemView[]>([]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const artworkRef = useRef<HTMLDivElement>(null);
   const terrainMotionRef = useRef<HTMLDivElement>(null);
@@ -455,7 +456,8 @@ export default function WorldScenePlayerPage({
     ...(sceneContent?.placements ?? []).filter(p => p.kind !== "npc" || !retiredNpcIds.has(p.npcId ?? "")),
     ...(sceneContent?.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
     ...(sceneContent?.questItems ?? []).map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
-  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, worldId, groundLevel]);
+    ...droppedPickups.map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
+  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, droppedPickups, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
   const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent);
   const combatView = combat.view;
@@ -591,10 +593,17 @@ export default function WorldScenePlayerPage({
     if(target!==pickupTargetRef.current){pickupTargetRef.current=target;setPickupTarget(target);}
   };
   useEffect(()=>{updatePickupTarget(actorPosition.current);},[pickups,worldSize]);
-  useEffect(()=>{setCarriedPickup(null);questCollecting.current.clear();},[userId,worldId]);
+  useEffect(()=>{setCarriedPickup(null);setDroppedPickups([]);questCollecting.current.clear();},[userId,worldId]);
   function collectPickup(item:WorldQuestItemView) {
-    if(!walkEnabled || !item.collectible || questCollecting.current.size ||
+    if(!walkEnabled || carriedPickup || !item.collectible || questCollecting.current.size ||
         !pickupReachable(actorPosition.current,item,worldSize))return;
+    // This item was already claimed once. A local drop is only a visual
+    // placement; picking it back up must never award inventory a second time.
+    if(droppedPickups.some(drop=>drop.id===item.id)){
+      setDroppedPickups(previous=>previous.filter(drop=>drop.id!==item.id));
+      setCarriedPickup({...item,fit:item.fit??DEFAULT_PICKUP_FIT});
+      return;
+    }
     questCollecting.current.add(item.id);
     const claimUser=userId, claimWorld=worldId;
     void apiRequest("POST",`/api/worlds/${encodeURIComponent(worldId)}/quest-items/${encodeURIComponent(item.id)}/collect`,{position:actorPosition.current})
@@ -615,7 +624,16 @@ export default function WorldScenePlayerPage({
   const visitScope=useRef("");
   visitScope.current=worldId+":"+userId;
   const attackMonster=()=>{
-    if(!walkEnabled)return;
+    if(!walkEnabled||questCollecting.current.size)return;
+    if(carriedPickup){
+      walk.stopMovement();clearGesture();
+      const point=actorPosition.current;
+      setDroppedPickups(previous=>[...previous.filter(drop=>drop.id!==carriedPickup.id),{
+        ...carriedPickup, xPct:point.x, yPct:point.y, groundLevel, collectible:true,
+      }]);
+      setCarriedPickup(null);
+      return;
+    }
     const pickup=nearestWorldPickup(actorPosition.current,pickups,worldSize);
     if(pickup){walk.stopMovement();clearGesture();collectPickup(pickup);return;}
     if(!avatar?.equippedArmor?.some(item=>item.slot==="weapon")){
@@ -1429,10 +1447,10 @@ export default function WorldScenePlayerPage({
         <img src={isElysianBayou ? elysianBagIcon : worldBagIcon} alt="" className="world-explore-toolbar-icon world-explore-bag-icon"/>
       </button>
     </div>}
-    {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={pickupTarget ? "Pick up item" : "Attack"} title={pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
+    {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} title={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
       disabled={!walkEnabled} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
-      {pickupTarget ? <Hand size={28} aria-hidden="true"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
+      {(carriedPickup || pickupTarget) ? <Hand size={28} aria-hidden="true"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
         : <Sword size={26} aria-hidden="true"/>}
     </button>}
     {entryReady && !activeBuilding && carriedPickup && <button type="button" onClick={()=>setCarriedPickup(null)}

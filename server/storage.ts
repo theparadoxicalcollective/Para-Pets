@@ -1,3 +1,5 @@
+import { homeDecorSurfaceKey, readHomeDecorSurface } from "@shared/homeDecorCatalog";
+import type { WorldDecorSurface } from "@shared/decorSurface";
 import { ENEMY_FACING_PREFIX, enemyFacingKey, readEnemyFacing, type EnemyFacing } from "@shared/enemyArtwork";
 import { ENEMY_DROP_PREFIX, enemyDropKey, readEnemyCatalogDrops, type EnemyCatalogDrop } from "@shared/enemyDropCatalog";
 import { readLiveCatalogItems } from "./sceneShopCatalog";
@@ -54,7 +56,7 @@ import {
   type WorldBuilding, worldBuildings,
   type HouseBundle, houseBundles,
   type HouseBundleBuilding, houseBundleBuildings,
-  type HomeDecorItem, homeDecorItems,
+  type HomeDecorItem, homeDecorItems, worldSceneAssets, worldScenePlacements,
   type UserHouseBundle, userHouseBundles,
   type LocationHouseBundle, locationHouseBundles,
   type LocationHomeDecor, locationHomeDecor,
@@ -91,6 +93,7 @@ const PET_TEAM_RECORD_COLUMNS = {
 };
 
 export interface HomeSceneCatalogItem {
+  decorSurface?: WorldDecorSurface;
   decorSwim?: DecorSwimScene;
   id: string;
   name: string;
@@ -3341,8 +3344,68 @@ export class DatabaseStorage implements IStorage {
   }
 
   // ── Home Decor Items ──────────────────────────────────────────────────────────
-  async getHomeDecorItems(): Promise<(HomeDecorItem & {decorSwim?: DecorSwimScene})[]> {
-    return withDecorSwimScenes(db, "home", await db.select().from(homeDecorItems).orderBy(asc(homeDecorItems.createdAt)), item => item.id);
+  private async withHomeDecorSurfaces<T>(rows: T[], getId: (row: T) => string | null) {
+    const keys = [...new Set(rows.map(getId).filter((id): id is string => !!id).map(homeDecorSurfaceKey))];
+    const settings = keys.length ? await db.select().from(gameSettings).where(inArray(gameSettings.key, keys)) : [];
+    const values = new Map(settings.map(row => [row.key, row.value]));
+    return rows.map(row => ({ ...row, decorSurface: readHomeDecorSurface(values.get(homeDecorSurfaceKey(getId(row) ?? ""))) }));
+  }
+
+  async getHomeDecorItems() {
+    const rows = await withDecorSwimScenes(db, "home", await db.select().from(homeDecorItems).orderBy(asc(homeDecorItems.createdAt)), item => item.id);
+    return this.withHomeDecorSurfaces(rows, item => item.id);
+  }
+
+  // Only confirmed imports become real catalogue items. The world asset ID
+  // provides a stable, idempotent identity without copying or changing world art.
+  async getHomeDecorWorldAssets() {
+    const currentAssets = await db.select().from(worldSceneAssets).where(eq(worldSceneAssets.kind, "decor")).orderBy(asc(worldSceneAssets.createdAt), asc(worldSceneAssets.id));
+    const legacyAssets = await db.select().from(worldDecorItems).orderBy(asc(worldDecorItems.createdAt), asc(worldDecorItems.id));
+    const assets = [...currentAssets, ...legacyAssets];
+    const home = await db.select({id: homeDecorItems.id, imageUrl: homeDecorItems.imageUrl}).from(homeDecorItems);
+    const knownIds = new Set(home.map(row => row.id));
+    const knownImages = new Set(home.map(row => row.imageUrl));
+    const placements = await db.select({assetId: worldScenePlacements.assetId, decorSurface: worldScenePlacements.decorSurface, decorEffects: worldScenePlacements.decorEffects, size: worldScenePlacements.size}).from(worldScenePlacements).where(eq(worldScenePlacements.kind, "decor")).orderBy(desc(worldScenePlacements.createdAt), asc(worldScenePlacements.id));
+    const byAsset = new Map<string, typeof placements[number]>();
+    for (const placement of placements) {
+      if (!placement.assetId) continue;
+      const previous = byAsset.get(placement.assetId);
+      if (!previous || (!previous.decorEffects?.some(effect => effect.type === "lamp_light") &&
+        placement.decorEffects?.some(effect => effect.type === "lamp_light"))) byAsset.set(placement.assetId, placement);
+    }
+    return assets.filter(asset => {
+      if (knownIds.has(asset.id) || knownImages.has(asset.imageUrl)) return false;
+      knownImages.add(asset.imageUrl);
+      return true;
+    }).map(asset => {
+      const placement = byAsset.get(asset.id);
+      const lamp = placement?.decorEffects?.find(effect => effect.type === "lamp_light");
+      return {
+        id: asset.id, name: asset.name, imageUrl: asset.imageUrl, price: null,
+        createdAt: asset.createdAt, worldId: asset.worldId,
+        homeSceneSize: Math.max(60, Math.min(500, placement?.size ?? 250)),
+        homeEffect: lamp ? "lamp_light" as const : null,
+        homeEffectX: lamp?.x ?? 0.5, homeEffectY: lamp?.y ?? 0.5,
+        homeEffectSize: Math.max(10, Math.round(lamp?.size ?? 40)),
+        decorSurface: readHomeDecorSurface(placement?.decorSurface),
+      };
+    });
+  }
+
+  async importHomeDecorWorldAsset(id: string, data: Partial<HomeDecorItem> & { name: string; price: number }, rawSwimAreas?: unknown, decorSurface?: WorldDecorSurface) {
+    const areas = await prepareDecorSwimAreas(db, rawSwimAreas);
+    return db.transaction(async tx => {
+      const [currentAsset] = await tx.select().from(worldSceneAssets).where(and(eq(worldSceneAssets.id, id), eq(worldSceneAssets.kind, "decor"))).for("update");
+      const asset = currentAsset ?? (await tx.select().from(worldDecorItems).where(eq(worldDecorItems.id, id)).for("update"))[0];
+      if (!asset) return null;
+      const [existing] = await tx.select().from(homeDecorItems).where(or(eq(homeDecorItems.id, id), eq(homeDecorItems.imageUrl, asset.imageUrl)));
+      if (existing) return null;
+      const [item] = await tx.insert(homeDecorItems).values({ ...data, id: asset.id, imageUrl: asset.imageUrl }).onConflictDoNothing().returning();
+      if (!item) return null;
+      if (areas?.length) await saveDecorSwimAreas(tx, "home", item.id, areas);
+      if (decorSurface) await tx.insert(gameSettings).values({key: homeDecorSurfaceKey(item.id), value: decorSurface}).onConflictDoUpdate({target: gameSettings.key, set: {value: decorSurface}});
+      return {...item, decorSurface: readHomeDecorSurface(decorSurface)};
+    });
   }
 
   async createHomeDecorItem(data: { name: string; imageUrl?: string; price: number }, rawSwimAreas?: unknown): Promise<HomeDecorItem> {
@@ -3355,15 +3418,18 @@ export class DatabaseStorage implements IStorage {
     return areas?.length ? db.transaction(createDecor) : createDecor(db);
   }
 
-  async updateHomeDecorItem(id: string, data: Partial<HomeDecorItem>, rawSwimAreas?: unknown): Promise<HomeDecorItem> {
+  async updateHomeDecorItem(id: string, data: Partial<HomeDecorItem>, rawSwimAreas?: unknown, decorSurface?: WorldDecorSurface) {
     const areas = await prepareDecorSwimAreas(db, rawSwimAreas);
     const updateDecor = async (tx: Pick<typeof db, "update" | "select" | "insert" | "delete">) => {
       const [d] = Object.keys(data).length ? await tx.update(homeDecorItems).set(data).where(eq(homeDecorItems.id, id)).returning()
         : await tx.select().from(homeDecorItems).where(eq(homeDecorItems.id, id));
-      if (d) await saveDecorSwimAreas(tx, "home", d.id, areas);
-      return d;
+      if (!d) return d;
+      await saveDecorSwimAreas(tx, "home", d.id, areas);
+      if (decorSurface) await tx.insert(gameSettings).values({key: homeDecorSurfaceKey(d.id), value: decorSurface}).onConflictDoUpdate({target: gameSettings.key, set: {value: decorSurface}});
+      const [setting] = await tx.select().from(gameSettings).where(eq(gameSettings.key, homeDecorSurfaceKey(id)));
+      return {...d, decorSurface: readHomeDecorSurface(setting?.value)};
     };
-    return areas === undefined ? updateDecor(db) : db.transaction(updateDecor);
+    return areas === undefined && !decorSurface ? updateDecor(db) : db.transaction(updateDecor);
   }
 
   async deleteHomeDecorItem(id: string): Promise<void> {
@@ -3371,6 +3437,7 @@ export class DatabaseStorage implements IStorage {
       await tx.delete(locationHomeDecor).where(eq(locationHomeDecor.decorId, id));
       await tx.delete(homeDecorItems).where(eq(homeDecorItems.id, id));
       await saveDecorSwimAreas(tx, "home", id, []);
+      await tx.delete(gameSettings).where(eq(gameSettings.key, homeDecorSurfaceKey(id)));
     });
   }
 
@@ -3604,7 +3671,8 @@ export class DatabaseStorage implements IStorage {
       }
     }
     const catalog = await withDecorSwimScenes(db, "home", result.map(row => row.item), item => item.type === "decor" ? item.id : null);
-    return result.map((row, index) => ({...row, item: catalog[index]}));
+    const surfaces = await this.withHomeDecorSurfaces(catalog, item => item.type === "decor" ? item.id : null);
+    return result.map((row, index) => ({...row, item: surfaces[index]}));
   }
 
   async updatePlacedHomeDecor(id: string, userId: string, data: Partial<{ xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean }>): Promise<PlacedHomeDecor> {

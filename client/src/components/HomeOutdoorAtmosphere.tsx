@@ -1,3 +1,4 @@
+import { isHomeAttachedLamp } from "@/lib/homeItemEffects";
 import { useEffect, useId, useMemo, useState, type CSSProperties, type Ref } from "react";
 import { Moon, Sun } from "lucide-react";
 import { getHouseInteriorLightCutoutStrength, isHouseInteriorLightEffectType, type HouseInteriorEffect } from "@shared/housing";
@@ -287,7 +288,7 @@ export function HomeOutdoorAtmosphereLayer({
     ? effects.filter(effect => isHouseInteriorLightEffectType(effect.type))
     : [];
   const isSceneLamp = (effect: HouseInteriorEffect) =>
-    parkLampFalloff && (effect.type === "lamp_light" || effect.type === "candle_light");
+    (parkLampFalloff && (effect.type === "lamp_light" || effect.type === "candle_light")) || isHomeAttachedLamp(effect);
   const lightRadius = (effect: HouseInteriorEffect) =>
     parkOutdoorLightRadius(effect, maskHeight, isSceneLamp(effect));
   const fireflyMaskId = `${maskId}-firefly-mask`;
@@ -326,7 +327,7 @@ export function HomeOutdoorAtmosphereLayer({
           {activeLights.map((effect, index) => {
             const gradientId = `${maskId}-light-${index}`;
             const radius = lightRadius(effect);
-            const isNeutralLamp = parkLampFalloff && effect.type === "lamp_light";
+            const isNeutralLamp = (parkLampFalloff && effect.type === "lamp_light") || isHomeAttachedLamp(effect);
             const soft = isSceneLamp(effect);
             const baseStrength = soft && !isNeutralLamp
               ? getHouseInteriorLightCutoutStrength("fire")
@@ -349,7 +350,7 @@ export function HomeOutdoorAtmosphereLayer({
                   // Black-opacity gradients cut directly through the existing
                   // white mask. Browser-native alpha composition is reliable
                   // on Safari/WebKit without mix-blend-mode on mask circles.
-                  const channel = parkSceneLampMaskChannel(safeLamp, falloff);
+                  const channel = isHomeAttachedLamp(effect) ? Math.round(255 * (1 - falloff)) : parkSceneLampMaskChannel(safeLamp, falloff);
                   return <stop key={offset} offset={`${offset}%`}
                     stopColor="black" stopOpacity={(255 - channel) / 255} />;
                 }) : soft ? <>
