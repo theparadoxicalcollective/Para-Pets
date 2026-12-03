@@ -36,6 +36,8 @@ import { useClearingEquipment } from "@/hooks/useClearingEquipment";
 import worldBagIcon from "@assets/generated_images/icon_powerup_bag.png";
 import elysianArmorIcon from "@assets/uploads/ElysianArmorEquipIcon.png";
 import elysianAttackIcon from "@assets/uploads/ElysianAttackButton.png";
+import openHandIcon from "@assets/uploads/OpenHand.png";
+import closedHandIcon from "@assets/uploads/ClosedHand.png";
 import elysianBagIcon from "@assets/uploads/ElysianInventoryIcon.png";
 import { isWorldBagItems, sampleWorldFollowerTrail, type WorldBagItem } from "@shared/worlds/worldBag";
 import { WORLD_PARTY_PET_SCALE, WORLD_PARTY_TRAIL_SPACING, worldPartyNearEnemies, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
@@ -44,7 +46,7 @@ import { eligiblePetIds } from "@/lib/playerPetTeam";
 import { useWorldExplorationCombat } from "@/hooks/useWorldExplorationCombat";
 import WorldExplorationLoot from "@/components/world/WorldExplorationLoot";
 import WorldExploreBag from "@/components/world/WorldExploreBag";
-import { Hand, Sword } from "lucide-react";
+import { Sword } from "lucide-react";
 import { REALM_NAV_BOOK_SIZE, REALM_NAV_BOOK_BOTTOM } from "@/lib/realmNavCorner";
 import { fetchAuthenticatedUser } from "@/lib/queryClient";
 import { isJansonNpc, isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
@@ -679,7 +681,6 @@ export default function WorldScenePlayerPage({
           void queryClient.invalidateQueries({queryKey:[key]});
         void queryClient.invalidateQueries({queryKey:["world-exploration-bag",claimUser,claimWorld]});
       }
-      if(visitScope.current===scope)toast({title:action==="collect"?"Holding "+item.name:action==="store"?"Stored in world bag":"Returned to its pickup spot"});
     }catch(error){
       if(visitScope.current===scope)toast({title:"Could not update pickup",description:error instanceof Error?error.message:String(error),variant:"destructive"});
     }finally{
@@ -704,7 +705,6 @@ export default function WorldScenePlayerPage({
       for(const key of ["/api/inventory","/api/pet-house/decor/inventory","/api/fishing/inventory"])
         void queryClient.invalidateQueries({queryKey:[key]});
       if(result.returned) await queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(worldId,userId).queryKey});
-      if(visitScope.current===scope)toast({title:result.returned?"Returned to its pickup spot":action.action==="place"?"Item placed":"Returned to world bag"});
     }catch(error){
       if(visitScope.current===scope)toast({title:"Could not move item",description:error instanceof Error?error.message:String(error),variant:"destructive"});
       void bag.refetch();
@@ -1552,9 +1552,10 @@ export default function WorldScenePlayerPage({
       </button>
     </div>}
     {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} title={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
-      disabled={!walkEnabled||pickupPending||placing} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+      disabled={!walkEnabled||pickupPending||placing} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-full border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
-      {(carriedPickup || pickupTarget) ? <Hand size={28} aria-hidden="true"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
+      {(carriedPickup || pickupTarget) ? <img src={carriedPickup ? closedHandIcon : openHandIcon} alt="" draggable={false}
+        className="world-explore-toolbar-icon h-11 w-11 pointer-events-none"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
         : <Sword size={26} aria-hidden="true"/>}
     </button>}
     {entryReady && !activeBuilding && carriedPickup && <div data-testid="world-held-pickup-actions"

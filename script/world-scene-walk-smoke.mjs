@@ -197,10 +197,12 @@ try {
       malformedBag=false;
       await retry.tap();
     }
-    await bag.getByText("×4",{exact:true}).waitFor({state:"visible"});
+    await bag.getByText("Coins",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await bag.getByText("×4",{exact:true}).count(),0);
+    assert.match(await bag.getByRole("button",{name:"Drag Coins",exact:true}).getAttribute("aria-description"),/Quantity 4/);
     assert.equal(await bag.getByRole("switch",{name:"Trail"}).count(),0);
     assert.equal(await page.getByTestId("world-reward-follower").count(),0);
-    await bag.getByRole("button",{name:"Done",exact:true}).tap();
+    await bag.getByRole("button",{name:"Close world bag",exact:true}).tap();
     await bag.waitFor({state:"hidden"});
     if(width===390){
       await page.getByTestId("world-armor-button").tap();

@@ -1,3 +1,4 @@
+import { ATTACHED_WORLD_DOOR_PREFIX } from "@shared/worlds/worldDoors";
 import type { Express, RequestHandler } from "express";
 import { eq, sql } from "drizzle-orm";
 import { gameSettings, worldSceneDrafts } from "@shared/schema";
@@ -92,6 +93,7 @@ export function registerWorldSceneDraftRoutes(
           const outside = await tx.execute(sql`
             SELECT id FROM world_scene_placements
             WHERE world_id = ${worldId}
+            AND NOT (kind = 'effect' AND starts_with(COALESCE(effect_type, ''), ${ATTACHED_WORLD_DOOR_PREFIX}))
             AND (0.5 + (x_pct - 0.5) * ${xRatio} NOT BETWEEN 0 AND 1
               OR 0.5 + (y_pct - 0.5) * ${yRatio} NOT BETWEEN 0 AND 1)
             LIMIT 1
@@ -102,6 +104,7 @@ export function registerWorldSceneDraftRoutes(
               x_pct = 0.5 + (x_pct - 0.5) * ${xRatio},
               y_pct = 0.5 + (y_pct - 0.5) * ${yRatio}
             WHERE world_id = ${worldId}
+            AND NOT (kind = 'effect' AND starts_with(COALESCE(effect_type, ''), ${ATTACHED_WORLD_DOOR_PREFIX}))
           `);
         }
         const [updated] = await tx.update(worldSceneDrafts)

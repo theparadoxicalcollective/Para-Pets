@@ -6,11 +6,20 @@ import { isValidParkDecorEffects, type ParkDecorEffect } from "../petParkDecorEf
 import { playerCharacterPartTypeSchema } from "../playerCharacter";
 import { worldDistance } from "./worldExplorationCombat";
 
-export const pickupFitSchema = z.object({
-  partType: playerCharacterPartTypeSchema,
+const pickupRotationSchema = z.number().finite().min(-180).max(180);
+const pickupPositionSchema = z.object({
   xPct: z.number().finite().min(0).max(100),
   yPct: z.number().finite().min(0).max(100),
+});
+export const pickupFitSchema = pickupPositionSchema.extend({
+  partType: playerCharacterPartTypeSchema,
   widthPct: z.number().finite().min(2).max(150),
+  rotationDeg: pickupRotationSchema.optional(),
+  holdOut: z.boolean().optional(),
+  // In the held-out pose, coordinates refer to the already-posed character
+  // canvas (before the shared body squash). Old fits keep their arm-relative
+  // position until an admin explicitly adjusts this pose.
+  carryPose: pickupPositionSchema.extend({rotationDeg: pickupRotationSchema}).strict().optional(),
 }).strict();
 export type PickupFit = z.infer<typeof pickupFitSchema>;
 export const DEFAULT_PICKUP_FIT: PickupFit = {partType:"right_arm",xPct:72,yPct:67,widthPct:24};
@@ -19,8 +28,11 @@ export const WORLD_PICKUP_RADIUS = 75;
 export type CarriedPickup = {imageUrl:string|null; name:string; fit:PickupFit; decorEffects?:ParkDecorEffect[]; flipped?:boolean};
 export type PickupFitOption = CarriedPickup & {itemId:string;source:WorldQuestItem["source"];worldIds:string[]};
 export function pickupHoldingArm(pickup?: CarriedPickup | null) {
-  if (!pickup?.decorEffects?.some(effect=>effect.type==="lamp_light")) return null;
-  return pickup.fit.partType==="left_arm" ? "left_arm" : "right_arm";
+  if (!pickup) return null;
+  if (pickup.decorEffects?.some(effect=>effect.type==="lamp_light"))
+    return pickup.fit.partType==="left_arm" ? "left_arm" : "right_arm";
+  return pickup.fit.holdOut && (pickup.fit.partType==="left_arm" || pickup.fit.partType==="right_arm")
+    ? pickup.fit.partType : null;
 }
 export function pickupReachable(point:{x:number;y:number}, item: Pick<WorldQuestItem,"xPct"|"yPct"|"size">, size:{width:number;height:number}) {
   return worldDistance(point, {x:item.xPct,y:item.yPct}, size) <= WORLD_PICKUP_RADIUS + Math.min(60,item.size*.25);

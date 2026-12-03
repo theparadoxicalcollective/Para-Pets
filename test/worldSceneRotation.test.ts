@@ -8,7 +8,7 @@ import {
 } from "../shared/worlds/worldSceneContent";
 import { parkOutdoorLightEffects, parkOutdoorFireflyFields } from "../shared/petParkAtmosphere";
 import { registerWorldSceneContentRoutes } from "../server/routes/worldSceneContent.routes";
-import { worldScenePlacements, worldSceneInteriorItems, worldSceneAssets } from "../shared/schema";
+import { worldScenePlacements, worldSceneInteriorItems, worldSceneAssets, worldSceneDrafts } from "../shared/schema";
 
 test("precise bidirectional rotation wraps at 360, defaults older scenes to zero and validates degrees", () => {
   assert.equal(stepWorldSceneRotation(undefined,1),5);
@@ -57,10 +57,11 @@ function setup(kind="decor"){
   const admin:RequestHandler=(_req,_res,next)=>next();
   const routes=new Map<string,RequestHandler[]>();
   const app=Object.fromEntries(["get","post","patch","put","delete"].map(method=>[method,(path:string,...handlers:RequestHandler[])=>{routes.set(method+" "+path,handlers);}]));
+  let lockedPlacements=0;
   const db={
     select(fields?:any){return {from(table:unknown){return {where(){
-      const result=fields?.total ? [{total:1}] : fields?.id ? [{id}] : fields?.isWaterSource ? [] : table===worldSceneAssets ? [{id,kind:"decor"}] : [row];
-      return Object.assign(Promise.resolve(result),{limit:()=>Promise.resolve(result),orderBy:()=>({limit:()=>Promise.resolve(result)})});
+      const result=fields?.total ? [{total:1}] : fields?.id ? [{id}] : fields?.isWaterSource ? [] : table===worldSceneAssets ? [{id,kind:"decor"}] : table===worldSceneDrafts ? [{groundLevel:1}] : [row];
+      return Object.assign(Promise.resolve(result),{limit:()=>Promise.resolve(result),orderBy:()=>({limit:()=>Promise.resolve(result)}),for:()=>Promise.resolve(table===worldScenePlacements && ++lockedPlacements===2 ? [] : result)});
     }}}}},
     update(table:unknown){return {set(changes:unknown){writes.push({table,changes});return {where:()=>({returning:async()=>[{...row,...changes as object}]})}}}},
     insert(table:unknown){return {values(values:unknown){writes.push({table,values});return {returning:async()=>[{...row,...values as object}]}}}},

@@ -12,6 +12,7 @@ const smallIconNames = new Set([
   "HairIcon.png", "FaceIcon.png", "TopIcon.png", "BottomsIcon.png",
   "ShoeIcon.png", "BackAccessoryIcon.png",
   "ElysianArmorEquipIcon.png", "ElysianInventoryIcon.png", "ElysianAttackButton.png",
+  "OpenHand.png", "ClosedHand.png",
 ]);
 function smallIconThumbnailPlugin(): Plugin {
   return {

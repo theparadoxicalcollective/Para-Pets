@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_PICKUP_FIT, nearestWorldPickup, parseWorldQuestItems, pickupFitSchema, pickupHoldingArm,
+import { DEFAULT_PICKUP_FIT, heldWorldPickupSchema, nearestWorldPickup, parseWorldQuestItems, pickupFitSchema, pickupHoldingArm,
   pickupReachable, reprojectWorldQuestItem, visibleWorldQuestItems, worldQuestItemPlacementView,
   type WorldQuestItemView } from "../shared/worlds/worldQuestItems";
 import { parkGroundSize } from "../shared/petParkGround";
 import { parkOutdoorLightEffects } from "../shared/petParkAtmosphere";
-import { WORLD_GAIT_CYCLE } from "../client/src/lib/worldWalkGait";
+import { WORLD_GAIT_CYCLE, worldArmLocalPoint } from "../client/src/lib/worldWalkGait";
 import { WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
 
 const pickup:WorldQuestItemView={id:"00000000-0000-4000-8000-000000000001",itemId:"lantern",source:"home_decor",
@@ -46,4 +46,35 @@ test("lamp pickup preserves native effects and uses an arm, normal items retain 
 test("travel is modestly faster while gait cadence is exactly unchanged",()=>{
   assert.ok(WORLD_WALK_SPEED>156&&WORLD_WALK_SPEED<175);
   assert.ok(Math.abs(WORLD_WALK_SPEED/WORLD_GAIT_CYCLE-156/128)<1e-10);
+});
+
+
+test("rigid pickup fittings retain legacy data and independently validate held-out position and rotation",()=>{
+  const fit={...DEFAULT_PICKUP_FIT,rotationDeg:-12,holdOut:true,
+    carryPose:{xPct:89,yPct:53,rotationDeg:32}};
+  assert.deepEqual(pickupFitSchema.parse(fit),fit);
+  const held=heldWorldPickupSchema.parse({...stored,name:pickup.name,imageUrl:pickup.imageUrl,
+    holdId:"10000000-0000-4000-8000-000000000009",fit});
+  assert.deepEqual(held.fit,fit);
+  assert.equal(pickupHoldingArm(held),"right_arm");
+  assert.equal(pickupHoldingArm({...held,fit:{...fit,holdOut:false}}),null);
+  assert.equal(pickupHoldingArm({...held,fit:{...fit,partType:"head"}}),null);
+  for(const bad of [
+    {...fit,rotationDeg:181},
+    {...fit,rotationDeg:Infinity},
+    {...fit,carryPose:{...fit.carryPose,xPct:-1}},
+    {...fit,carryPose:{...fit.carryPose,rotationDeg:-181}},
+    {...fit,carryPose:{...fit.carryPose,skew:10}},
+  ])assert.equal(pickupFitSchema.safeParse(bad).success,false);
+});
+
+test("held-out positions round-trip through either shoulder without rotating the authored canvas point",()=>{
+  const point={xPct:85,yPct:65};
+  for(const shoulder of [{x:35,y:45},{x:64,y:45}]){
+    const angle=shoulder.x<50?42:-42;
+    const local=worldArmLocalPoint(point,shoulder,angle);
+    const roundTrip=worldArmLocalPoint(local,shoulder,-angle);
+    assert.ok(Math.abs(point.xPct-roundTrip.xPct)<1e-10);
+    assert.ok(Math.abs(point.yPct-roundTrip.yPct)<1e-10);
+  }
 });

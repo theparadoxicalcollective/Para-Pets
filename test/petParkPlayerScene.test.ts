@@ -31,10 +31,10 @@ test("Pet Park main-nav button checks live publishing state and shows only a the
   assert.match(navHandler, /Unable to check Pet Park availability/);
   assert.match(nav, /if \(id === "keepers"\) \{[\s\S]*?setTimeout\(\(\) => \{ void openPetPark\(\); \}, NAV_DELAY\)/);
   assert.match(nav, /label: "Pet Park"/);
-  // Reuse the existing game-wide green/gold viewport toast instead of a
+  // Reuse the existing game-wide artwork-themed viewport toast instead of a
   // second modal or a hardcoded 390x844 phone viewport.
   const toast = readFileSync("client/src/components/ui/toast.tsx", "utf8");
-  assert.match(toast, /border-\[#cba34b\] bg-\[#10271c\]\/95/);
+  assert.match(toast, /game-message-box game-message-box--compact/);
   assert.match(toast, /w-\[min\(calc\(100%-2rem\),24rem\)\]/);
 });
 

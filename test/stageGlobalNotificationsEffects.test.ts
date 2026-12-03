@@ -21,8 +21,10 @@ test("gameplay notifications use the existing stage HUD modal host without a fix
   assert.ok(toast.includes("-translate-y-1/2"));
   assert.ok(toast.includes("max-h-[min(70dvh,32rem)]"));
   assert.ok(!toast.includes("max-w-[390px]"));
-  assert.ok(toast.includes("border-[#cba34b] bg-[#10271c]/95"));
-  assert.ok(toast.includes("font-[Cinzel,Georgia,serif]"));
+  assert.ok(toast.includes("game-message-box game-message-box--compact"));
+  assert.ok(toast.includes("game-message-title"));
+  assert.ok(toast.includes("game-message-choice game-message-choice--primary"));
+  assert.ok(toast.includes("game-message-error"));
   assert.ok(toast.includes("data-[state=closed]:fade-out-80"));
   assert.ok(toast.includes("pointer-events-auto relative"));
 });

@@ -31,6 +31,17 @@ export function worldArmJoint(part: PlayerCharacterPart | undefined, side: World
   return { x: Math.max(0, Math.min(100,x)), y: Math.max(0, Math.min(100,y)) };
 }
 
+/** Convert an authored position on the held-out canvas back into the
+ * shoulder-relative layer that carries the item. Only its center moves;
+ * the item's artwork is rendered rigidly in the renderer. */
+export function worldArmLocalPoint(point: {xPct:number;yPct:number},
+  shoulder: {x:number;y:number}, angleDeg: number) {
+  const r = -angleDeg * Math.PI / 180;
+  const dx = point.xPct - shoulder.x, dy = point.yPct - shoulder.y;
+  return {xPct: shoulder.x + dx * Math.cos(r) - dy * Math.sin(r),
+    yPct: shoulder.y + dx * Math.sin(r) + dy * Math.cos(r)};
+}
+
 // Distance, not wall-clock time, drives the front-facing rig. A full cycle
 // contains two steps; at full world speed this is about 2.4 lively footfalls/second.
 export const WORLD_GAIT_CYCLE = 128 * WORLD_WALK_SPEED / 156; // preserve the original animation cadence at the faster travel speed

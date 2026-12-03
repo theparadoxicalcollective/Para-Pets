@@ -1,4 +1,4 @@
-import { worldDoorContains, type WorldDoorArea } from "@shared/worlds/worldDoors";
+import { worldDoorOpensPlacement, type WorldDoorArea } from "@shared/worlds/worldDoors";
 import { decorAllowsWalking } from "@shared/decorSurface";
 import { worldSceneRotatedSquareExtent, type WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { worldEditorClampCamera } from "./worldEditorCamera";
@@ -374,7 +374,6 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       nearby = cells.get(cx + ":" + cy) ?? [];
     }
     const version = maskRevision?.();
-    const inDoor = doors.some(door => worldDoorContains(door, point));
     for (const entry of nearby) {
       const { p, cos, sin, invSize, passable } = entry;
       const dx = x - entry.x, dy = y - entry.y;
@@ -389,7 +388,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       const sampleX = p.flipped ? 1 - u : u;
       if (passable) {
         if (p.decorSurface === "ground" && mask?.opaque(sampleX, v)) ground = true;
-      } else if (!inDoor && entry.physicalSample?.(sampleX, v)) return true;
+      } else if (entry.physicalSample?.(sampleX, v) && !doors.some(door => worldDoorOpensPlacement(door, p.id, point))) return true;
     }
     return water && !ground;
   };
@@ -419,7 +418,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
             const dy = (v - .5) * entry.p.size;
             const point = { x: (entry.x + dx * entry.cos - dy * entry.sin) / world.width,
               y: (entry.y + dx * entry.sin + dy * entry.cos) / world.height };
-            return sample(u, v) && !doors.some(door => worldDoorContains(door, point));
+            return sample(u, v) && !doors.some(door => worldDoorOpensPlacement(door, entry.p.id, point));
           } : sample;
           if (worldWalkMaskCrosses(a, b, physical)) return true;
         }

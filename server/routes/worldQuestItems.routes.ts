@@ -86,12 +86,15 @@ export async function loadWorldQuestItems(db: Store | Tx, worldId: string, viewe
     if(!viewer.isAdmin)visible=available;
     else visible=visible.filter(item=>!claimed.has(item.id));
   }
+  const fitKeys = [...new Set([...visible, ...(carriedPickup ? [carriedPickup] : [])]
+    .map(row=>pickupFitKey(row.source,row.itemId)))];
   const [catalog,fits] = await Promise.all([
     readLiveCatalogItems(db, visible.map(row => row.itemId), "pickup"),
-    visible.length ? db.select().from(gameSettings).where(inArray(gameSettings.key,
-      [...new Set(visible.map(row=>pickupFitKey(row.source,row.itemId)))])) : Promise.resolve([]),
+    fitKeys.length ? db.select().from(gameSettings).where(inArray(gameSettings.key,fitKeys)) : Promise.resolve([]),
   ]);
-  return {...(viewer?{carriedPickup}:{}),questItems:visible.flatMap(row => {
+  const liveCarryFit = carriedPickup && fits.find(f=>f.key===pickupFitKey(carriedPickup.source,carriedPickup.itemId));
+  const carryView = carriedPickup && liveCarryFit ? {...carriedPickup,fit:parseFit(liveCarryFit.value)} : carriedPickup;
+  return {...(viewer?{carriedPickup:carryView}:{}),questItems:visible.flatMap(row => {
     const item = catalog.find(item => item.id === row.itemId && item.source === row.source);
     const fit = parseFit(fits.find(f=>f.key===pickupFitKey(row.source,row.itemId))?.value);
     return item ? [{...worldQuestItemView(row, item),fit,...(viewer?{collectible:collectible.has(row.id)}:{})}] : [];
@@ -148,8 +151,9 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
       const choices=await pickupFitOptions(db);
       const choice=choices.find(c=>c.source===req.params.source&&c.itemId===req.params.itemId);
       if(!choice)return res.status(404).json({message:"Pickup is not placed in any world"});
-      if(choice.decorEffects?.some(e=>e.type==="lamp_light")&&!["left_arm","right_arm"].includes(parsed.data.partType))
-        return res.status(400).json({message:"Choose an arm for a lamp pickup"});
+      if((choice.decorEffects?.some(e=>e.type==="lamp_light") || parsed.data.holdOut)
+          && !["left_arm","right_arm"].includes(parsed.data.partType))
+        return res.status(400).json({message:"Choose an arm for a held-out pickup"});
       const key=pickupFitKey(choice.source,choice.itemId),value=JSON.stringify(parsed.data);
       await db.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
       return res.json(parsed.data);

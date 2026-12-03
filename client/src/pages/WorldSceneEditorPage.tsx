@@ -1,4 +1,4 @@
-import { worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
+import { worldDoorTarget, buildingWorldDoorFit, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
 import { useCostumeShopSettings } from "@/components/world-editor/WorldCostumeShopControls";
 import { isSelectPetButton, moveCostumeBar, DEFAULT_COSTUME_BAR_POSITION, type CostumeBarConfig, type CostumeBedConfig } from "@shared/worlds/worldCostumeShop";
@@ -867,6 +867,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             viewportWidth={size.width} viewportHeight={size.height} />
           {!roamMode&&<SceneRoamArtwork scope="world" sceneId={worldId} admin sleeping={worldLighting.animalsSleeping} />}
           {content.placements.map(p => {
+            if (worldDoorTarget(p)) return null;
             const position = objectPosition(p);
             // Only mount visible sprites. Large worlds may contain thousands of
             // authored items; invisible images/effects must not animate on iOS.
@@ -889,9 +890,6 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             // thousands of transparent hit targets that block panning.
             if (connected) return null;
             const garden = p.kind === "terrain" && p.effectType === "garden_plot";
-            const doorTarget = worldDoorTarget(p);
-            const doorBuilding = doorTarget ? content.placements.find(item => item.id === doorTarget && item.kind === "building") : undefined;
-            const doorName = doorBuilding ? assetFor(doorBuilding.assetId)?.name ?? "Building" : "Unavailable room";
             const height = p.size * camera.scale * (p.kind === "terrain" ? parkTerrainHeightRatio(p.effectType) : 1);
             return <button key={p.id} type="button"
               data-testid={`world-scene-placement-${p.id}`}
@@ -903,7 +901,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
               style={{
                 left: position.xPct * camera.sceneWidth, top: position.yPct * camera.sceneHeight,
                 width: p.size * camera.scale, height,
-                zIndex: doorTarget ? 12_000_002 : sleepingOnSpot ? 12_000_001 : p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
+                zIndex: sleepingOnSpot ? 12_000_001 : p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, parkDepthIndex({
                   kind: p.kind === "building" ? "building" : "item",
                   yPct: position.yPct, worldHeight: camera.worldHeight, size: p.size,
                   contact: 0.9,
@@ -912,7 +910,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                 transform: `translate(-50%, -50%)${worldSceneRotationCss(p.rotation)}`,
 
               }}
-              aria-label={doorTarget ? "Door to " + doorName : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.effectType ?? p.kind}
+              aria-label={asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.effectType ?? p.kind}
               onClick={event => {
                 // Pointer selection is handled at pointer-up on opaque art.
                 // Ignore rectangular button clicks in transparent PNG padding.
@@ -945,12 +943,14 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                     sunlightStrength={worldLighting.daylightStrength}
                     nightStrength={worldLighting.nightStrength} fireflyStrength={worldLighting.fireflyStrength}
                      lampStrength={worldLighting.lampStrength} reducedMotion={false} />}
-                {doorTarget && <span data-testid="world-editor-door-area" className={"absolute inset-0 grid place-items-center rounded-md border-2 border-dashed " +
-                  (selectedId === p.id ? "border-[#f8e4a0] bg-[#376f4e]/50" : "border-[#e7bb61] bg-[#173e27]/35")}>
-                  <span className="rounded bg-[#10291d]/90 px-1 text-[10px] text-[#ffe1a2]">Door</span>
-                  <span className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-[#10291d]/90 px-1 text-[10px] text-[#ffe1a2]">{doorName}</span>
-                </span>}
-                {p.kind === "effect" && p.effectType && !doorTarget && <span className="absolute inset-0"
+                {p.kind === "building" && selectedId === p.id && content.placements.filter(door => worldDoorTarget(door) === p.id).map(door => {
+                  const fit = buildingWorldDoorFit(door, p, { width: camera.worldWidth, height: camera.worldHeight });
+                  return <span key={door.id} data-testid="world-editor-door-area" className="absolute grid place-items-center rounded border-2 border-dashed border-[#e7bb61] bg-[#173e27]/35"
+                    style={{ left: fit.xPct * 100 + "%", top: fit.yPct * 100 + "%", width: fit.size / 10 + "%", height: fit.size / 10 + "%", transform: "translate(-50%, -50%)" }}>
+                    <span className="rounded bg-[#10291d]/90 px-1 text-[10px] text-[#ffe1a2]">Door</span>
+                  </span>;
+                })}
+                {p.kind === "effect" && p.effectType && <span className="absolute inset-0"
                   style={{ opacity: parkOutdoorEffectOpacity(p.effectType, worldLighting.nightStrength, worldLighting.fireflyStrength, worldLighting.lampStrength),
                     transition: "opacity 1200ms linear" }}>
                   <ParkEffectVisual type={p.effectType as ParkEffectType} color={p.effectColor ?? undefined}
@@ -1223,7 +1223,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       <div className="absolute z-40 inset-0 flex items-center justify-center bg-[#0d1f17]/90 p-5 text-center text-sm">
         {draft.isError || scene.isError ? "Saved world could not be loaded. Return to map and retry." : "Loading world editor…"}
       </div> : !editingAreas && !paintMode && <WorldSceneControls
-        worldId={worldId} scene={content} selected={selected} selectedInterior={selectedInterior}
+        worldId={worldId} scene={content} worldSize={{ width: camera.worldWidth, height: camera.worldHeight }} selected={selected} selectedInterior={selectedInterior}
         activeBuilding={activeBuilding} shopItemEditing={editingShopItem} placementPoint={createPoint}
         roomToolsHidden={!!activeBuilding && roomToolsHidden}
         interiorDarkness={interiorDarkness}

@@ -1,4 +1,4 @@
-import { MIN_WORLD_DOOR_SIZE, worldDoorReference, worldDoorTarget, isRoomDoor, roomDoorReference } from "@shared/worlds/worldDoors";
+import { MIN_WORLD_DOOR_SIZE, worldDoorReference, worldDoorTarget, attachedWorldDoorReference, isAttachedWorldDoor, validAttachedWorldDoorFit, buildingWorldDoorFit, isRoomDoor, roomDoorReference } from "@shared/worlds/worldDoors";
 import { DEFAULT_COSTUME_SHOP, SELECT_PET_BUTTON } from "@shared/worlds/worldCostumeShop";
 import { bankConfig, BankError, hasBankMembers, loadButtons, saveButtons, saveBankConfigInTransaction } from "../worldBanks";
 import {roomButtonKey} from "@shared/worlds/worldRoomButtons";
@@ -336,6 +336,10 @@ export function registerWorldSceneContentRoutes(app: Express, {
       isWaterSource = false, decorSurface = "barrier", isShop = false, isBank = false, isCostumeShop = false, legacyLocationId = null, shopItemIds = [], npcId = null, miniPetId = null, idleAnimation = null } = body;
     const doorBuildingId = body.doorBuildingId;
     const isDoor = doorBuildingId !== undefined;
+    const attached = body.attachedDoor === true;
+    if (("attachedDoor" in body && (!isDoor || body.attachedDoor !== true)) ||
+        (attached && !validAttachedWorldDoorFit(body)))
+      return res.status(400).json({ message: "Door must fit inside its building artwork" });
     if ((isDoor && (kind !== "effect" || !validSceneId(doorBuildingId) || effectType !== null || body.size < MIN_WORLD_DOOR_SIZE)) ||
       !["decor", "building", "effect", "npc", "mini_pet"].includes(kind) ||
       !validPlacementTransform(body) || !validDecorEffects(decorEffects) ||
@@ -401,7 +405,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         throw new BankError(400, "Choose an existing building in this world with an interior.");
       const [placed] = await tx.insert(worldScenePlacements).values({
         worldId, kind, assetId: kind === "effect" || kind === "npc" || kind === "mini_pet" ? null : assetId,
-        npcId: kind === "npc" ? npcId : null, effectType: isDoor ? worldDoorReference(doorBuildingId) : effectType,
+        npcId: kind === "npc" ? npcId : null, effectType: isDoor ? (attached ? attachedWorldDoorReference(doorBuildingId) : worldDoorReference(doorBuildingId)) : effectType,
         miniPetId: kind === "mini_pet" ? miniPetId : null,
         idleAnimation: kind === "npc" || kind === "mini_pet" ? sceneIdleAnimation(idleAnimation, miniPet?.animationStyle) : null,
         effectColor: kind === "effect" && (effectType === "colored_light" || effectType === "lamp_light") ? effectColor : null,
@@ -457,8 +461,19 @@ export function registerWorldSceneContentRoutes(app: Express, {
         if (!validLayer(body.layer)) return res.status(400).json({ message: "Invalid layer" });
         changes.layer = body.layer;
       }
+      const savedDoorTarget = worldDoorTarget(saved);
+      const attaching = body.attachedDoor === true;
+      const attached = isAttachedWorldDoor(saved) || attaching;
+      if ("attachedDoor" in body && (!attaching || !savedDoorTarget ||
+          !["xPct", "yPct", "size"].every(key => key in body)))
+        return res.status(400).json({ message: "Supply a complete building door fit" });
+      if (isAttachedWorldDoor(saved) && !attaching)
+        return res.status(400).json({ message: "Edit the door from its building" });
+      if (attached && !validAttachedWorldDoorFit({ ...saved, ...changes }))
+        return res.status(400).json({ message: "Door must fit inside its building artwork" });
+      if (attaching && savedDoorTarget) changes.effectType = attachedWorldDoorReference(savedDoorTarget);
       if ("doorBuildingId" in body) {
-        if (!worldDoorTarget(saved) || !validSceneId(body.doorBuildingId))
+        if (attached || !worldDoorTarget(saved) || !validSceneId(body.doorBuildingId))
           return res.status(400).json({ message: "Invalid door destination" });
         changes.effectType = worldDoorReference(body.doorBuildingId);
       }
@@ -537,6 +552,35 @@ export function registerWorldSceneContentRoutes(app: Express, {
       }
       if (!Object.keys(changes).length) return res.status(400).json({ message: "No changes supplied" });
       const updated = await db.transaction(async tx => {
+        if (attaching) {
+          await tx.select({ worldId: worldSceneDrafts.worldId }).from(worldSceneDrafts)
+            .where(eq(worldSceneDrafts.worldId, worldId)).for("update");
+          if (!(await validDoorDestination(tx, worldId, savedDoorTarget)))
+            throw new BankError(400, "Choose an existing building in this world with an interior.");
+          const [current] = await tx.select().from(worldScenePlacements).where(and(
+            eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).for("update");
+          if (worldDoorTarget(current) !== savedDoorTarget)
+            throw new BankError(409, "This doorway has changed. Reopen the building editor.");
+        }
+        // A legacy world-space marker becomes building-local when the admin
+        // moves/resizes/flips its owner. Lock the ground before the building,
+        // matching the expansion transaction's lock order.
+        if (saved.kind === "building" && ["xPct", "yPct", "size", "flipped", "rotation"].some(key => key in changes)) {
+          const [draft] = await tx.select().from(worldSceneDrafts).where(eq(worldSceneDrafts.worldId, worldId)).for("update");
+          const [building] = await tx.select().from(worldScenePlacements).where(and(
+            eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).for("update");
+          if (building) {
+            const legacyDoors = await tx.select().from(worldScenePlacements).where(and(
+              eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.kind, "effect"),
+              eq(worldScenePlacements.effectType, worldDoorReference(saved.id)))).for("update");
+            const world = parkGroundSize(draft?.groundLevel ?? defaultWorldSceneDraft(worldId).groundLevel);
+            for (const door of legacyDoors) {
+              await tx.update(worldScenePlacements).set({
+                ...buildingWorldDoorFit(door, building, world), effectType: attachedWorldDoorReference(saved.id),
+              }).where(and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, door.id)));
+            }
+          }
+        }
         if ("doorBuildingId" in body && !(await validDoorDestination(tx, worldId, body.doorBuildingId)))
           throw new BankError(400, "Choose an existing building in this world with an interior.");
         if (changes.isShop === true || changes.legacyLocationId) {
@@ -592,7 +636,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
           .returning({ id: worldScenePlacements.id, kind: worldScenePlacements.kind });
         if (removed[0]?.kind === "building") {
           await tx.delete(worldScenePlacements).where(and(eq(worldScenePlacements.worldId, worldId),
-            eq(worldScenePlacements.kind, "effect"), eq(worldScenePlacements.effectType, worldDoorReference(id))));
+            eq(worldScenePlacements.kind, "effect"), inArray(worldScenePlacements.effectType, [worldDoorReference(id), attachedWorldDoorReference(id)])));
           await tx.delete(gameSettings).where(eq(gameSettings.key, worldRoomExitKey(worldId, id)));
           await tx.delete(gameSettings).where(eq(gameSettings.key, roomButtonKey(worldId,id)));
         }

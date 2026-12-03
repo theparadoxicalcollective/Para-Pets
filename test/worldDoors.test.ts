@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { worldDoorAreas, worldDoorContains, worldDoorEntered, worldDoorReference, worldDoorTarget } from "../shared/worlds/worldDoors";
+import { worldDoorAreas, worldDoorContains, worldDoorEntered, worldDoorReference, worldDoorTarget, attachedWorldDoorReference, buildingWorldDoorFit, clampWorldDoorFit, validAttachedWorldDoorFit } from "../shared/worlds/worldDoors";
 import { validEffect, type WorldScenePlacement } from "../shared/worlds/worldSceneContent";
 import { createWorldWalkResolver, worldWalkArtworkMask, worldWalkCollision, WORLD_WALK_SPEED } from "../client/src/lib/worldSceneWalk";
 
@@ -78,4 +78,53 @@ test("interior room doors are inert until a server media image is attached", asy
   assert.throws(() => roomDoorReference("https://example.com/room.png"));
   assert.equal(isRoomDoor({...empty, effectType:"scene_room_door:javascript:alert(1)"}), false);
   assert.equal(roomDoorImage({...uploaded, kind:"decor"}), null);
+});
+
+
+test("building-local doors inherit movement, size, flip and rotation without leaking out of the facade", () => {
+  const attached = { ...door, effectType: attachedWorldDoorReference(buildingId), xPct: .7, yPct: .8, size: 200 };
+  assert.equal(worldDoorTarget(attached), buildingId);
+  assert.equal(validEffect(attached.effectType), false);
+  assert.equal(validAttachedWorldDoorFit(attached), true);
+  assert.equal(validAttachedWorldDoorFit({ ...attached, xPct: .95 }), false);
+  assert.equal(validAttachedWorldDoorFit({ ...attached, size: 1001 }), false);
+  assert.equal(validAttachedWorldDoorFit({ xPct: Math.fround(.9), yPct: Math.fround(.1), size: 200 }), true);
+  assert.deepEqual(clampWorldDoorFit({ xPct: 2, yPct: -1, size: 400 }), { xPct: .8, yPct: .2, size: 400 });
+  const original = worldDoorAreas([building, attached], world, new Set([buildingId]))[0];
+  assert.ok(worldDoorContains(original, p(.54, .53)));
+  assert.ok(!worldDoorContains(original, p(.54, .541)));
+  const transformed = { ...building, xPct: .6, yPct: .4, size: 400, flipped: true, rotation: 90 };
+  const moved = worldDoorAreas([transformed, attached], world, new Set([buildingId]))[0];
+  assert.ok(worldDoorContains(moved, p(.48, .36)));
+  assert.ok(!worldDoorContains(moved, p(.48, .381)));
+  assert.ok(!worldDoorContains(moved, p(.54, .53)));
+  const diagonal = worldDoorAreas([{ ...transformed, rotation: 45 }, attached], world, new Set([buildingId]))[0];
+  assert.ok(worldDoorContains(diagonal, diagonal.attached!.center));
+  assert.ok(!worldDoorContains(diagonal, p(diagonal.left + .001, diagonal.top + .001)), "rotated square, not its bounding rectangle");
+  assert.deepEqual(worldDoorAreas([attached], world, new Set([buildingId])), []);
+  assert.deepEqual(worldDoorAreas([building, attached], world, new Set()), []);
+});
+
+test("attached entrance opens its own foundation only, even if overlapping a fence or another building", () => {
+  const attached = { ...door, effectType: attachedWorldDoorReference(buildingId), xPct: .5, yPct: .8, size: 400 };
+  const areas = worldDoorAreas([building, attached], world, new Set([buildingId]));
+  const passage = p(.5, .5499);
+  const walk = worldWalkCollision([building], world, () => mask, undefined, undefined, areas);
+  assert.equal(walk(passage), false);
+  assert.equal(walk.crosses!(p(.5,.56), passage), false);
+  for (const obstacle of [{ ...building, id: "other", kind: "decor" as const, decorSurface: "fence" as const }, { ...building, id: "other" }]) {
+    const collision = worldWalkCollision([building, obstacle], world, () => mask, undefined, undefined, areas);
+    assert.equal(collision(passage), true);
+    assert.equal(collision.crosses!(p(.5,.56), passage), true);
+  }
+});
+
+test("older door markers can be fitted into the owner square without changing the original until saved", () => {
+  const legacy = { ...door, yPct: .53 };
+  const fit = buildingWorldDoorFit(legacy, building, world);
+  assert.deepEqual(fit, { xPct: .5, yPct: .8, size: 400 });
+  const original = worldDoorAreas([building, legacy], world, new Set([buildingId]))[0];
+  const fitted = worldDoorAreas([building, { ...legacy, ...fit, effectType: attachedWorldDoorReference(buildingId) }], world, new Set([buildingId]))[0];
+  for (const key of ["left", "right", "top", "bottom"] as const) assert.ok(Math.abs(original[key] - fitted[key]) < 1e-9);
+  assert.equal(legacy.effectType, worldDoorReference(buildingId));
 });

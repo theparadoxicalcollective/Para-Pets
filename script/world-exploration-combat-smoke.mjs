@@ -160,6 +160,13 @@ try{
   const dialog=page.getByRole("dialog",{name:"World bag"});
   await dialog.getByTestId("world-bag-item").first().waitFor({state:"visible"});
   assert.equal(await dialog.getByTestId("world-bag-item").count(),12,"all rewards stay in the bag");
+  assert.ok(await dialog.getByTestId("world-bag-item").evaluateAll(nodes=>nodes.every(el=>{
+    const r=el.getBoundingClientRect();
+    return Math.abs(r.width-r.height)<1&&el.querySelector("img")&&el.querySelector("span")&&el.querySelectorAll("button").length===1;
+  })),"bag presents square artwork-and-name tiles");
+  assert.equal(await dialog.getByText("World bag",{exact:true}).count(),0);
+  assert.equal(await dialog.getByRole("button",{name:/Move .* (up|down)/}).count(),0);
+  assert.equal(await dialog.getByText(/^×/).count(),0);
   assert.equal(await dialog.getByRole("switch",{name:"Trail"}).count(),0);
   assert.equal(await page.getByTestId("world-reward-follower").count(),0);
   const source=dialog.getByRole("button",{name:"Drag Reward 3",exact:true}),first=dialog.getByTestId("world-bag-item").first();
@@ -172,9 +179,10 @@ try{
   await send("touchMove",b.x+b.width/2,b.y+b.height/2);
   await send("touchEnd");
   await page.waitForFunction(()=>document.querySelector('[data-testid="world-bag-item"]')?.getAttribute("data-world-bag-row")==="item-2");
+  assert.equal(await page.getByRole("alertdialog",{name:"Drop item?"}).count(),0,"reordering does not trigger a drop");
   assert.equal(await followers.first().getAttribute("data-pet-id"),"party-one");
   await page.waitForTimeout(180);
-  await dialog.getByRole("button",{name:"Done",exact:true}).tap();
+  await dialog.getByRole("button",{name:"Close world bag",exact:true}).tap();
   await dialog.waitFor({state:"hidden"});
   await attack.tap();
   await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="attack"]'));
@@ -206,7 +214,7 @@ try{
   await page.getByRole("button",{name:"World bag",exact:true}).tap();
   await dialog.getByText("Collected loot",{exact:true}).waitFor({state:"visible"});
   assert.equal(await page.getByTestId("world-reward-follower").count(),0,"new collectibles do not follow");
-  await dialog.getByRole("button",{name:"Done",exact:true}).tap();
+  await dialog.getByRole("button",{name:"Close world bag",exact:true}).tap();
   await dialog.waitFor({state:"hidden"});
   await page.waitForTimeout(750);
   await attack.tap();
