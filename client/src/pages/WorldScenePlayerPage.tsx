@@ -705,7 +705,6 @@ export default function WorldScenePlayerPage({
       for(const key of ["/api/inventory","/api/pet-house/decor/inventory","/api/fishing/inventory"])
         void queryClient.invalidateQueries({queryKey:[key]});
       if(result.returned) await queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(worldId,userId).queryKey});
-      if(visitScope.current===scope)toast({title:result.returned?"Returned to its pickup spot":action.action==="place"?"Item placed":"Returned to world bag"});
     }catch(error){
       if(visitScope.current===scope)toast({title:"Could not move item",description:error instanceof Error?error.message:String(error),variant:"destructive"});
       void bag.refetch();

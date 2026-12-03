@@ -21,7 +21,7 @@ test("the shared message skin uses optimized copies of each uploaded piece and p
 });
 
 test("message boxes are opt-in for quests, NPCs, bank, welcome and guides, not the generic admin/dialog primitive", () => {
-  for (const name of ["components/world/WorldBankPanel.tsx", "components/world/WorldBankDialog.tsx", "components/GinnyQuestOverlay.tsx", "components/JansonQuestOverlay.tsx", "components/NpcQuestAwareDialogueBridge.tsx", "components/WorldNpcPlacementOverlay.tsx", "components/QuestGuideSpotlight.tsx", "components/PetHomeTutorialOverlay.tsx", "components/world/WorldSceneSoulExchange.tsx", "components/world/WorldSceneFishingDialog.tsx", "pages/WorldScenePlayerPage.tsx", "App.tsx"]) {
+  for (const name of ["components/world/WorldExploreBag.tsx", "components/ui/toast.tsx", "components/clearing/ClearingShopOverlay.tsx", "components/PetParkShopShelf.tsx", "components/world/WorldBankPanel.tsx", "components/world/WorldBankDialog.tsx", "components/GinnyQuestOverlay.tsx", "components/JansonQuestOverlay.tsx", "components/NpcQuestAwareDialogueBridge.tsx", "components/WorldNpcPlacementOverlay.tsx", "components/QuestGuideSpotlight.tsx", "components/PetHomeTutorialOverlay.tsx", "components/world/WorldSceneSoulExchange.tsx", "components/world/WorldSceneFishingDialog.tsx", "pages/WorldScenePlayerPage.tsx", "App.tsx"]) {
     assert.match(read(`client/src/${name}`), /game-message-(box|choice)/, name);
   }
 });

@@ -22,6 +22,7 @@
 }
 .game-message-box--bank { border-width: 1px; border-image-width: 14px; }
 .game-message-title { color: var(--message-heading); font-weight: 700; }
+.game-message-error { --message-heading: #8b261b; }
 .game-message-note { color: #733516; }
 .game-message-card {
   background: rgb(151 91 28 / .08);

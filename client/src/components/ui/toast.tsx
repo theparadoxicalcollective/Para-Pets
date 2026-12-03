@@ -23,13 +23,13 @@ const ToastViewport = React.forwardRef<
 ToastViewport.displayName = ToastPrimitives.Viewport.displayName
 
 const toastVariants = cva(
-  "group pointer-events-auto relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-xl border-2 px-5 py-4 pr-10 shadow-[0_10px_30px_rgba(0,0,0,.75),inset_0_0_18px_rgba(189,139,42,.12)] transition-all data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:zoom-in-95",
+  "group pointer-events-auto relative flex w-full items-center justify-between gap-3 game-message-box game-message-box--compact px-3 py-3 pr-9 transition-all data-[swipe=cancel]:translate-x-0 data-[swipe=end]:translate-x-[var(--radix-toast-swipe-end-x)] data-[swipe=move]:translate-x-[var(--radix-toast-swipe-move-x)] data-[swipe=move]:transition-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 data-[state=closed]:slide-out-to-right-full data-[state=open]:zoom-in-95",
   {
     variants: {
       variant: {
-        default: "border-[#cba34b] bg-[#10271c]/95 text-[#f8e4ac]",
+        default: "",
         destructive:
-          "destructive group border-[#d28b60] bg-[#301b19]/95 text-[#ffe2c1]",
+          "destructive game-message-error",
       },
     },
     defaultVariants: {
@@ -60,7 +60,7 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "inline-flex h-8 shrink-0 items-center justify-center rounded-md border bg-transparent px-3 text-sm font-medium ring-offset-background transition-colors hover:bg-secondary focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-muted/40 group-[.destructive]:hover:border-destructive/30 group-[.destructive]:hover:bg-destructive group-[.destructive]:hover:text-destructive-foreground group-[.destructive]:focus:ring-destructive",
+      "game-message-choice game-message-choice--primary inline-flex min-h-10 shrink-0 items-center justify-center text-sm disabled:pointer-events-none",
       className
     )}
     {...props}
@@ -75,9 +75,10 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      "absolute right-2 top-2 rounded-md p-1 text-[#e9c76b] opacity-80 transition-opacity hover:text-[#fff2c6] focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-[#e9c76b]",
+      "game-message-close absolute right-0 top-0 grid h-8 w-8 place-items-center rounded-md opacity-80 transition-opacity hover:opacity-100 focus:opacity-100",
       className
     )}
+    aria-label="Close message"
     toast-close=""
     {...props}
   >
@@ -92,7 +93,7 @@ const ToastTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Title
     ref={ref}
-    className={cn("font-[Cinzel,Georgia,serif] text-sm font-bold tracking-wide text-inherit", className)}
+    className={cn("game-message-title text-sm font-bold tracking-wide", className)}
     {...props}
   />
 ))

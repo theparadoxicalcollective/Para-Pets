@@ -490,7 +490,7 @@ export default function PetParkShopShelf({
       <div data-testid="pet-park-shop-purchase-confirmation" role="status" aria-live="polite"
         className="pointer-events-none absolute inset-x-4 z-[65] flex justify-center"
         style={{ bottom: "max(80px, calc(env(safe-area-inset-bottom, 0px) + 64px))" }}>
-        <span className="max-w-[340px] rounded-full border border-[#d7b973]/85 bg-[#173c2b]/95 px-4 py-2 text-center text-xs font-semibold text-[#f6dfa7] shadow-[0_4px_15px_rgba(0,0,0,.45)]">
+        <span className="game-message-box game-message-box--compact max-w-[340px] px-3 py-2 text-center text-xs font-semibold">
           {purchaseConfirmation}
         </span>
       </div>
@@ -500,40 +500,40 @@ export default function PetParkShopShelf({
         <button className="absolute inset-0 bg-black/60" aria-label="Close purchase details"
           onClick={() => { if (!purchasing.current && !buy.isPending) { setSelectedBuy(null); setBuyError(null); } }} />
         <section role="dialog" aria-modal="true" aria-label={"Buy " + selectedBuy.name}
-          className="relative max-h-[min(88dvh,660px)] w-full max-w-[286px] overflow-y-auto overscroll-contain rounded-2xl border-2 border-[#d7b973] bg-gradient-to-b from-[#25563c] to-[#10261c] p-4 text-center text-[#f6dfa7] shadow-[0_12px_36px_rgba(0,0,0,.65)]"
+          className="relative max-h-[min(88dvh,660px)] w-full max-w-[286px] overflow-y-auto overscroll-contain game-message-box p-3 text-center"
           onPointerDown={event => event.stopPropagation()}>
-          <p className="text-[10px] uppercase tracking-widest text-[#dfc285]">{worldShop?.name ?? "Pet Park Shop"}</p>
+          <p className="text-[10px] uppercase tracking-widest game-message-title">{worldShop?.name ?? "Pet Park Shop"}</p>
           {itemArt(selectedBuy) && <img src={itemArt(selectedBuy) ?? ""} alt=""
             className="mx-auto mt-2 h-[86px] w-[86px] object-contain drop-shadow-lg" />}
           <h2 className="mt-1 text-base font-semibold">{selectedBuy.name}</h2>
-          {selectedBuy.description && <p className="mt-1 max-h-20 overflow-y-auto text-[11px] text-amber-100/75">{selectedBuy.description}</p>}
+          {selectedBuy.description && <p className="mt-1 max-h-20 overflow-y-auto text-[11px] opacity-85">{selectedBuy.description}</p>}
           {maxPurchaseQuantity > 1 ? <div data-testid="pet-park-shop-quantity"
             className="mt-3 flex items-center justify-center gap-3" aria-label="Purchase quantity">
             <button type="button" data-testid="pet-park-shop-quantity-minus"
               aria-label="Decrease quantity" disabled={buy.isPending || purchaseQuantity <= 1}
               onClick={() => { setPurchaseQuantity(q => Math.max(1, q - 1)); setBuyError(null); }}
-              className="flex min-h-10 min-w-11 items-center justify-center rounded-lg border border-[#d7b973]/75 bg-[#214c34] text-xl font-semibold disabled:opacity-35">−</button>
+              className="flex min-h-10 min-w-11 items-center justify-center game-message-choice text-xl font-semibold">−</button>
             <output data-testid="pet-park-shop-quantity-value" aria-live="off"
               className="min-w-10 text-center text-lg font-semibold tabular-nums">{purchaseQuantity}</output>
             <button type="button" data-testid="pet-park-shop-quantity-plus"
               aria-label="Increase quantity" disabled={buy.isPending || purchaseQuantity >= maxPurchaseQuantity}
               onClick={() => { setPurchaseQuantity(q => Math.min(maxPurchaseQuantity, q + 1)); setBuyError(null); }}
-              className="flex min-h-10 min-w-11 items-center justify-center rounded-lg border border-[#d7b973]/75 bg-[#214c34] text-xl font-semibold disabled:opacity-35">+</button>
-          </div> : <p className="mt-2 text-[10px] text-amber-100/65">
+              className="flex min-h-10 min-w-11 items-center justify-center game-message-choice text-xl font-semibold">+</button>
+          </div> : <p className="mt-2 text-[10px] opacity-80">
             {selectedBaseKind ? "One per player" : selectedBuy.type === "clothing" ? "Clothing is purchased individually" : selectedBuy.type === "home_bundle" ? "Home bundles are purchased individually" : "Pets are purchased individually"}
           </p>}
-          <p className="mt-2 text-[10px] text-amber-100/65">
+          <p className="mt-2 text-[10px] opacity-80">
             {selectedBuy.price.toLocaleString()} coins each
           </p>
-          <div className="my-3 flex items-center justify-center gap-2 rounded-xl border border-[#bca06a]/45 bg-[#0d261b]/80 py-2">
+          <div className="my-3 flex items-center justify-center gap-2 game-message-card py-2">
             <img src={PARA_PETS_COIN_IMAGE} alt="" className="h-6 w-6 object-contain" />
             <strong data-testid="pet-park-shop-total-price" className="text-base tabular-nums">{totalPurchasePrice.toLocaleString()}</strong>
-            <span className="text-[10px] text-amber-100/60">coins total</span>
+            <span className="text-[10px] opacity-80">coins total</span>
           </div>
-          {viewer?.coins !== undefined && <p className="text-[10px] text-amber-100/65">
+          {viewer?.coins !== undefined && <p className="text-[10px] opacity-80">
             Your balance: {viewer.coins.toLocaleString()} coins</p>}
-          {selectedToolOwned && <p data-testid="pet-park-garden-tool-owned" className="mt-2 text-xs font-semibold text-[#8fe2a0]">Already owned · One per player</p>}
-          {buyError && <p role="alert" className="mt-2 rounded bg-[#593124] p-2 text-[11px] text-red-100">{buyError}</p>}
+          {selectedToolOwned && <p data-testid="pet-park-garden-tool-owned" className="mt-2 text-xs font-semibold game-message-title">Already owned · One per player</p>}
+          {buyError && <p role="alert" className="mt-2 game-message-card game-message-note p-2 text-[11px]">{buyError}</p>}
           <button type="button" data-testid="pet-park-confirm-purchase"
             disabled={buy.isPending || selectedToolOwned || (!!selectedBaseKind && inventoryLoading) || insufficientCoins}
             onClick={() => {
@@ -544,10 +544,10 @@ export default function PetParkShopShelf({
               purchasing.current = true;
               buy.mutate({ item: selectedBuy, quantity: purchaseQuantity });
             }}
-            className="mt-3 min-h-11 w-full rounded-xl border border-[#e7c77e] bg-[#426746] px-3 text-sm font-semibold disabled:opacity-45">
+            className="mt-3 min-h-11 w-full game-message-choice game-message-choice--primary text-sm font-semibold">
             {buy.isPending ? "Purchasing…" : selectedToolOwned ? "Owned" : selectedBaseKind && inventoryLoading ? "Checking tools…" : insufficientCoins ? "Not enough coins" : `Purchase · ${purchaseQuantity} ${purchaseQuantity === 1 ? "item" : "items"}`}
           </button>
-          <p className="mt-2 text-[10px] text-amber-100/60">Tap outside to close</p>
+          <p className="mt-2 text-[10px] opacity-80">Tap outside to close</p>
         </section>
       </div>
     </ViewportModalPortal>}

@@ -181,15 +181,44 @@ try{
   await page.getByRole("dialog",{name:"World bag"}).getByText("Lantern",{exact:true}).waitFor({state:"visible"});
   // Drag the stored admin pickup outside the bottom sheet. The drop target
   // is ignored by the server for authored objects; its original map spot is restored.
-  const dragOnMap=async name=>{
+  const dragOnMap=async (name,touch=false)=>{
     const from=await page.getByRole("button",{name:"Place "+name,exact:true}).boundingBox();
     const viewport=await page.getByTestId("player-new-world-viewport").boundingBox();
     const dialog=await page.getByRole("dialog",{name:"World bag"}).boundingBox();
     const x=viewport.x+viewport.width/2,y=Math.max(viewport.y+60,dialog.y-40);
-    await page.mouse.move(from.x+from.width/2,from.y+from.height/2);
-    await page.mouse.down();await page.mouse.move(x,y,{steps:12});await page.mouse.up();
+    const start={x:from.x+from.width/2,y:from.y+from.height/2};
+    if(touch){
+      const cdp=await page.context().newCDPSession(page);
+      const send=(type,touchPoints=[])=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints});
+      await send("touchStart",[start]);
+      for(let i=1;i<=12;i++)await send("touchMove",[{x:start.x+(x-start.x)*i/12,y:start.y+(y-start.y)*i/12}]);
+      await send("touchEnd");
+      await cdp.detach();
+    }else{
+      await page.mouse.move(start.x,start.y);
+      await page.mouse.down();await page.mouse.move(x,y,{steps:12});await page.mouse.up();
+    }
   };
+  const confirmation=page.getByRole("alertdialog",{name:"Drop item?"});
   await dragOnMap("Lantern");
+  await confirmation.getByText("Are you sure you want to drop Lantern?",{exact:true}).waitFor({state:"visible"});
+  assert.equal(returnedFromBag,0,"dragging does not change world ownership before confirmation");
+  assert.equal(worldBag.length,1);
+  const themed=await confirmation.evaluate(el=>({
+    background:getComputedStyle(el).borderImageSource,
+    cancel:getComputedStyle(el.querySelector("button:first-child")).borderImageSource,
+    confirm:getComputedStyle(el.querySelector("button:last-child")).borderImageSource
+  }));
+  assert.match(themed.background,/parchment\.webp/);
+  assert.match(themed.cancel,/unselected\.webp/);
+  assert.match(themed.confirm,/assets\/message-box\/selected\.webp/);
+  await confirmation.getByRole("button",{name:"Cancel",exact:true}).tap();
+  await confirmation.waitFor({state:"hidden"});
+  await page.getByRole("button",{name:"Place Lantern",exact:true}).waitFor({state:"visible"});
+  assert.equal(worldBag.length,1,"cancel keeps the item in the bag");
+  assert.equal(returnedFromBag,0);
+  await dragOnMap("Lantern");
+  await confirmation.getByRole("button",{name:"Confirm",exact:true}).tap();
   await page.waitForFunction(()=>!document.querySelector('[aria-label="World bag"] [aria-label="Place Lantern"]'));
   await hand.waitFor({state:"visible"});
   assert.equal(returnedFromBag,1);assert.equal(worldBag.length,0);
@@ -197,11 +226,16 @@ try{
   worldBag.push({key:"bowl",kind:"item",assetId:"bowl",name:"Bowl",imageUrl:art,quantity:1,canDrop:true});
   await page.getByRole("button",{name:"World bag",exact:true}).click();
   await page.getByRole("button",{name:"Place Bowl",exact:true}).waitFor({state:"visible"});
-  await dragOnMap("Bowl");
-  await page.getByText("Item placed",{exact:true}).waitFor({state:"visible"});
+  await dragOnMap("Bowl",true);
+  await confirmation.getByText("Are you sure you want to drop Bowl?",{exact:true}).waitFor({state:"visible"});
+  assert.equal(placedFromBag,0);
+  assert.equal(worldBag.length,1);
+  await confirmation.getByRole("button",{name:"Confirm",exact:true}).tap();
+  await confirmation.waitFor({state:"hidden"});
   const bowl=page.getByLabel("Pickup Bowl",{exact:true});
   await bowl.waitFor({state:"visible"});
   assert.equal(placedFromBag,1);assert.equal(worldBag.length,0);
+  assert.equal(await page.getByText("Item placed",{exact:true}).count(),0,"no redundant placement notification");
   await page.reload({waitUntil:"domcontentloaded"});
   await page.getByTestId("player-world-avatar").waitFor({state:"visible"});
   assert.equal(await bowl.count(),0,"a fresh visit does not display abandoned ground items");
@@ -288,5 +322,5 @@ try{
   await page.emulateMedia({reducedMotion:"reduce"});
   assertRigid(await renderedFit(carry),-5);
   assert.deepEqual(errors,[]);
-  console.log("World pickup smoke passed: contextual hand, hold reservation, rigid lamp pose, quiet hold/drop/store, independent drag, rotate, save and render both avatar fits.");
+  console.log("World pickup smoke passed: contextual hand, hold reservation, rigid lamp pose, quiet hold/drop/store, confirmed/cancelled mouse and touch bag drops, message artwork, independent drag, rotate, save and render both avatar fits.");
 }finally{await browser.close();await server.close();}
