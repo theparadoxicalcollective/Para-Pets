@@ -555,3 +555,22 @@ test("4fps catch-up retains full speed on open ground and cannot tunnel through 
   assert.ok(localY > 0, "feet stay on the approach side of the rotated rail");
   assert.equal(blocks(stop),false);
 });
+
+test("a distant mask becoming available does not replay a long walk through clear ground", () => {
+  const far = placement({xPct: .9, yPct: .9, size: 50});
+  const mask = worldWalkArtworkMask(() => true);
+  let version = 0, probes = 0;
+  const collision = worldWalkCollision([far], world, () => version ? mask : undefined, () => version);
+  const instrumented = Object.assign((point: {x:number; y:number}) => {
+    probes++;
+    return collision(point);
+  }, {crosses: collision.crosses, changedIn: collision.changedIn});
+  const walk = createWorldWalkResolver(world, instrumented, () => version);
+  let feet = {x: .2, y: .2};
+  const advance = () => { feet = walk(feet, {x: feet.x + 1 / WORLD_WALK_SPEED, y: feet.y}); };
+  for (let i = 0; i < 240; i++) advance();
+  version++;
+  probes = 0;
+  advance();
+  assert.ok(probes < 12, "a distant decode should cost only the ordinary movement probes");
+});
