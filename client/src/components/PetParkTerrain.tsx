@@ -21,6 +21,30 @@ export function dirtPatchWorldRect(patch: ParkDirtPatch, width: number, height: 
   };
 }
 
+type TerrainBounds = ReturnType<typeof parkVisibleTerrainBounds>;
+
+// A newly exposed raster tile needs only its own stamps and nearby banks.
+// Preserve paint order for overlapping stamps and antialiased shore edges.
+export function terrainRegionIndex<T>(items: readonly T[], boundsOf: (item: T) => TerrainBounds) {
+  if (items.length < 48) return (_region: TerrainBounds) => items;
+  const cell = 384;
+  const buckets = new Map<string, number[]>();
+  const visit = (bounds: TerrainBounds, visitCell: (key: string) => void) => {
+    for (let x = Math.floor(bounds.left / cell); x <= Math.floor(bounds.right / cell); x++)
+      for (let y = Math.floor(bounds.top / cell); y <= Math.floor(bounds.bottom / cell); y++)
+        visitCell(x + ":" + y);
+  };
+  items.forEach((item, i) => visit(boundsOf(item), key => {
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(i); else buckets.set(key, [i]);
+  }));
+  return (region: TerrainBounds) => {
+    const ids = new Set<number>();
+    visit(region, key => { for (const id of buckets.get(key) ?? []) ids.add(id); });
+    return Array.from(ids).sort((a, b) => a - b).map(id => items[id]);
+  };
+}
+
 export type DirtExposedEdge = {
   ax: number; ay: number; bx: number; by: number;
   cx: number; cy: number; size: number;
@@ -343,6 +367,20 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     [view.stonePatches, view.worldWidth, view.worldHeight]);
   const waterGeometry = useMemo(() => waterPathGeometry(view.waterPatches ?? [], view.worldWidth, view.worldHeight),
     [view.waterPatches, view.worldWidth, view.worldHeight]);
+  const rasterRegions = useMemo(() => {
+    if (!view.cacheRasterTiles) return;
+    const stamps = (patches: readonly ParkDirtPatch[] = []) => terrainRegionIndex(patches, p => {
+      const { x, y, width, height } = dirtPatchWorldRect(p, view.worldWidth, view.worldHeight);
+      return { left: x, top: y, right: x + width, bottom: y + height };
+    });
+    const banks = (edges: readonly DirtExposedEdge[]) => terrainRegionIndex(edges, e => ({
+      left: Math.min(e.ax, e.bx) - 16, right: Math.max(e.ax, e.bx) + 16,
+      top: Math.min(e.ay, e.by) - 16, bottom: Math.max(e.ay, e.by) + 16,
+    }));
+    return { dirt: stamps(view.dirtPatches), stone: stamps(view.stonePatches), water: stamps(view.waterPatches),
+      dirtEdges: banks(dirtEdges), stoneEdges: banks(stoneEdges), waterEdges: banks(waterGeometry.edges) };
+  }, [view.cacheRasterTiles, view.worldWidth, view.worldHeight, view.dirtPatches, view.stonePatches,
+    view.waterPatches, dirtEdges, stoneEdges, waterGeometry]);
   const surfaceTiles = useMemo(() => waterSurfaceTiles(view.waterPatches ?? [], view.worldWidth, view.worldHeight, waterGeometry),
     [view.waterPatches, view.worldWidth, view.worldHeight, waterGeometry]);
   // Reproject the existing bitmap in the same commit as the artwork layer.
@@ -367,9 +405,13 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       paintTerrain(ctx, rasterView);
       const theme = view.groundTheme ?? "grass";
-      if (view.dirtPatches?.length) paintConnectedPaths(ctx, rasterView, view.dirtPatches, "dirt_path", theme, view.groundPalette, dirtEdges);
-      if (view.stonePatches?.length) paintConnectedPaths(ctx, rasterView, view.stonePatches, "stone_path", theme, view.groundPalette, stoneEdges);
-      if (view.waterPatches?.length) paintConnectedPaths(ctx, rasterView, view.waterPatches, "water_path", theme, view.groundPalette, waterGeometry.edges, waterTexture, waterStyle, waterGeometry);
+      const bounds = parkVisibleTerrainBounds(rasterView);
+      if (view.dirtPatches?.length) paintConnectedPaths(ctx, rasterView, rasterRegions?.dirt(bounds) ?? view.dirtPatches,
+        "dirt_path", theme, view.groundPalette, rasterRegions?.dirtEdges(bounds) ?? dirtEdges);
+      if (view.stonePatches?.length) paintConnectedPaths(ctx, rasterView, rasterRegions?.stone(bounds) ?? view.stonePatches,
+        "stone_path", theme, view.groundPalette, rasterRegions?.stoneEdges(bounds) ?? stoneEdges);
+      if (view.waterPatches?.length) paintConnectedPaths(ctx, rasterView, rasterRegions?.water(bounds) ?? view.waterPatches,
+        "water_path", theme, view.groundPalette, rasterRegions?.waterEdges(bounds) ?? waterGeometry.edges, waterTexture, waterStyle, waterGeometry);
     };
     const makeTile = (position:{x:number;y:number},ratio:number) => {
       const tileSize=PARK_TERRAIN_TILE_PIXELS,gutter=PARK_TERRAIN_TILE_GUTTER;
@@ -562,7 +604,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     };
   }, [view.viewportWidth, view.viewportHeight, view.worldWidth, view.worldHeight,
       view.scale, view.panX, view.panY, view.dirtPatches, view.stonePatches,
-      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, dirtEdges, stoneEdges, waterGeometry, waterTexture, waterStyle]);
+      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, rasterRegions, dirtEdges, stoneEdges, waterGeometry, waterTexture, waterStyle]);
 
   return <><canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
     data-entry-water-ready={!hasWater || !!waterTexture || failedWaterStyle === waterStyle}
@@ -799,7 +841,7 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
   // per-tile alpha (which would create seams at adjoining diamonds).
   // All randomness is world-anchored: dragging or zooming never reshuffles it.
   const ground = groundPalette ?? PARK_GROUND_PALETTES[groundTheme];
-  for (const edge of waterGeometry?.edges ?? cachedEdges ?? exposedDirtEdges(stamps, view.worldWidth, view.worldHeight, visible)) {
+  for (const edge of cachedEdges ?? waterGeometry?.edges ?? exposedDirtEdges(stamps, view.worldWidth, view.worldHeight, visible)) {
     if (Math.max(edge.ax, edge.bx) < visible.left - 16 || Math.min(edge.ax, edge.bx) > visible.right + 16 ||
         Math.max(edge.ay, edge.by) < visible.top - 16 || Math.min(edge.ay, edge.by) > visible.bottom + 16) continue;
     const dx = edge.bx - edge.ax, dy = edge.by - edge.ay;

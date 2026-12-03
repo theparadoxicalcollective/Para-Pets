@@ -589,11 +589,14 @@ export default function WorldScenePlayerPage({
   const worldSize = useMemo(() => ({ width: camera.worldWidth, height: camera.worldHeight }),
     [camera.worldWidth, camera.worldHeight]);
   const bounds = useMemo(() => worldWalkBounds(worldSize), [worldSize]);
-  const doors = useMemo(() => {
-    const destinations = new Set(placements.filter(p => p.kind === "building" &&
-      (!!assetsById.get(p.assetId ?? "")?.interiorImageUrl || !!linkedById.get(p.legacyLocationId ?? "")?.bgUrl)).map(p => p.id));
-    return worldDoorAreas(placements, worldSize, destinations);
-  }, [placements, worldSize, assetsById, linkedById]);
+  const placementsById = useMemo(() => new Map(placements.map(p => [p.id, p])), [placements]);
+  const doorPassages = useMemo(() => worldDoorAreas(placements, worldSize,
+    new Set(placements.filter(p => p.kind === "building").map(p => p.id))), [placements, worldSize]);
+  const doors = useMemo(() => doorPassages.filter(door => {
+    const building = placementsById.get(door.buildingId);
+    return building && (assetsById.get(building.assetId ?? "")?.interiorImageUrl ||
+      linkedById.get(building.legacyLocationId ?? "")?.bgUrl);
+  }), [doorPassages, placementsById, assetsById, linkedById]);
   const sleepingMiniPets = useMemo(() => {
     const spots = worldSleepSpots(renderPlacements);
     return new Set(renderPlacements.filter(p => worldMiniPetSleeping(p, spots, worldSize.width, worldSize.height, 1, lighting.animalsSleeping)).map(p => p.id));
@@ -607,12 +610,11 @@ export default function WorldScenePlayerPage({
     if (p.kind === "effect" || p.kind === "terrain" || decorDrawDepth(p, 1, 0) === 0) return [];
     return [placementDepths.get(p.id)!];
   }))].sort((a, b) => a - b), [renderPlacements, placementDepths]);
-  const placementsById = useMemo(() => new Map(placements.map(p => [p.id, p])), [placements]);
   const terrainHit = useMemo(() => worldTerrainHitIndex(placements, worldSize), [placements, worldSize]);
   const blocked = useMemo(() => worldWalkCollision(placements, worldSize, p => {
     const url = assetsById.get(p.assetId ?? "")?.imageUrl;
     return url ? artworkMasks.current.get(url) : undefined;
-  }, () => collisionRevision.current, p => obstacleHints.get(p.assetId ?? ""), doors), [placements, worldSize, assetsById, collisionRevision, obstacleHints, doors]);
+  }, () => collisionRevision.current, p => obstacleHints.get(p.assetId ?? ""), doorPassages), [placements, worldSize, assetsById, collisionRevision, obstacleHints, doorPassages]);
   const resolveWorldStep = useMemo(() => createWorldWalkResolver(worldSize, blocked, () => collisionRevision.current,
     doors.length ? (from, to) => {
       const door = worldDoorEntered(doors, from, to);
@@ -2029,4 +2031,3 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   </>}
   </>;
 }
-

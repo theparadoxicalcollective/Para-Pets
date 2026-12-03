@@ -43,8 +43,11 @@ const isWebKit=process.env.TRANQUIL_BROWSER==="webkit";
 const browser=await (isWebKit?webkit:chromium).launch({headless:true,...(!isWebKit&&process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),...(!isWebKit?{args:["--no-sandbox"]}:{})});
 try{
   for(const [width,height] of [[390,844],[834,1194]]){
-    const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
+    const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,timezoneId:"UTC"});
     const page=await context.newPage();page.setDefaultTimeout(12000);
+    // Tranquil uses the viewer's local clock; fish intentionally rest from
+    // 20:00 to 05:00. Fix daytime without freezing the animation clock.
+    await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
     let saved=null,plantSaved=null,insectSaved=null,backgroundReplaced=false;
     const roam={revision:0,areas:[],catalog:{}};
     const mothParts = (parts, view) => parts.map(part=>({id:randomUUID(),part,view,x:.5,y:.5,width:.6,height:.6,pivotX:.5,pivotY:.5}));
@@ -500,9 +503,28 @@ try{
       await page.locator('[data-mini-pet-sleeping="true"]').waitFor();
       await page.getByTestId("home-interior-darkness-layer").waitFor();
       const fishTrack=page.locator("[data-world-fish]").first();
+      assert.equal(await fishTrack.evaluate(el=>getComputedStyle(el).animationPlayState),"running","fish swim in daytime live view");
       const before=await fishTrack.evaluate(el=>getComputedStyle(el).transform);
+      await page.waitForFunction(before=>getComputedStyle(document.querySelector("[data-world-fish]")).transform!==before,before);
+
+      // Cross both sleep boundaries in the same live scene. The lighting
+      // hook resamples the local clock on pageshow, just as on app resume.
+      const setClock=async iso=>{
+        await page.clock.setFixedTime(new Date(iso));
+        await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+      };
+      await setClock("2026-11-27T20:00:00Z");
+      await page.waitForFunction(()=>document.querySelector("[data-world-swim-area]")?.getAttribute("data-world-animal-sleeping")==="true");
+      assert.equal(await fishTrack.evaluate(el=>getComputedStyle(el).animationPlayState),"paused","fish rest at night in live view");
+      assert.equal(await fishTrack.locator(".world-swim-rest-drift").evaluate(el=>getComputedStyle(el).animationName),"world-swim-rest-float");
+      const resting=await fishTrack.evaluate(el=>getComputedStyle(el).transform);
       await page.waitForTimeout(700);
-      assert.notEqual(await fishTrack.evaluate(el=>getComputedStyle(el).transform),before,"fish moves in live view");
+      assert.equal(await fishTrack.evaluate(el=>getComputedStyle(el).transform),resting,"resting fish float without travelling");
+
+      await setClock("2026-11-28T05:00:00Z");
+      await page.waitForFunction(()=>getComputedStyle(document.querySelector("[data-world-fish]")).animationPlayState==="running");
+      assert.equal(await fishTrack.locator(".world-swim-rest-drift").evaluate(el=>getComputedStyle(el).animationName),"none");
+      await page.waitForFunction(resting=>getComputedStyle(document.querySelector("[data-world-fish]")).transform!==resting,resting);
       await page.touchscreen.tap(width*.5,height*.3);
       assert.equal(await page.getByTestId("tranquil-tools").count(),0,"single tap stays in live view");
       await page.touchscreen.tap(width*.5,height*.3);

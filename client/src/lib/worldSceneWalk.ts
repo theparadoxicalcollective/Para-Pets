@@ -311,7 +311,11 @@ export function worldWalkMaskCrosses(from: Point, to: Point, sample: Sampler) {
   return false;
 }
 
-type WorldWalkBlocker = ((point: Point) => boolean) & { crosses?: (from: Point, to: Point) => boolean };
+type TrailBounds = { left: number; right: number; top: number; bottom: number };
+type WorldWalkBlocker = ((point: Point) => boolean) & {
+  crosses?: (from: Point, to: Point) => boolean;
+  changedIn?: (bounds: TrailBounds, since: number) => boolean;
+};
 
 /** Index only traversal-affecting placements, once per scene revision.
  * Unknown artwork is not an invisible obstacle. Its real mask becomes
@@ -324,7 +328,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   maskRevision?: () => number, barrierHint?: (p: WorldScenePlacement) => boolean | undefined,
   doors: readonly WorldDoorArea[] = []) {
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
-    invSize: number; passable: boolean; followsFence: boolean; revision?: number;
+    invSize: number; passable: boolean; followsFence: boolean; revision?: number; changedAt?: number;
     doors: readonly WorldDoorArea[]; mask?: WorldWalkArtworkMask; physicalSample?: Sampler };
   const cells = new Map<string, Entry[]>();
   for (const p of placements) {
@@ -335,9 +339,9 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       cos: Math.cos(r), sin: Math.sin(r), invSize: 1 / p.size,
       // Fitted doors affect their owner. Legacy doorways can also cut through
       // overlapping scenery. Resolve those candidates once per placement.
-      doors: doors.filter(door => door.attached ? door.buildingId === p.id :
+      doors: doors.filter(door => door.buildingId === p.id || (!door.attached &&
         door.right >= p.xPct - radius / world.width && door.left <= p.xPct + radius / world.width &&
-        door.bottom >= p.yPct - radius / world.height && door.top <= p.yPct + radius / world.height),
+        door.bottom >= p.yPct - radius / world.height && door.top <= p.yPct + radius / world.height)),
       passable: p.kind === "decor" && decorAllowsWalking(p), followsFence: usesFenceEdge(p, barrierHint?.(p) ?? false) };
     for (let x = Math.floor((p.xPct * world.width - radius) / CELL); x <= Math.floor((p.xPct * world.width + radius) / CELL); x++)
       for (let y = Math.floor((p.yPct * world.height - radius) / CELL); y <= Math.floor((p.yPct * world.height + radius) / CELL); y++) {
@@ -355,6 +359,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       const mask = samplerFor(entry.p);
       if (entry.mask !== mask) {
         entry.mask = mask;
+        entry.changedAt = version;
         entry.physicalSample = entry.passable || !mask ? undefined :
           entry.p.kind === "building" ? mask.foundation :
           entry.p.isWaterSource && entry.p.size >= SMALL_REFILL_SIZE ? mask.footprint :
@@ -432,7 +437,22 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
     }
     return false;
   };
-  return Object.assign(blocked, { crosses });
+  const changedIn = (area: TrailBounds, since: number) => {
+    const version = maskRevision?.();
+    if (version === undefined) return true;
+    // Cells already include the full rotated extent of every obstacle.
+    // A remote image decoding cannot invalidate this stretch of walked path.
+    for (let cx = Math.floor(area.left * world.width / CELL); cx <= Math.floor(area.right * world.width / CELL); cx++)
+      for (let cy = Math.floor(area.top * world.height / CELL); cy <= Math.floor(area.bottom * world.height / CELL); cy++) {
+        for (const entry of cells.get(cx + ":" + cy) ?? []) {
+          if (entry.p.kind === "terrain") continue;
+          maskFor(entry, version);
+          if (entry.changedAt !== undefined && entry.changedAt > since) return true;
+        }
+      }
+    return false;
+  };
+  return Object.assign(blocked, { crosses, changedIn });
 }
 
 // Precomputed directions for sliding around a polygon/alpha-mask edge. Use
@@ -484,7 +504,16 @@ export function createWorldWalkResolver(world: Size, blocked: WorldWalkBlocker, 
     }
     const version = revision();
     if (version !== seenRevision) {
+      const since = seenRevision;
       seenRevision = version;
+      if (blocked.changedIn) {
+        const area = { left: from.x, right: from.x, top: from.y, bottom: from.y };
+        for (const point of trail) {
+          area.left = Math.min(area.left, point.x); area.right = Math.max(area.right, point.x);
+          area.top = Math.min(area.top, point.y); area.bottom = Math.max(area.bottom, point.y);
+        }
+        if (!blocked.changedIn(area, since)) return worldWalkStep(from, attempted, world, blocked, recovery);
+      }
       let safe: Point | undefined;
       for (let i = 0; i < trail.length; i++) {
         const point = trail[(oldest + i) % capacity];

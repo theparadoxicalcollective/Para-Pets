@@ -98,7 +98,17 @@ export function worldDoorContains(door: WorldDoorArea, point: Point) {
 }
 /** A fitted doorway exempts only its owner, never overlapping scenery. */
 export function worldDoorOpensPlacement(door: WorldDoorArea, placementId: string, point: Point) {
-  return (!door.attached || door.buildingId === placementId) && worldDoorContains(door, point);
+  if (door.attached) {
+    if (door.buildingId !== placementId) return false;
+    // The painted threshold can sit above the foundation. Cut a passage of
+    // its authored width to the front edge of this building's own artwork.
+    const { center, half, cos, sin, world } = door.attached;
+    const dx = (point.x - center.x) * world.width, dy = (point.y - center.y) * world.height;
+    return Math.abs(dx * cos + dy * sin) <= half + 1e-7 && -dx * sin + dy * cos >= -half - 1e-7;
+  }
+  if (door.buildingId === placementId)
+    return point.x >= door.left && point.x <= door.right && point.y >= door.top;
+  return worldDoorContains(door, point);
 }
 export function worldDoorEntered(doors: readonly WorldDoorArea[], from: Point, to: Point) {
   // Spawn/reset never invokes this function. Leaving a room at its original
