@@ -61,7 +61,7 @@ type Encounter = z.infer<typeof encounterSchema>;
 type Loot = z.infer<typeof lootSchema>;
 type Owned = z.infer<typeof ownedSchema>;
 
-const stateKey = (userId:string,worldId:string) =>
+export const worldCombatStateKey = (userId:string,worldId:string) =>
   "world-exploration-combat:" + createHash("sha256").update(JSON.stringify([userId,worldId])).digest("hex");
 const freshState = ():State => ({version:1,lastAttackAt:0,encounters:{},visitId:null,bag:[]});
 export class WorldCombatError extends Error {
@@ -96,7 +96,7 @@ async function readSetting(db: Pick<Database,"select">,key:string) {
   return row?.value;
 }
 async function readState(db:ReadDb,userId:string,worldId:string):Promise<State> {
-  const value=await readSetting(db,stateKey(userId,worldId));
+  const value=await readSetting(db,worldCombatStateKey(userId,worldId));
   // Never silently reset a damaged state: it could award an already-collected chest again.
   return value===undefined?freshState():stateSchema.parse(JSON.parse(value));
 }
@@ -200,7 +200,7 @@ async function grantWorldDefeatXp(tx:Tx,userId:string,participants:readonly stri
 export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:WorldId,request:Request,now=Date.now()) {
   return db.transaction(async tx=>{
     await assertWorldCombatAccess(tx,viewer,worldId);
-    const key=stateKey(viewer.id,worldId);
+    const key=worldCombatStateKey(viewer.id,worldId);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
     const state=await readState(tx,viewer.id,worldId);
     prune(state,now);
@@ -269,4 +269,30 @@ export async function readWorldVisitPickups(db:ReadDb,userId:string,worldId:Worl
 }
 export async function readWorldVisitBag(db:ReadDb,userId:string,worldId:WorldId,visitId:string) {
   return ownedWorldBag(db,userId,await readWorldVisitPickups(db,userId,worldId,visitId));
+}
+
+/** Caller owns the same combat-state advisory lock as a chest pickup. */
+export async function takeWorldVisitPickup(tx:Tx,userId:string,worldId:WorldId,visitId:string,pickupId:string) {
+  const state=await readState(tx,userId,worldId);
+  if(state.visitId!==visitId)return false;
+  const index=state.bag.findIndex(entry=>entry.id===pickupId&&entry.owned);
+  if(index<0)return false;
+  const entry=state.bag[index];
+  if(entry.drop.quantity===1)state.bag.splice(index,1);
+  else entry.drop.quantity--;
+  await tx.update(gameSettings).set({value:JSON.stringify(state)}).where(eq(gameSettings.key,worldCombatStateKey(userId,worldId)));
+  return true;
+}
+
+/** Recollect a temporarily placed chest item without promoting it to a
+ * permanent bag receipt or granting the native item again. */
+export async function returnWorldVisitPickup(tx:Tx,userId:string,worldId:WorldId,visitId:string,pickup:WorldPickup) {
+  const state=await readState(tx,userId,worldId);
+  if(!pickup.owned||pickup.drops.length!==1)throw new Error("Invalid world visit reward");
+  if(state.visitId!==visitId){state.visitId=visitId;state.bag=[];}
+  if(state.bag.some(entry=>entry.id===pickup.id))return false;
+  state.bag.push({id:pickup.id,drop:pickup.drops[0],owned:pickup.owned});
+  const key=worldCombatStateKey(userId,worldId),value=JSON.stringify(state);
+  await tx.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
+  return true;
 }

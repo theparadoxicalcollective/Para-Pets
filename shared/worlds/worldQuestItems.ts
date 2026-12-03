@@ -51,7 +51,7 @@ export const worldQuestItemSchema = z.object({
   groundLevel: z.number().refine(isParkGroundLevel),
 }).strict();
 export type WorldQuestItem = z.infer<typeof worldQuestItemSchema>;
-export type WorldQuestItemView = WorldQuestItem & { name: string; imageUrl: string | null; collectible?: boolean; fit?: PickupFit };
+export type WorldQuestItemView = WorldQuestItem & { name: string; imageUrl: string | null; collectible?: boolean; temporary?: boolean; fit?: PickupFit };
 export const heldWorldPickupSchema = worldQuestItemSchema.extend({
   holdId: z.string().uuid(), name:z.string(), imageUrl:z.string().nullable(), fit:pickupFitSchema,
 });

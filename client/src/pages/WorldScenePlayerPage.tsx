@@ -152,7 +152,13 @@ export default function WorldScenePlayerPage({
     return () => window.clearTimeout(timer);
   }, [weaponHint]);
   useEffect(() => setWeaponHint(0), [userId,worldId]);
-  const visitId = useMemo(() => crypto.randomUUID(), [userId,worldId]);
+  const [visitEpoch,setVisitEpoch]=useState(0);
+  useEffect(()=>{
+    const resume=(event:PageTransitionEvent)=>{if(event.persisted)setVisitEpoch(n=>n+1);};
+    window.addEventListener("pageshow",resume);
+    return ()=>window.removeEventListener("pageshow",resume);
+  },[]);
+  const visitId = useMemo(() => crypto.randomUUID(), [userId,worldId,visitEpoch]);
   const [bagOrder,setBagOrder] = useState<string[]>([]);
   const [armorOpen, setArmorOpen] = useState(false);
   const [armorInventoryOpen, setArmorInventoryOpen] = useState(false);
@@ -178,6 +184,30 @@ export default function WorldScenePlayerPage({
       return data;
     },
   });
+  const groundUrl="/api/worlds/"+encodeURIComponent(worldId)+"/exploration-bag/ground";
+  const groundQueryKey=["world-bag-ground",userId,worldId,visitId];
+  const ground=useQuery<WorldQuestItemView[]>({
+    queryKey:groundQueryKey,enabled:!!userId,staleTime:Infinity,
+    queryFn:async({signal})=>{
+      const response=await fetch(groundUrl+"?visit="+encodeURIComponent(visitId),{credentials:"include",cache:"no-store",signal});
+      if(!response.ok)throw new Error("Could not load dropped items");
+      const data=await response.json();
+      return Array.isArray(data)?data:[];
+    },
+  });
+  const groundVisit=useMemo(()=>({used:false}),[userId,worldId,visitId]);
+  useEffect(()=>{
+    if(!userId)return;
+    const leave=()=>{
+      if(!groundVisit.used)return;
+      void fetch(groundUrl,{method:"POST",credentials:"include",keepalive:true,
+        headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"leave",visitId})}).catch(()=>{});
+    };
+    window.addEventListener("pagehide",leave);
+    return ()=>{window.removeEventListener("pagehide",leave);leave();};
+  },[groundVisit,groundUrl,userId,visitId]);
+  const [placing,setPlacing]=useState(false);
+  const groundBusy=useRef(false);
   const orderedBag = useMemo(()=>orderWorldBag(bag.data??[],bagOrder),[bag.data,bagOrder]);
   const {selectedPetIds}=usePlayerPetTeam(userId);
   const teamInventory=useQuery<CostumeDisplayPet[]>({queryKey:["/api/inventory"],enabled:!!userId&&selectedPetIds.length>0,staleTime:0});
@@ -480,7 +510,8 @@ export default function WorldScenePlayerPage({
     ...(sceneContent?.placements ?? []).filter(p => p.kind !== "npc" || !retiredNpcIds.has(p.npcId ?? "")),
     ...(sceneContent?.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
     ...(sceneContent?.questItems ?? []).map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
-  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, worldId, groundLevel]);
+    ...(ground.data??[]).map(p=>worldQuestItemPlacementView(p,worldId,groundLevel)),
+  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, ground.data, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
   const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent);
   const combatView = combat.view;
@@ -661,11 +692,40 @@ export default function WorldScenePlayerPage({
     walk.stopMovement();clearGesture();
     void changePickup(action,carriedPickup,carriedPickup.holdId);
   }
+  async function moveBagGround(action:{action:"place";key:string;position:Point;actionId:string}|{action:"collect";id:string;position:Point}){
+    if(groundBusy.current)return;
+    groundBusy.current=true;setPlacing(true);groundVisit.used=true;
+    const scope=visitScope.current;
+    try{
+      await queryClient.cancelQueries({queryKey:groundQueryKey});
+      const result=await(await apiRequest("POST",groundUrl,{...action,visitId})).json() as {ground:WorldQuestItemView[];returned:boolean};
+      queryClient.setQueryData(groundQueryKey,result.ground);
+      void bag.refetch();
+      for(const key of ["/api/inventory","/api/pet-house/decor/inventory","/api/fishing/inventory"])
+        void queryClient.invalidateQueries({queryKey:[key]});
+      if(result.returned) await queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(worldId,userId).queryKey});
+      if(visitScope.current===scope)toast({title:result.returned?"Returned to its pickup spot":action.action==="place"?"Item placed":"Returned to world bag"});
+    }catch(error){
+      if(visitScope.current===scope)toast({title:"Could not move item",description:error instanceof Error?error.message:String(error),variant:"destructive"});
+      void bag.refetch();
+    }finally{groundBusy.current=false;setPlacing(false);}
+  }
+  function placeBagItem(item:WorldBagItem,screen?:Point){
+    if(!item.canDrop||groundBusy.current||!viewportRef.current)return;
+    const position=screen?worldPointAt(screen.x,screen.y,viewportRef.current):actorPosition.current;
+    if(!Number.isFinite(position.x)||!Number.isFinite(position.y)||position.x<0||position.x>1||position.y<0||position.y>1){
+      toast({title:"Drop the item inside the world"});return;
+    }
+    setBagOpen(false);walk.stopMovement();clearGesture();
+    void moveBagGround({action:"place",key:item.key,actionId:crypto.randomUUID(),position});
+  }
   const attackMonster=()=>{
-    if(!walkEnabled||questCollecting.current.size)return;
+    if(!walkEnabled||questCollecting.current.size||groundBusy.current)return;
     if(carriedPickup){releasePickup("drop");return;}
     const pickup=nearestWorldPickup(actorPosition.current,pickups,worldSize);
-    if(pickup){walk.stopMovement();clearGesture();void changePickup("collect",pickup);return;}
+    if(pickup){walk.stopMovement();clearGesture();
+      if(pickup.temporary)void moveBagGround({action:"collect",id:pickup.id,position:actorPosition.current});
+      else void changePickup("collect",pickup);return;}
     if(!avatar?.equippedArmor?.some(item=>item.slot==="weapon")){
       showWeaponHint();
       return;
@@ -1492,7 +1552,7 @@ export default function WorldScenePlayerPage({
       </button>
     </div>}
     {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} title={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
-      disabled={!walkEnabled||pickupPending} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+      disabled={!walkEnabled||pickupPending||placing} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
       {(carriedPickup || pickupTarget) ? <Hand size={28} aria-hidden="true"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
         : <Sword size={26} aria-hidden="true"/>}
@@ -1520,7 +1580,7 @@ export default function WorldScenePlayerPage({
     {userId && armorInventoryOpen && <ClearingInventoryPanel open={armorInventoryOpen} onOpenChange={setArmorInventoryOpen} items={equipment.inventory.data}
       loadout={equipment.loadout.data} actionPending={armorPending} loading={armorLoading} error={armorError} onRetry={()=>void equipment.refresh()}
       onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onSell={async ids=>{const result=await equipment.sell.mutateAsync(ids);void bag.refetch();return result;}}/>}
-    {bagOpen && <WorldExploreBag items={orderedBag}
+    {bagOpen && <WorldExploreBag items={orderedBag} onPlace={placeBagItem} placing={placing}
       onReorder={(from,to)=>setBagOrder(moveWorldBagItem(orderedBag,from,to))}
       onClose={()=>setBagOpen(false)} loading={bag.isLoading} error={bag.isError} onRetry={()=>void bag.refetch()}/>}
     {!avatar && avatarQuery.isError && !activeBuilding && <div role="status"

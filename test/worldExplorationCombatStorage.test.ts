@@ -5,11 +5,12 @@ import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import type { db as database } from "../server/db";
-import { applyWorldCombatCommand, readWorldCombat, readWorldVisitBag } from "../server/worldExplorationCombat";
+import { applyWorldCombatCommand, readWorldCombat, readWorldVisitBag, returnWorldVisitPickup } from "../server/worldExplorationCombat";
 import { lonelleAdornmentShopLocked } from "../server/routes/worldScenePublication.routes";
 import { LONELLE_ADORNMENT_SHOP_QUEST_KEY } from "../shared/worlds/elysianBayou";
 import { registerWorldQuestItemRoutes, loadWorldQuestItems } from "../server/routes/worldQuestItems.routes";
-import { readWorldBag } from "../server/worldBag";
+import { readWorldBag, recordWorldPickup } from "../server/worldBag";
+import { applyWorldGround, readWorldGround, restoreLegacyLanternBag } from "../server/worldBagGround";
 import { worldQuestItemKey, worldQuestItemReceipt, type WorldQuestItemScene } from "../shared/worlds/worldQuestItems";
 import { enemyDropKey } from "../shared/enemyDropCatalog";
 import { worldEnemyKey } from "../shared/worlds/worldEnemyPlacements";
@@ -208,5 +209,89 @@ test("Postgres pickup reservations survive reload, return to original location, 
   const setup=new pg.Pool({connectionString:url});await setup.query(`CREATE SCHEMA "${schema}"`);
   const pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema}`});
   try{await pool.query(combatFixtureDDL);await exerciseWorldPickupStore(drizzle(pool) as unknown as typeof database);}
+  finally{await pool.end();await setup.query(`DROP SCHEMA "${schema}" CASCADE`);await setup.end();}
+});
+
+export async function exerciseWorldBagGround(db:typeof database){
+  const player={id:"legacy-merchant"},other={id:"other-merchant"},visitId=randomUUID();
+  const lanternId=randomUUID(),originId=randomUUID(),ordinaryId=randomUUID(),otherId=randomUUID(),ordinarySku=randomUUID();
+  const original={id:originId,itemId:lanternId,source:"home_decor",questKey:null,pickup:true,xPct:.4,yPct:.6,size:90,flipped:false,groundLevel:1};
+  await db.execute(sql`INSERT INTO users(id) VALUES(${player.id}),(${other.id})`);
+  await db.execute(sql`INSERT INTO world_scene_drafts VALUES('swamp',1)`);
+  await db.execute(sql`INSERT INTO home_decor_items(id,name,image_url,price) VALUES
+    (${lanternId},'Lantern','/lantern.png',100),(${ordinarySku},'Bowl','/bowl.png',100)`);
+  await db.execute(sql`INSERT INTO game_settings(key,value) VALUES
+    (${worldQuestItemKey("swamp")},${JSON.stringify([original])}),
+    (${worldQuestItemReceipt(player.id,originId)},'pickup')`);
+  await db.execute(sql`INSERT INTO user_home_decor_inventory(id,user_id,decor_item_id,quantity) VALUES
+    (${otherId},${player.id},${lanternId},2),(${ordinaryId},${player.id},${ordinarySku},2)`);
+  await Promise.all([restoreLegacyLanternBag(db,player.id,"swamp",visitId),restoreLegacyLanternBag(db,player.id,"swamp",visitId)]);
+  await restoreLegacyLanternBag(db,other.id,"swamp",visitId);
+  const getQty=async(id:string)=>Number((await db.execute(sql`SELECT quantity FROM user_home_decor_inventory WHERE id=${id}`)).rows[0]?.quantity??0);
+  assert.equal(await getQty(otherId),2,"the old lantern grant is linked, not duplicated");
+  assert.deepEqual(await readWorldBag(db,other.id,"swamp"),[]);
+  let bag=await readWorldBag(db,player.id,"swamp");
+  assert.equal(bag.length,1);
+  assert.equal(bag[0].name,"Lantern");assert.equal(bag[0].canDrop,true);
+  assert.equal((await loadWorldQuestItems(db,"swamp",player)).questItems.length,0);
+  const returned={action:"place" as const,visitId,key:bag[0].key,actionId:randomUUID(),position:{x:.8,y:.8}};
+  assert.equal((await applyWorldGround(db,player,"swamp",returned)).returned,true);
+  assert.equal((await applyWorldGround(db,player,"swamp",returned)).returned,true,"retry does not consume another owned item");
+  assert.equal(await getQty(otherId),1);
+  assert.deepEqual(await readWorldBag(db,player.id,"swamp"),[]);
+  assert.equal((await loadWorldQuestItems(db,"swamp",player)).questItems[0].xPct,.4);
+  assert.equal((await loadWorldQuestItems(db,"swamp",other)).questItems[0].yPct,.6);
+  await restoreLegacyLanternBag(db,player.id,"swamp",visitId);
+  assert.deepEqual(await readWorldBag(db,player.id,"swamp"),[],"cleared claim is not recreated");
+  const bowlPickup={id:randomUUID(),owned:{table:"decor" as const,id:ordinaryId},drops:[{kind:"item" as const,assetId:ordinarySku,name:"Bowl",imageUrl:"/bowl.png",quantity:2}]};
+  await recordWorldPickup(db,player.id,"swamp",bowlPickup);
+  bag=await readWorldBag(db,player.id,"swamp");
+  assert.equal(bag.length,2);
+  const place={action:"place" as const,visitId,key:bag[0].key,position:{x:.45,y:.55},actionId:randomUUID()};
+  const dropped=await applyWorldGround(db,player,"swamp",place);
+  assert.equal(dropped.returned,false);assert.equal(dropped.ground.length,1);
+  assert.equal(dropped.ground[0].xPct,.45);assert.equal(dropped.ground[0].temporary,true);
+  assert.equal((await applyWorldGround(db,player,"swamp",place)).ground.length,1);
+  assert.equal(await getQty(ordinaryId),1);
+  assert.equal((await readWorldBag(db,player.id,"swamp")).length,1);
+  assert.deepEqual(await readWorldGround(db,other,"swamp",visitId),[]);
+  assert.deepEqual(await readWorldGround(db,player,"swamp",randomUUID()),[]);
+  await assert.rejects(applyWorldGround(db,other,"swamp",{action:"collect",visitId,id:dropped.ground[0].id,position:place.position}),/no longer/);
+  await assert.rejects(applyWorldGround(db,player,"swamp",{action:"collect",visitId,id:dropped.ground[0].id,position:{x:.9,y:.9}}),/closer/);
+  const picked=await applyWorldGround(db,player,"swamp",{action:"collect",visitId,id:dropped.ground[0].id,position:place.position});
+  assert.deepEqual(picked.ground,[]);assert.equal(await getQty(ordinaryId),2);
+  assert.equal((await readWorldBag(db,player.id,"swamp")).length,2);
+  await assert.rejects(applyWorldGround(db,player,"swamp",{action:"collect",visitId,id:dropped.ground[0].id,position:place.position}),/no longer/);
+  // A chest item uses its original visit-only inventory lifetime after
+  // placement and retrieval, rather than becoming a second persistent grant.
+  const chestSku=randomUUID(),chestOwned=randomUUID(),chestId=randomUUID();
+  await db.execute(sql`INSERT INTO home_decor_items(id,name,image_url,price) VALUES(${chestSku},'Chest decor','/chest.png',100)`);
+  await db.execute(sql`INSERT INTO user_home_decor_inventory(id,user_id,decor_item_id,quantity) VALUES(${chestOwned},${player.id},${chestSku},1)`);
+  await db.transaction(tx=>returnWorldVisitPickup(tx,player.id,"swamp",visitId,{id:chestId,owned:{table:"decor",id:chestOwned},drops:[{kind:"item",assetId:chestSku,name:"Chest decor",imageUrl:"/chest.png",quantity:1}]}));
+  const chestBag=await readWorldVisitBag(db,player.id,"swamp",visitId);
+  const chestDrop=await applyWorldGround(db,player,"swamp",{...place,key:chestBag[0].key,actionId:randomUUID()});
+  assert.deepEqual(await readWorldVisitBag(db,player.id,"swamp",visitId),[]);
+  await applyWorldGround(db,player,"swamp",{action:"collect",visitId,id:chestDrop.ground[0].id,position:place.position});
+  assert.equal((await readWorldVisitBag(db,player.id,"swamp",visitId)).length,1);
+  assert.equal((await readWorldBag(db,player.id,"swamp")).length,2);
+  bag=await readWorldBag(db,player.id,"swamp");
+  await applyWorldGround(db,player,"swamp",{...place,key:bag[0].key,actionId:randomUUID()});
+  await applyWorldGround(db,player,"swamp",{action:"leave",visitId});
+  assert.deepEqual(await readWorldGround(db,player,"swamp",visitId),[]);
+  assert.equal(await getQty(ordinaryId),2,"abandoned artwork vanishes, native ownership is not destroyed");
+  assert.equal((await readWorldBag(db,player.id,"swamp")).length,1,"abandoned object does not return to world bag");
+  assert.equal((await db.execute(sql`SELECT count(*)::int n FROM user_home_decor_inventory WHERE user_id LIKE 'world-ground:%'`)).rows[0].n,0);
+  await assert.rejects(applyWorldGround(db,player,"swamp",{...place,actionId:randomUUID()}),/visit ended/);
+  assert.deepEqual(await readWorldGround(db,player,"swamp",randomUUID()),[]);
+}
+
+test("Postgres legacy Lantern recovery and authenticated visit-ground items preserve provenance and native ownership",{
+  skip:!process.env.PURCHASE_TEST_DATABASE_URL,
+},async()=>{
+  const schema="world_ground_"+randomUUID().replaceAll("-","");
+  const url=process.env.PURCHASE_TEST_DATABASE_URL!;
+  const setup=new pg.Pool({connectionString:url});await setup.query(`CREATE SCHEMA "${schema}"`);
+  const pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema}`});
+  try{await pool.query(combatFixtureDDL);await exerciseWorldBagGround(drizzle(pool) as unknown as typeof database);}
   finally{await pool.end();await setup.query(`DROP SCHEMA "${schema}" CASCADE`);await setup.end();}
 });
