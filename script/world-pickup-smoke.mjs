@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { createServer } from "vite";
+import { chromium } from "playwright";
+
+const moduleId="/__world-pickup-fixture.tsx";
+const fixture=`
+import React from "react";
+import {createRoot} from "react-dom/client";
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
+import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
+import PlayerCharacterAdminPanel from "@/components/PlayerCharacterAdminPanel";
+import StagePageSurface from "@/components/StagePageSurface";
+import {getQueryFn} from "@/lib/queryClient";
+import "@/index.css";
+const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
+createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}>
+ {location.pathname==="/admin-pickups" ? <PlayerCharacterAdminPanel/> : <StagePageSurface>
+ <WorldScenePlayerPage worldId="swamp" userId="fixture-player"/>
+ </StagePageSurface>}
+</QueryClientProvider>);
+`;
+const server=await createServer({server:{host:"127.0.0.1",port:4308,strictPort:true},plugins:[{
+  name:"world-pickup-fixture",resolveId:id=>id===moduleId?id:null,load:id=>id===moduleId?fixture:null,
+  configureServer(server){server.middlewares.use(async(req,res,next)=>{
+    if(!req.headers.accept?.includes("text/html"))return next();
+    res.setHeader("Content-Type","text/html");
+    res.end(await server.transformIndexHtml(req.url,'<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="stage-fixture" style="position:fixed;inset:0;overflow:auto"><div id="root" style="position:absolute;inset:0;z-index:15"></div><div id="game-viewport-page" style="position:absolute;inset:0;z-index:20;pointer-events:none"></div><div id="game-viewport-hud" style="position:absolute;inset:0;z-index:40;pointer-events:none"></div></div><script type="module" src="'+moduleId+'"></script></body></html>'));
+  });}
+}]});
+const art="data:image/svg+xml;base64,"+Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><ellipse cx="60" cy="60" rx="36" ry="49" fill="#e3c57e"/></svg>').toString("base64");
+const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_foot","right_foot"].map((partType,i)=>({
+  partType,imageUrl:"/api/media/pickup-fixture-avatar",xPct:50+(i%3-1)*7,yPct:20+i*8,widthPct:22,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:10+i,
+}));
+const fit={partType:"right_arm",xPct:72,yPct:67,widthPct:24};
+const lamp={id:"10000000-0000-4000-8000-000000000001",itemId:"lamp",source:"home_decor",name:"Lantern",imageUrl:art,fit,
+  xPct:.5,yPct:.5,size:85,groundLevel:1,flipped:false,pickup:true,questKey:null,collectible:true,
+  decorEffects:[{id:"glow",type:"lamp_light",x:.5,y:.5,size:40}]};
+const distant={...lamp,id:"10000000-0000-4000-8000-000000000002",itemId:"distant",name:"Far Pickup",xPct:.9,decorEffects:[]};
+const scene={groundLevel:1,groundTheme:"swamp",assets:[],placements:[],interiorItems:[],linkedPages:[],npcs:[],questItems:[lamp,distant]};
+await server.listen();
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{
+  executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
+try{
+  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  page.setDefaultTimeout(20000);
+  const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("Page error:",e.message);});
+  let claims=0,saved;
+  await page.route("**/api/**",async route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(path==="/api/media/pickup-fixture-avatar")return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
+    if(path.endsWith("/player-scene"))return route.fulfill({json:scene});
+    if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Fem",parts},equipped:[],equippedArmor:[],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+    if(path.endsWith("/collect")){
+      assert.ok(path.includes(lamp.id),"only the nearby lamp can be collected");
+      const {position}=req.postDataJSON();assert.ok(Math.hypot(position.x-.5,position.y-.5)<.05);
+      claims++;scene.questItems=[distant];return route.fulfill({json:lamp});
+    }
+    if(path==="/api/admin/player-character/bases")return route.fulfill({json:[{id:"base",name:"Fem",draftParts:parts,publishedParts:parts}]});
+    if(path==="/api/admin/player-character/pickups")return route.fulfill({json:[{...lamp,worldIds:["swamp"]}]});
+    if(path==="/api/admin/player-character/pickups/home_decor/lamp"){saved=req.postDataJSON();return route.fulfill({json:saved});}
+    if(path.endsWith("/exploration-combat"))return route.fulfill({json:{enemies:{},chests:[]}});
+    return route.fulfill({json:[]});
+  });
+  await page.goto("http://127.0.0.1:4308/world",{waitUntil:"domcontentloaded"});
+  const hand=page.getByRole("button",{name:"Pick up item",exact:true});
+  await hand.waitFor({state:"visible"});
+  await hand.click();
+  const carry=page.getByTestId("world-carried-pickup");
+  await carry.waitFor({state:"visible"});
+  assert.equal(await carry.getAttribute("data-attachment-part"),"right_arm");
+  assert.equal(await page.getByTestId("player-world-avatar").getByTestId("player-character-renderer").getAttribute("data-world-carry-lamp"),"right_arm");
+  await page.getByRole("button",{name:"Attack",exact:true}).waitFor({state:"visible"});
+  await page.getByRole("button",{name:"Put away Lantern"}).click();
+  await carry.waitFor({state:"detached"});assert.equal(claims,1);
+  await page.goto("http://127.0.0.1:4308/admin-pickups",{waitUntil:"domcontentloaded"});
+  await page.getByRole("tab",{name:"Pickup",exact:true}).click();
+  await page.getByRole("button",{name:/Lantern/}).click();
+  const handle=page.getByTestId("pickup-fit-drag");
+  await handle.waitFor({state:"visible"});
+  const rect=await handle.boundingBox();
+  await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+  await page.mouse.down();await page.mouse.move(rect.x+rect.width/2-20,rect.y+rect.height/2+10,{steps:5});await page.mouse.up();
+  await page.getByLabel("Moves with").selectOption("left_arm");
+  await page.getByRole("button",{name:"Preview carry pose"}).click();
+  assert.equal(await page.getByTestId("world-carried-pickup").getAttribute("data-attachment-part"),"left_arm");
+  await Promise.all([page.waitForResponse(res=>res.url().endsWith("/pickups/home_decor/lamp")&&res.ok()),page.getByRole("button",{name:"Save fitting"}).click()]);
+  assert.ok(saved&&saved.xPct<72&&saved.yPct>67&&saved.partType==="left_arm");
+  assert.deepEqual(errors,[]);
+  console.log("World pickup smoke passed: contextual hand, claim, lamp pose, put away, drag and save shared avatar fit.");
+}finally{await browser.close();await server.close();}

@@ -23,11 +23,12 @@ function cutout(ctx:CanvasRenderingContext2D,x:number,y:number,r:number,stops:St
  * bounded raster; only fireflies need a redraw, never walking or panning. */
 export default function WorldOutdoorAtmosphere({
   darkness,nightStrength,lampStrength,effects,fireflies,fireflyStrength,panX,panY,imgWidth,sceneHeight,
-  sceneWindow,sceneMaskRef,transitionMs,zIndex=2,
+  sceneWindow,sceneMaskRef,transitionMs,zIndex=2,readMovingLamps,
 }:{
   darkness:number;nightStrength:number;lampStrength:number;effects:HouseInteriorEffect[];
   fireflies:readonly ParkFireflyField[];fireflyStrength:number;panX:number;panY:number;imgWidth:number;sceneHeight:number;
   sceneWindow:{x:number;y:number;width:number;height:number};sceneMaskRef:Ref<HTMLDivElement>;transitionMs:number;zIndex?:number;
+  readMovingLamps?:()=>HouseInteriorEffect[];
 }) {
   const mask = useRef<HTMLCanvasElement>(null), orbs = useRef<HTMLCanvasElement>(null);
   const box = useMemo(()=>worldOutdoorRasterBox(imgWidth,sceneHeight,sceneWindow),[imgWidth,sceneHeight,sceneWindow]);
@@ -85,13 +86,17 @@ export default function WorldOutdoorAtmosphere({
       }
       return [{field,unit,diameter:diameter*center/radius,hole,orb}];
     });
-    let frame=0,last=-Infinity;
-    const draw=(now:number)=>{
+    const movingLampStops:Stops=PARK_LAMP_FALLOFF_STOPS.map(([offset,falloff])=>[offset,(255-parkSceneLampMaskChannel(safeLamp,falloff))/255] as const);
+    let frame=0,last=-Infinity,lastMoving="";
+    const moving=()=>safeLamp>0&&readMovingLamps?readMovingLamps():[];
+    const draw=(now:number,lamps:HouseInteriorEffect[])=>{
       output.setTransform(1,0,0,1,0,0);
       output.globalCompositeOperation="copy";
       output.drawImage(base,0,0);
       output.globalCompositeOperation="destination-out";
       output.setTransform(sx,0,0,sy,-x*sx,-y*sy);
+      for(const lamp of lamps)cutout(output,lamp.x*imgWidth,lamp.y*sceneHeight,
+        parkOutdoorLightRadius(lamp,sceneHeight,true),movingLampStops);
       glow.setTransform(1,0,0,1,0,0);
       glow.clearRect(0,0,pixelWidth,pixelHeight);
       glow.setTransform(sx,0,0,sy,-x*sx,-y*sy);
@@ -110,12 +115,16 @@ export default function WorldOutdoorAtmosphere({
       }
     };
     function tick(now:number){
-      if(now-last>=FIRE_FRAME_MS){draw(now);last=now;}
+      if(now-last>=FIRE_FRAME_MS){
+        const lamps=moving(),signature=JSON.stringify(lamps);
+        if(signature!==lastMoving||(stamps.length&&!motion.matches))draw(now,lamps);
+        lastMoving=signature;last=now;
+      }
       frame=requestAnimationFrame(tick);
     }
     const refresh=()=>{
-      cancelAnimationFrame(frame);draw(performance.now());last=performance.now();
-      if(stamps.length&&!motion.matches&&!document.hidden)frame=requestAnimationFrame(tick);
+      cancelAnimationFrame(frame);const lamps=moving();draw(performance.now(),lamps);lastMoving=JSON.stringify(lamps);last=performance.now();
+      if((stamps.length&&!motion.matches||readMovingLamps&&safeLamp>0)&&!document.hidden)frame=requestAnimationFrame(tick);
     };
     refresh();
     motion.addEventListener("change",refresh);
@@ -127,7 +136,7 @@ export default function WorldOutdoorAtmosphere({
       base.width=base.height=0;
       for(const {hole,orb} of stamps){hole.width=hole.height=orb.width=orb.height=0;}
     };
-  },[box,effects,fireflies,safeFire,safeLamp,safeNight,imgWidth,sceneHeight]);
+  },[box,effects,fireflies,safeFire,safeLamp,safeNight,imgWidth,sceneHeight,readMovingLamps]);
   return <>
     <div data-testid="home-outdoor-night-tint" aria-hidden="true" className="absolute inset-0 pointer-events-none"
       style={{zIndex:zIndex-1,opacity:safeNight*.30,background:"radial-gradient(circle at 52% 12%, rgba(43,69,120,.38), transparent 42%), linear-gradient(180deg, rgba(7,18,45,.5), rgba(1,5,15,.78))",transition:`opacity ${transitionMs}ms linear`,contain:"paint"}}/>

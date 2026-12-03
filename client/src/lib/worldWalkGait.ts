@@ -1,4 +1,5 @@
 import type { PlayerCharacterPart } from "@shared/playerCharacter";
+import { WORLD_WALK_SPEED } from "./worldSceneWalk";
 import type { AlphaBounds } from "./alphaBounds";
 
 /** Full canvas uploads have a centered transform irrespective of the real
@@ -32,7 +33,7 @@ export function worldArmJoint(part: PlayerCharacterPart | undefined, side: World
 
 // Distance, not wall-clock time, drives the front-facing rig. A full cycle
 // contains two steps; at full world speed this is about 2.4 lively footfalls/second.
-export const WORLD_GAIT_CYCLE = 128;
+export const WORLD_GAIT_CYCLE = 128 * WORLD_WALK_SPEED / 156; // preserve the original animation cadence at the faster travel speed
 export const REST_WORLD_GAIT = {
   phase: 0, leftScale: 1, rightScale: 1, squash: .84, leftInward: 0, rightInward: 0, headLean: 0,
 };

@@ -41,7 +41,7 @@ export const SCENE_SHOP_ITEM_GROUPS = {
 export const SCENE_SHOP_CATALOG_PAGE_SIZE = 24;
 
 export type GameCatalogSource = "shop" | "home_decor" | "home_bundle";
-export type GameCatalogPurpose = "shop" | "drop" | "quest";
+export type GameCatalogPurpose = "shop" | "drop" | "quest" | "pickup";
 export type SceneShopCatalogItem = {
   source?: GameCatalogSource;
   id: string; name: string; type: string; price: number;

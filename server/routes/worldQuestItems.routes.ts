@@ -7,7 +7,10 @@ import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { WORLD_QUEST_ITEM_LIMIT, worldQuestItemSchema, worldQuestItemKey, worldQuestItemReceipt,
   parseWorldQuestItems, visibleWorldQuestItems, worldQuestItemView, reprojectWorldQuestItem,
-  type WorldQuestItem, type WorldQuestOption, type WorldQuestItemScene } from "@shared/worlds/worldQuestItems";
+  pickupFitSchema, pickupFitKey, DEFAULT_PICKUP_FIT, pickupReachable,
+  type PickupFitOption, type WorldQuestItem, type WorldQuestOption, type WorldQuestItemScene } from "@shared/worlds/worldQuestItems";
+import { isValidParkDecorEffects, type ParkDecorEffect } from "@shared/petParkDecorEffects";
+import { parkGroundSize } from "@shared/petParkGround";
 import { readLiveCatalogItems } from "../sceneShopCatalog";
 import { grantLiveCatalogItem } from "../liveCatalogGrants";
 import { jansonQuestDate } from "../jansonQuestRules";
@@ -70,16 +73,75 @@ export async function loadWorldQuestItems(db: Store, worldId: string, viewer?: {
     collectible=new Set(available.map(item=>item.id));
     if(!viewer.isAdmin)visible=available;
   }
-  const catalog = await readLiveCatalogItems(db, visible.map(row => row.itemId), "quest");
+  const [catalog,fits] = await Promise.all([
+    readLiveCatalogItems(db, visible.map(row => row.itemId), "pickup"),
+    visible.length ? db.select().from(gameSettings).where(inArray(gameSettings.key,
+      [...new Set(visible.map(row=>pickupFitKey(row.source,row.itemId)))])) : Promise.resolve([]),
+  ]);
   return {questItems:visible.flatMap(row => {
     const item = catalog.find(item => item.id === row.itemId && item.source === row.source);
-    return item ? [{...worldQuestItemView(row, item),...(viewer?{collectible:collectible.has(row.id)}:{})}] : [];
+    const fit = parseFit(fits.find(f=>f.key===pickupFitKey(row.source,row.itemId))?.value);
+    return item ? [{...worldQuestItemView(row, item),fit,...(viewer?{collectible:collectible.has(row.id)}:{})}] : [];
   })};
+
+}
+
+function parseFit(raw?:string|null) {
+  try { return pickupFitSchema.parse(JSON.parse(raw ?? "null")); }
+  catch { return DEFAULT_PICKUP_FIT; }
+}
+
+/** The avatar editor lists actual placements, deduplicated by native catalog
+ * source and ID. No second item database or avatar inventory is created. */
+async function pickupFitOptions(db:Store):Promise<PickupFitOption[]> {
+  const settings = await db.select().from(gameSettings).where(sql`${gameSettings.key} LIKE 'world-quest-items:%'`);
+  const grouped = new Map<string,{item:WorldQuestItem;worldIds:string[]}>();
+  for(const row of settings) {
+    const worldId=row.key.slice("world-quest-items:".length);
+    if(!isKnownWorldId(worldId))continue;
+    for(const item of parseWorldQuestItems(row.value) ?? []) {
+      const key=pickupFitKey(item.source,item.itemId), previous=grouped.get(key);
+      if (previous) {
+        if(!previous.worldIds.includes(worldId))previous.worldIds.push(worldId);
+        if(item.decorEffects?.some(e=>e.type==="lamp_light"))previous.item=item;
+      } else grouped.set(key,{item,worldIds:[worldId]});
+    }
+  }
+  if(!grouped.size)return [];
+  const [catalog,fits]=await Promise.all([
+    readLiveCatalogItems(db,[...new Set([...grouped.values()].map(v=>v.item.itemId))],"pickup"),
+    db.select().from(gameSettings).where(inArray(gameSettings.key,[...grouped.keys()])),
+  ]);
+  return [...grouped.entries()].flatMap(([key,{item,worldIds}])=>{
+    const entry=catalog.find(c=>c.source===item.source&&c.id===item.itemId);
+    if(!entry)return [];
+    const view=worldQuestItemView(item,entry);
+    return [{itemId:item.itemId,source:item.source,worldIds,name:view.name,imageUrl:view.imageUrl,
+      decorEffects:item.decorEffects,flipped:item.flipped,fit:parseFit(fits.find(f=>f.key===key)?.value)}];
+  }).sort((a,b)=>a.name.localeCompare(b.name));
 }
 
 export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthenticated}: {
   db: Store; isAdmin: RequestHandler; isAuthenticated: RequestHandler;
 }) {
+  app.get("/api/admin/player-character/pickups",isAdmin,async(_req,res)=>{
+    try { return res.json(await pickupFitOptions(db)); }
+    catch { return res.status(500).json({message:"Could not load world pickups"}); }
+  });
+  app.put("/api/admin/player-character/pickups/:source/:itemId",isAdmin,async(req,res)=>{
+    const parsed=pickupFitSchema.safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({message:"Invalid avatar pickup fit"});
+    try {
+      const choices=await pickupFitOptions(db);
+      const choice=choices.find(c=>c.source===req.params.source&&c.itemId===req.params.itemId);
+      if(!choice)return res.status(404).json({message:"Pickup is not placed in any world"});
+      if(choice.decorEffects?.some(e=>e.type==="lamp_light")&&!["left_arm","right_arm"].includes(parsed.data.partType))
+        return res.status(400).json({message:"Choose an arm for a lamp pickup"});
+      const key=pickupFitKey(choice.source,choice.itemId),value=JSON.stringify(parsed.data);
+      await db.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
+      return res.json(parsed.data);
+    } catch { return res.status(500).json({message:"Could not save pickup fit"}); }
+  });
   const root = "/api/admin/world-editor/:worldId/quest-items";
   app.get(root + "/quests", isAdmin, async (_req,res) => {
     try { return res.json(await questOptions(db)); } catch { return res.status(500).json({message:"Could not load quests"}); }
@@ -103,20 +165,27 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
           if (method === "post") {
             if (rows.length >= WORLD_QUEST_ITEM_LIMIT) return {status:409,body:{message:"World quest item limit reached"}};
             const parsed = worldQuestItemSchema.safeParse({
-              id:randomUUID(), itemId:body.itemId, source:body.source, questKey:null,
+              id:randomUUID(), itemId:body.itemId, source:body.source, questKey:null, pickup:true,
               xPct:body.xPct, yPct:body.yPct, size:body.size, flipped:body.flipped, groundLevel,
             });
             if (!parsed.success) return {status:400,body:{message:"Choose a valid quest item and position"}};
             changed=parsed.data;
-            if (!(await readLiveCatalogItems(tx,[changed.itemId],"quest")).some(item=>item.source===changed.source))
-              return {status:400,body:{message:"Catalog item is not eligible for quest placement"}};
+            const catalog=(await readLiveCatalogItems(tx,[changed.itemId],"pickup")).find(item=>item.source===changed.source);
+            if(!catalog)return {status:400,body:{message:"Catalog item is not eligible for pickup placement"}};
+            // A lamp already authored in Home keeps its light when placed in
+            // a world. The scene editor may still adjust or remove the copy.
+            if(catalog.homeEffect==="lamp_light") {
+              const effects:ParkDecorEffect[]=[{id:randomUUID(),type:"lamp_light",
+                x:catalog.homeEffectX??.5,y:catalog.homeEffectY??.5,size:catalog.homeEffectSize??40}];
+              if(isValidParkDecorEffects(effects))changed={...changed,decorEffects:effects};
+            }
             rows.push(changed);
           } else {
             if (index < 0) return {status:404,body:{message:"Quest item not found in this world"}};
             changed=reprojectWorldQuestItem(rows[index],groundLevel);
             if (method === "delete") rows.splice(index,1);
             else {
-              if (!Object.keys(body).length || Object.keys(body).some(key=>!["xPct","yPct","size","flipped","questKey"].includes(key)))
+              if (!Object.keys(body).length || Object.keys(body).some(key=>!["xPct","yPct","size","flipped","questKey","pickup","decorEffects"].includes(key)))
                 return {status:400,body:{message:"Invalid quest item changes"}};
               const parsed=worldQuestItemSchema.safeParse({...changed,...body});
               if (!parsed.success) return {status:400,body:{message:"Invalid quest item changes"}};
@@ -152,15 +221,29 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
         const key=worldQuestItemKey(worldId);
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
         const item=(await storedItems(tx,worldId))?.find(row=>row.id===placementId);
-        if (!item || !item.questKey || !(await activeQuestKeys(tx,viewer.id)).has(item.questKey))
+        if (!item || !(item.questKey ? (await activeQuestKeys(tx,viewer.id)).has(item.questKey) : item.pickup))
           return {status:404,body:{message:"Quest item is not available for your active quests"}};
-        const catalog=(await readLiveCatalogItems(tx,[item.itemId],"quest")).find(row=>row.source===item.source);
+        // World movement is client-driven; enforce the same reported-position reach rule
+        // as combat without claiming the position is server-authoritative.
+        const position=req.body?.position;
+        if(item.pickup || position !== undefined) {
+          const [draft]=await tx.select({groundLevel:worldSceneDrafts.groundLevel}).from(worldSceneDrafts)
+            .where(eq(worldSceneDrafts.worldId,worldId)).limit(1);
+          const groundLevel=draft?.groundLevel??defaultWorldSceneDraft(worldId).groundLevel;
+          if(!position || !Number.isFinite(position.x) || !Number.isFinite(position.y) ||
+             position.x<0 || position.x>1 || position.y<0 || position.y>1 ||
+             !pickupReachable(position,reprojectWorldQuestItem(item,groundLevel),parkGroundSize(groundLevel)))
+            return {status:400,body:{message:"Move closer to the pickup"}};
+        }
+        const catalog=(await readLiveCatalogItems(tx,[item.itemId],"pickup")).find(row=>row.source===item.source);
         if (!catalog) return {status:409,body:{message:"Quest item is no longer available"}};
-        const reserved=await tx.insert(gameSettings).values({key:worldQuestItemReceipt(viewer.id,item.id),value:item.questKey})
+        const reserved=await tx.insert(gameSettings).values({key:worldQuestItemReceipt(viewer.id,item.id),value:item.questKey ?? "pickup"})
           .onConflictDoNothing().returning({key:gameSettings.key});
         if (!reserved.length) return {status:409,body:{message:"You already collected this quest item"}};
         await grantLiveCatalogItem(tx,viewer.id,catalog);
-        return {status:200,body:{id:item.id,name:catalog.name}};
+        const fitRow=await tx.select({value:gameSettings.value}).from(gameSettings)
+          .where(eq(gameSettings.key,pickupFitKey(item.source,item.itemId))).limit(1);
+        return {status:200,body:{...worldQuestItemView(item,catalog),fit:parseFit(fitRow[0]?.value)}};
       });
       return res.status(result.status).json(result.body);
     } catch(error) {

@@ -16,6 +16,8 @@ import type { AvatarClothingLayer } from "@/lib/playerAvatarWardrobe";
 import { armorLayerDepth } from "@shared/playerArmor";
 import type { ClearingEquipmentSlot } from "@shared/clearingEquipment";
 import { mouthFrameVisible } from "@shared/faceFrames";
+import { pickupHoldingArm, type CarriedPickup } from "@shared/worlds/worldQuestItems";
+import WorldDecorEffects from "@/components/world-editor/WorldDecorEffects";
 import "./PlayerCharacterRenderer.css";
 
 /** Existing body motion stays intact. New clothing uses the same part-motion
@@ -46,6 +48,8 @@ export interface PlayerCharacterRendererProps {
   preparedImages?: ReadonlyMap<string, HTMLImageElement>;
   /** Only the outdoor rig initiates an attack with its equipped weapon arm. */
   worldAttackArm?: WorldAttackArm;
+  carriedPickup?: CarriedPickup | null;
+  pickupLampStrength?: number;
   /** One shared head motion/pivot for animated character previews. */
   synchronizedIdleHead?: boolean;
   selectedPartType?: PlayerCharacterPartType | null;
@@ -67,6 +71,8 @@ export default function PlayerCharacterRenderer({
   worldGait = false,
   preparedImages,
   worldAttackArm,
+  carriedPickup,
+  pickupLampStrength = 1,
   synchronizedIdleHead = true,
   selectedPartType = null,
   ariaLabel = "Player character",
@@ -207,6 +213,7 @@ export default function PlayerCharacterRenderer({
   // anatomical hip is below that center. Cropped legacy legs use their
   // saved joint. An identical wrapper moves the shin, foot, trousers and
   // shoes without opening seams or changing their authored layer order.
+  const lampArm = pickupHoldingArm(carriedPickup);
   const gaitLayer = (partType: PlayerCharacterPartType, key: string, depth: number, child: ReactNode, preserveHead = partType === "head") => {
     // Keep every head-attached layer in its existing depth and coordinate
     // plane while compensating for the shared world body squash.
@@ -225,8 +232,9 @@ export default function PlayerCharacterRenderer({
       const shoulder = worldArmJoint(arm, partType, geometry?.bounds, geometry?.aspect);
       const attacking = motion === "attack" && worldAttackArm === partType;
       const onLeft = shoulder.x < 50;
-      const walkRotation = rearFacing && motion === "walk"
-        ? `rotate(${onLeft ? -5 : 5}deg)` : undefined;
+      const walkRotation = lampArm
+        ? `rotate(${(onLeft ? 1 : -1) * (partType===lampArm ? 42 : -3)}deg)`
+        : rearFacing && motion === "walk" ? `rotate(${onLeft ? -5 : 5}deg)` : undefined;
       return <div key={key} className="player-character-renderer__world-arm"
         data-world-attack-arm={partType} data-attacking={attacking || undefined}
         style={{ zIndex: depth, transformOrigin: `${shoulder.x}% ${shoulder.y}%`,
@@ -327,6 +335,7 @@ export default function PlayerCharacterRenderer({
       data-character-motion={motion}
       data-rear-facing={rearFacing || undefined}
       data-world-gait={worldGait || undefined}
+      data-world-carry-lamp={worldGait ? lampArm ?? undefined : undefined}
       data-synchronized-idle-head={syncIdleHead || undefined}
       data-preview-eyes-closed={previewEyesClosed}
       role="img" aria-label={ariaLabel}
@@ -378,6 +387,19 @@ export default function PlayerCharacterRenderer({
           {garment.pieces.map(piece => renderClothingPiece(piece, true))}
         </div>
       ))}
+      {carriedPickup && gaitLayer(lampArm??carriedPickup.fit.partType,"carried-pickup",bodyMaxDepth+500,
+        <div key="carried-pickup" data-testid="world-carried-pickup"
+          data-attachment-part={lampArm??carriedPickup.fit.partType}
+          className="player-character-renderer__anchor"
+          style={{left:`${carriedPickup.fit.xPct}%`,top:`${carriedPickup.fit.yPct}%`,
+            width:`${carriedPickup.fit.widthPct}%`,zIndex:bodyMaxDepth+500,transform:"translate(-50%,-50%)"}}>
+          <div className="relative aspect-square" style={{transform:carriedPickup.flipped?"scaleX(-1)":undefined}}>
+            {carriedPickup.imageUrl ? <img src={carriedPickup.imageUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain"/>
+              : <div className="absolute inset-0 grid place-items-center text-[10px] text-amber-100">{carriedPickup.name}</div>}
+            <WorldDecorEffects effects={carriedPickup.decorEffects??[]} sunlightStrength={1-pickupLampStrength}
+              lampStrength={pickupLampStrength} reducedMotion={false}/>
+          </div>
+        </div>)}
     </div>
   );
 }

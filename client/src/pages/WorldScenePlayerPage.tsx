@@ -15,7 +15,7 @@ import WorldInteriorSparkle from "@/components/world/WorldInteriorSparkle";
 import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
 import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
 import WorldBankDialog from "@/components/world/WorldBankDialog";
-import { worldQuestItemPlacementView } from "@shared/worlds/worldQuestItems";
+import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, DEFAULT_PICKUP_FIT, type WorldQuestItemView, type CarriedPickup } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import DecorSwimFish from "@/components/DecorSwimFish";
@@ -41,7 +41,7 @@ import { WORLD_TRAIL_LIMIT, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSA
 import { useWorldExplorationCombat } from "@/hooks/useWorldExplorationCombat";
 import WorldExplorationLoot from "@/components/world/WorldExplorationLoot";
 import WorldExploreBag from "@/components/world/WorldExploreBag";
-import { Sword } from "lucide-react";
+import { Hand, Sword } from "lucide-react";
 import { REALM_NAV_BOOK_SIZE, REALM_NAV_BOOK_BOTTOM } from "@/lib/realmNavCorner";
 import { fetchAuthenticatedUser } from "@/lib/queryClient";
 import { isJansonNpc, isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
@@ -122,6 +122,9 @@ export default function WorldScenePlayerPage({
   const queryClient = useQueryClient();
   const {toast}=useToast();
   const questCollecting=useRef(new Set<string>());
+  const [pickupTarget,setPickupTarget]=useState<string|null>(null);
+  const pickupTargetRef=useRef<string|null>(null);
+  const [carriedPickup,setCarriedPickup]=useState<CarriedPickup|null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const artworkRef = useRef<HTMLDivElement>(null);
   const terrainMotionRef = useRef<HTMLDivElement>(null);
@@ -582,8 +585,39 @@ export default function WorldScenePlayerPage({
       toast({title:"Could not open treasure",description:error instanceof Error?error.message:undefined,variant:"destructive"});
     });
   };
+  const pickups=useMemo(()=>placements.flatMap(p=>p.questItem ? [p.questItem] : []),[placements]);
+  const updatePickupTarget=(position:Point)=>{
+    const target=nearestWorldPickup(position,pickups,worldSize)?.id??null;
+    if(target!==pickupTargetRef.current){pickupTargetRef.current=target;setPickupTarget(target);}
+  };
+  useEffect(()=>{updatePickupTarget(actorPosition.current);},[pickups,worldSize]);
+  useEffect(()=>{setCarriedPickup(null);questCollecting.current.clear();},[userId,worldId]);
+  function collectPickup(item:WorldQuestItemView) {
+    if(!walkEnabled || !item.collectible || questCollecting.current.size ||
+        !pickupReachable(actorPosition.current,item,worldSize))return;
+    questCollecting.current.add(item.id);
+    const claimUser=userId, claimWorld=worldId;
+    void apiRequest("POST",`/api/worlds/${encodeURIComponent(worldId)}/quest-items/${encodeURIComponent(item.id)}/collect`,{position:actorPosition.current})
+      .then(res=>res.json() as Promise<WorldQuestItemView>).then(result=>{
+        queryClient.setQueryData<PlayerScene>(playerWorldSceneQuery(claimWorld,claimUser).queryKey,prev=>prev?{
+          ...prev,questItems:prev.questItems?.filter(item=>item.id!==result.id),
+        }:prev);
+        if (visitScope.current===claimWorld+":"+claimUser) {
+          setCarriedPickup({...result,fit:result.fit??DEFAULT_PICKUP_FIT});
+          toast({title:"Pickup collected",description:result.name});
+        }
+        void queryClient.invalidateQueries({queryKey:["/api/inventory"]});
+        void queryClient.invalidateQueries({queryKey:["/api/pet-house/decor/inventory"]});
+        void bag.refetch();
+      }).catch(error=>toast({title:"Could not collect pickup",description:String(error),variant:"destructive"}))
+      .finally(()=>{questCollecting.current.delete(item.id);void queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(claimWorld,claimUser).queryKey});});
+  }
+  const visitScope=useRef("");
+  visitScope.current=worldId+":"+userId;
   const attackMonster=()=>{
     if(!walkEnabled)return;
+    const pickup=nearestWorldPickup(actorPosition.current,pickups,worldSize);
+    if(pickup){walk.stopMovement();clearGesture();collectPickup(pickup);return;}
     if(!avatar?.equippedArmor?.some(item=>item.slot==="weapon")){
       showWeaponHint();
       return;
@@ -625,6 +659,7 @@ export default function WorldScenePlayerPage({
         movingRig.current?.setRearFacing(rear);
       }
       actorPosition.current = position;
+      updatePickupTarget(position);
       paintActor(position);
       const current = latestCamera.current;
       const geometry = current.zoom === renderedCamera.current.zoom ? renderedCamera.current.geometry
@@ -801,6 +836,21 @@ export default function WorldScenePlayerPage({
     paintCamera(latestCamera.current);
     paintActor(actorPosition.current);
   });
+  const readCarriedLamps=useCallback(()=>{
+    const effects=carriedPickup?.decorEffects?.filter(effect=>effect.type==="lamp_light")??[];
+    const art=artworkRef.current,actor=actorRef.current;
+    if(!art||!actor||!effects.length||!carriedPickup)return [];
+    const rect=art.getBoundingClientRect(),geometry=renderedCamera.current.geometry;
+    if(!rect.width||!rect.height)return [];
+    return effects.flatMap(effect=>{
+      const node=actor.querySelector(`[data-testid="world-editor-decor-effect-${effect.id}"]`);
+      if(!node)return [];
+      const box=node.getBoundingClientRect();
+      return [{id:effect.id,type:"lamp_light" as const,
+        x:(box.left+box.width/2-rect.left)/rect.width,y:(box.top+box.height/2-rect.top)/rect.height,
+        size:WORLD_AVATAR_SIZE*geometry.scale*carriedPickup.fit.widthPct/100*effect.size/geometry.sceneHeight}];
+    });
+  },[carriedPickup]);
   const atmosphereShape = useMemo(() => ({
     width: camera.sceneWidth, height: camera.sceneHeight, scale: camera.scale,
   }), [camera.sceneWidth, camera.sceneHeight, camera.scale]);
@@ -1047,19 +1097,10 @@ export default function WorldScenePlayerPage({
     return terrain ? { placement: terrain, empty: false } : { empty: true };
   }
   function activate(item: WorldScenePlacement) {
+    // Pickups use the contextual hand action, not a remote artwork tap.
     if (item.questItem) {
-      if (!item.questItem.collectible || questCollecting.current.has(item.id)) return;
-      questCollecting.current.add(item.id);
-      void apiRequest("POST",`/api/worlds/${encodeURIComponent(worldId)}/quest-items/${encodeURIComponent(item.id)}/collect`,{})
-        .then(res=>res.json()).then(result=>{
-          queryClient.setQueryData<PlayerScene>(playerWorldSceneQuery(worldId,userId).queryKey,prev=>prev?{
-            ...prev,questItems:prev.questItems?.filter(item=>item.id!==result.id),
-          }:prev);
-          void queryClient.invalidateQueries({queryKey:["/api/inventory"]});
-          void queryClient.invalidateQueries({queryKey:["/api/pet-house/decor/inventory"]});
-          toast({title:"Quest item collected",description:result.name});
-        }).catch(error=>toast({title:"Could not collect quest item",description:String(error),variant:"destructive"}))
-        .finally(()=>{questCollecting.current.delete(item.id);void queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(worldId,userId).queryKey});});
+      if(item.questItem.collectible) toast({title:pickupReachable(actorPosition.current,item.questItem,worldSize)
+        ? "Use the hand to pick this up" : "Move closer to pick this up",description:item.questItem.name});
       return;
     }
     if (item.kind === "terrain" && item.effectType === "garden_plot") {
@@ -1189,7 +1230,7 @@ export default function WorldScenePlayerPage({
             event.stopPropagation();
             if (event.detail === 0) activateLatest.current(p);
           } : undefined}
-          aria-label={!isInteractive ? undefined : isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : p.questItem ? "Collect "+p.questItem.name : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.kind}
+          aria-label={!isInteractive ? undefined : isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : p.questItem ? "Pickup "+p.questItem.name : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.kind}
           className="absolute inset-0 h-full w-full border-0 bg-transparent p-0"
           style={{ pointerEvents: isInteractive ? "auto" : "none", touchAction: "none",
             clipPath: isGardenPlot ? "polygon(50% 0%,100% 50%,50% 100%,0% 50%)" : undefined }}>
@@ -1219,7 +1260,7 @@ export default function WorldScenePlayerPage({
           {nearby && p.questItem && !p.questItem.collectible && <span className="absolute bottom-0 rounded bg-[#10291d] px-1 text-[10px] text-amber-100">Admin only</span>}
           {visible && p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} sleeping={lighting.animalsSleeping} />}
           {visible && p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} sleeping={lighting.animalsSleeping} />}
-          {effectsNearby && (p.kind === "decor" || p.kind === "building") && <WorldDecorEffects effects={p.decorEffects}
+          {effectsNearby && (p.kind === "decor" || p.kind === "building" || p.kind === "quest_item") && <WorldDecorEffects effects={p.decorEffects}
             sunlightStrength={lighting.daylightStrength}
             nightStrength={lighting.nightStrength} fireflyStrength={lighting.fireflyStrength}
             lampStrength={lighting.lampStrength} reducedMotion={false} />}
@@ -1350,7 +1391,7 @@ export default function WorldScenePlayerPage({
               yPct: actorPosition.current.y, worldHeight: camera.worldHeight, kind: "pet", size: 0,
             }), sceneDepths) }}>
           <WalkingCharacter ref={movingRig} parts={avatar.base.parts} clothingLayers={equippedLayers}
-            skinTone={avatar.skinTone} topTucked={avatar.topTucked} ariaLabel="Your player character" />
+            skinTone={avatar.skinTone} topTucked={avatar.topTucked} carriedPickup={carriedPickup} pickupLampStrength={lighting.lampStrength} ariaLabel="Your player character" />
         </div>}
         {cropArtwork}
         </div>
@@ -1358,6 +1399,7 @@ export default function WorldScenePlayerPage({
           <WorldOutdoorAtmosphereLayer darkness={parkSceneDarkness(lighting.nightStrength)}
             nightStrength={lighting.nightStrength} lampStrength={lighting.lampStrength}
             effects={lights} fireflies={fireflies}
+            readMovingLamps={carriedPickup?.decorEffects?.some(e=>e.type==="lamp_light")?readCarriedLamps:undefined}
             sceneWindow={sceneWindow} sceneMaskRef={sceneMaskRef}
             fireflyStrength={lighting.fireflyStrength}
             panX={actualPan.x} panY={actualPan.y}
@@ -1387,13 +1429,16 @@ export default function WorldScenePlayerPage({
         <img src={isElysianBayou ? elysianBagIcon : worldBagIcon} alt="" className="world-explore-toolbar-icon world-explore-bag-icon"/>
       </button>
     </div>}
-    {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label="Attack" onClick={attackMonster}
+    {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={pickupTarget ? "Pick up item" : "Attack"} title={pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
       disabled={!walkEnabled} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-lg border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
-      {isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
+      {pickupTarget ? <Hand size={28} aria-hidden="true"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
         : <Sword size={26} aria-hidden="true"/>}
     </button>}
-    {entryReady && !activeBuilding && weaponHint>0 && <div role="status" data-testid="world-weapon-hint"
+    {entryReady && !activeBuilding && carriedPickup && <button type="button" onClick={()=>setCarriedPickup(null)}
+      className="absolute z-20 right-3 rounded-lg border border-amber-400/60 bg-[#10291d]/95 px-3 py-1.5 text-xs text-amber-100"
+      style={{bottom:"max(144px, calc(env(safe-area-inset-bottom, 0px) + 132px))"}}>Put away {carriedPickup.name}</button>}
+    {entryReady && !activeBuilding && weaponHint>0 && !carriedPickup && <div role="status" data-testid="world-weapon-hint"
       className="pointer-events-none absolute right-3 z-20 rounded-md border border-amber-400/60 bg-[#10291d]/95 px-3 py-1.5 text-xs text-amber-100 shadow-md"
       style={{bottom:"max(144px, calc(env(safe-area-inset-bottom, 0px) + 132px))"}}>
       {WORLD_WEAPON_REQUIRED_MESSAGE}
