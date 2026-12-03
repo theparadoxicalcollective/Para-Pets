@@ -335,9 +335,9 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       cos: Math.cos(r), sin: Math.sin(r), invSize: 1 / p.size,
       // Fitted doors affect their owner. Legacy doorways can also cut through
       // overlapping scenery. Resolve those candidates once per placement.
-      doors: doors.filter(door => door.attached ? door.buildingId === p.id :
+      doors: doors.filter(door => door.buildingId === p.id || (!door.attached &&
         door.right >= p.xPct - radius / world.width && door.left <= p.xPct + radius / world.width &&
-        door.bottom >= p.yPct - radius / world.height && door.top <= p.yPct + radius / world.height),
+        door.bottom >= p.yPct - radius / world.height && door.top <= p.yPct + radius / world.height)),
       passable: p.kind === "decor" && decorAllowsWalking(p), followsFence: usesFenceEdge(p, barrierHint?.(p) ?? false) };
     for (let x = Math.floor((p.xPct * world.width - radius) / CELL); x <= Math.floor((p.xPct * world.width + radius) / CELL); x++)
       for (let y = Math.floor((p.yPct * world.height - radius) / CELL); y <= Math.floor((p.yPct * world.height + radius) / CELL); y++) {
