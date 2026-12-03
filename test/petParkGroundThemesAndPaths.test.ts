@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { PET_PARK_GROUND_THEMES, isParkGroundTheme, parkGroundTheme, parkGroundSize } from "../shared/petParkGround";
 import { PARK_TERRAIN_DETAIL_OPTIONS, isPaintableParkTerrainDetail, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "../shared/petParkTerrainDetails";
 import { PARK_GROUND_PALETTES } from "../client/src/lib/petParkGroundPalette";
-import { dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry } from "../client/src/components/PetParkTerrain";
+import { dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles } from "../client/src/components/PetParkTerrain";
 import { PARK_WATER_BASE, PARK_WATER_TEXTURE_URL, PARK_WATER_APPEARANCE, worldWaterStyle } from "../client/src/lib/petParkWaterTexture";
 import { parkExtendPathStroke, parkPathPoint, parkPathGrid } from "../client/src/lib/petParkTerrainBrush";
 
@@ -236,12 +236,19 @@ test("world-specific water variants retain the original dimensions, lightweight 
   assert.match(painter,/previous.view.waterStyle !== view.waterStyle/);
 });
 
-test("water uses only the original themed terrain raster, not an animated overlay", () => {
-  const painter = readFileSync("client/src/components/PetParkTerrain.tsx","utf8");
-  const css = readFileSync("client/src/index.css","utf8");
-  const variants = readFileSync("script/generate-park-water-variants.ts","utf8");
-  assert.doesNotMatch(painter, /shimmerRef|waterShimmerPath|park-water-shimmer/);
-  assert.doesNotMatch(css, /park-water-drift|park-water-shimmer/);
-  assert.doesNotMatch(variants, /park-water-shimmer/);
-  assert.match(painter, /paintConnectedPaths\(ctx, rasterView, view.waterPatches, "water_path"/);
+test("narrow water follows its long grid axis and broader pools drift slowly", () => {
+  const world = { width: 2400, height: 1600 };
+  function currents(columns: number, rows: number) {
+    const patches = Array.from({length: columns * rows}, (_, index) => ({
+      ...parkPathPoint({u: index % columns, v: Math.floor(index / columns)}, world, 100), size: 100,
+    }));
+    return new Set(waterSurfaceTiles(patches, world.width, world.height,
+      waterPathGeometry(patches, world.width, world.height)).map(tile => tile.flow));
+  }
+  for (const width of [1, 2]) {
+    assert.deepEqual(currents(6, width), new Set(["east"]));
+    assert.deepEqual(currents(width, 6), new Set(["west"]));
+  }
+  assert.deepEqual(currents(5, 4), new Set(["pond"]));
+  assert.deepEqual(currents(1, 1), new Set(["pond"]));
 });
