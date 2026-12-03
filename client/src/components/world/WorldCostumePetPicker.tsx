@@ -17,8 +17,7 @@ export default function WorldCostumePetPicker({selected, onSelect, onClose}: {
   const total = costumeDisplayPets(inventory.data ?? []).length;
   return <WorldBankPanel swipeGallery title="Select Pet" onClose={onClose}>
     <div className="space-y-2 pt-2 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <p className="text-xs text-[#633b09]" role="status">{pets.length} of {total} pets</p>
+      <div className="flex justify-end">
         <select aria-label="Filter by rarity" value={rarity} onChange={event => setRarity(Number(event.target.value))}
           className="min-h-9 rounded-lg border border-[#b99a4c]/60 bg-[#10291d] px-2 text-sm text-amber-100">
           <option value={0}>All stars</option>

@@ -16,13 +16,7 @@ export default function WorldCostumeMiniPetPicker({petInventoryId,petName,onClos
   return <WorldBankPanel swipeGallery title="Mini Pet Companions" busy={busy} onClose={onClose}>
     <div className="space-y-2 pt-2 text-sm" data-testid="world-costume-mini-pet-picker">
       <p className="text-center font-serif text-[#633b09]">Choose a companion for <strong>{petName}</strong></p>
-      {active && <div className="flex items-center gap-2 text-[#633b09]">
-        {active.imageUrl && <img src={active.imageUrl} alt="" className="h-12 w-12 object-contain world-pet-picker-art"/>}
-        <div className="min-w-0 flex-1"><p className="break-words font-semibold">{active.name}</p><p className="text-xs text-[#276329]">Equipped companion</p></div>
-        <button type="button" disabled={busy || !ready} onClick={()=>unequip.mutate()} className="rounded-lg border border-[#b99a4c]/60 bg-[#173b2a] px-2 py-2 text-xs text-amber-100 disabled:opacity-50">Unequip</button>
-      </div>}
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <p className="text-xs text-[#633b09]" role="status">{pets.length} of {all.length} Mini Pets</p>
+      <div className="flex justify-end">
         <select aria-label="Filter Mini Pets by rarity" value={rarity} onChange={event=>setRarity(Number(event.target.value))}
           className="min-h-9 rounded-lg border border-[#b99a4c]/60 bg-[#10291d] px-2 text-sm text-amber-100">
           <option value={0}>All stars</option>
@@ -37,7 +31,7 @@ export default function WorldCostumeMiniPetPicker({petInventoryId,petName,onClos
             const unavailable=p.isListed || (p.isEquipped&&!isActive);
             return <button key={p.inventoryId} data-testid={"world-costume-mini-pet-"+p.inventoryId} type="button"
               aria-label={p.name} aria-pressed={isActive} disabled={busy||isActive||unavailable}
-              onClick={()=>equip.mutate(p.inventoryId)}
+              onClick={()=>equip.mutate(p.inventoryId,{onSuccess:onClose})}
               className={"world-pet-picker-choice"+(unavailable?" opacity-60":"")}>
               {p.imageUrl && <img src={p.imageUrl} alt="" loading="lazy" draggable={false} className="h-[88px] w-[88px] object-contain world-pet-picker-art"/>}
               <span className="w-full break-words font-semibold">{p.name}</span>
@@ -48,6 +42,8 @@ export default function WorldCostumeMiniPetPicker({petInventoryId,petName,onClos
           })}
         </WorldPetPickerGallery>:<p>{all.length?"No Mini Pets match your filters.":"You do not own any Mini Pets yet."}</p>}
       </>}
+      {active && <button type="button" disabled={busy || !ready} onClick={()=>unequip.mutate()}
+        className="mx-auto block text-xs font-semibold text-[#633b09] underline underline-offset-2 disabled:opacity-50">Unequip</button>}
       <button type="button" disabled={busy} onClick={onClose} className="w-full rounded-lg border border-[#b99a4c]/60 bg-[#173b2a] px-3 py-2 font-serif text-[#f5d98e] disabled:opacity-50">Return to the shop</button>
     </div>
   </WorldBankPanel>;

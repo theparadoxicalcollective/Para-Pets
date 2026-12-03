@@ -109,7 +109,7 @@ try {
           assert.equal(id,"pet-b","the bed equips only the selected pet");
           if(action) {
             const {miniPetInventoryId}=req.postDataJSON();
-            assert.equal(miniPetInventoryId,"mini-b");
+            assert.equal(miniPetInventoryId,miniWrites.length===0?"mini-b":"mini-c");
             miniEquipped[id]=minis.find(m=>m.inventoryId===miniPetInventoryId);
           } else miniEquipped[id]=null;
           miniWrites.push(action||"unequip");
@@ -260,19 +260,25 @@ try {
     assert.equal(await list.getByRole("img",{name:"5 of 5 rarity stars"}).count(),2);
     assert.ok(await list.evaluate(el=>el.scrollWidth>el.clientWidth),"gallery is horizontally scrollable");
     const touch=await context.newCDPSession(page);
-    const swipe=async target=>{
+    const swipe=async (target,direction=-1)=>{
       const {x,y,width,height}=await target.boundingBox();
       const xAt=fraction=>Math.round(x+width*fraction), center=Math.round(y+height*.45);
-      await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:xAt(.85),y:center}]});
+      const start=direction<0?.85:.15;
+      await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:xAt(start),y:center}]});
       for(let i=1;i<=8;i++){
-        await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:xAt(.85-.7*i/8),y:center}]});
+        await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:xAt(start+direction*.7*i/8),y:center}]});
         await page.waitForTimeout(20);
       }
       await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     };
+    const picker=page.getByRole("dialog",{name:"Select Pet"});
+    assert.equal(await picker.getByText("Swipe to browse",{exact:true}).count(),0);
+    assert.equal(await picker.getByText(/\d+ of \d+ pets/i).count(),0);
+    assert.equal(await picker.getByRole("button",{name:"Previous pets"}).count(),0);
+    assert.equal(await picker.getByRole("button",{name:"Next pets"}).count(),0);
     await swipe(list);
     await page.waitForFunction(()=>document.querySelector('[data-testid="world-costume-pet-list"]').scrollLeft>10);
-    await page.getByRole("button",{name:"Previous pets"}).tap();
+    await swipe(list,1);
     await page.waitForFunction(()=>document.querySelector('[data-testid="world-costume-pet-list"]').scrollLeft<2);
     const portrait=list.getByTestId("world-costume-pet-pet-a");
     await portrait.getByTestId("adornment-fixed-a-crown-1").waitFor();
@@ -334,22 +340,41 @@ try {
     assert.deepEqual(await miniList.locator("button").evaluateAll(items=>items.map(el=>el.getAttribute("aria-label"))),["Woodland Friend"]);
     await page.getByRole("combobox",{name:"Filter Mini Pets by rarity"}).selectOption("0");
     assert.ok(await miniList.evaluate(el=>el.scrollWidth>el.clientWidth),"Mini Pets are horizontally scrollable");
+    const miniPicker=page.getByRole("dialog",{name:"Mini Pet Companions"});
+    assert.equal(await miniPicker.getByText("Swipe to browse",{exact:true}).count(),0);
+    assert.equal(await miniPicker.getByText(/\d+ of \d+ Mini Pets/i).count(),0);
+    await swipe(miniList);
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-costume-mini-pet-list"]').scrollLeft>10);
+    await swipe(miniList,1);
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-costume-mini-pet-list"]').scrollLeft<2);
+    assert.deepEqual(miniWrites,[],"swiping companions does not equip a pet");
     assert.equal(await miniList.getByRole("button",{name:"Mini Companion",exact:true}).isDisabled(),true,"pet A's companion cannot be taken");
     assert.equal(await miniList.getByRole("button",{name:"Listed Companion",exact:true}).isDisabled(),true);
     await miniList.getByRole("button",{name:"Woodland Friend",exact:true}).tap();
-    await page.getByText("Equipped companion",{exact:true}).waitFor();
-    await page.getByRole("button",{name:"Return to the shop"}).tap();
+    await miniPicker.waitFor({state:"detached"});
     await companion.waitFor();
     assert.equal(await companion.getAttribute("aria-label"),"Woodland Friend");
     assert.equal(await oval.getByTestId("equipped-mini-pet").count(),0);
     assert.equal(miniEquipped["pet-a"].inventoryId,"mini");
     assert.deepEqual(miniWrites,["equip"]);
     await playerBed.tap();
+    await miniList.waitFor();
+    assert.equal(await miniPicker.getByText("Equipped companion",{exact:true}).count(),0,"no duplicate equipped header");
+    assert.equal(await miniList.getByRole("button",{name:"Woodland Friend",exact:true}).getAttribute("aria-pressed"),"true");
+    await swipe(miniList);
+    await miniList.getByRole("button",{name:"Fairy Friend",exact:true}).tap();
+    await miniPicker.waitFor({state:"detached"});
+    await page.waitForFunction(()=>document.querySelector('[data-testid="world-costume-bed"] [data-testid="equipped-mini-pet"]')?.getAttribute("aria-label")==="Fairy Friend");
+    assert.deepEqual(miniWrites,["equip","equip"],"a direct atomic swap needs no separate unequip");
+    assert.equal(miniEquipped["pet-a"].inventoryId,"mini");
+    await playerBed.tap();
+    await miniList.waitFor();
+    assert.equal(await miniList.getByRole("button",{name:"Woodland Friend",exact:true}).isEnabled(),true);
     await page.getByRole("button",{name:"Unequip",exact:true}).tap();
-    await page.getByText("Equipped companion",{exact:true}).waitFor({state:"detached"});
+    await page.getByRole("button",{name:"Unequip",exact:true}).waitFor({state:"detached"});
     await page.getByRole("button",{name:"Return to the shop"}).tap();
     await companion.waitFor({state:"detached"});
-    assert.deepEqual(miniWrites,["equip","unequip"]);
+    assert.deepEqual(miniWrites,["equip","equip","unequip"]);
     await slot(4).getByText("5,000").waitFor();
     await slot(5).getByText("10,000").waitFor();
     assert.equal(await slot(1).getByAltText("Gold Crown").count(),0);

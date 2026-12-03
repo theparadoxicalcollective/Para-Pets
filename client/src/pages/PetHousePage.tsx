@@ -274,7 +274,7 @@ function HousePetControlPanel({
 // so only this one large image occupies GPU memory at a time.
 function InteriorViewer({
   url, placedItems, placedPets, panStateRef,
-  effects = [], darkness = 0, sunlightStrength = 1, leaveButtonX = 0.92, leaveButtonY = 0.06,
+  effects = [], darkness = 0, sunlightStrength = 1, fishSleeping = false, leaveButtonX = 0.92, leaveButtonY = 0.06,
   offEffectIds, onToggleLightEffect, petLimit, decorLimit,
   onUpdateItem, onRemoveItem, onMovePet, onOpenCloset, onRemovePet, removingPetId, onClose,
 }: {
@@ -285,6 +285,7 @@ function InteriorViewer({
   effects?: HouseInteriorEffect[];
   darkness?: number;
   sunlightStrength?: number;
+  fishSleeping?: boolean;
   leaveButtonX?: number;
   leaveButtonY?: number;
   offEffectIds: ReadonlySet<string>;
@@ -776,6 +777,7 @@ function InteriorViewer({
             <HomeSceneAssetImage
               src={getHomeItemDisplayImage(item) ?? ""}
               decorSwim={item.item.decorSwim}
+              fishSleeping={fishSleeping}
               decorItemId={item.item.id}
               alt={item.item.name}
               size={displaySize}
@@ -1156,6 +1158,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
   // for visitors, but unrelated bundle refetches cannot visually flip the owner
   // between Auto/Day/Night while a save is in flight.
   const outdoorLighting = useHomeOutdoorLighting(currentOutdoorLightingMode);
+  const fishSleeping = outdoorLighting.mode === "night" || (outdoorLighting.mode === "auto" && outdoorLighting.animalsSleeping);
   const tutorialSceneRevealActive = petHomeTutorialStep === "mailbox" || petHomeTutorialStep === "building";
 
   const persistPlayerLightingPatch = useCallback((
@@ -2455,6 +2458,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
             <HomeSceneAssetImage
               src={getHomeItemDisplayImage(item) ?? ""}
               decorSwim={item.item.decorSwim}
+              fishSleeping={fishSleeping}
               decorItemId={item.item.id}
               alt={item.item.name}
               size={displaySize}
@@ -2960,6 +2964,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
             effects={openInterior.interiorEffects}
             darkness={openInterior.interiorDarkness}
             sunlightStrength={outdoorLighting.daylightStrength}
+            fishSleeping={fishSleeping}
             offEffectIds={new Set(activeBundle?.playerLighting?.offInteriorEffectIds?.[openInterior.buildingId] ?? [])}
             onToggleLightEffect={(effect) => toggleSavedInteriorLight(openInterior.buildingId, effect)}
             petLimit={getHouseBuildingPetLimit(activeBundle?.buildings.find(b => b.id === openInterior.buildingId))}

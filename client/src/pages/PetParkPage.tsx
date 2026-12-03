@@ -1079,7 +1079,7 @@ export default function PetParkPage() {
               {item.kind === "decor" && item.decorSwim && playerWorldArtworkVisibility(
                 position.xPct * sceneWidth + camera.x, position.yPct * sceneHeight + camera.y,
                 position.size * scale, position.size * scale, viewportSize,
-              ).nearby && <DecorSwimFish scene={item.decorSwim} size={position.size * scale} />}
+              ).nearby && <DecorSwimFish scene={item.decorSwim} size={position.size * scale} sleeping={parkLighting.animalsSleeping} />}
               {item.kind === "decor" && <SceneRoamArtwork scope="decor-park" sceneId={item.appearanceGroupId??item.id} admin={Boolean(scene.canEditPark)} />}
               {item.kind === "decor" && <PetParkDecorEffects effects={item.decorEffects ?? []}
                 sunlightStrength={parkLighting.daylightStrength} nightStrength={parkLighting.nightStrength}

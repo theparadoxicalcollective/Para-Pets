@@ -12,6 +12,8 @@ import WorldRoomButtonEditor from "@/components/world-editor/WorldRoomButtonEdit
 import SceneRoamEditor from "@/components/SceneRoamEditor";
 import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import WorldSwimFish from "@/components/WorldSwimFish";
+import WorldPetPickerGallery from "@/components/world/WorldPetPickerGallery";
+import WorldBankPanel from "@/components/world/WorldBankPanel";
 import {MiniPetArtwork,SceneCharacterMotionStyles} from "@/components/MiniPetRenderer";
 import {useHomeOutdoorLighting} from "@/components/HomeOutdoorAtmosphere";
 import "@/index.css";
@@ -32,11 +34,22 @@ function SleepingFixture(){
       width={width} height={height} scale={1} panX={panX} panY={0} viewportWidth={390} viewportHeight={844}/>
   </div>;
 }
+function PickerFixture(){
+  const [selected,setSelected]=React.useState("none");
+  return <div className="absolute inset-0 touch-none">
+    <WorldBankPanel title="Swipe test" swipeGallery onClose={()=>{}}>
+      <WorldPetPickerGallery testId="test-room-picker" filterKey="all" count={5}>
+        {["One","Two","Three","Four","Five"].map(name=><button key={name} aria-label={name} className="world-pet-picker-choice h-28" onClick={()=>setSelected(name)}>{name}</button>)}
+      </WorldPetPickerGallery>
+      <output data-testid="test-room-selection">{selected}</output>
+    </WorldBankPanel>
+  </div>;
+}
 function Fixture(){
   const [open,setOpen]=React.useState(true);
   const mode=location.search;
   return <div className="absolute inset-0 overflow-hidden bg-[#18412c]">
-    {mode==="?roam"?<SceneRoamEditor scope="world" sceneId="fixture" initialMode="area" worldView={{width,height,x:panX,y:0,onClose:()=>setOpen(false)}}/>:
+    {mode==="?picker"?<PickerFixture/>:mode==="?roam"?<SceneRoamEditor scope="world" sceneId="fixture" initialMode="area" worldView={{width,height,x:panX,y:0,onClose:()=>setOpen(false)}}/>:
     mode==="?sleep"?<SleepingFixture/>:mode==="?player"?<div style={{position:"absolute",width,height,left:panX,top:0}}><SceneRoamArtwork scope="world" sceneId="fixture"/></div>:
     open?<WorldRoomButtonEditor worldId="swamp" buildingId="room" width={width} height={height} panX={panX} viewportWidth={390} center={{xPct:.415,yPct:.5}} onClose={()=>setOpen(false)}/>:<button onClick={()=>setOpen(true)}>Reopen room buttons</button>}
   </div>;
@@ -172,6 +185,24 @@ try {
   await birdEl.waitFor();await mothEl.waitFor();await fishEl.waitFor();
   assert.equal(await miniPet.getAttribute("data-mini-pet-sleeping"),null);
   assert.equal(await fishEl.evaluate(el=>getComputedStyle(el).animationPlayState),"running");
+  const drift=fishEl.locator(".world-swim-rest-drift");
+  assert.equal(await drift.evaluate(el=>getComputedStyle(el).animationName),"none");
+  const bubble=page.locator("[data-world-swim-bubble]").first();
+  await bubble.waitFor({state:"attached"});
+  const rise=await bubble.evaluate(async el=>{
+    const animation=el.getAnimations()[0]; animation.pause(); await animation.ready;
+    const {duration,delay}=animation.effect.getTiming();
+    const sample=phase=>{
+      animation.currentTime=Number(duration)*(1+phase)+Number(delay);
+      const css=getComputedStyle(el), position=new DOMMatrixReadOnly(css.transform);
+      return {y:position.m42,opacity:Number(css.opacity)};
+    };
+    const idle=sample(.2), rising=sample(.70), top=sample(.93);
+    animation.play();
+    return {idle,rising,top};
+  });
+  assert.equal(rise.idle.opacity,0,"bubbles appear only occasionally");
+  assert.ok(rise.rising.opacity>0 && rise.top.y<rise.rising.y,"bubbles rise toward the surface");
   const setClock=async iso=>{
     await page.clock.setFixedTime(new Date(iso));
     await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
@@ -185,6 +216,16 @@ try {
   assert.equal(await birdEl.locator('[data-bird-part="openEyes"]').count(),0);
   assert.equal(await mothEl.locator('[data-roam-flight-track]').count(),0);
   assert.equal(await fishEl.evaluate(el=>getComputedStyle(el).animationPlayState),"paused");
+  assert.equal(await drift.evaluate(el=>getComputedStyle(el).animationName),"world-swim-rest-float");
+  const float=await drift.evaluate(async el=>{
+    const animation=el.getAnimations()[0];animation.pause();await animation.ready;
+    const duration=Number(animation.effect.getTiming().duration);
+    const sample=time=>{animation.currentTime=time;return new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;};
+    const start=sample(0), middle=sample(duration*.5);
+    animation.play();
+    return {start,middle,height:el.clientHeight};
+  });
+  assert.ok(float.middle<float.start&&Math.abs(float.middle-float.start)<=float.height*.10+1,"resting fish gently float without travelling");
   assert.equal(await miniPet.locator('[data-mini-pet-part="eyes"]').evaluate(el=>getComputedStyle(el).opacity),"0");
   await page.waitForFunction(()=>{
     const z=document.querySelector('[data-testid="scene-mini-pet"] [data-sleep-anchor-x]');
@@ -200,6 +241,27 @@ try {
   await birdEl.locator('[data-bird-pose="flight-out"]').waitFor({state:"attached"});
   await mothEl.locator('[data-roam-flight-track]').waitFor({state:"attached"});
   assert.equal(await fishEl.evaluate(el=>getComputedStyle(el).animationPlayState),"running");
+  assert.equal(await drift.evaluate(el=>getComputedStyle(el).animationName),"none");
+  // WebKit and Chromium both exercise pointer capture inside the gameplay
+  // touch-none ancestor that prevents ordinary native horizontal scrolling.
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await goto("?picker");
+  const gallery=page.getByTestId("test-room-picker");
+  await gallery.waitFor();
+  const swipe=async direction=>{
+    const box=await gallery.boundingBox();assert.ok(box);
+    const from=box.x+box.width*(direction<0?.85:.15);
+    const to=box.x+box.width*(direction<0?.15:.85);
+    await page.mouse.move(from,box.y+box.height*.4);await page.mouse.down();
+    await page.mouse.move(to,box.y+box.height*.4,{steps:10});await page.mouse.up();
+  };
+  await swipe(-1);
+  await page.waitForFunction(()=>document.querySelector('[data-testid="test-room-picker"]').scrollLeft>10);
+  assert.equal(await page.getByTestId("test-room-selection").textContent(),"none");
+  await swipe(1);
+  await page.waitForFunction(()=>document.querySelector('[data-testid="test-room-picker"]').scrollLeft<2);
+  await gallery.getByRole("button",{name:"One",exact:true}).tap();
+  assert.equal(await page.getByTestId("test-room-selection").textContent(),"One");
   assert.deepEqual(errors,[]);
-  console.log("Room hotspots: panned drag, resize, reload, rename; roam: independent corners and both full-sprite animation paths contained; overnight animal sleep, dawn wake and gold head-anchored Zzz passed.");
+  console.log("Room hotspots: panned drag, resize, reload, rename; roam: independent corners and both full-sprite animation paths contained; overnight animal rest drift, bubbles, dawn wake, gold head-anchored Zzz and picker swipes passed.");
 } finally {await browser.close();await server.close();}

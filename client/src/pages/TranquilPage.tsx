@@ -1,3 +1,4 @@
+import { useHomeOutdoorLighting } from "@/components/HomeOutdoorAtmosphere";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -110,6 +111,7 @@ export default function TranquilPage({userId}:{userId:string}) {
 
 type Gesture = {id:number; startX:number; startY:number; panX:number; item:TranquilItem|null; tapped:string|null; moved:boolean};
 function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}) {
+  const lighting=useHomeOutdoorLighting("auto");
   const roamCache=useQueryClient();
   const [scene,setScene]=useState(initial);
   const [size,setSize]=useState({width:1,height:1});
@@ -293,7 +295,7 @@ function TranquilEditor({initial,onBack}:{initial:TranquilScene;onBack:()=>void}
         <img src={tranquilArtworkUrl(scene.id)+"?background="+backgroundRevision} alt={scene.name} draggable={false} className="pointer-events-none absolute inset-0 h-full w-full select-none object-fill"
           onLoad={()=>{setArtworkReady(true);setArtworkError(false);}} onError={()=>{setArtworkReady(false);setArtworkError(true);}}/>
         {artworkReady&&<>
-          <WorldSwimFish areas={scene.swimAreas} fish={scene.swimFish} buildingId={null} groundLevel={TRANQUIL_GROUND_LEVEL}
+          <WorldSwimFish areas={scene.swimAreas} fish={scene.swimFish} buildingId={null} groundLevel={TRANQUIL_GROUND_LEVEL} sleeping={lighting.animalsSleeping}
             width={camera.width} height={camera.height} scale={scale} panX={camera.pan.x} panY={0} viewportWidth={size.width} viewportHeight={size.height}/>
           <SceneRoamArtwork scope="tranquil" sceneId={scene.id} admin />
           <HomeInteriorDarknessLayer darkness={darkness} effects={lights} panX={0} imgWidth={camera.width} sceneHeight={camera.height} keepMaskMounted worldRoomCutouts zIndex={3}/>

@@ -203,6 +203,7 @@ try {
     await page.waitForFunction(()=>getComputedStyle(document.querySelector("[data-world-fish]")).animationName==="none");
     assert.equal(await sprite.locator(".world-swim-sprite").evaluate(el=>getComputedStyle(el).animationName),"none");
     assert.equal(await tail.evaluate(el=>getComputedStyle(el).animationPlayState),"paused");
+    assert.equal(await page.locator("[data-world-swim-bubble]").first().evaluate(el=>getComputedStyle(el).animationName),"none","reduced motion disables bubbles");
     await page.getByRole("button",{name:"Switch room"}).tap();
     assert.equal(await sprite.count(),0);
     await page.getByRole("button",{name:"Edit fish"}).tap();
@@ -474,6 +475,7 @@ try {
     await page.getByText("2 fish in tank",{exact:true}).waitFor();
     assert.equal(await decorTrack.count(),2);
     assert.equal(await decorPreview.locator("[data-decor-swim-habitat]").count(),1);
+    assert.ok(await decorPreview.locator("[data-world-swim-bubble]").count()>=2,"each linked decor window has its own clipped bubbles");
     const decorTail = decorPreview.locator('[data-fish-part="tail"]').first();
     await decorTail.waitFor();
     assert.equal(await decorTail.evaluate(el=>getComputedStyle(el).animationName),"fishTailWag");
