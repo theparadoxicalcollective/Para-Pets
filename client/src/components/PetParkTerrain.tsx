@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ParkGroundTheme } from "@shared/petParkGround";
 import { PARK_GROUND_PALETTES, type ParkGroundPalette } from "@/lib/petParkGroundPalette";
 import {
@@ -46,6 +46,86 @@ function traceWaterDiamond(sink: WaterPathSink, points: Point[], geometry: Water
     if (rounded) sink.quadraticCurveTo(...vertex, ...towards(vertex, points[(i + 1) % 4], WATER_CORNER_FRACTION));
   }
   sink.closePath();
+}
+
+type WaterFlow = "pond" | "east" | "west";
+
+export function waterSurfaceTiles(stamps: readonly ParkDirtPatch[], width: number, height: number, geometry: WaterGeometry) {
+  const tiles = stamps.filter(p => Number.isFinite(p.xPct) && Number.isFinite(p.yPct) && Number.isFinite(p.size) && p.size > 0);
+  const key = (x: number, y: number, size: number) => size + ":" + pointKey(x, y);
+  const centers = new Set(tiles.map(p => key(p.xPct * width, p.yPct * height, p.size)));
+  return tiles.map(p => {
+    const x = p.xPct * width, y = p.yPct * height;
+    // Count up to three cells across either isometric axis. Use all neighbors,
+    // including offscreen tiles, so camera motion never changes the current.
+    const span = (dx: number) => {
+      let count = 1;
+      for (const sign of [-1, 1]) {
+        for (let i = 1; i <= 2 && count < 3; i++) {
+          if (!centers.has(key(x + sign * i * dx, y + sign * i * p.size / 4, p.size))) break;
+          count++;
+        }
+      }
+      return count;
+    };
+    const east = span(p.size / 2), west = span(-p.size / 2);
+    const flow: WaterFlow = east > west ? "east" : west > east ? "west" : "pond";
+    let path = "";
+    traceWaterDiamond({
+      moveTo: (a, b) => { path += `M${a} ${b}`; },
+      lineTo: (a, b) => { path += `L${a} ${b}`; },
+      quadraticCurveTo: (a, b, c, d) => { path += `Q${a} ${b} ${c} ${d}`; },
+      closePath: () => { path += "Z"; },
+    }, diamondPoints(x, y, p.size / 2, p.size / 4), geometry);
+    return { x, y, size: p.size, flow, path };
+  });
+}
+
+/** One moving copy of the actual water artwork per visible current direction.
+ * Only the translucent surface moves. The terrain raster owns the banks. */
+function WaterSurface({ view, tiles, image }: { view: ParkTerrainViewport;
+  tiles: ReturnType<typeof waterSurfaceTiles>; image: HTMLImageElement }) {
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const { left, top, right, bottom } = parkVisibleTerrainBounds(view);
+  const paths = useMemo(() => {
+    const paths: Record<WaterFlow, string[]> = { pond: [], east: [], west: [] };
+    for (const tile of tiles) {
+      if (tile.x + tile.size / 2 < left || tile.x - tile.size / 2 > right ||
+          tile.y + tile.size / 4 < top || tile.y - tile.size / 4 > bottom) continue;
+      paths[tile.flow].push(tile.path);
+    }
+    return paths;
+  }, [tiles, left, top, right, bottom]);
+  if (!paths.pond.length && !paths.east.length && !paths.west.length) return null;
+  return <svg aria-hidden="true" className="park-moving-water absolute left-0 top-0 pointer-events-none"
+    width={view.viewportWidth} height={view.viewportHeight} style={{ overflow: "hidden" }}>
+    <style>{`
+      @keyframes parkWaterCurrent {
+        0% { transform:translate(0,0); opacity:0 }
+        25%,70% { opacity:.48 }
+        100% { transform:translate(var(--water-dx),10px); opacity:0 }
+      }
+      @keyframes parkPondDrift { to { transform:translate(6px,-2px) } }
+      .park-current-east,.park-current-west { animation:parkWaterCurrent 4.8s linear -1.7s infinite }
+      .park-current-east { --water-dx:20px }
+      .park-current-west { --water-dx:-20px }
+      .park-current-pond { opacity:.32; animation:parkPondDrift 8s ease-in-out infinite alternate }
+      @media (prefers-reduced-motion: reduce) { .park-moving-water { display:none } }
+    `}</style>
+    <defs>
+      <pattern id={id+"-texture"} patternUnits="userSpaceOnUse" width={image.naturalWidth} height={image.naturalHeight}>
+        <image href={image.src} width={image.naturalWidth} height={image.naturalHeight}/>
+      </pattern>
+      <clipPath id={id+"-world"}><rect width={view.worldWidth} height={view.worldHeight}/></clipPath>
+    </defs>
+    <g transform={`translate(${view.panX} ${view.panY}) scale(${view.scale})`} clipPath={`url(#${id}-world)`}>
+      {(["pond","east","west"] as const).map(flow => paths[flow].length ? <g key={flow}>
+        <defs><clipPath id={id+flow}><path d={paths[flow].join("")}/></clipPath></defs>
+        <g clipPath={`url(#${id}${flow})`}><rect className={"park-current-"+flow}
+          x={left-24} y={top-14} width={right-left+48} height={bottom-top+28} fill={`url(#${id}-texture)`}/></g>
+      </g> : null)}
+    </g>
+  </svg>;
 }
 
 /** Calculate rounded water corners and exposed banks in the same spatial pass.
@@ -263,6 +343,8 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     [view.stonePatches, view.worldWidth, view.worldHeight]);
   const waterGeometry = useMemo(() => waterPathGeometry(view.waterPatches ?? [], view.worldWidth, view.worldHeight),
     [view.waterPatches, view.worldWidth, view.worldHeight]);
+  const surfaceTiles = useMemo(() => waterSurfaceTiles(view.waterPatches ?? [], view.worldWidth, view.worldHeight, waterGeometry),
+    [view.waterPatches, view.worldWidth, view.worldHeight, waterGeometry]);
   // Reproject the existing bitmap in the same commit as the artwork layer.
   // A passive effect could leave terrain and scenery one displayed frame apart.
   // New raster generation still uses the existing overscan/idle schedule.
@@ -482,9 +564,11 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       view.scale, view.panX, view.panY, view.dirtPatches, view.stonePatches,
       view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, dirtEdges, stoneEdges, waterGeometry, waterTexture, waterStyle]);
 
-  return <canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
+  return <><canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
     data-entry-water-ready={!hasWater || !!waterTexture || failedWaterStyle === waterStyle}
-    className="pointer-events-none absolute" style={{ backgroundColor: (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base }} />;
+    className="pointer-events-none absolute" style={{ backgroundColor: (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base }} />
+    {waterTexture && surfaceTiles.length > 0 && <WaterSurface view={view} tiles={surfaceTiles} image={waterTexture}/>}
+  </>;
 }
 
 function paintTerrain(ctx: CanvasRenderingContext2D, view: ParkTerrainViewport & {
@@ -749,4 +833,3 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
   }
   ctx.restore();
 }
-
