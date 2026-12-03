@@ -325,7 +325,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   doors: readonly WorldDoorArea[] = []) {
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
     invSize: number; passable: boolean; followsFence: boolean; revision?: number;
-    mask?: WorldWalkArtworkMask; physicalSample?: Sampler };
+    doors: readonly WorldDoorArea[]; mask?: WorldWalkArtworkMask; physicalSample?: Sampler };
   const cells = new Map<string, Entry[]>();
   for (const p of placements) {
     if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && p.effectType === "water_path")) continue;
@@ -333,6 +333,11 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
     const r = (p.rotation ?? 0) * Math.PI / 180;
     const entry: Entry = { p, x: p.xPct * world.width, y: p.yPct * world.height,
       cos: Math.cos(r), sin: Math.sin(r), invSize: 1 / p.size,
+      // Fitted doors affect their owner. Legacy doorways can also cut through
+      // overlapping scenery. Resolve those candidates once per placement.
+      doors: doors.filter(door => door.attached ? door.buildingId === p.id :
+        door.right >= p.xPct - radius / world.width && door.left <= p.xPct + radius / world.width &&
+        door.bottom >= p.yPct - radius / world.height && door.top <= p.yPct + radius / world.height),
       passable: p.kind === "decor" && decorAllowsWalking(p), followsFence: usesFenceEdge(p, barrierHint?.(p) ?? false) };
     for (let x = Math.floor((p.xPct * world.width - radius) / CELL); x <= Math.floor((p.xPct * world.width + radius) / CELL); x++)
       for (let y = Math.floor((p.yPct * world.height - radius) / CELL); y <= Math.floor((p.yPct * world.height + radius) / CELL); y++) {
@@ -388,7 +393,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       const sampleX = p.flipped ? 1 - u : u;
       if (passable) {
         if (p.decorSurface === "ground" && mask?.opaque(sampleX, v)) ground = true;
-      } else if (entry.physicalSample?.(sampleX, v) && !doors.some(door => worldDoorOpensPlacement(door, p.id, point))) return true;
+      } else if (entry.physicalSample?.(sampleX, v) && !entry.doors.some(door => worldDoorOpensPlacement(door, p.id, point))) return true;
     }
     return water && !ground;
   };
@@ -413,12 +418,13 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
           const sample = entry.physicalSample;
           // Swept pixels remain solid outside the exact authored doorway.
           // Transform back to world coordinates, including flipped/rotated art.
-          const physical: Sampler = doors.length ? (u, v) => {
+          const physical: Sampler = entry.doors.length ? (u, v) => {
+            if (!sample(u, v)) return false;
             const dx = ((entry.p.flipped ? 1 - u : u) - .5) * entry.p.size;
             const dy = (v - .5) * entry.p.size;
             const point = { x: (entry.x + dx * entry.cos - dy * entry.sin) / world.width,
               y: (entry.y + dx * entry.sin + dy * entry.cos) / world.height };
-            return sample(u, v) && !doors.some(door => worldDoorOpensPlacement(door, entry.p.id, point));
+            return !entry.doors.some(door => worldDoorOpensPlacement(door, entry.p.id, point));
           } : sample;
           if (worldWalkMaskCrosses(a, b, physical)) return true;
         }

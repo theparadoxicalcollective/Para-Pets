@@ -177,10 +177,12 @@ export default function PlayerCharacterRenderer({
   // own foreground/background bands while preserving category ordering.
   const bodyMaxDepth = Math.max(0, ...parts.map(part => part.zIndex));
   const bodyMinDepth = Math.min(0, ...parts.map(part => part.zIndex));
+  const heldItemDepth = rearFacing ? bodyMinDepth - 1 : bodyMaxDepth + 500;
   const isBackArtwork = (layer: (typeof layers)[number]) =>
     !rearFacing && (layer.category === "back" ||
     (layer.category === "hair" && layer.segment.renderPlane === "behind_character"));
   const garmentDepth = (layer: (typeof layers)[number]) => {
+    if (rearFacing && layer.armorSlot === "weapon") return heldItemDepth;
     if (layer.armorSlot) return bodyMaxDepth + 140 + armorLayerDepth(layer.armorSlot);
     if (rearFacing && layer.category === "hair") return bodyMaxDepth + 140 + clothingLayerDepth("hair");
     // Back accessories (capes, packs, wings) cover the outfit when viewed from behind.
@@ -401,12 +403,12 @@ export default function PlayerCharacterRenderer({
           {garment.pieces.map(piece => renderClothingPiece(piece, true))}
         </div>
       ))}
-      {carriedPickup && pickupPosition && gaitLayer(lampArm??carriedPickup.fit.partType,"carried-pickup",bodyMaxDepth+500,
+      {carriedPickup && pickupPosition && gaitLayer(lampArm??carriedPickup.fit.partType,"carried-pickup",heldItemDepth,
         <div key="carried-pickup" data-testid="world-carried-pickup"
           data-attachment-part={lampArm??carriedPickup.fit.partType}
           className="player-character-renderer__anchor"
           style={{left:`${pickupPosition.xPct}%`,top:`${pickupPosition.yPct}%`,
-            width:`${carriedPickup.fit.widthPct}%`,zIndex:bodyMaxDepth+500,transform:"translate(-50%,-50%)"}}>
+            width:`${carriedPickup.fit.widthPct}%`,zIndex:heldItemDepth,transform:"translate(-50%,-50%)"}}>
           <div className="player-character-renderer__pickup-art relative aspect-square"
             style={{transform:`var(--pc-pickup-correction, scaleY(1)) rotate(${pickupRotation}deg) scaleX(${carriedPickup.flipped?-1:1})`}}>
             {carriedPickup.imageUrl ? <img src={carriedPickup.imageUrl} alt="" draggable={false} className="absolute inset-0 h-full w-full object-contain"/>

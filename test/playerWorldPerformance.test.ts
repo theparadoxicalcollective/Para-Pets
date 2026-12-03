@@ -298,7 +298,7 @@ test("pinch previews share an exact affine transform until overscan runs out, th
     zoom, pan: { x: midpoint.x - (midpoint.x - anchor.pan.x) * zoom,
       y: midpoint.y - (midpoint.y - anchor.pan.y) * zoom },
   });
-  for (const zoom of [1.01, 1.2, 1.6, .9, .8]) {
+  for (const zoom of [1.01, 1.2, 1.6, .9]) {
     const next = zoomAround(zoom);
     const {ratio,dx,dy} = playerWorldCameraPreview(anchor,next);
     assert.ok(Math.abs(midpoint.x*ratio+dx-midpoint.x)<1e-8);
@@ -310,6 +310,10 @@ test("pinch previews share an exact affine transform until overscan runs out, th
     assert.equal(playerWorldCameraNeedsCommit(anchor,next,viewport,true),false);
     assert.equal(playerWorldCameraNeedsCommit(anchor,next,viewport,false),true,"settling restores full-resolution art");
   }
+  const approachingEdge = zoomAround(.8);
+  assert.equal(playerWorldCameraPreviewCoversViewport(anchor, approachingEdge, viewport), true);
+  assert.equal(playerWorldCameraNeedsCommit(anchor, approachingEdge, viewport, true), true,
+    "request the next raster while the current raster still covers the screen");
   const zoomOut = zoomAround(.65);
   assert.equal(playerWorldCameraPreviewCoversViewport(anchor,zoomOut,viewport),false);
   assert.equal(playerWorldCameraNeedsCommit(anchor,zoomOut,viewport,true),true,"zoom out refreshes before cache edges are exposed");
