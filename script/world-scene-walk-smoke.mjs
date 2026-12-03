@@ -198,12 +198,8 @@ try {
       await retry.tap();
     }
     await bag.getByText("×4",{exact:true}).waitFor({state:"visible"});
-    const trailToggle=bag.getByRole("switch",{name:"Trail"});
-    await trailToggle.tap();
-    assert.equal(await trailToggle.getAttribute("aria-checked"),"false");
+    assert.equal(await bag.getByRole("switch",{name:"Trail"}).count(),0);
     assert.equal(await page.getByTestId("world-reward-follower").count(),0);
-    await trailToggle.tap();
-    assert.equal(await trailToggle.getAttribute("aria-checked"),"true");
     await bag.getByRole("button",{name:"Done",exact:true}).tap();
     await bag.waitFor({state:"hidden"});
     if(width===390){
@@ -611,8 +607,7 @@ try {
       return (a.x+a.width/2-w.x)/w.width>.534;
     });
     await page.waitForTimeout(350);
-    assert.ok(await page.getByTestId("world-reward-follower").isVisible(),"collected reward follows once enough walking history exists");
-    assert.equal(await page.getByTestId("world-reward-follower").textContent(),"","trail contains artwork only, not quantities");
+    assert.equal(await page.getByTestId("world-reward-follower").count(),0,"world inventory never follows the actor");
     const perf=await page.evaluate(()=>{
       window.actorMotionObserver.disconnect();
       return {samples:window.actorMotionSamples,commits:window.worldSceneCommits-window.motionStartCommits};

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { asc, like } from "drizzle-orm";
+import { asc, like, sql } from "drizzle-orm";
 import { gameSettings } from "@shared/schema";
-import { isWorldPickup, worldBagItems, type WorldPickup } from "@shared/worlds/worldBag";
+import { isWorldPickup, worldBagItems, type WorldPickup, type WorldOwnedItem } from "@shared/worlds/worldBag";
 import type { db as database } from "./db";
 
 function prefix(userId: string, worldId: string) {
@@ -20,7 +20,7 @@ export async function recordWorldPickup(tx: Pick<typeof database, "insert">, use
   return inserted.length > 0;
 }
 
-export async function readWorldBag(db: Pick<typeof database, "select">, userId: string, worldId: string) {
+export async function readWorldPickupRecords(db: Pick<typeof database, "select">, userId: string, worldId: string) {
   const rows = await db.select({value:gameSettings.value}).from(gameSettings)
     .where(like(gameSettings.key, prefix(userId, worldId) + "%")).orderBy(asc(gameSettings.key));
   // Preserve collection order instead of reordering the trail by a random pickup ID.
@@ -30,5 +30,36 @@ export async function readWorldBag(db: Pick<typeof database, "select">, userId: 
     return pickup;
   });
   pickups.sort((a, b) => (a.collectedAt ?? 0) - (b.collectedAt ?? 0));
-  return worldBagItems(pickups);
+  return pickups;
+}
+
+const inventoryTables = {
+  inventory:sql`user_inventory`, fish:sql`player_fish_inventory`, decor:sql`user_home_decor_inventory`, bundle:sql`user_house_bundles`,
+};
+
+/** Stored placements and current chest rewards refer to real ownership rows.
+ * Bank custody, sales and consumption remove unavailable items from the bag;
+ * a single shared quantity budget avoids counting the same stack twice. */
+export async function ownedWorldBag(db: Pick<typeof database,"execute">,userId:string,pickups:readonly WorldPickup[]) {
+  const remaining=new Map<string,number>();
+  for(const table of Object.keys(inventoryTables) as WorldOwnedItem["table"][]){
+    const ids=[...new Set(pickups.flatMap(entry=>entry.owned?.table===table?[entry.owned.id]:[]))];
+    if(!ids.length)continue;
+    const stack=table==="inventory"||table==="decor";
+    const found=await db.execute(sql`SELECT id, ${stack?sql`quantity`:sql`1 AS quantity`} FROM ${inventoryTables[table]}
+      WHERE user_id=${userId} AND id IN (${sql.join(ids.map(id=>sql`${id}`),sql`,`)})`);
+    for(const row of found.rows)remaining.set(table+":"+row.id,Math.max(0,Number(row.quantity)));
+  }
+  return worldBagItems(pickups.flatMap(entry=>{
+    if(!entry.owned)return [entry];
+    const key=entry.owned.table+":"+entry.owned.id, available=remaining.get(key)??0;
+    const quantity=Math.min(entry.drops[0].quantity,available);
+    if(quantity<=0)return [];
+    remaining.set(key,available-quantity);
+    return [{...entry,drops:[{...entry.drops[0],quantity}]}];
+  }));
+}
+
+export async function readWorldBag(db: Pick<typeof database,"select"|"execute">,userId:string,worldId:string) {
+  return ownedWorldBag(db,userId,await readWorldPickupRecords(db,userId,worldId));
 }

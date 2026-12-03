@@ -11,12 +11,14 @@ import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
 import PlayerCharacterAdminPanel from "@/components/PlayerCharacterAdminPanel";
 import StagePageSurface from "@/components/StagePageSurface";
 import {getQueryFn} from "@/lib/queryClient";
+import {Toaster} from "@/components/ui/toaster";
 import "@/index.css";
 const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}>
  {location.pathname==="/admin-pickups" ? <PlayerCharacterAdminPanel/> : <StagePageSurface>
  <WorldScenePlayerPage worldId="swamp" userId="fixture-player"/>
  </StagePageSurface>}
+ <Toaster/>
 </QueryClientProvider>);
 `;
 const server=await createServer({server:{host:"127.0.0.1",port:4308,strictPort:true},plugins:[{
@@ -44,17 +46,26 @@ try{
   const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   page.setDefaultTimeout(20000);
   const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("Page error:",e.message);});
-  let claims=0,saved;
+  let claims=0,stores=0,drops=0,saved,carried=null;
+  const worldBag=[];
   await page.route("**/api/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path==="/api/media/pickup-fixture-avatar")return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
-    if(path.endsWith("/player-scene"))return route.fulfill({json:scene});
+    if(path.endsWith("/player-scene"))return route.fulfill({json:{...scene,carriedPickup:carried}});
     if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Fem",parts},equipped:[],equippedArmor:[],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
     if(path.endsWith("/collect")){
       assert.ok(path.includes(lamp.id),"only the nearby lamp can be collected");
       const {position}=req.postDataJSON();assert.ok(Math.hypot(position.x-.5,position.y-.5)<.05);
-      claims++;scene.questItems=[distant];return route.fulfill({json:lamp});
+      claims++;scene.questItems=[distant];carried={...lamp,holdId:crypto.randomUUID()};
+      return route.fulfill({json:{questItems:scene.questItems,carriedPickup:carried}});
     }
+    if(path.endsWith("/drop")||path.endsWith("/store")){
+      assert.equal(req.postDataJSON().holdId,carried.holdId);
+      if(path.endsWith("/drop")){drops++;scene.questItems=[lamp,distant];}
+      else{stores++;worldBag.push({key:"stored-lamp",kind:"item",assetId:lamp.itemId,name:lamp.name,imageUrl:art,quantity:1});}
+      carried=null;return route.fulfill({json:{questItems:scene.questItems,carriedPickup:null}});
+    }
+    if(path.endsWith("/exploration-bag"))return route.fulfill({json:worldBag});
     if(path==="/api/admin/player-character/bases")return route.fulfill({json:[{id:"base",name:"Fem",draftParts:parts,publishedParts:parts}]});
     if(path==="/api/admin/player-character/pickups")return route.fulfill({json:[{...lamp,worldIds:["swamp"]}]});
     if(path==="/api/admin/player-character/pickups/home_decor/lamp"){saved=req.postDataJSON();return route.fulfill({json:saved});}
@@ -69,14 +80,39 @@ try{
   await carry.waitFor({state:"visible"});
   assert.equal(await carry.getAttribute("data-attachment-part"),"right_arm");
   assert.equal(await page.getByTestId("player-world-avatar").getByTestId("player-character-renderer").getAttribute("data-world-carry-lamp"),"right_arm");
+  assert.equal(worldBag.length,0,"holding does not store the item");
+  await page.reload({waitUntil:"domcontentloaded"});
+  await carry.waitFor({state:"visible"});
   await page.getByRole("button",{name:"Drop Lantern",exact:true}).click();
   await carry.waitFor({state:"detached"});
+  assert.equal(drops,1);assert.equal(worldBag.length,0);
   await hand.click();
   await carry.waitFor({state:"visible"});
-  assert.equal(claims,1,"a dropped item can be picked back up without another award");
-  await page.getByRole("button",{name:"Put away Lantern"}).click();
+  assert.equal(claims,2,"dropping releases the original placement for another grab");
+  await page.getByRole("button",{name:"Store",exact:true}).click();
   await page.getByRole("button",{name:"Attack",exact:true}).waitFor({state:"visible"});
-  await carry.waitFor({state:"detached"});assert.equal(claims,1);
+  await carry.waitFor({state:"detached"});assert.equal(stores,1);
+  await page.getByRole("button",{name:"World bag",exact:true}).click();
+  await page.getByRole("dialog",{name:"World bag"}).getByText("Lantern",{exact:true}).waitFor({state:"visible"});
+  // The server's completion gate is carried by the building placement.
+  // Players can still see the exterior, but tapping cannot enter until unlocked.
+  const building={id:"locked-shop",worldId:"swamp",kind:"building",assetId:"shop-art",
+    xPct:.5,yPct:.48,size:180,layer:0,flipped:false,decorSurface:"barrier",interiorDarkness:0,
+    interiorNightDarkness:null,isShop:false,isWaterSource:false,legacyLocationId:null,
+    npcId:null,effectType:null,effectColor:null,terrainKey:null,decorEffects:[],shopItemIds:[],shopItemPlacements:[],costumeShopLocked:true};
+  scene.assets=[{id:"shop-art",worldId:"swamp",kind:"building",name:"Adornment Shop",imageUrl:art,interiorImageUrl:art,nightInteriorImageUrl:null,tapImageUrl:null}];
+  scene.placements=[building];scene.questItems=[];
+  await page.reload({waitUntil:"domcontentloaded"});
+  const shop=page.getByTestId("player-new-world-object-locked-shop");
+  await shop.waitFor({state:"visible"});await shop.tap();
+  await page.getByText("Adornment shop closed",{exact:true}).waitFor({state:"visible"});
+  assert.equal(await page.getByTestId("player-new-world-building").count(),0);
+  building.costumeShopLocked=false;
+  building.costumeShop={button:{id:"select-pet",label:"Select Pet",x:.35,y:.42,width:.30,height:.12},owner:null,
+    ownerPosition:{xPct:.7,yPct:.38,size:180,flipped:false},bar:{color:"green",size:95}};
+  await page.reload({waitUntil:"domcontentloaded"});
+  await shop.waitFor({state:"visible"});await shop.tap();
+  await page.getByTestId("world-costume-select-pet").waitFor({state:"visible"});
   await page.goto("http://127.0.0.1:4308/admin-pickups",{waitUntil:"domcontentloaded"});
   await page.getByRole("tab",{name:"Pickup",exact:true}).click();
   await page.getByRole("button",{name:/Lantern/}).click();
@@ -91,5 +127,5 @@ try{
   await Promise.all([page.waitForResponse(res=>res.url().endsWith("/pickups/home_decor/lamp")&&res.ok()),page.getByRole("button",{name:"Save fitting"}).click()]);
   assert.ok(saved&&saved.xPct<72&&saved.yPct>67&&saved.partType==="left_arm");
   assert.deepEqual(errors,[]);
-  console.log("World pickup smoke passed: contextual hand, claim, lamp pose, put away, drag and save shared avatar fit.");
+  console.log("World pickup smoke passed: contextual hand, hold reservation, lamp pose, drop, store, drag and save shared avatar fit.");
 }finally{await browser.close();await server.close();}

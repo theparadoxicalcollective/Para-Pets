@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { isWorldCombatView, nearestWorldEnemy, nearbyWorldLoot, orderWorldBag, moveWorldBagItem,
-  worldDistance, worldEnemyFeet, worldLootLanding, WORLD_TRAIL_LIMIT, WORLD_LOOT_JUMP_MS,
+  worldDistance, worldEnemyFeet, worldLootLanding, worldPartyNearEnemies, WORLD_PARTY_PET_SCALE, WORLD_LOOT_JUMP_MS,
   WORLD_ENEMY_RESPAWN_MS, WORLD_LOOT_LIFETIME_MS } from "../shared/worlds/worldExplorationCombat";
 import { worldCombatRequestSchema, worldCombatView, worldEncounterExpired } from "../server/worldExplorationCombat";
 import type { WorldBagItem, WorldDrop } from "../shared/worlds/worldBag";
@@ -66,13 +66,23 @@ test("server snapshots conceal unopened rewards and remove claimed drops without
   assert.equal(worldEncounterExpired(encounter,1000+WORLD_LOOT_LIFETIME_MS),true);
   assert.equal(isWorldCombatView({enemies:{},chests:[{id:"bad",position:{x:NaN,y:0},openedAt:null,drops:[]}]}),false);
 });
-test("rearranging the bag promotes overflow rewards to the trail, without losing or cloning entries",()=>{
+test("rearranging the bag preserves every entry without losing or cloning rewards",()=>{
   const items:WorldBagItem[]=Array.from({length:13},(_,i)=>({...coin,kind:"item",key:"item-"+i,quantity:1}));
   const order=moveWorldBagItem(items,"item-12","item-0");
   const sorted=orderWorldBag(items,order);
   assert.equal(sorted.length,13);
   assert.equal(sorted[0].key,"item-12");
-  assert.equal(sorted.slice(0,WORLD_TRAIL_LIMIT).length,10);
-  assert.ok(!sorted.slice(0,WORLD_TRAIL_LIMIT).some(item=>item.key==="item-9"));
+  assert.equal(new Set(sorted.map(item=>item.key)).size,13);
   assert.equal(orderWorldBag(items.filter(i=>i.key!=="item-12"),order)[0].key,"item-0");
+});
+
+test("party emerges only near enemy placements with a stable exit threshold and smaller scale",()=>{
+  const map={width:1000,height:1000};
+  const enemy={id:"enemy",xPct:.5,yPct:.475,size:100}; // feet at .5,.5
+  assert.equal(worldPartyNearEnemies({x:.5,y:.5},[],map),false);
+  assert.equal(worldPartyNearEnemies({x:.5,y:.5},[enemy],map),true);
+  assert.equal(worldPartyNearEnemies({x:.84,y:.5},[enemy],map),false);
+  assert.equal(worldPartyNearEnemies({x:.84,y:.5},[enemy],map,true),true);
+  assert.equal(worldPartyNearEnemies({x:.95,y:.5},[enemy],map,true),false);
+  assert.ok(WORLD_PARTY_PET_SCALE>0 && WORLD_PARTY_PET_SCALE<1);
 });

@@ -1,10 +1,10 @@
 import type { Express, RequestHandler } from "express";
 import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import type { db as database } from "../db";
-import { readWorldBag } from "../worldBag";
-import { readWorldVisitBag, worldCombatVisitSchema } from "../worldExplorationCombat";
+import { readWorldBag, readWorldPickupRecords, ownedWorldBag } from "../worldBag";
+import { readWorldVisitPickups, worldCombatVisitSchema } from "../worldExplorationCombat";
 
-/** Read-only bag; only trusted chest pickup transactions grant rewards. */
+/** Read-only bag; only trusted chest and stored-pickup transactions grant rewards. */
 export function registerWorldBagRoutes(app: Express, {
   db, isAuthenticated,
 }: { db: Pick<typeof database, "select" | "execute">; isAuthenticated: RequestHandler }): void {
@@ -18,7 +18,8 @@ export function registerWorldBagRoutes(app: Express, {
       if(req.query.visit!==undefined){
         const visit=worldCombatVisitSchema.safeParse(req.query.visit);
         if(!visit.success)return res.status(400).json({message:"Invalid world visit"});
-        return res.json(await readWorldVisitBag(db,userId,worldId,visit.data));
+        const [stored,visitRewards]=await Promise.all([readWorldPickupRecords(db,userId,worldId),readWorldVisitPickups(db,userId,worldId,visit.data)]);
+        return res.json(await ownedWorldBag(db,userId,[...stored,...visitRewards]));
       }
       return res.json(await readWorldBag(db,userId,worldId));
     } catch (error) {

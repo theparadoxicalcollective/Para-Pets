@@ -35,6 +35,10 @@ export function useWorldExplorationCombat(worldId:string,userId:string|undefined
       await client.cancelQueries({queryKey:key});
       const next=parseView(await(await apiRequest("POST",endpoint,{...command,visitId})).json());
       client.setQueryData(key,next);
+      if(command.action==="attack" && next.enemies[command.placementId]?.defeated){
+        void client.invalidateQueries({queryKey:["/api/inventory"]});
+        void client.invalidateQueries({queryKey:["/api/player/progression",userId]});
+      }
       if(command.action==="pickup"){
         void client.invalidateQueries({queryKey:["world-exploration-bag",userId,worldId]});
         void client.invalidateQueries({queryKey:["/api/inventory"]});
