@@ -7,11 +7,11 @@ export type { ParkWaterEffect } from "@shared/petParkEffects";
 const MIST_CSS = [
   ".park-mist { position:relative; width:100%; height:100%; pointer-events:none; overflow:visible; }",
   ".park-mist svg { display:block; width:100%; height:100%; overflow:visible; }",
-  ".park-mist-cloud { transform-box:fill-box; transform-origin:center; animation:parkMistSpread 7s ease-in-out infinite alternate; }",
-  ".park-mist-cloud--back { animation-duration:8.6s; animation-delay:-3s; }",
-  ".park-mist-cloud--front { animation-duration:6.8s; animation-delay:-2s; }",
-  ".park-mist-cloud--side { animation-duration:9.2s; animation-delay:-5s; }",
-  "@keyframes parkMistSpread { from { transform:translate3d(-5px,2px,0) scale(.94); opacity:.62; } to { transform:translate3d(8px,-5px,0) scale(1.08); opacity:.95; } }",
+  ".park-mist-cloud { transform-box:fill-box; transform-origin:center; animation:parkMistSpread 6s ease-out infinite; }",
+  ".park-mist-cloud--back { --mist-x:-13px; animation-duration:7.8s; animation-delay:-4.6s; }",
+  ".park-mist-cloud--front { --mist-x:8px; animation-duration:5.6s; animation-delay:-1.8s; }",
+  ".park-mist-cloud--side { --mist-x:15px; animation-duration:6.9s; animation-delay:-3s; }",
+  "@keyframes parkMistSpread { 0% { transform:translate(0,3px) scale(.84,.7); opacity:0; } 28% { opacity:.95; } 65% { opacity:.7; } 100% { transform:translate(var(--mist-x),-17px) scale(1.15,1.24); opacity:0; } }",
   ".park-mist--still .park-mist-cloud { animation:none !important; opacity:.78; }",
   "@media (prefers-reduced-motion: reduce) { .park-mist-cloud { animation:none !important; opacity:.78; } }",
 ].join("\n");
@@ -37,12 +37,12 @@ function ParkWaterfallMist({ reducedMotion }: { reducedMotion: boolean }) {
           <stop offset="100%" stopColor="#e7f5f2" stopOpacity="0" />
         </radialGradient>
         <filter id={blur} x="-30%" y="-60%" width="160%" height="220%">
-          <feGaussianBlur stdDeviation="2.5" />
+          <feGaussianBlur stdDeviation="3.2" />
         </filter>
       </defs>
       <g filter={"url(#" + blur + ")"}>
         <g className="park-mist-cloud park-mist-cloud--back">
-          <path d="M22 131 Q40 109 62 116 Q76 91 101 105 Q125 91 145 114 Q174 97 197 122 Q217 126 229 142 Q195 154 155 145 Q130 154 104 145 Q76 156 49 144 Z" fill={"url(#" + shade + ")"} />
+          <path d="M28 138 C41 119 62 132 76 111 S95 93 109 101 C124 109 124 123 143 119 S172 99 185 121 Q204 128 218 140 Q146 160 85 147 Z" fill={"url(#" + shade + ")"} />
           <path d="M27 125 Q51 103 71 115 Q92 96 113 111 Q143 97 161 118 Q190 110 216 137 Q177 147 145 137 Q114 147 88 135 Q57 145 27 125 Z" fill={"url(#" + mist + ")"} />
         </g>
         <g className="park-mist-cloud park-mist-cloud--side">
@@ -82,9 +82,9 @@ const WATER_ART_CSS = [
   ".park-water-art svg { display:block; width:100%; height:100%; overflow:visible; }",
   ".park-water-art--flow { overflow:hidden; }",
   ".park-water-art--flow svg { width:72%; margin:0 auto; }",
-  ".park-surface-caustic { transform-box:fill-box; transform-origin:center; animation:parkSurfaceDrift 6.4s ease-in-out infinite alternate; }",
+  ".park-surface-caustic { transform-box:fill-box; transform-origin:center; animation:parkSurfaceDrift 4.9s ease-in-out infinite; }",
   ".park-surface-caustic--far { animation-duration:8.7s; animation-delay:-3.6s; }",
-  "@keyframes parkSurfaceDrift { from { transform:translate3d(-6px,3px,0) scale(.97); opacity:.55; } to { transform:translate3d(7px,-3px,0) scale(1.03); opacity:.95; } }",
+  "@keyframes parkSurfaceDrift { 0%,100% { transform:translate(-3px,1px) scaleX(.86); opacity:.15; } 46% { transform:translate(2px,-1px) scaleX(1.04); opacity:.88; } 74% { opacity:.42; } }",
   ".park-flow-stream { transform-box:fill-box; animation:parkFlowFall 2.2s linear infinite; }",
   ".park-flow-stream--far { animation-duration:3.1s; animation-delay:-1.5s; }",
   "@keyframes parkFlowFall { 0% { transform:translate3d(0,-16px,0); opacity:.24; } 28% { opacity:.92; } 78% { opacity:.84; } 100% { transform:translate3d(0,27px,0); opacity:.18; } }",
@@ -110,16 +110,13 @@ function ParkWaterShimmer({ reducedMotion }: { reducedMotion: boolean }) {
         </mask>
       </defs>
       <g mask={"url(#" + mask + ")"} fill="none" strokeLinecap="round" strokeLinejoin="round">
-        {/* The staggered dark/cool traces give the glints depth on pale art. */}
         <g className="park-surface-caustic park-surface-caustic--far">
-          <path d="M15 51 Q43 40 70 51 T127 48 M149 57 Q172 48 195 56 T234 53 M26 103 Q55 91 88 103 T144 99 M155 119 Q184 108 216 115" stroke="#1c7a88" strokeOpacity=".5" strokeWidth="5" />
-          <path d="M19 49 Q42 40 65 49 T117 47 M155 54 Q177 47 196 54 T229 52 M31 101 Q57 93 83 101 T140 97 M158 117 Q186 109 211 114" stroke="#b5ffff" strokeOpacity=".84" strokeWidth="2" />
-          <path d="M55 71 Q77 62 99 72 M137 85 Q162 77 187 84 M48 131 Q70 124 89 130" stroke="#76e5e4" strokeOpacity=".72" strokeWidth="2.8" />
+          <path d="M29 62q9 -3 17 -1m5 0 6 1 M131 45q12 -3 23 0 M148 98q10 -2 19 0m6 0 5 1 M58 119q8 -2 16 0" stroke="#1c7a88" strokeWidth="2.5" strokeOpacity=".42"/>
+          <path d="M31 60q8 -2 15 -1 M134 43q9 -2 16 0 M150 96q8 -2 16 0 M61 117l9 -1" stroke="#cdf2ed" strokeWidth="1.6"/>
         </g>
         <g className="park-surface-caustic park-surface-caustic--near">
-          <path d="M37 29 Q59 22 81 30 M105 35 Q124 28 148 36 M176 36 Q194 33 206 38 M17 83 Q40 75 57 81 M82 89 Q113 80 142 90 T196 89 M103 136 Q125 129 149 137" stroke="#287789" strokeOpacity=".55" strokeWidth="4" />
-          <path d="M40 27 Q59 22 77 28 M108 33 Q128 27 146 34 M179 34 Q194 31 204 36 M20 81 Q38 75 54 79 M87 87 Q113 80 138 88 T192 87 M107 134 Q129 128 144 135" stroke="#e1ffff" strokeOpacity=".91" strokeWidth="1.9" />
-          <path d="M24 119 Q43 115 58 120 M151 70 Q171 63 192 70 M74 113 Q90 107 109 112" stroke="#51d2d7" strokeOpacity=".78" strokeWidth="3" />
+          <path d="M69 48q10 -2 17 0m4 0 4 1 M47 92q8 -3 18 -1 M102 78q13 -4 25 -1m4 0 7 1 M170 66q9 -2 16 0 M109 113q7 -2 13 -1" stroke="#e1ffff" strokeWidth="2"/>
+          <path d="M75 51l6 -.5 M111 81q5 -1 10 0 M176 69l5 -.5" stroke="#abdfd9" strokeWidth="1" />
         </g>
       </g>
     </svg>
