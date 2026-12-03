@@ -66,6 +66,7 @@ export interface PetAnimatorProps {
   size?: number;
   fillContainer?: boolean;
   fitVisible?: boolean;
+  fitVisibleAnchor?: "center" | "bottom";
   /** Home-only opt-in: alpha-tight fit with bounded scans even when lowMemory. */
   preciseLowMemoryFit?: boolean;
   expression?: "neutral" | "happy" | "petted";
@@ -677,6 +678,7 @@ export default function PetAnimator({
   size = 200,
   fillContainer = false,
   fitVisible = false,
+  fitVisibleAnchor = "center",
   preciseLowMemoryFit = false,
   expression = "neutral",
   className = "",
@@ -886,6 +888,7 @@ export default function PetAnimator({
             size={size}
             fillContainer={fillContainer}
             fitVisible={fitVisible}
+            fitVisibleAnchor={fitVisibleAnchor}
             preciseLowMemoryFit={preciseLowMemoryFit}
             expression={expression}
             fireReaction={fireReaction}

@@ -3,7 +3,7 @@ import "./WorldSelectPetCircle.css";
 
 /** A shallow, glowing magic circle projected onto the authored oval. No
  * opaque panel: the room's floor and rug show through the light. */
-export default function WorldSelectPetCircle({ label = "Select Pet" }: { label?: string }) {
+export default function WorldSelectPetCircle({ label = "Select Pet", occupied = false }: { label?: string; occupied?: boolean }) {
   const glow = useId();
   return <span className="world-select-pet-circle" data-testid="world-select-pet-circle">
     <svg aria-hidden="true" className="world-select-pet-glyph" viewBox="0 0 360 180" preserveAspectRatio="none">
@@ -30,6 +30,6 @@ export default function WorldSelectPetCircle({ label = "Select Pet" }: { label?:
         </g>
       </g>
     </svg>
-    <span className="world-select-pet-label">{label}</span>
+    <span className={"world-select-pet-label" + (occupied ? " world-select-pet-label--occupied" : "")}>{label}</span>
   </span>;
 }

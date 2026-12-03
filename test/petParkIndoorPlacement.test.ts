@@ -96,6 +96,7 @@ test("static indoor portraits unmount offscreen art and mini-pet renderers", () 
   assert.match(portrait, /setVisible\(current => current === nearViewport \? current : nearViewport\)/);
   assert.match(portrait, /return \(\) => observer\.disconnect\(\)/);
   assert.match(portrait, /reducedMotion \? "static" : mode/);
-  assert.match(portrait, /\{visible && <div/);
+  assert.match(portrait, /showMiniPet = true/);
+  assert.match(portrait, /\{visible && showMiniPet && <div/);
   assert.doesNotMatch(portrait, /if \(visible\) return;/);
 });
