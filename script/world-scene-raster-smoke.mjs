@@ -180,22 +180,42 @@ try{
    assert.ok((await diff(themed,await snapshot())).mean<3);
    await set({mode:"shore-cached"});
   }
-  // Keep the actual rendered water still across a real time interval with
-  // animations enabled. No second texture should blur the approved caustics.
+  // Compare the same two animation phases on every runner. The water inside
+  // the isolated tile and channel moves while dry land and banks stay fixed.
+  const surface=scene.locator(".park-moving-water");
   for (const [mode,style] of [["shore-direct","teal"],["shore-cached","haunted"],["shore-cached","volcanic"]]) {
     await set({mode,waterStyle:style});
     await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
-    assert.equal(await page.getByTestId("park-water-shimmer").count(),0);
-    assert.equal(await canvas.evaluate(el=>el.getAnimations({subtree:true}).length),0);
-    const first=await scene.screenshot();
-    await page.waitForTimeout(600);
-    const second=await scene.screenshot();
-    assert.equal((await diff(first,second)).mean,0,mode+" "+style+" water must remain crisp and stable");
+    const sample=async fraction=>{
+      await surface.evaluate((svg,f)=>{
+        for(const node of svg.querySelectorAll("rect[class^='park-current-']")){
+          const animation=node.getAnimations()[0];
+          if(!animation)throw new Error("Missing water animation on "+node.getAttribute("class"));
+          const {delay,duration}=animation.effect.getTiming();
+          animation.pause();
+          animation.currentTime=delay+Number(duration)*(2+f);
+        }
+      },fraction);
+      return scene.screenshot();
+    };
+    const first=await sample(0), second=await sample(.5);
+    for(const [name,x,y] of [["pond",100,100],["channel",150,300]]){
+      const crop=async buffer=>{
+        const {width:pixels}=await sharp(buffer).metadata();
+        const dpr=pixels/width;
+        return sharp(buffer).extract({left:Math.round((x-12)*dpr),top:Math.round((y-8)*dpr),
+          width:Math.round(24*dpr),height:Math.round(16*dpr)}).png().toBuffer();
+      };
+      assert.ok((await diff(await crop(first),await crop(second))).mean>0,mode+" "+style+" "+name+" must move");
+    }
     assert.deepEqual(await pixelAt(first,100,61),await pixelAt(second,100,61),"rounded shore tip remains still");
     assert.deepEqual(await pixelAt(first,20,40),await pixelAt(second,20,40),"dry ground remains still");
   }
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await surface.isVisible(),false,"reduced motion keeps only the static water");
+  await page.emulateMedia({reducedMotion:"no-preference"});
   await set({panX:-1000,panY:-1000});
-  assert.equal(await page.getByTestId("park-water-shimmer").count(),0);
+  assert.equal(await surface.count(),0,"offscreen water does not animate");
   // Restore the original lighting camera for the existing mask regressions.
   await set({mode:"mask-full",panX:-720,panY:-900,scale:.6,waterStyle:"teal"});
   const fullMask=await snapshot();
