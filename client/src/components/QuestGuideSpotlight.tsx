@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { getQuestGuideSurface, guideBoundsInSurface, guideSpotlightCircle, guideTargetOnScreen } from "@/lib/questGuideViewport";
 import tutorialArrow from "@assets/Photoroom_20260616_95112_PM_1781667768792.png";
@@ -52,6 +52,9 @@ interface Props {
   testId?: string;
   showHint?: boolean;
   blockingGuide?: boolean;
+  guidePortrait?:ReactNode;
+  allowWithinModal?:boolean;
+  tapAnywhere?:boolean;
   onTourAdvance?: (point?: { x: number; y: number }) => void;
 }
 
@@ -77,6 +80,7 @@ export default function QuestGuideSpotlight({
   testId = "quest-guide-spotlight",
   showHint = true,
   blockingGuide = false,
+  guidePortrait, allowWithinModal=false, tapAnywhere=false,
   onTourAdvance,
 }: Props) {
   const [targetRect, setTargetRect] = useState<{ selector: string; rect: DOMRect } | null>(null);
@@ -85,7 +89,7 @@ export default function QuestGuideSpotlight({
   useEffect(() => {
     if (!selector) { setTargetRect(null); return; }
     const update = () => {
-      if (hasBlockingOverlay()) { setTargetRect(null); return; }
+      if (!allowWithinModal && hasBlockingOverlay()) { setTargetRect(null); return; }
       const node = document.querySelector<HTMLElement>(selector);
       setTargetRect(visible(node) ? { selector, rect: node.getBoundingClientRect() } : null);
     };
@@ -100,7 +104,7 @@ export default function QuestGuideSpotlight({
       window.visualViewport?.removeEventListener("resize", update);
       window.visualViewport?.removeEventListener("scroll", update);
     };
-  }, [selector]);
+  }, [selector,allowWithinModal]);
 
   useEffect(() => {
     if (!selector || mode === "tour" || !blockingGuide) return;
@@ -111,7 +115,7 @@ export default function QuestGuideSpotlight({
       if (element.closest(selector)) return true;
       return allowed.some(candidate => element.closest(candidate));
     };
-    const targetReady = () => !hasBlockingOverlay() && visible(document.querySelector<HTMLElement>(selector));
+    const targetReady = () => (allowWithinModal || !hasBlockingOverlay()) && visible(document.querySelector<HTMLElement>(selector));
 
     const onPointerBoundary = (event: PointerEvent) => {
       if (!targetReady() || insideAllowed(event)) return;
@@ -142,9 +146,9 @@ export default function QuestGuideSpotlight({
       document.removeEventListener("pointerup", onPointerBoundary, true);
       document.removeEventListener("click", onClick, true);
     };
-  }, [selector, mode, allowedKey, blockingGuide]);
+  }, [selector, mode, allowedKey, blockingGuide, allowWithinModal]);
 
-  if (!selector || hasBlockingOverlay()) return null;
+  if (!selector || (!allowWithinModal && hasBlockingOverlay())) return null;
   const rect = targetRect?.selector === selector ? targetRect.rect : null;
   if (!rect) return null;
 
@@ -194,7 +198,7 @@ export default function QuestGuideSpotlight({
       onClick={tourInteractive ? event => {
         event.preventDefault();
         event.stopPropagation();
-        if (tourHit(event.clientX, event.clientY)) onTourAdvance?.({ x: event.clientX, y: event.clientY });
+        if (tapAnywhere || tourHit(event.clientX, event.clientY)) onTourAdvance?.({ x: event.clientX, y: event.clientY });
       } : undefined}
       onKeyDown={tourInteractive ? event => {
         if (event.key === "Enter" || event.key === " ") {
@@ -236,7 +240,7 @@ export default function QuestGuideSpotlight({
       style={{ zIndex: baseZ + 3, top: "calc(env(safe-area-inset-top, 0px) + 36px)", pointerEvents: "none" }}
     >
       <div className="game-message-box game-message-box--compact px-2 py-1">
-        <p className="font-fantasy text-[13px] font-semibold leading-[1.45] tracking-[0.04em]">{hint}</p>
+        <div className={guidePortrait?"flex items-center gap-2 text-left":undefined}>{guidePortrait&&<span className="h-16 w-14 shrink-0 overflow-hidden">{guidePortrait}</span>}<p className="font-fantasy text-[13px] font-semibold leading-[1.45] tracking-[0.04em]">{hint}</p></div>
       </div>
     </div>}
   </>, surface.target);

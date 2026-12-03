@@ -72,6 +72,9 @@ try {
   const page=await context.newPage();
   page.setDefaultTimeout(16000);
   const errors=[],requests=[];
+  // Exercise both real inactive stages and the unexpected empty-array response
+  // that previously created a phantom Lost Scarf quest.
+  let lonelleStage=width===320?undefined:width===360?"complete":"available";
   page.on("pageerror",error=>errors.push(error.message));
   const user={id:"journey-fixture",username:"QA",email:"qa@example.invalid",
     coins:1200,isAdmin:false,isModerator:false,emailVerified:true,profileImage:null,
@@ -98,6 +101,8 @@ try {
     if(path==="/api/player/pet-team")
       return fulfill(route,{petInventoryIds:[],attackPower:0});
     if(path==="/api/quests/daily" || path==="/api/quests/janson")return fulfill(route,{quests:[]});
+    if(path==="/api/quests/lonelle-lost-scarf")
+      return fulfill(route,lonelleStage?{stage:lonelleStage,hasScarf:false,scarf:null,reward:null,guide:null}:[]);
     if(path==="/api/quests/ginny-mini-pet")return fulfill(route,{status:"available"});
     if(path==="/api/friends/requests/count")return fulfill(route,{count:0});
     if(path.includes("pet-page-placement"))return fulfill(route,{x:0,y:0,scale:1});
@@ -111,12 +116,27 @@ try {
   assert.equal(await page.getByText("Begin Here",{exact:true}).count(),0);
   // Quest is inside the Home book; retired onboarding must remain absent.
   await page.getByTestId("button-floating-nav").tap();
+  const lonelleResponse=page.waitForResponse(response=>
+    new URL(response.url()).pathname==="/api/quests/lonelle-lost-scarf" && response.ok());
   await page.getByTestId("nav-item-quest").tap();
+  await lonelleResponse;
+  // Give React Query time to deliver the fetched data before checking the UI.
+  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
   const questLog=page.getByTestId("quest-log-viewport-overlay");
   await questLog.waitFor({state:"visible"});
   assert.equal(await questLog.getByText("Begin Journey",{exact:true}).count(),0);
   await questLog.getByText("No active quests. Explore the realm to discover adventures...")
     .waitFor({state:"visible"});
+  assert.equal(await questLog.getByTestId("quest-card-lonelle-lost-scarf").count(),0);
+  if(width===390){
+    lonelleStage="finding";
+    await page.reload({waitUntil:"domcontentloaded"});
+    await page.getByTestId("button-floating-nav").waitFor({state:"visible"});
+    await page.getByTestId("button-floating-nav").tap();
+    await page.getByTestId("nav-item-quest").tap();
+    await questLog.getByTestId("quest-card-lonelle-lost-scarf").getByText("Lost Scarf",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await questLog.getByText("No active quests. Explore the realm to discover adventures...").count(),0);
+  }
   if(historical){
     assert.equal(await page.evaluate(()=>localStorage.getItem("bj_step:journey-fixture")),"5",
       name+": historical saved step retained for future migration");

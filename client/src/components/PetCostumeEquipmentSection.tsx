@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import WorldCostumeBarArtwork, { costumeBarSlotStyle } from "@/components/world/WorldCostumeBarArtwork";
 import type { CostumeBarConfig } from "@shared/worlds/worldCostumeShop";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { currencyAssets } from "@/lib/currencyAssets";
+import { isFireflyCluster } from "@shared/worlds/lonelleQuest";
 import type { CostumePlacement } from "@shared/costumeFeature";
 import { COSTUME_SLOT_COUNT, getAdornmentSlotDefinition, isRetiredQuestScarf, getCostumeSlotUnlockCost, getUnlockedCostumeSlotCount } from "@shared/costumeFeature";
 
@@ -55,10 +56,14 @@ interface Props {
   closetMode?: boolean;
   deviceSurface?: boolean;
   bar?: CostumeBarConfig;
+  tutorialRewardId?:string;
+  onTutorialEquipped?:()=>void;
+  onTutorialPickerChange?:(open:boolean)=>void;
 }
 
-export default function PetCostumeEquipmentSection({ petInventoryId, petName, rarityColor, userCoins, closetMode = false, deviceSurface = false, bar }: Props) {
+export default function PetCostumeEquipmentSection({ petInventoryId, petName, rarityColor, userCoins, closetMode = false, deviceSurface = false, bar, tutorialRewardId, onTutorialEquipped, onTutorialPickerChange }: Props) {
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
+  useEffect(()=>{onTutorialPickerChange?.(selectedSlot===3);},[selectedSlot,onTutorialPickerChange]);
   const [equipError, setEquipError] = useState<string | null>(null);
   const [removeCostume, setRemoveCostume] = useState<EquippedCostume | null>(null);
   const [unlockSlot, setUnlockSlot] = useState<number | null>(null);
@@ -81,7 +86,8 @@ export default function PetCostumeEquipmentSection({ petInventoryId, petName, ra
     && !item.isListed
     && item.quantity > (equippedCounts[item.inventoryId] ?? 0)
     && (!selectedSlotDefinition || !item.adornmentSlot || item.adornmentSlot === selectedSlotDefinition.key
-      || (selectedSlot === 3 && isRetiredQuestScarf(item.name)))
+      || (selectedSlot === 3 && (isRetiredQuestScarf(item.name)||isFireflyCluster(item.name))))
+    && (!tutorialRewardId || selectedSlot!==3 || item.inventoryId===tutorialRewardId)
   );
 
   const refresh = () => {
@@ -93,7 +99,7 @@ export default function PetCostumeEquipmentSection({ petInventoryId, petName, ra
   const equip = useMutation({
     mutationFn: async ({ costumeInventoryId, slot }: { costumeInventoryId: string; slot: number }) =>
       (await apiRequest("POST", `/api/pet/${petInventoryId}/costumes/equip`, { costumeInventoryId, slot })).json(),
-    onSuccess: () => { setEquipError(null); setSelectedSlot(null); refresh(); },
+    onSuccess: (_,variables) => { setEquipError(null); setSelectedSlot(null); refresh(); if(variables.slot===3&&variables.costumeInventoryId===tutorialRewardId)onTutorialEquipped?.(); },
     onError: (error: unknown) => setEquipError(equipErrorMessage(error)),
   });
 
@@ -145,8 +151,8 @@ export default function PetCostumeEquipmentSection({ petInventoryId, petName, ra
         type="button"
         data-testid={`slot-costume-${slot}`}
         aria-label={locked ? `Unlock ${slotDefinition.label} adornment space` : costume ? `Unequip ${costume.name} from ${slotDefinition.label}` : `Choose adornment for ${slotDefinition.label}`}
-        disabled={!!bar && (!data || isError)}
-        onClick={() => locked ? requestLockedSlot(slot) : costume ? setRemoveCostume(costume) : openAdornmentPicker(slot)}
+        disabled={!!bar && (!data || isError || (!!tutorialRewardId&&slot!==3))}
+        onClick={() => {if(tutorialRewardId&&slot===3&&costume?.costumeInventoryId===tutorialRewardId){onTutorialEquipped?.();return;} locked ? requestLockedSlot(slot) : costume ? setRemoveCostume(costume) : openAdornmentPicker(slot);}}
         className={bar ? "pointer-events-auto flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-lg touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200 active:brightness-125 disabled:pointer-events-none" : "relative flex min-w-0 flex-col items-center justify-center overflow-hidden rounded-xl transition-transform active:scale-95"}
         style={bar ? { ...costumeBarSlotStyle(slot), background: data && (locked || costume) ? "rgba(8,12,9,.85)" : "transparent" } : closetMode ? { background: "rgba(22,16,7,.91)", border: "1px solid rgba(228,186,99,.65)", padding: 3, cursor: "pointer", boxShadow: "inset 0 0 9px rgba(82,55,14,.45),0 2px 4px rgba(0,0,0,.65)" } : { minHeight: 92, padding: 8, background: costume ? "rgba(16,28,20,.92)" : "rgba(3,10,7,.78)", border: `1.5px solid ${locked ? "rgba(80,90,82,.35)" : costume ? rarityColor + "88" : "rgba(139,92,246,.32)"}`, cursor: "pointer" }}
       >

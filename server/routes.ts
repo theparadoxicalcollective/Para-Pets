@@ -1,3 +1,4 @@
+import { registerLonelleLostScarfRoutes } from "./routes/lonelleLostScarf.routes";
 import { registerWorldQuestItemRoutes } from "./routes/worldQuestItems.routes";
 import { isRetiredWorldNpc } from "../shared/worlds/worldNpcNames";
 import { resolvePlayerWorldShop, playerWorldShopSells } from "./worldSceneShop";
@@ -1611,6 +1612,7 @@ export async function registerRoutes(
   registerWorldBankRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldScenePublicationRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldQuestItemRoutes(app, { db, isAdmin, isAuthenticated });
+  registerLonelleLostScarfRoutes(app, { db, isAuthenticated });
   registerWorldBagRoutes(app, { db, isAuthenticated });
   registerWorldExplorationCombatRoutes(app, { db, isAuthenticated });
   registerGardenAdminRoutes(app, { db, isAdmin, processWorldImage });

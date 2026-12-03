@@ -5,7 +5,7 @@ import { isJansonNpc, isRetiredWorldNpc } from "../shared/worlds/worldNpcNames";
 import { getNpcQuestAssociations } from "../client/src/lib/npcMetadata";
 import { isRetiredQuestScarf } from "../shared/costumeFeature";
 
-test("retired beginning tutorial, Lonelle's quest and Beau NPC are not mounted or registered", () => {
+test("retired beginning tutorial, Lonelle's old quest and Beau NPC are not mounted or registered", () => {
   const root = readFileSync("client/src/RootEntry.tsx", "utf8");
   const main = readFileSync("client/src/main.tsx", "utf8");
   const startup = readFileSync("server/startup/runStartup.ts", "utf8");
@@ -13,7 +13,7 @@ test("retired beginning tutorial, Lonelle's quest and Beau NPC are not mounted o
   assert.doesNotMatch(main, /BeauPrizeWheelBridge/);
   assert.doesNotMatch(startup, /registerLonelleQuestRoutes|ensureLonelleReward/);
   assert.equal(existsSync("server/routes/lonelleQuest.routes.ts"), false);
-  assert.equal(getNpcQuestAssociations("Lonelle", "swamp").length, 0);
+  assert.deepEqual(getNpcQuestAssociations("Lonelle", "swamp").map(q=>q.title), ["Lost Scarf"]);
   assert.ok(getNpcQuestAssociations("Ginny", "haunted_woods").length);
 });
 

@@ -35,9 +35,9 @@ function useBankerExpression(banker: Banker | null, phase: NpcPhase) {
   }, [banker, phase]);
   return banker ? bankerPhaseImage(banker, blink && phase === "talking_casual" ? "talking_eyes_closed" : phase) : "";
 }
-function BankerGuideFigure({ banker, phase }: { banker: Banker; phase: NpcPhase }) {
+export function BankerGuideFigure({ banker, phase, testId="banker-guide-figure" }: { banker: Banker; phase: NpcPhase; testId?:string }) {
   const imageUrl = useBankerExpression(banker, phase);
-  return <img src={imageUrl} alt={banker.name} data-testid="banker-guide-figure" draggable={false}
+  return <img src={imageUrl} alt={banker.name} data-testid={testId} draggable={false}
     className="scene-npc-breath h-[150%] w-full object-cover object-top drop-shadow-[0_3px_5px_#0008]"
     onError={e => { if (e.currentTarget.getAttribute("src") !== banker.imageUrl) e.currentTarget.src = banker.imageUrl; }}/>
 }
@@ -45,7 +45,7 @@ type View = "welcome" | "services" | "confirmJoin" | "chooseBox" | "restricted" 
 const memberView = (action: BankAction): View => action === "account" ? "menu" : action === "lockBoxes" ? "lockboxes" : "exchange";
 const guideButton = (style: string) => style.replace("px-3", "px-2") + " min-w-0 break-words";
 /** Small visible dialogue choices, with an invisible 44px-high hit target. */
-function GuideChoice({ children, onClick, disabled, primary = false }: {
+export function GuideChoice({ children, onClick, disabled, primary = false }: {
   children: React.ReactNode; onClick: () => void; disabled?: boolean; primary?: boolean;
 }) {
   return <button type="button" disabled={disabled} onClick={onClick}

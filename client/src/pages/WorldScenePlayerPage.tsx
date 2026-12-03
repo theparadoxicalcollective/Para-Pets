@@ -1,7 +1,7 @@
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
 import WorldCostumeMiniPetPicker from "@/components/world/WorldCostumeMiniPetPicker";
-import { costumePetName } from "@/lib/costumeShopPets";
+import { costumeDisplayPets, costumePetName } from "@/lib/costumeShopPets";
 import WorldCostumeBarHud from "@/components/world/WorldCostumeBarHud";
 import WorldSelectPetCircle from "@/components/world/WorldSelectPetCircle";
 import PetCostumeEquipmentSection from "@/components/PetCostumeEquipmentSection";
@@ -15,6 +15,9 @@ import { usePlayerLockBoxes } from "@/lib/worldBankApi";
 import WorldInteriorSparkle from "@/components/world/WorldInteriorSparkle";
 import WorldBankerArtwork from "@/components/world/WorldBankerArtwork";
 import { DEFAULT_BANKER_PLACEMENT } from "@shared/worlds/worldBanks";
+import { LonelleDialogue, LonelleLockedDialog, type LonelleRun } from "@/components/world/LonelleQuestDialog";
+import LonelleShopTour from "@/components/world/LonelleShopTour";
+import { isLonelleNpc, type LonelleQuestView } from "@shared/worlds/lonelleQuest";
 import WorldBankDialog from "@/components/world/WorldBankDialog";
 import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, type WorldQuestItemView, type WorldQuestItemScene } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
@@ -82,7 +85,7 @@ import { clampPlayerWorldZoom, PLAYER_WORLD_ZOOM_STEP } from "@shared/worlds/wor
 import { worldSceneRotationCss, worldSceneRotatedSquareExtent, worldSleepSpots, worldMiniPetSleeping } from "@shared/worlds/worldSceneContent";
 import type { SceneMiniPet } from "@shared/miniPet";
 import type { WorldSceneAsset, WorldSceneInteriorItem, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
-import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF, LONELLE_ADORNMENT_SHOP_LOCK_MESSAGE } from "@shared/worlds/elysianBayou";
+import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds/elysianBayou";
 import { resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
@@ -271,6 +274,11 @@ export default function WorldScenePlayerPage({
     zoomSettleTimer.current = null;
   }, []);
   const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
+  const [lonelleOpen,setLonelleOpen]=useState(false);
+  const [lonelleLocked,setLonelleLocked]=useState(false);
+  const [lonelleBusy,setLonelleBusy]=useState(false);
+  const lonellePending=useRef(false);
+  const [lonelleError,setLonelleError]=useState<string|null>(null);
   const [selectedNpc, setSelectedNpc] = useState<{ name: string; message: string } | null>(null);
   const { masks: artworkMasks, queue: queueArtworkMask, prune: pruneArtworkMasks, forTap: artworkMaskForTap, revision: maskRevision, collisionRevision, isSettled: artworkMaskSettled, depthSettled: artworkDepthSettled } = useWorldArtworkMasks(() => points.current.size > 0);
   const [inside, setInside] = useState<string | null>(null);
@@ -506,6 +514,23 @@ export default function WorldScenePlayerPage({
   });
   const lighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
   const sceneContent = scene.data;
+  const lonelleQuest=sceneContent?.lonelleQuest;
+  const runLonelle:LonelleRun=async(action,petInventoryId)=>{
+    if(lonellePending.current)return false;
+    lonellePending.current=true;setLonelleBusy(true);setLonelleError(null);
+    try{
+      const result:LonelleQuestView=await (await apiRequest("POST","/api/quests/lonelle-lost-scarf/"+action,{petInventoryId})).json();
+      queryClient.setQueryData<PlayerScene>(playerWorldSceneQuery(worldId,userId).queryKey,old=>old?{...old,lonelleQuest:{...result,guide:old.lonelleQuest?.guide??null}}:old);
+      await Promise.all([
+        queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(worldId,userId).queryKey}),
+        queryClient.invalidateQueries({queryKey:["/api/inventory"]}),
+        queryClient.invalidateQueries({queryKey:["world-exploration-bag",userId,worldId]}),
+        queryClient.invalidateQueries({queryKey:["/api/quests/lonelle-lost-scarf"]}),
+      ]);
+      return true;
+    }catch(error){setLonelleError(error instanceof Error?error.message:"Try again.");return false;}
+    finally{lonellePending.current=false;setLonelleBusy(false);}
+  };
   const carriedPickup=sceneContent?.carriedPickup??null;
   const retiredNpcIds = useMemo(() => new Set((sceneContent?.npcs ?? []).filter(n => isRetiredWorldNpc(n.name)).map(n => n.id)), [sceneContent?.npcs]);
   const placements = useMemo(() => [
@@ -563,7 +588,7 @@ export default function WorldScenePlayerPage({
     [camera.worldWidth, camera.worldHeight]);
   const bounds = useMemo(() => worldWalkBounds(worldSize), [worldSize]);
   const doors = useMemo(() => {
-    const destinations = new Set(placements.filter(p => p.kind === "building" && !p.costumeShopLocked &&
+    const destinations = new Set(placements.filter(p => p.kind === "building" &&
       (!!assetsById.get(p.assetId ?? "")?.interiorImageUrl || !!linkedById.get(p.legacyLocationId ?? "")?.bgUrl)).map(p => p.id));
     return worldDoorAreas(placements, worldSize, destinations);
   }, [placements, worldSize, assetsById, linkedById]);
@@ -634,7 +659,7 @@ export default function WorldScenePlayerPage({
     readyCallback.current?.();
   }, [entryReady, scene.isError, scene.data]);
   const walkEnabled = !!(entryReady && !bagOpen && !armorOpen && !armorInventoryOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
-    !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !fishingAction && !fishMarketOpen &&
+    !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !lonelleOpen && !lonelleLocked && !fishingAction && !fishMarketOpen &&
     !beauWheel.state && !beauWheel.isOpening);
   // Loot checks consume resolved actor feet, never joystick or screen
   // coordinates. No React state update or network request per walking frame.
@@ -775,7 +800,7 @@ export default function WorldScenePlayerPage({
         touchTapPending.current = true;
         walk.stopMovement();
         clearGesture();
-        setInside(destination);
+        if(placementsById.get(destination)?.costumeShopLocked)setLonelleLocked(true);else setInside(destination);
       }
       const current = latestCamera.current;
       const geometry = current.zoom === renderedCamera.current.zoom ? renderedCamera.current.geometry
@@ -1232,7 +1257,7 @@ export default function WorldScenePlayerPage({
     }
     setSelectedGardenPlotId(null);
     if(item.kind==="building" && item.costumeShopLocked){
-      toast({title:"Adornment shop closed",description:LONELLE_ADORNMENT_SHOP_LOCK_MESSAGE});return;
+      setLonelleLocked(true);walk.stopMovement();clearGesture();return;
     }
     const action = sceneActions.get(item.id);
     if (action === "mixing-tree") {
@@ -1255,6 +1280,9 @@ export default function WorldScenePlayerPage({
         window.dispatchEvent(new Event("para:talk-janson"));
         return;
       }
+      if(worldId===ELYSIAN_BAYOU_WORLD_ID&&lonelleQuest&&isLonelleNpc(npc.name)){
+        setLonelleError(null);setLonelleOpen(true);walk.stopMovement();clearGesture();return;
+      }
       // Linked NPCs expose their original location mount for the existing
       // quest/dialogue overlays. If a quest overlay isn't ready yet, keep the
       // original interaction reachable without guessing a quest state.
@@ -1267,7 +1295,7 @@ export default function WorldScenePlayerPage({
       if (message) setSelectedNpc({ name: npc.name, message });
     }
   }
-  useEffect(() => setSelectedNpc(null), [worldId]);
+  useEffect(() => {setSelectedNpc(null);setLonelleOpen(false);setLonelleLocked(false);}, [worldId]);
 
   // The actual camera moves the single artwork layer every frame. Rebuild
   // its immutable children only when the overscanned camera cell, zoom,
@@ -1391,6 +1419,8 @@ export default function WorldScenePlayerPage({
             <PetParkTerrainDetail type={p.effectType} tilled={isGardenPlot && !!savedPlot && gardenPlotIsTilled(savedPlot)} />}
         </span>
       </Surface>
+      {nearby && p.kind==="npc" && isLonelleNpc(npc?.name) && lonelleQuest?.stage==="available" && <span
+        className="beau-free-spin-indicator" data-testid="lonelle-quest-marker" aria-label="Lost Scarf available"><span aria-hidden="true">!</span></span>}
       {nearby && enemy && combatView.enemies[p.id] && <div aria-label={enemy.name+" health"} role="progressbar"
         aria-valuemin={0} aria-valuemax={enemy.health} aria-valuenow={combatView.enemies[p.id].health}
         className="absolute left-[20%] right-[20%] bottom-[5%] h-1.5 overflow-hidden rounded-full border border-amber-200/60 bg-black/75">
@@ -1404,7 +1434,7 @@ export default function WorldScenePlayerPage({
   }, [placementIndex, artworkQueue, placementDepths, assetsById, npcsById, miniPetsById, enemiesById, sleepingMiniPets, sceneActions, legacyMounts, savedPlots,
     cullX, cullY, viewport.width, viewport.height, camera.sceneWidth, camera.sceneHeight,
     camera.worldHeight, camera.worldWidth, camera.scale, !!avatar, lighting.daylightStrength, lighting.nightStrength,
-    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies]);
+    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies, lonelleQuest?.stage]);
 
   useEffect(() => {
     // Drop masks only when the artwork is no longer used by any placement in
@@ -1599,6 +1629,8 @@ export default function WorldScenePlayerPage({
           imageUrl={subRoom ?? interiorUrl}
           nightImageUrl={!subRoom && activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
           subRoom={!!subRoom} onOpenRoom={setSubRoomId}
+          lonelleQuest={!subRoom&&activeBuilding.lonelleQuestShop?lonelleQuest:undefined} runLonelle={runLonelle}
+          lonelleBusy={lonelleBusy} lonelleError={lonelleError} onExit={()=>setInside(null)}
           worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={subRoom ? {...activeBuilding, isShop:false, isBank:false, costumeShop:undefined} : activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
           onTouchAction={() => { touchTapPending.current = true; }}
           items={subRoom ? [] : (sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
@@ -1632,6 +1664,8 @@ export default function WorldScenePlayerPage({
         onClose={() => setSelectedWaterSourceId(null)}
         onRefilled={() => void queryClient.invalidateQueries({ queryKey: ["/api/inventory"] })} />
     </ViewportModalPortal>}
+    {lonelleLocked&&<LonelleLockedDialog onClose={()=>setLonelleLocked(false)}/>}
+    {lonelleOpen&&lonelleQuest&&<LonelleDialogue quest={lonelleQuest} onClose={()=>setLonelleOpen(false)} run={runLonelle} busy={lonelleBusy} error={lonelleError}/>}
     {selectedNpc && <div className="absolute inset-x-6 bottom-7 z-30 game-message-box p-2"
       role="dialog" aria-label={selectedNpc.name}>
       <div className="flex justify-between items-center">
@@ -1688,10 +1722,11 @@ function RoomLeaveButton({ onClose, room = false }: { onClose: () => void; room?
 
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish, subRoom = false, onOpenRoom }: Partial<WorldSwimScene> & {
+function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish, subRoom = false, onOpenRoom, lonelleQuest, runLonelle, lonelleBusy, lonelleError, onExit }: Partial<WorldSwimScene> & {
   worldId: string; userId?: string; userCoins: number; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
   onTouchAction: () => void;
   subRoom?: boolean; onOpenRoom: (id: string) => void;
+  lonelleQuest?:LonelleQuestView;runLonelle:LonelleRun;lonelleBusy:boolean;lonelleError:string|null;onExit:()=>void;
   items: WorldSceneInteriorItem[]; assets: Map<string, WorldSceneAsset>; miniPets: Map<string, SceneMiniPet>;
   lighting: ReturnType<typeof useHomeOutdoorLighting>;
 }) {
@@ -1708,6 +1743,25 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   const [costumePickerOpen, setCostumePickerOpen] = useState(false);
   const [displayPet, setDisplayPet] = useState<CostumeDisplayPet | null>(null);
   const costumeShop = building.costumeShop;
+  const [tourStep,setTourStep]=useState<"select"|"head"|"left"|"right"|"equip"|"bed"|"farewell">("select");
+  const [rewardPicker,setRewardPicker]=useState(false);
+  const touring=lonelleQuest?.stage==="tour";
+  const tourInventory=useQuery<CostumeDisplayPet[]>({queryKey:["/api/inventory"],enabled:lonelleQuest?.stage==="equipped"});
+  useEffect(()=>{
+    if(lonelleQuest?.stage==="equipped"){
+      const pet=costumeDisplayPets(tourInventory.data??[]).find(p=>p.inventoryId===lonelleQuest.petInventoryId);
+      if(pet)setDisplayPet(pet);
+    }
+  },[lonelleQuest?.stage,lonelleQuest?.petInventoryId,tourInventory.data]);
+  useEffect(()=>{if(lonelleQuest?.stage==="equipped")setTourStep("bed");},[lonelleQuest?.stage]);
+  useEffect(()=>{
+    if(touring&&tourStep==="select"&&costumeShop&&!costumePickerOpen){
+      const b=costumeShop.button;setCenter({x:b.x+b.width/2,y:b.y+b.height/2});
+    }
+    if(lonelleQuest?.stage==="equipped"&&tourStep==="bed"&&costumeShop?.bed){
+      const b=costumeShop.bed.position;setCenter({x:b.xPct,y:b.yPct});
+    }
+  },[touring,tourStep,lonelleQuest?.stage,costumeShop?.button,costumeShop?.bed,costumePickerOpen]);
   useEffect(() => { setCostumePickerOpen(false); setMiniPetPickerOpen(false); setDisplayPet(null); }, [building.id, !!costumeShop]);
   const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank);
   const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank);
@@ -1920,7 +1974,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       </button>
     </div>}
     {costumePickerOpen && costumeShop && <ViewportModalPortal><WorldCostumePetPicker selected={displayPet}
-      onSelect={pet => {setDisplayPet(pet); setMiniPetPickerOpen(false); setCostumePickerOpen(false);}} onClose={() => setCostumePickerOpen(false)}/></ViewportModalPortal>}
+      onSelect={pet => {setDisplayPet(pet); setMiniPetPickerOpen(false); setCostumePickerOpen(false);if(touring)setTourStep("head");}} onClose={() => setCostumePickerOpen(false)}/></ViewportModalPortal>}
     {miniPetPickerOpen && costumeShop?.bed && displayPet && <ViewportModalPortal>
       <WorldCostumeMiniPetPicker key={displayPet.inventoryId} petInventoryId={displayPet.inventoryId}
         petName={costumePetName(displayPet)} onClose={()=>setMiniPetPickerOpen(false)}/>
@@ -1946,8 +2000,21 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   {ready && costumeShop && <WorldCostumeBarHud config={costumeShop.bar ?? DEFAULT_COSTUME_BAR}>
     {displayPet ? <PetCostumeEquipmentSection key={displayPet.inventoryId}
       petInventoryId={displayPet.inventoryId} petName={displayPet.petNickname || displayPet.name}
-      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}/> : undefined}
+      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}
+      tutorialRewardId={touring&&tourStep==="equip"?lonelleQuest?.reward?.inventoryId:undefined} onTutorialPickerChange={setRewardPicker}
+      onTutorialEquipped={()=>{if(touring)void runLonelle("equip",displayPet.inventoryId);}}/> : undefined}
   </WorldCostumeBarHud>}
+  {ready&&costumeShop&&lonelleQuest&&<>
+    {(lonelleQuest.stage==="finding"&&lonelleQuest.hasScarf||lonelleQuest.stage==="reward")&&
+      <LonelleDialogue room quest={lonelleQuest} onClose={onExit} run={runLonelle} busy={lonelleBusy} error={lonelleError}/>}
+    {(touring||lonelleQuest.stage==="equipped")&&tourStep!=="farewell"&&
+      <LonelleShopTour quest={lonelleQuest} step={tourStep} petPicker={costumePickerOpen} rewardPicker={rewardPicker}
+        hasBed={!!costumeShop.bed&&!!displayPet} error={lonelleError} onNext={()=>{
+          setTourStep(step=>step==="head"?"left":step==="left"?"right":step==="right"?"equip":step==="bed"?"farewell":step);
+        }}/>}
+    {lonelleQuest.stage==="equipped"&&tourStep==="farewell"&&
+      <LonelleDialogue finished quest={lonelleQuest} onClose={onExit} run={runLonelle} busy={lonelleBusy} error={lonelleError}/>}
+  </>}
   </>;
 }
 

@@ -1,3 +1,4 @@
+import { isLonelleQuestActive, type LonelleQuestView } from "@shared/worlds/lonelleQuest";
 import { useState, useCallback, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -228,6 +229,12 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
     queryKey: ["/api/quests/ginny-mini-pet"], staleTime: 5000, refetchOnWindowFocus: true,
   });
 
+  const { data:lonelleData } = useQuery<LonelleQuestView>({
+    queryKey:["/api/quests/lonelle-lost-scarf",user.id],enabled:showQuest,
+    queryFn:async()=> (await apiRequest("GET","/api/quests/lonelle-lost-scarf")).json(),staleTime:5000,
+  });
+  const lonelleActive=isLonelleQuestActive(lonelleData?.stage);
+
   // ── Friend-request count ──────────────────────────────────────────────────
   const { data: friendReqData } = useQuery<{ count: number }>({
     queryKey: ["/api/friends/requests/count"],
@@ -271,7 +278,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
   // Merely receiving a new set of daily quests should not create a login reminder.
   const visibleDailyQuests = questData?.quests.filter(q => !q.reward_claimed) ?? [];
   const hasCompletedUnclaimed = questData?.quests.some(q => q.completed && !q.reward_claimed) ?? false;
-  const npcQuestInLog = !!ginnyData && (ginnyData.status === "accepted" || ginnyData.status === "completed")
+  const npcQuestInLog = lonelleActive || !!ginnyData && (ginnyData.status === "accepted" || ginnyData.status === "completed")
     || !!jansonData?.quests.some(q => q.status === "accepted" || q.status === "completed")
     || jansonData?.dailyQuest?.status === "accepted" || jansonData?.dailyQuest?.status === "completed";
   const questRewardReady = hasCompletedUnclaimed || ginnyData?.status === "completed"
@@ -502,6 +509,11 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
               </div>
 
               <div className="flex-1 overflow-y-auto space-y-2.5" style={{ scrollbarWidth: "none" }}>
+                {lonelleActive&&lonelleData&&<div data-testid="quest-card-lonelle-lost-scarf" className="rounded p-2.5 border border-[#638f49]/60 bg-[#1c4c32]/10 text-[#492b13]">
+                  <div className="flex justify-between items-center gap-2"><div><span className="block text-[8px] uppercase tracking-widest">One-Time · Lonelle</span><strong className="text-xs">Lost Scarf</strong></div>
+                    <button className="game-message-choice game-message-choice--primary text-[10px]" onClick={()=>{closeAll();navigate("/world/swamp");}}>Go</button></div>
+                  <p className="text-[10px] mt-1">{lonelleData.stage==="finding"?(lonelleData.hasScarf?"Bring the scarf to Lonelle's adornment shop.":"Find Lonelle’s lost scarf in the Elysian Bayou."):"Continue Lonelle's adornment shop lesson."}</p>
+                </div>}
                 {!questData || visibleDailyQuests.length === 0 ? (
                   !npcQuestInLog && <div className="rounded p-2.5" style={{ background: "rgba(92,58,30,0.07)", border: "1px solid rgba(139,90,40,0.3)" }}>
                     <p className="font-fantasy text-[#3a1800] text-[11.5px] tracking-wider leading-relaxed">No active quests. Explore the realm to discover adventures...</p>
