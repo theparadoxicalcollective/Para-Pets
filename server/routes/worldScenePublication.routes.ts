@@ -1,4 +1,4 @@
-import { hatcherySpots, isRoomPurpose } from "@shared/worlds/worldHatchery";
+import { hatcherySpots, isRoomPurpose, parseHatcheryNpc, type HatcheryNpcView } from "@shared/worlds/worldHatchery";
 import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { parseCostumeShop, isSelectPetButton, type CostumeShopView } from "@shared/worlds/worldCostumeShop";
 import { roomButtonKey, parseRoomButtons } from "@shared/worlds/worldRoomButtons";
@@ -247,13 +247,19 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const roomSettings = roomKeys.size ? await db.select({key: gameSettings.key, value: gameSettings.value})
         .from(gameSettings).where(inArray(gameSettings.key, [...roomKeys.keys()])) : [];
       const costumeViews = new Map<string, CostumeShopView>();
-      const specialRooms = new Map<string, {roomPurpose: import("@shared/worlds/worldHatchery").RoomPurpose; hatchingSpots: import("@shared/worlds/worldRoomButtons").RoomButton[]}>();
+      const specialRooms = new Map<string, {roomPurpose: import("@shared/worlds/worldHatchery").RoomPurpose; hatchingSpots: import("@shared/worlds/worldRoomButtons").RoomButton[]; hatcheryNpc?: HatcheryNpcView}>();
       for (const row of roomSettings) {
         let saved;
         try { saved = JSON.parse(row.value); } catch { continue; }
         const buttons = parseRoomButtons(saved?.buttons);
         if (isRoomPurpose(saved?.roomPurpose) && buttons && !saved.costumeShop) {
-          specialRooms.set(roomKeys.get(row.key)!, { roomPurpose: saved.roomPurpose, hatchingSpots: hatcherySpots({...saved, buttons}) });
+          const config = saved.roomPurpose === "hatchery" ? parseHatcheryNpc(saved.hatcheryNpc) : null;
+          const npc = config ? await catalogBanker(db, config.npcId) : null;
+          const [metadata] = npc ? await db.select({specialSkill:shopItems.specialSkill}).from(shopItems).where(eq(shopItems.id,npc.id)) : [];
+          specialRooms.set(roomKeys.get(row.key)!, {
+            roomPurpose: saved.roomPurpose, hatchingSpots: hatcherySpots({...saved, buttons}),
+            ...(config && npc ? {hatcheryNpc:{npc,position:config.position,specialSkill:metadata?.specialSkill ?? null}} : {}),
+          });
           continue;
         }
         const config = parseCostumeShop(saved?.costumeShop);

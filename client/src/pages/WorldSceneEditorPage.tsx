@@ -1,6 +1,7 @@
 import { hatcherySpots } from "@shared/worlds/worldHatchery";
 import { worldDoorTarget, buildingWorldDoorFit, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
+import { useHatcheryNpcSettings } from "@/components/world-editor/WorldHatcheryNpcControls";
 import { useCostumeShopSettings } from "@/components/world-editor/WorldCostumeShopControls";
 import { isSelectPetButton, moveCostumeBar, DEFAULT_COSTUME_BAR_POSITION, type CostumeBarConfig, type CostumeBedConfig } from "@shared/worlds/worldCostumeShop";
 import { positionRoomButton, type RoomButton } from "@shared/worlds/worldRoomButtons";
@@ -276,9 +277,11 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const activeBuilding = content.placements.find(p => p.id === activeBuildingId && p.kind === "building") ?? null;
   const roomBank = useAdminWorldBank(worldId, activeBuilding?.id ?? "", !!activeBuilding);
   const roomCostume = useCostumeShopSettings(worldId, activeBuilding?.id ?? "", !!activeBuilding);
+  const roomHatchery = useHatcheryNpcSettings(worldId, activeBuilding?.id ?? "", !!activeBuilding);
+  const hatcheryNpc = roomHatchery.query.data?.roomPurpose === "hatchery" ? roomHatchery.query.data.hatcheryNpc : undefined;
   const costumeConfig = roomCostume.query.data?.costumeShop;
   const selectPetButton = costumeConfig && roomCostume.query.data?.buttons.find(b => isSelectPetButton(b.id));
-  const roomBankerEntry = npcCatalog.data?.find(n => n.id === (roomBank.data?.bankerNpcId ?? costumeConfig?.ownerNpcId) && !isRetiredWorldNpc(n.name));
+  const roomBankerEntry = npcCatalog.data?.find(n => n.id === (roomBank.data?.bankerNpcId ?? costumeConfig?.ownerNpcId ?? hatcheryNpc?.npcId) && !isRetiredWorldNpc(n.name));
   const roomBanker = roomBankerEntry?.imageUrl ? { id: roomBankerEntry.id, name: roomBankerEntry.name, imageUrl: roomBankerEntry.imageUrl } : null;
   const interiorDarkness = activeBuilding && interiorDarknessDraft &&
     interiorDarknessDraft.buildingId === activeBuilding.id
@@ -1019,7 +1022,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         {(["decor", "effect"] as const).map(kind => <div key={kind}
           className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
           {kind === "decor" && !bankerMode && roomBanker && <WorldBankerArtwork banker={roomBanker}
-            position={roomBank.data?.bankerPlacement ?? layoutOwner ?? DEFAULT_BANKER_PLACEMENT} width={interiorW} height={interiorH} editor
+            position={roomBank.data?.bankerPlacement ?? layoutOwner ?? hatcheryNpc?.position ?? DEFAULT_BANKER_PLACEMENT} width={interiorW} height={interiorH} editor
             dragProps={directLayout && costumeConfig && layoutOwner ? {...roomLayout.handlers,onPointerDown:event=>{
               const image=event.currentTarget.querySelector("img");
               if(image && !parkImageHitAt(image,event.clientX,event.clientY,layoutOwner.flipped)) return;
@@ -1133,6 +1136,14 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             const base = roomCostume.query.data;
             if (base?.revision !== revision || base.costumeShop?.ownerNpcId !== npcId) return Promise.resolve(false);
             return roomCostume.save({...base.costumeShop, ownerPosition: position}, base);
+          }}/>
+        : hatcheryNpc && roomBanker && roomHatchery.query.data ? <WorldBankerPlacementEditor key={"hatchery:" + worldId + ":" + activeBuilding.id + ":" + roomBanker.id}
+          worldId={worldId} buildingId={activeBuilding.id} role="hatchery NPC" config={{revision:roomHatchery.query.data.revision,bankerPlacement:{...hatcheryNpc.position,revision:0}}}
+          banker={roomBanker} width={interiorW} height={interiorH} panX={roomCamera.pan.x} onClose={()=>setBankerMode(false)}
+          saveOwner={(position,revision,npcId)=>{
+            const base=roomHatchery.query.data;
+            if(base?.revision!==revision || base.hatcheryNpc?.npcId!==npcId)return Promise.resolve(false);
+            return roomHatchery.save({...base.hatcheryNpc,position},base);
           }}/>
         : <button type="button" className="absolute bottom-3 inset-x-3 z-30 rounded-lg bg-[#10291d] p-3 text-amber-100" onClick={() => setBankerMode(false)}>NPC unavailable · Return to tools</button>
       )}

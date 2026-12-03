@@ -1,4 +1,5 @@
 import { DEFAULT_WORLD_DOOR_SIZE, MIN_WORLD_DOOR_SIZE, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
+import { WorldHatcheryNpcRoomTools } from "./WorldHatcheryNpcControls";
 import { WorldBuildingTypes, WorldCostumeShopRoomTools } from "./WorldCostumeShopControls";
 import AdminLiveItemPicker from "@/components/AdminLiveItemPicker";
 import type { SceneShopCatalogItem } from "@shared/sceneShopCatalog";
@@ -405,6 +406,7 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("insect")}>+ Insect</button>
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
         <button type="button" className={roomQuickButton} onClick={props.onRoomButtons}>{props.hatcheryRoom?"+ Hatching Spot":"Add Button"}</button>
+        {props.hatcheryRoom && <WorldHatcheryNpcRoomTools key={"hatchery:"+props.activeBuilding.id} worldId={props.worldId} buildingId={props.activeBuilding.id} buttonClass={roomQuickButton} onMoveNpc={props.onMoveShopOwner}/>}
         <WorldBankRoomTools key={props.worldId + ":" + props.activeBuilding.id} worldId={props.worldId} building={props.activeBuilding} buttonClass={roomQuickButton} onMoveBanker={props.onMoveBanker}/>
         <WorldCostumeShopRoomTools key={"costume:" + props.activeBuilding.id} worldId={props.worldId} buildingId={props.activeBuilding.id} buttonClass={roomQuickButton} onMoveOwner={props.onMoveShopOwner} onRoomButtons={props.onRoomButtons}/>
       </> : <>

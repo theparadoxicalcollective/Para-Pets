@@ -25,6 +25,8 @@ const server = await createServer({ server: { host: "127.0.0.1", port: 4217, str
     }); } }] });
 const image = (w,h,color) => "data:image/svg+xml;base64," + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${color}"/></svg>`).toString("base64");
 const art=image(200,200,"#b6a36c"), room=image(700,1100,"#273c25"), eggArt=image(80,100,"#ecd7a4"), potionArt=image(50,80,"#b19ded");
+const npc={id:"a1234567-1234-4123-8123-123456789abc",name:"Hatchery Keeper",type:"npc",worldId:"__npc_catalog__",imageUrl:art,
+  specialSkill:'para:npc:v1:{"messages":["The eggs are safe here."]}',phases:{talking_casual:eggArt}};
 const worldId="swamp", building={id:"building",worldId,kind:"building",assetId:"art",npcId:null,effectType:null,effectColor:null,terrainKey:null,
   interiorDarkness:35,xPct:.5,yPct:.5,size:200,flipped:false,layer:0,decorEffects:[],isWaterSource:false,decorSurface:"barrier",isShop:false,isBank:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[]};
 const scene={worldId,groundLevel:1,groundTheme:"swamp",assets:[{id:"art",worldId,kind:"building",name:"Hatchery",imageUrl:art,interiorImageUrl:room,nightInteriorImageUrl:null}],placements:[building],interiorItems:[],linkedPages:[],npcs:[]};
@@ -43,7 +45,9 @@ try {
     const state=()=>({serverNow:Date.now(),eggs:!hatched&&!Object.values(occupied).length?[egg]:[],occupied,potions});
     await page.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
-      if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:{...scene,placements:[{...building,roomPurpose:saved.roomPurpose,hatchingSpots:saved.buttons}]}});
+      if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:{...scene,placements:[{...building,roomPurpose:saved.roomPurpose,hatchingSpots:saved.buttons,
+        ...(saved.hatcheryNpc?{hatcheryNpc:{npc,position:saved.hatcheryNpc.position,specialSkill:npc.specialSkill}}:{})}]}});
+      if(path==="/api/shop/__npc_catalog__")return route.fulfill({json:[npc]});
       if(path==="/api/admin/world-editor/swamp/draft")return route.fulfill({json:{worldId,groundLevel:1,groundTheme:"swamp",hasSavedDraft:true,updatedAt:null}});
       if(path==="/api/admin/world-editor/swamp/scene")return route.fulfill({json:scene});
       if(path==="/api/admin/world-editor/swamp/buildings/building/bank")return route.fulfill({json:null});
@@ -86,6 +90,19 @@ try {
     }
     await page.getByRole("button",{name:"Close editor"}).tap();
     await page.getByRole("button",{name:"Enter Building",exact:true}).tap();
+    await page.getByRole("button",{name:"+ Add Hatchery NPC",exact:true}).tap();
+    await page.getByRole("combobox",{name:"Hatchery NPC"}).selectOption(npc.id);
+    await page.getByRole("button",{name:"Save Hatchery NPC"}).tap();
+    const npcEditor=page.getByTestId("world-banker-placement-editor");
+    const npcHandle=npcEditor.getByTestId("world-banker-drag-handle");
+    await npcHandle.press("ArrowLeft");
+    for(let i=0;i<18;i++)await npcHandle.press("ArrowUp");
+    await npcEditor.getByRole("button",{name:"Flip facing"}).tap();
+    await npcEditor.getByRole("button",{name:"Save placement"}).tap();
+    await npcEditor.waitFor({state:"hidden"});
+    assert.equal(saved.hatcheryNpc.npcId,npc.id);
+    assert.equal(saved.hatcheryNpc.position.xPct,.49);
+    assert.equal(saved.hatcheryNpc.position.flipped,true);
     await page.getByRole("button",{name:"+ Hatching Spot",exact:true}).tap();
     const editor=page.getByTestId("world-room-button-editor");
     await editor.getByRole("button",{name:"+ Hatching Spot",exact:true}).tap();
@@ -99,6 +116,13 @@ try {
     assert.ok(chosen.id.startsWith("a9170000-"));
     await page.goto(url+"/world/swamp");
     await page.getByTestId("player-new-world-object-building").tap();
+    assert.equal(saved.hatcheryNpc.npcId,npc.id,"spot editing must preserve assigned NPC");
+    const keeper=page.getByRole("button",{name:"Talk to Hatchery Keeper"});
+    await keeper.tap();
+    await page.getByText("The eggs are safe here.",{exact:true}).waitFor();
+    await page.getByTestId("hatchery-guide-figure").waitFor();
+    assert.equal(await page.getByTestId("hatchery-guide-figure").getAttribute("alt"),npc.name);
+    await page.getByRole("button",{name:"Continue",exact:true}).tap();
     const hotspot=page.getByTestId("hatchery-spot-"+chosen.id);
     await hotspot.waitFor();
     const box=await hotspot.boundingBox();

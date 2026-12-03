@@ -1,5 +1,6 @@
 /* The placement wrapper retains its original rotation, flip and hit box.
-   These shop-only keyframes animate its inner artwork. */
+   One inner egg group moves its art and tag together; Mini Pets retain
+   their own lightweight breathing and blinking. */
 @keyframes shopEggWiggle {
   0%, 67%, 79%, 100% { transform: rotate(0deg); }
   69% { transform: rotate(-1.35deg); }

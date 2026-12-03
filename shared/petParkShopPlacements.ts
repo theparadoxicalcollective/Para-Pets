@@ -11,6 +11,14 @@ export type ParkShopPlacement = {
   priceTagScale?: number; // percent of the original item-relative tag size
   priceTagRotation?: number; // independent clockwise degrees
 };
+/** Keep the editor and published shop in the same depth plane. Lower
+ * merchandise is in front, independent of stock insertion order or selection;
+ * items at the same depth retain their stable stock order. Use the room's
+ * 1/10,000-height precision rather than coarse 2%-height bands. */
+export function parkShopMerchandiseDepth(placement: Pick<ParkShopPlacement, "yPct">): number {
+  return Math.round(placement.yPct * 10_000);
+}
+
 export const PARK_SHOP_MAX_ITEMS = 80;
 export const PARK_SHOP_MIN_SIZE = 5;
 export const PARK_SHOP_MAX_SIZE = 25;

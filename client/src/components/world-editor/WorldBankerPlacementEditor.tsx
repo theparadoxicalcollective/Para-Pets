@@ -11,7 +11,7 @@ const clamp = (n: number) => Math.max(0, Math.min(1, n));
 export default function WorldBankerPlacementEditor({ worldId, buildingId, config, banker, width, height, panX, onClose, role = "banker", saveOwner }: {
   worldId: string; buildingId: string; config: Pick<BankConfig, "revision" | "bankerPlacement">; banker: { id: string; name: string; imageUrl: string };
   width: number; height: number; panX: number; onClose: () => void;
-  role?: "banker" | "shop owner"; saveOwner?: (position: BankerPosition, revision: number, npcId: string) => Promise<boolean>;
+  role?: "banker" | "shop owner" | "hatchery NPC"; saveOwner?: (position: BankerPosition, revision: number, npcId: string) => Promise<boolean>;
 }) {
   const cache = useQueryClient();
   const url = adminBankUrl(worldId, buildingId);
@@ -48,7 +48,7 @@ export default function WorldBankerPlacementEditor({ worldId, buildingId, config
     sending.current = true; setBusy(true); setError("");
     try {
       if (saveOwner) {
-        if (!await saveOwner(position, base.current.bankRevision, base.current.npcId)) throw new Error("Shop owner settings changed or could not be saved. Reopen the placement editor.");
+        if (!await saveOwner(position, base.current.bankRevision, base.current.npcId)) throw new Error("NPC settings changed or could not be saved. Reopen the placement editor.");
         onClose();
         return;
       }
@@ -84,9 +84,9 @@ export default function WorldBankerPlacementEditor({ worldId, buildingId, config
         <SwimEditorButton className={button} onClick={() => setAtTop(v => !v)}>{atTop ? "↓ Bottom" : "↑ Top"}</SwimEditorButton>
         <SwimEditorButton className={button} disabled={busy} onClick={() => { if (!dirty || window.confirm("Discard unsaved " + role + " placement?")) onClose(); }}>Cancel</SwimEditorButton>
       </div>
-      <p className="text-xs">Drag the {role} to fit the counter. Swipe the room to pan.</p>
+      <p className="text-xs">Drag the {role} {role === "hatchery NPC" ? "into place" : "to fit the counter"}. Swipe the room to pan.</p>
       <label className="flex items-center gap-2 text-xs">Size
-        <input type="range" aria-label={role === "banker" ? "Banker size" : "Shop owner size"} min={BANKER_MIN_SIZE} max={BANKER_MAX_SIZE} value={position.size}
+        <input type="range" aria-label={role === "banker" ? "Banker size" : role === "hatchery NPC" ? "Hatchery NPC size" : "Shop owner size"} min={BANKER_MIN_SIZE} max={BANKER_MAX_SIZE} value={position.size}
           disabled={busy} className="min-w-0 flex-1 accent-[#d9ba68]" onChange={e => setPosition(old => ({ ...old, size: Number(e.target.value) }))}/>
         <span className="tabular-nums">{position.size}</span>
       </label>

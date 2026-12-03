@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { HATCHING_SPOT_PREFIX, HATCHING_SPOT_LABEL, hatcheryButtonsValid, hatcherySpots, hatcheryProgress, isRoomPurpose, parseHatcheryAssignments, resizeHatchingSpot } from "../shared/worlds/worldHatchery";
+import { HATCHING_SPOT_PREFIX, HATCHING_SPOT_LABEL, hatcheryButtonsValid, hatcherySpots, hatcheryProgress, isRoomPurpose, parseHatcheryAssignments, parseHatcheryNpc, resizeHatchingSpot } from "../shared/worlds/worldHatchery";
 import { parseRoomButtons } from "../shared/worlds/worldRoomButtons";
 
 const spot={id:HATCHING_SPOT_PREFIX+randomUUID().slice(9),label:HATCHING_SPOT_LABEL,x:.2,y:.3,width:.2,height:.1};
@@ -37,4 +37,14 @@ test("progress preserves the original egg start and does not hatch before the co
   assert.equal(hatcheryProgress(egg,now+3600000).ready,true);
   assert.equal(hatcheryProgress({...egg,hatchStartedAt:null,hatchTime:0},now).ready,false);
   assert.equal(hatcheryProgress({...egg,hatchTime:0},now).ready,true);
+});
+
+test("hatchery NPC settings accept only a catalog identity and valid room geometry",()=>{
+  const config={npcId:randomUUID(),position:{xPct:.25,yPct:.55,size:180,flipped:true}};
+  assert.deepEqual(parseHatcheryNpc({...config,imageUrl:"untrusted",position:{...config.position,revision:9}}),config);
+  assert.equal(parseHatcheryNpc(null),null);
+  for(const invalid of [{...config,npcId:"not-an-id"},{...config,position:{...config.position,xPct:-.1}},
+    {...config,position:{...config.position,size:501}},{...config,position:{...config.position,flipped:"true"}}]){
+    assert.equal(parseHatcheryNpc(invalid),null);
+  }
 });

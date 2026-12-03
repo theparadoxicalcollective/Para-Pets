@@ -68,7 +68,7 @@ export async function loadButtons(db: Store | Tx, worldId: string, buildingId: s
   const saved = JSON.parse(row.value);
   const buttons = parseRoomButtons(saved.buttons);
   if (!buttons || !Number.isSafeInteger(saved.revision) || saved.revision < 0) throw new BankError(409, "Room buttons need to be repaired before configuring this bank.");
-  return { revision: saved.revision, buttons, costumeShop: saved.costumeShop, roomPurpose: saved.roomPurpose };
+  return { revision: saved.revision, buttons, costumeShop: saved.costumeShop, roomPurpose: saved.roomPurpose, hatcheryNpc: saved.hatcheryNpc };
 }
 export async function saveButtons(tx: Tx, worldId: string, buildingId: string, scene: RoomButtonScene) {
   const key = roomButtonKey(worldId, buildingId), value = JSON.stringify(scene);

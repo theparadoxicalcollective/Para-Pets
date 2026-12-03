@@ -12,7 +12,7 @@ import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import ShopMerchandiseArtwork from "@/components/ShopMerchandiseArtwork";
 import {
-  defaultParkShopPlacement, flipParkShopPlacement, rotateParkShopPlacement, withParkShopDefaults,
+  defaultParkShopPlacement, flipParkShopPlacement, rotateParkShopPlacement, withParkShopDefaults, parkShopMerchandiseDepth,
   parkShopPriceTagPoint, parkShopPriceTagFromPointer, parkShopPriceTagSize, rotateParkShopPriceTag, resizeParkShopPriceTag,
   PARK_SHOP_PRICE_TAG_SCALE_DEFAULT, PARK_SHOP_PRICE_TAG_SCALE_MIN, PARK_SHOP_PRICE_TAG_SCALE_MAX,
   PARK_SHOP_MIN_SIZE, PARK_SHOP_MAX_SIZE, PARK_SHOP_ROTATION_STEP,
@@ -338,15 +338,15 @@ export default function PetParkShopShelf({
           className={`pointer-events-auto absolute flex touch-none flex-col items-center justify-center rounded-lg outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200 ${canEditPark && selectedEdit === item.id ? "outline outline-2 outline-[#f1d081]" : ""}`}
           style={{ left: placement.xPct * imageWidth, top: placement.yPct * imageHeight,
             width: dimension, height: dimension, transform: "translate(-50%,-50%)",
+            zIndex: parkShopMerchandiseDepth(placement),
             filter: "drop-shadow(0 3px 4px rgba(0,0,0,.42))" }}>
-          <ShopMerchandiseArtwork item={item} testId="pet-park-shop-artwork"
-            transform={`rotate(${placement.rotation ?? 0}deg) scaleX(${placement.flippedX ? -1 : 1})`}
-            paused={canEditPark && isDraggingMerchandise && selectedEdit === item.id} />
-          <span data-testid="pet-park-shop-price-on-art"
-            className="pointer-events-none absolute z-[1]"
-            style={priceTagAnchorStyle(placement)}>
-            <ShopPriceTag itemBoxSize={dimension} placement={placement} />
-          </span>
+          <ShopMerchandiseArtwork item={item} testId="pet-park-shop-artwork" placement={placement}
+            paused={canEditPark && isDraggingMerchandise && selectedEdit === item.id}
+            priceTag={<span data-testid="pet-park-shop-price-on-art"
+              className="pointer-events-none absolute z-[1]"
+              style={priceTagAnchorStyle(placement)}>
+              <ShopPriceTag itemBoxSize={dimension} placement={placement} />
+            </span>} />
           {worldShop && !canEditPark && <WorldInteriorSparkle id={item.id} small edge/>}
           {/* No floating item names or numeric prices. The coin-only wooden tag
               marks a purchasable item; names and prices appear at checkout. */}

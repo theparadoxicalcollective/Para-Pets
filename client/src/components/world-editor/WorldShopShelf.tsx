@@ -9,7 +9,7 @@ import { PARA_PETS_COIN_IMAGE } from "@/lib/coinAssets";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import ShopMerchandiseArtwork from "@/components/ShopMerchandiseArtwork";
 import {
-  defaultParkShopPlacement, withParkShopDefaults, parkShopPriceTagPoint,
+  defaultParkShopPlacement, withParkShopDefaults, parkShopMerchandiseDepth, parkShopPriceTagPoint,
   parkShopPriceTagFromPointer, parkShopPriceTagSize, rotateParkShopPriceTag, resizeParkShopPriceTag,
   PARK_SHOP_PRICE_TAG_SCALE_DEFAULT, PARK_SHOP_PRICE_TAG_SCALE_MIN, PARK_SHOP_PRICE_TAG_SCALE_MAX,
   rotateParkShopPlacement, flipParkShopPlacement,
@@ -306,17 +306,16 @@ export default function WorldShopShelf({
             width: imageSize, height: imageSize,
             left: p.xPct * roomWidth, top: p.yPct * roomHeight,
             transform: "translate(-50%, -50%)",
-            zIndex: selectedId === p.itemId ? 100 : 20 + Math.round(p.yPct * 50),
+            zIndex: parkShopMerchandiseDepth(p),
             outline: selectedId === p.itemId ? "2px solid #f1d081" : undefined,
             filter: "drop-shadow(0 3px 4px rgba(0,0,0,.42))",
           }}>
-          <ShopMerchandiseArtwork item={item} testId="world-shop-artwork"
-            transform={`rotate(${p.rotation ?? 0}deg) scaleX(${p.flippedX ? -1 : 1})`}
-            paused={draggingItem && selectedId === item.id} />
-          <span data-testid="world-shop-price-on-art"
-            className="pointer-events-none absolute z-[1]" style={tagAnchor(p)}>
-            <ShopPriceTag itemBoxSize={imageSize} placement={p} />
-          </span>
+          <ShopMerchandiseArtwork item={item} testId="world-shop-artwork" placement={p}
+            paused={draggingItem && selectedId === item.id}
+            priceTag={<span data-testid="world-shop-price-on-art"
+              className="pointer-events-none absolute z-[1]" style={tagAnchor(p)}>
+              <ShopPriceTag itemBoxSize={imageSize} placement={p} />
+            </span>} />
         </button>;
       })}
       {stock.isLoading && <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 rounded bg-[#10291d]/90 p-2 text-xs text-amber-100">Loading merchandise…</span>}

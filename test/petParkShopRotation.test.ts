@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   defaultParkShopPlacement, flipParkShopPlacement, rotateParkShopPlacement, validParkShopPlacements,
-  withParkShopDefaults, PARK_SHOP_ROTATION_STEP, rotateParkShopPriceTag, resizeParkShopPriceTag,
+  withParkShopDefaults, parkShopMerchandiseDepth, PARK_SHOP_ROTATION_STEP, rotateParkShopPriceTag, resizeParkShopPriceTag,
   parkShopPriceTagPoint, parkShopPriceTagFromPointer, parkShopPriceTagSize,
   PARK_SHOP_DEFAULT_PRICE_TAG, PARK_SHOP_PRICE_TAG_PREVIEW_BOX_SIZE,
 } from "../shared/petParkShopPlacements";
@@ -29,6 +29,19 @@ test("shop item rotation is backwards-compatible and validated in existing JSON 
     "item IDs must remain unique");
   assert.deepEqual(withParkShopDefaults(["scythe"], [nearlyFull]), [nearlyFull],
     "saved rotation is retained without changing positions, sizing or image coordinates");
+});
+
+test("shop depth follows the saved vertical placement in both shelves, not stock insertion or selection", () => {
+  // The green potion was stocked first, the jar last. Even just .007
+  // room-height apart, the lower potion must cover the higher jar.
+  const front = { itemId: "potion", xPct: .43, yPct: .65, size: 8 };
+  const back = { itemId: "jar", xPct: .43, yPct: .643, size: 8 };
+  assert.ok(parkShopMerchandiseDepth(front) > parkShopMerchandiseDepth(back));
+  assert.equal(parkShopMerchandiseDepth({ yPct: .65 }), parkShopMerchandiseDepth(front));
+  assert.equal(parkShopMerchandiseDepth({ ...front, yPct: .65 }), parkShopMerchandiseDepth(front));
+  assert.deepEqual(withParkShopDefaults([front.itemId,back.itemId], [back,front]), [front,back]);
+  assert.match(read("client/src/components/PetParkShopShelf.tsx"), /zIndex: parkShopMerchandiseDepth\(placement\)/);
+  assert.match(read("client/src/components/world-editor/WorldShopShelf.tsx"), /zIndex: parkShopMerchandiseDepth\(p\)/);
 });
 
 test("shop artwork flip preserves existing item placement, tag anchor and legacy JSON", () => {
@@ -58,7 +71,8 @@ test("shop rotation saves through existing building PATCH, never a separate room
   assert.match(editor, /aria-label="Rotate merchandise right 8 degrees"/);
   assert.match(editor, /disabled=\{save\.isPending\}/);
   assert.match(editor, /data-testid="pet-park-shop-rotation"/);
-  assert.ok(editor.includes("rotate(${placement.rotation ?? 0}deg) scaleX(${placement.flippedX ? -1 : 1})"));
+  assert.match(editor, /<ShopMerchandiseArtwork item=\{item\} testId="pet-park-shop-artwork" placement=\{placement\}/);
+  assert.ok(read("client/src/components/ShopMerchandiseArtwork.tsx").includes("rotate(${rotation}deg) scaleX(${flip})"));
   assert.ok(editor.includes("rotate(${editPlacement.rotation ?? 0}deg) scaleX(${editPlacement.flippedX ? -1 : 1})"));
   assert.match(editor, /flipParkShopPlacement\(placement\)/);
   assert.match(editor, /data-testid="pet-park-shop-flip"/);
