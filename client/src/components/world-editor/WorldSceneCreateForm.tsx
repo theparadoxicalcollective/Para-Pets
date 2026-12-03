@@ -8,7 +8,7 @@ import { readWorldArtwork } from "@/lib/worldArtworkUpload";
 import { WORLD_ARTWORK_ACCEPT, worldArtworkRequestFits } from "@shared/worlds/worldSceneContent";
 import WorldDecorEffectEditor from "./WorldDecorEffectEditor";
 import DecorSurfaceSelector from "@/components/DecorSurfaceSelector";
-import { decorRoleUpdate, type DecorRole } from "@shared/decorSurface";
+import { decorRoleUpdate, type WorldDecorRole } from "@shared/decorSurface";
 import type { ParkDecorEffect } from "@shared/petParkDecorEffects";
 import type { WorldSceneInteriorItem, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 
@@ -38,7 +38,7 @@ export default function WorldSceneCreateForm({
   const [name, setName] = useState("");
   const [size, setSize] = useState(kind === "building" ? 300 : 100);
   const [buildingType, setBuildingType] = useState<"regular" | "shop" | "bank" | "costume">("regular");
-  const [newDecorRole, setNewDecorRole] = useState<DecorRole>("barrier");
+  const [newDecorRole, setNewDecorRole] = useState<WorldDecorRole>("barrier");
   const [decorSwim, setDecorSwim] = useState(EMPTY_DECOR_SWIM);
   const [effects, setEffects] = useState<ParkDecorEffect[]>([]);
   const [saving, setSaving] = useState(false);

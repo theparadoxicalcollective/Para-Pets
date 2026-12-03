@@ -8,7 +8,7 @@ import type { ParkShopPlacement } from "../petParkShopPlacements";
 import { isValidParkDecorEffects } from "../petParkDecorEffects";
 import { isParkEffect, isValidParkLightColor, type ParkEffectType } from "../petParkEffects";
 import { isPaintableParkTerrainDetail } from "../petParkTerrainDetails";
-import type { DecorSurface } from "../decorSurface";
+import type { WorldDecorSurface } from "../decorSurface";
 
 export type WorldAssetKind = "decor" | "building";
 export type WorldScenePlacementKind = WorldAssetKind | "effect" | "terrain" | "npc" | "mini_pet" | "enemy" | "quest_item";
@@ -32,7 +32,7 @@ export type WorldScenePlacement = {
   interiorDarkness: number;
   interiorNightDarkness: number | null;
   xPct: number; yPct: number; size: number; flipped: boolean; rotation?: number; layer: number;
-  decorEffects: ParkDecorEffect[]; isWaterSource: boolean; decorSurface: DecorSurface;
+  decorEffects: ParkDecorEffect[]; isWaterSource: boolean; decorSurface: WorldDecorSurface;
   isShop: boolean; isBank?: boolean; costumeShop?: import("./worldCostumeShop").CostumeShopView; legacyLocationId: string | null;
   shopItemIds: string[]; shopItemPlacements: ParkShopPlacement[];
 };

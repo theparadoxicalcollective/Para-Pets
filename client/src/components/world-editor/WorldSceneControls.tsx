@@ -17,7 +17,7 @@ import { HOME_OUTDOOR_EFFECT_OPTIONS } from "@/components/HomeInteriorEffect";
 import { PARK_WATER_EFFECT_OPTIONS, PARK_FIREFLIES_OPTION, DEFAULT_PARK_LIGHT_COLOR } from "@shared/petParkEffects";
 import WorldDecorEffectEditor from "./WorldDecorEffectEditor";
 import DecorSurfaceSelector from "@/components/DecorSurfaceSelector";
-import { decorRole, decorRoleUpdate, type DecorRole } from "@shared/decorSurface";
+import { decorRole, decorRoleUpdate, type WorldDecorRole } from "@shared/decorSurface";
 import { WorldBankRoomTools } from "./WorldBankAdminControls";
 import WorldSceneCreateForm from "./WorldSceneCreateForm";
 import "./WorldSceneControls.css";
@@ -75,7 +75,7 @@ export default function WorldSceneControls(props: Props) {
   const { toast } = useToast();
   const [panel, setPanel] = useState<Panel>("library");
   const [busy, setBusy] = useState(false);
-  const [pendingDecorRole, setPendingDecorRole] = useState<{ id: string; role: DecorRole } | null>(null);
+  const [pendingDecorRole, setPendingDecorRole] = useState<{ id: string; role: WorldDecorRole } | null>(null);
   const [buildingNameDraft, setBuildingNameDraft] = useState("");
   const [decorNameDraft, setDecorNameDraft] = useState("");
   const [lampLightColor, setColoredLightColor] = useState(DEFAULT_PARK_LIGHT_COLOR);
@@ -205,7 +205,7 @@ export default function WorldSceneControls(props: Props) {
     if (!props.selected) return null;
     return mutate("PATCH", `/${selectedRoute}/${props.selected.id}`, values);
   };
-  const changeDecorRole = async (role: DecorRole) => {
+  const changeDecorRole = async (role: WorldDecorRole) => {
     const selectedId = props.selected?.id;
     if (!selectedId) return;
     // React Query revalidates after the PATCH; keep the checked radio stable
