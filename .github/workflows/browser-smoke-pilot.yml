@@ -175,6 +175,7 @@ jobs:
           node script/ginny-guide-smoke.mjs
           node script/onboarding-retirement-smoke.mjs
           node script/janson-quest-smoke.mjs
+          node script/lonelle-quest-smoke.mjs
       # Visual checks remain available through Actions > Run workflow, not required on every PR.
       - name: On-demand visual review
         if: ${{ matrix.group == 'home-avatar' && github.event_name == 'workflow_dispatch' }}

@@ -5,6 +5,10 @@ export { LONELLE_ADORNMENT_SHOP_QUEST_KEY, LONELLE_ADORNMENT_SHOP_LOCK_MESSAGE a
 export const LONELLE_QUEST_TITLE = "Lost Scarf";
 export const LONELLE_STAGES = ["available", "finding", "reward", "tour", "equipped", "complete"] as const;
 export type LonelleStage = typeof LONELLE_STAGES[number];
+/** An absent or unexpected quest response must not create a quest-log entry. */
+export function isLonelleQuestActive(stage: unknown): stage is "finding" | "reward" | "tour" | "equipped" {
+  return stage === "finding" || stage === "reward" || stage === "tour" || stage === "equipped";
+}
 export const lonelleProgressSchema = z.union([
   z.object({stage:z.literal("finding")}).strict(),
   z.object({stage:z.enum(["reward","tour","equipped","complete"]),rewardInventoryId:z.string().min(1),rewardItemId:z.string().min(1),petInventoryId:z.string().min(1).optional()}).strict(),

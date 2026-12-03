@@ -1,4 +1,4 @@
-import type { LonelleQuestView } from "@shared/worlds/lonelleQuest";
+import { isLonelleQuestActive, type LonelleQuestView } from "@shared/worlds/lonelleQuest";
 import { useState, useCallback, useEffect, type CSSProperties } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -233,7 +233,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
     queryKey:["/api/quests/lonelle-lost-scarf",user.id],enabled:showQuest,
     queryFn:async()=> (await apiRequest("GET","/api/quests/lonelle-lost-scarf")).json(),staleTime:5000,
   });
-  const lonelleActive=!!lonelleData&&lonelleData.stage!=="available"&&lonelleData.stage!=="complete";
+  const lonelleActive=isLonelleQuestActive(lonelleData?.stage);
 
   // ── Friend-request count ──────────────────────────────────────────────────
   const { data: friendReqData } = useQuery<{ count: number }>({
