@@ -4433,7 +4433,40 @@ img[data-interactive], button img, a img {
   transform: scaleX(var(--swim-face0));
   animation: world-swim-turn var(--swim-duration) step-end infinite;
 }
-/* Scheduled resting is limited to world habitats, not player aquariums. */
+/* Scheduled resting pauses long travel and turns without resetting their
+   phase. A separate compositor transform supplies a slow float in place. */
+.world-swim-rest-drift {
+  width: 100%;
+  height: 100%;
+}
+[data-world-animal-sleeping="true"] .world-swim-rest-drift {
+  animation: world-swim-rest-float var(--swim-rest-duration, 8s) ease-in-out infinite;
+}
+@keyframes world-swim-rest-float {
+  0%, 100% { transform: translate3d(0,0,0); }
+  25% { transform: translate3d(2%,-5%,0); }
+  50% { transform: translate3d(0,-8%,0); }
+  75% { transform: translate3d(-2%,-4%,0); }
+}
+.world-swim-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 1px solid rgba(218,246,255,.78);
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, rgba(255,255,255,.65) 0%, rgba(139,214,231,.10) 36%, transparent 65%);
+  box-shadow: inset 0 -1px 2px rgba(114,200,227,.25);
+  pointer-events: none;
+  opacity: 0;
+  animation: world-swim-bubble-rise var(--bubble-duration) linear var(--bubble-delay) infinite;
+}
+@keyframes world-swim-bubble-rise {
+  0%, 63% { opacity: 0; transform: translate3d(var(--bubble-from-x),var(--bubble-from-y),0); }
+  68% { opacity: .48; }
+  91% { opacity: .38; }
+  100% { opacity: 0; transform: translate3d(var(--bubble-to-x),var(--bubble-to-y),0); }
+}
+
 [data-world-animal-sleeping="true"] .world-swim-track,
 [data-world-animal-sleeping="true"] .world-swim-sprite {
   animation-play-state: paused;
@@ -4463,5 +4496,7 @@ img[data-interactive], button img, a img {
 }
 @media (prefers-reduced-motion: reduce) {
   .world-swim-track, .world-swim-sprite { animation: none; }
+  [data-world-animal-sleeping="true"] .world-swim-rest-drift { animation: none; }
+  .world-swim-bubble { animation: none; opacity: 0; }
   .world-swim-sprite { --aquarium-fish-play-state: paused; }
 }

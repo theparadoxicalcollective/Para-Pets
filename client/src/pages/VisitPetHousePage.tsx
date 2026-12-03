@@ -211,13 +211,14 @@ function PetStatPopup({ pet, onClose }: { pet: VisitedPet; onClose: () => void }
 }
 
 // ── Read-only Interior Viewer ─────────────────────────────────────────────────
-function InteriorViewerVisit({ url, placedItems, placedPets, effects = [], darkness = 0, sunlightStrength = 1, offEffectIds, itemEffectOverrides, onToggleLightEffect, onToggleItemEffect, petLimit, decorLimit, leaveButtonX = 0.92, leaveButtonY = 0.06, onClose, onPetClick, reactingPetId, pendingRewardPetId }: {
+function InteriorViewerVisit({ url, placedItems, placedPets, effects = [], darkness = 0, sunlightStrength = 1, fishSleeping = false, offEffectIds, itemEffectOverrides, onToggleLightEffect, onToggleItemEffect, petLimit, decorLimit, leaveButtonX = 0.92, leaveButtonY = 0.06, onClose, onPetClick, reactingPetId, pendingRewardPetId }: {
   url: string;
   placedItems: PlacedDecorItem[];
   placedPets: VisitedPet[];
   effects?: HouseInteriorEffect[];
   darkness?: number;
   sunlightStrength?: number;
+  fishSleeping?: boolean;
   offEffectIds: ReadonlySet<string>;
   itemEffectOverrides: Readonly<Record<string, boolean>>;
   onToggleLightEffect: (effect: HouseInteriorEffect) => void;
@@ -440,7 +441,7 @@ function InteriorViewerVisit({ url, placedItems, placedPets, effects = [], darkn
               draggable={false}
               style={{ width: displaySize, height: displaySize, objectFit: "contain", transform: item.flipped ? "scaleX(-1)" : undefined, filter: `brightness(${itemBrightness}) drop-shadow(0 2px 6px rgba(0,0,0,0.45))`, transition: "filter 260ms ease-out", userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}
             />
-            {item.item.decorSwim && <DecorSwimFish scene={item.item.decorSwim} size={displaySize} flipped={item.flipped} brightness={itemBrightness} />}
+            {item.item.decorSwim && <DecorSwimFish scene={item.item.decorSwim} size={displaySize} flipped={item.flipped} brightness={itemBrightness} sleeping={fishSleeping} />}
           </div>
         );
       })}
@@ -608,6 +609,7 @@ export default function VisitPetHousePage() {
   });
 
   const outdoorLighting = useHomeOutdoorLighting(activeBundle?.playerLighting?.outdoorMode ?? "auto");
+  const fishSleeping = outdoorLighting.mode === "night" || (outdoorLighting.mode === "auto" && outdoorLighting.animalsSleeping);
 
   const toggleVisitorItemEffect = useCallback((item: PlacedDecorItem) => {
     if (!isTapEffectHomeItem(item)) return;
@@ -1021,7 +1023,7 @@ export default function VisitPetHousePage() {
               draggable={false}
               style={{ width: displaySize, height: displaySize, objectFit: "contain", transform: item.flipped ? "scaleX(-1)" : undefined, filter: "drop-shadow(0 2px 6px rgba(0,0,0,0.45))", userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}
             />
-            {item.item.decorSwim && <DecorSwimFish scene={item.item.decorSwim} size={displaySize} flipped={item.flipped} />}
+            {item.item.decorSwim && <DecorSwimFish scene={item.item.decorSwim} size={displaySize} flipped={item.flipped} sleeping={fishSleeping} />}
             <div className="pointer-events-none absolute inset-0" style={{width:displaySize,height:displaySize}}><SceneRoamArtwork scope="decor-home" sceneId={item.item.id}/></div>
           </div>
         );
@@ -1128,6 +1130,7 @@ export default function VisitPetHousePage() {
           </div>
         }>
           <InteriorViewerVisit
+            fishSleeping={fishSleeping}
             url={openInterior.url}
             placedItems={interiorDecor}
             placedPets={interiorPets}

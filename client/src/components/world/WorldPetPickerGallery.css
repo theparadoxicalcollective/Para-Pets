@@ -25,3 +25,18 @@
 .world-pet-picker-art {
   filter: drop-shadow(0 1px 2px #111) drop-shadow(0 0 3px #1119);
 }
+
+.world-pet-picker-gallery {
+  min-width: 0;
+  width: 100%;
+  scrollbar-width: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-overflow-scrolling: touch;
+}
+.world-pet-picker-gallery::-webkit-scrollbar {
+  display: none;
+}
+.world-pet-picker-gallery[data-swiping="true"] {
+  cursor: grabbing;
+}

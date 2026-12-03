@@ -15,6 +15,7 @@ type HomeSceneAssetImageProps = {
   interactionPadding?: number;
   flipped?: boolean;
   brightness?: number;
+  fishSleeping?: boolean;
   onPointerDown?: PointerEventHandler<HTMLDivElement>;
   onPointerMove?: PointerEventHandler<HTMLDivElement>;
   onPointerUp?: PointerEventHandler<HTMLDivElement>;
@@ -60,6 +61,7 @@ export function HomeSceneAssetImage({
   interactionPadding = 0,
   flipped = false,
   brightness = 1,
+  fishSleeping = false,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -107,7 +109,7 @@ export function HomeSceneAssetImage({
           pointerEvents: "none",
         }}
       />
-      {decorSwim && <DecorSwimFish scene={decorSwim} size={size} flipped={flipped} brightness={brightness} />}
+      {decorSwim && <DecorSwimFish scene={decorSwim} size={size} flipped={flipped} brightness={brightness} sleeping={fishSleeping} />}
       {decorItemId && <SceneRoamArtwork scope="decor-home" sceneId={decorItemId} />}
       {selected && controls && (
         <div

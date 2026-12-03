@@ -1549,3 +1549,6 @@ try {
 
 // Also exercise the isolated room tools and full-sprite enclosure paths.
 await import("./world-room-tools-smoke.mjs");
+
+// Walk-in entrances and uploaded interior room doors.
+await import("./world-door-smoke.mjs");
