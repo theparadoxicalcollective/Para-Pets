@@ -71,41 +71,24 @@ function isVisible(element: HTMLElement | null): element is HTMLElement {
 }
 
 function findGuideTarget(pathname: string, miniPetInventoryId: string | null): GuideTarget | null {
-  if (pathname.startsWith(`/world/${GINNY_WORLD_ID}`)) {
-    const homeButton = document.querySelector<HTMLElement>('[data-testid="nav-item-home"]');
-    if (isVisible(homeButton)) {
-      return { element: homeButton, label: "Tap Main", detail: "Go to your active pet." };
-    }
-    const navButton = document.querySelector<HTMLElement>('[data-testid="button-floating-nav"]');
-    if (isVisible(navButton)) {
-      return { element: navButton, label: "Open the menu", detail: "Ginny will guide you from here." };
-    }
-  }
-
-  if (pathname === "/" || pathname === "") {
-    const closetButton = document.querySelector<HTMLElement>('[data-testid="button-action-equip-accessories"]');
-    if (isVisible(closetButton)) {
-      return { element: closetButton, label: "Open The Closet", detail: "Mini Pets are equipped from your pet's Closet." };
-    }
-    const petMenuButton = document.querySelector<HTMLElement>('[data-testid="button-open-pet-menu"]');
-    if (isVisible(petMenuButton)) {
-      return { element: petMenuButton, label: "Open Pet Menu", detail: "Use the Pet Menu to open your pet's Closet." };
-    }
-  }
-
-  if (pathname.startsWith("/equip-accessories")) {
+  if (pathname.startsWith("/world/")) {
     if (miniPetInventoryId) {
-      const selectedOption = document.querySelector<HTMLElement>(`[data-testid="mini-pet-option-${CSS.escape(miniPetInventoryId)}"]`);
-      if (isVisible(selectedOption)) {
-        return { element: selectedOption, label: "Equip your Mini Pet", detail: "Tap the companion Ginny gave you." };
-      }
+      const option = document.querySelector<HTMLElement>(`[data-testid="world-costume-mini-pet-${CSS.escape(miniPetInventoryId)}"]`);
+      if (isVisible(option)) return {element: option, label: "Equip your Mini Pet", detail: "Tap the companion Ginny gave you."};
     }
-    const openMiniPets = document.querySelector<HTMLElement>('[data-testid="button-open-mini-pets"]');
-    if (isVisible(openMiniPets)) {
-      return { element: openMiniPets, label: "Open Mini Pets", detail: "Your new companion is waiting here." };
-    }
+    const pet = document.querySelector<HTMLElement>('[data-testid="world-costume-pet-list"] button');
+    if (isVisible(pet)) return {element: pet, label: "Choose a pet", detail: "Select a hatched pet to pair with your Mini Pet."};
+    const bed = document.querySelector<HTMLElement>('[data-testid="world-costume-bed"]:not(:disabled), [data-testid="world-costume-mini-pet-trigger"]');
+    if (isVisible(bed)) return {element: bed, label: "Choose a companion", detail: "Open Mini Pets to equip your new companion."};
+    const select = document.querySelector<HTMLElement>('[data-testid="world-costume-select-pet"]');
+    if (isVisible(select)) return {element: select, label: "Select Pet", detail: "Choose your pet at the adornment shop."};
   }
-
+  if (pathname !== "/map") {
+    const map = document.querySelector<HTMLElement>('[data-testid="nav-item-map"]');
+    if (isVisible(map)) return {element: map, label: "Visit an Adornment Shop", detail: "Open the map to find an adornment shop."};
+    const nav = document.querySelector<HTMLElement>('[data-testid="button-floating-nav"]');
+    if (isVisible(nav)) return {element: nav, label: "Open the menu", detail: "Visit an adornment shop to pair your new Mini Pet."};
+  }
   return null;
 }
 
@@ -356,8 +339,8 @@ export default function GinnyQuestOverlay() {
     if (guideStorageKey) {
       try { sessionStorage.setItem(guideStorageKey, "1"); } catch {}
     }
-    const supported = pathname.startsWith(`/world/${GINNY_WORLD_ID}`) || pathname === "/" || pathname.startsWith("/equip-accessories");
-    if (!supported) navigate(`/world/${GINNY_WORLD_ID}`);
+    const supported = pathname.startsWith("/world/") || pathname === "/" || pathname === "/map";
+    if (!supported) navigate("/map");
   }, [guideStorageKey, navigate, pathname, state]);
 
   useEffect(() => {
@@ -408,17 +391,6 @@ export default function GinnyQuestOverlay() {
     onError: (error: any) => setMessage(error?.message || "Could not claim the reward. Please try again."),
   });
 
-  useEffect(() => {
-    if (!state || state.status !== "accepted" || !pathname.startsWith("/equip-accessories")) return;
-    const onClick = (event: MouseEvent) => {
-      const element = event.target instanceof Element ? event.target.closest(`[data-testid="mini-pet-option-${state.miniPetInventoryId}"]`) : null;
-      if (!element) return;
-      window.setTimeout(() => queryClient.invalidateQueries({ queryKey: ["/api/quests/ginny-mini-pet"] }), 450);
-      window.setTimeout(() => queryClient.invalidateQueries({ queryKey: ["/api/quests/ginny-mini-pet"] }), 1100);
-    };
-    document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
-  }, [pathname, queryClient, state?.status, state?.miniPetInventoryId]);
 
   if (!user || !state) return null;
 
@@ -493,11 +465,11 @@ export default function GinnyQuestOverlay() {
       `}</style>
       {marker}
       {questCard}
-      <GuideHighlight target={!primaryGuideActive && guideActive && state.canEquipNow ? guideTarget : null} />
+      <GuideHighlight target={!primaryGuideActive && guideActive && state.status === "accepted" ? guideTarget : null} />
 
-      {!primaryGuideActive && guideActive && state.status === "accepted" && !state.canEquipNow && createPortal(
-        <div className="game-message-box game-message-box--compact" data-testid="ginny-guide-needs-active-pet" style={{ position: overlayPosition, left: 12, right: 12, bottom: surface.inStage ? 18 : "max(18px,env(safe-area-inset-bottom))", margin: "0 auto", maxWidth: 420, zIndex: 2147483002, padding: "4px 6px", font: "11px/1.4 Lora,serif", textAlign: "center" }}>
-          Set a hatched pet as your active pet first, then return to Ginny's guide. Your Mini Pet choice is safely saved.
+      {!primaryGuideActive && guideActive && state.status === "accepted" && !guideTarget && createPortal(
+        <div className="game-message-box game-message-box--compact" data-testid="ginny-guide-shop-hint" style={{ position: overlayPosition, left: 12, right: 12, bottom: surface.inStage ? 18 : "max(18px,env(safe-area-inset-bottom))", margin: "0 auto", maxWidth: 420, zIndex: 2147483002, padding: "4px 6px", font: "11px/1.4 Lora,serif", textAlign: "center" }}>
+          Visit an adornment shop, select a hatched pet, and choose your new Mini Pet. Your companion choice is safely saved.
         </div>,
         surface.target,
       )}

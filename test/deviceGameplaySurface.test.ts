@@ -8,8 +8,8 @@ test("only migrated gameplay routes opt into device ownership", () => {
   assert.equal(usesDeviceGameplaySurface("/bag"), true);
   assert.equal(usesDeviceGameplaySurface("/pets"), true);
   assert.equal(usesDeviceGameplaySurface("/pet-care/pet-1"), true);
-  assert.equal(usesDeviceGameplaySurface("/equip-accessories"), true);
-  assert.equal(usesDeviceGameplaySurface("/equip-accessories/pet-1"), true);
+  assert.equal(usesDeviceGameplaySurface("/equip-accessories"), false);
+  assert.equal(usesDeviceGameplaySurface("/equip-accessories/pet-1"), false);
   assert.equal(usesDeviceGameplaySurface("/pet-level-up/pet-1"), true);
   assert.equal(usesDeviceGameplaySurface("/world/swamp"), true);
   assert.equal(usesDeviceGameplaySurface("/pet-house"), true);

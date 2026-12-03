@@ -1,3 +1,4 @@
+import { hatcheryButtonsValid, isHatchingSpot, isRoomPurpose } from "@shared/worlds/worldHatchery";
 import type {Express,RequestHandler} from "express";
 import {and,eq} from "drizzle-orm";
 import {gameSettings,worldScenePlacements} from "@shared/schema";
@@ -31,6 +32,9 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
     if(typeof worldId!=="string"||!isEditableWorldSceneId(worldId)||!validSceneId(buildingId))return res.sendStatus(404);
     const buttons=parseRoomButtons(req.body?.buttons);
     const revision=req.body?.revision;
+    const updatePurpose = Object.prototype.hasOwnProperty.call(req.body ?? {}, "roomPurpose");
+    const purpose = req.body?.roomPurpose;
+    if (updatePurpose && purpose !== null && !isRoomPurpose(purpose)) return res.status(400).json({message:"Invalid building type."});
     const updateCostume = Object.prototype.hasOwnProperty.call(req.body ?? {}, "costumeShop");
     const costume = updateCostume && req.body.costumeShop !== null ? parseCostumeShop(req.body.costumeShop) : null;
     if(updateCostume && req.body.costumeShop !== null && !costume) return res.status(400).json({message:"Invalid costume shop settings."});
@@ -53,9 +57,13 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
         if(current.revision!==revision)return {status:409 as const};
         const bank=await bankConfig(tx,worldId,buildingId);
         let nextButtons = buttons!;
+        const nextPurpose = updatePurpose ? (purpose ?? undefined) : current.roomPurpose;
+        if (nextPurpose && (bank || building.isShop || building.legacyLocationId || (updateCostume ? costume : current.costumeShop))) return {status:423 as const};
+        if (updatePurpose && nextPurpose !== "hatchery") nextButtons = nextButtons.filter(b => !isHatchingSpot(b.id));
+        if (!hatcheryButtonsValid(nextButtons, nextPurpose)) return {status:422 as const};
         let nextCostume = updateCostume ? costume : (parseCostumeShop(current.costumeShop) ?? current.costumeShop);
         if(updateCostume && costume) {
-          if(bank || building.isShop || building.legacyLocationId) return {status:423 as const};
+          if(bank || building.isShop || building.legacyLocationId || nextPurpose) return {status:423 as const};
           // Geometry edits must keep the previously uploaded image. Never
           // publish arbitrary client-supplied URLs or other media IDs.
           if (costume.bed && costume.bed.imageUrl !== current.costumeShop?.bed?.imageUrl) return {status:426 as const};
@@ -74,14 +82,14 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
           catch { return {status:427 as const}; }
           nextCostume = {...nextCostume,bed:{imageUrl,position:bedPosition}};
         }
-        const next:RoomButtonScene={revision:revision+1,buttons:nextButtons,...(nextCostume?{costumeShop:nextCostume}:{})};
+        const next:RoomButtonScene={revision:revision+1,buttons:nextButtons,...(nextPurpose?{roomPurpose:nextPurpose}:{}),...(nextCostume?{costumeShop:nextCostume}:{})};
         const value=JSON.stringify(next);
         await tx.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
         return {status:200 as const,next};
       });
       if(result.status===404)return res.sendStatus(404);
       if(result.status===422)return res.status(400).json({message:"Reserved room buttons must keep their assigned names. Move or resize them instead."});
-      if(result.status===423)return res.status(409).json({message:"Turn off Shop or Bank and unlink the old-world page first."});
+      if(result.status===423)return res.status(409).json({message:"Turn off the other building type and unlink the old-world page first."});
       if(result.status===424)return res.status(400).json({message:"Choose an existing NPC with artwork."});
       if(result.status===426)return res.status(400).json({message:"Upload the bed artwork before placing it."});
       if(result.status===427)return res.status(400).json({message:"Could not process Mini Pet bed artwork."});

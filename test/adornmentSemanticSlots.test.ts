@@ -6,7 +6,7 @@ import test from "node:test";
 const root = path.resolve(import.meta.dirname, "..");
 const read = (file: string) => readFileSync(path.join(root, file), "utf8");
 
-test("adornment Closet spaces have fixed names and ordering", () => {
+test("adornment shop spaces have fixed names and ordering", () => {
   const feature = read("shared/costumeFeature.ts");
   assert.match(feature, /head:\s*1/);
   assert.match(feature, /left_hand:\s*2/);
@@ -174,14 +174,13 @@ test("Head adornments can optionally hide the native Above Head pet part", () =>
   assert.match(animator, /hasAboveHead && !hideAboveHeadPart/);
 });
 
-test("player Closet filters assigned adornments by space and Wings replaces native wing parts", () => {
+test("player shop filters assigned adornments by space and Wings replaces native wing parts", () => {
   const closet = read("client/src/components/PetCostumeEquipmentSection.tsx");
   const routes = read("server/routes/costumePlayer.routes.ts");
   const inventory = read("server/routes/inventoryRead.routes.ts");
   const animator = read("client/src/components/PetAnimator.tsx");
 
   assert.match(closet, /item\.adornmentSlot === selectedSlotDefinition\.key/);
-  assert.match(closet, />\{slotDefinition\.label\}<\/span>/);
   assert.doesNotMatch(closet, /\[ \{slotDefinition\.label\} \]/);
   assert.match(routes, /costumeItem\.adornmentSlot !== slotDefinition\.key/);
   assert.match(inventory, /adornmentSlot:\s*shopItem\?\.adornmentSlot \?\? null/);

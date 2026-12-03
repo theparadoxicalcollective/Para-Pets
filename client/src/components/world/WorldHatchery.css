@@ -1,0 +1,14 @@
+.world-hatchery-reveal-egg { animation: world-hatchery-egg-burst .95s ease-in forwards; }
+.world-hatchery-reveal-pet { opacity: 0; animation: hatchPetReveal 2.5s .75s ease-out forwards; filter: drop-shadow(0 0 24px #e7b94a); }
+.world-hatchery-orb { opacity:0; background: radial-gradient(circle,#fff8c0,#e7b94a 50%,transparent 72%); animation: hatchOrbDramatic 1.8s ease-out forwards; }
+@keyframes world-hatchery-egg-burst {
+  0%, 20% { transform: rotate(0) scale(1); opacity:1; }
+  35%, 65% { transform: rotate(-10deg) scale(1.07); opacity:1; }
+  50%, 80% { transform: rotate(10deg) scale(1.1); opacity:1; }
+  100% { transform: scale(1.45); opacity:0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .world-hatchery-reveal-egg,.world-hatchery-orb { display:none; }
+  .world-hatchery-reveal-pet { animation:none; opacity:1; }
+  .world-hatchery-reveal > div:first-child { display:none; }
+}

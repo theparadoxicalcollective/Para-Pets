@@ -12,14 +12,12 @@ import {
 import petCareIconImg from "@assets/uploads/NewPetCareButton.PNG?url";
 import levelUpIconImg from "@assets/uploads/NewLevelUpButton.PNG?url";
 import powerUpIconImg from "@assets/uploads/NewPowerUpButton.PNG?url";
-import closetIconImg from "@assets/uploads/NewClosetBotton.PNG?url";
 import "./PetActionMenu.css";
 
 const ACTION_IMAGES: Record<PetAction, string> = {
   care: petCareIconImg,
   levelUp: levelUpIconImg,
   powerUp: powerUpIconImg,
-  closet: closetIconImg,
 };
 
 interface PetActionMenuBase {
@@ -158,7 +156,7 @@ function FloatingPetActionMenu({
 }
 
 
-/** The same four pet-ID actions inline. The permanent overview toolbar does
+/** The same three pet-ID actions inline. The permanent overview toolbar does
  * not install outside-click listeners or steal focus as the old popup did. */
 function InlinePetActionMenu({
   petInventoryId,

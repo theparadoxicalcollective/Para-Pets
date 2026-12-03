@@ -1,3 +1,4 @@
+import { ROOM_PURPOSES, type RoomPurpose } from "@shared/worlds/worldHatchery";
 import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -52,14 +53,33 @@ export function WorldBuildingTypes({ worldId, building, busy: outerBusy, onShopC
   const { query, save, busy, error } = useCostumeShopSettings(worldId, building.id);
   const bank = useAdminWorldBank(worldId, building.id);
   const costume = query.data?.costumeShop;
+  const purpose = query.data?.roomPurpose;
+  const cache = useQueryClient();
+  const [purposeBusy,setPurposeBusy] = useState(false), [purposeError,setPurposeError] = useState("");
+  const savePurpose = async (roomPurpose: RoomPurpose | null) => {
+    if (!query.data || purposeBusy) return;
+    setPurposeBusy(true);setPurposeError("");
+    try {
+      const url=roomButtonsUrl(worldId,building.id);
+      const next=await (await apiRequest("PUT",url,{revision:query.data.revision,buttons:query.data.buttons,roomPurpose})).json();
+      cache.setQueryData([url],next);
+      void cache.invalidateQueries({queryKey:["/api/worlds",worldId,"player-scene"]});
+    } catch(err) { setPurposeError(err instanceof Error?err.message:"Could not save building type.");void query.refetch(); }
+    finally {setPurposeBusy(false);}
+  };
   const loading = query.data === undefined || bank.data === undefined;
   return <div className="space-y-2">
     <WorldBuildingTypeCheckbox label="Shop" ariaLabel="Is Shop building" checked={building.isShop}
-      disabled={outerBusy || busy || loading || !!costume || !!bank.data} onChange={onShopChange}/>
-    <WorldBankToggle worldId={worldId} building={building} costumeShop={!!costume} disabled={outerBusy || busy || loading}/>
+      disabled={outerBusy || busy || purposeBusy || loading || !!purpose || !!costume || !!bank.data} onChange={onShopChange}/>
+    <WorldBankToggle worldId={worldId} building={building} costumeShop={!!costume || !!purpose} disabled={outerBusy || busy || purposeBusy || loading}/>
     <WorldBuildingTypeCheckbox label="Costume Shop" checked={!!costume}
-      disabled={outerBusy || busy || loading || (!costume && (!!bank.data || building.isShop || !!building.legacyLocationId))}
+      disabled={outerBusy || busy || purposeBusy || loading || !!purpose || (!costume && (!!bank.data || building.isShop || !!building.legacyLocationId))}
       onChange={checked => void save(checked ? DEFAULT_COSTUME_SHOP : null)}/>
+    {ROOM_PURPOSES.map(type=><WorldBuildingTypeCheckbox key={type} label={type==="hatchery"?"Hatchery":type==="mini_game"?"Mini Game":"Attraction"} checked={purpose===type}
+      disabled={outerBusy||busy||purposeBusy||loading||(!purpose&&(!!costume||!!bank.data||building.isShop||!!building.legacyLocationId))|| (!!purpose&&purpose!==type)}
+      onChange={checked=>void savePurpose(checked?type:null)}/>)}
+    {purpose==="hatchery"&&<p className="text-xs text-amber-100/70">Enter the room to add and resize Hatching Spots.</p>}
+    {purposeError&&<p role="alert" className="text-xs text-amber-200">{purposeError}</p>}
     {query.isError && <button type="button" onClick={() => void query.refetch()} className="text-xs underline">Retry loading building types</button>}
     {error && <p role="alert" className="text-xs text-amber-200">{error}</p>}
     {building.isShop && <p className="text-[11px] text-amber-100/65">Enter the building and use + Add Item to place merchandise and position price tags.</p>}

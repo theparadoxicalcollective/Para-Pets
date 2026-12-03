@@ -126,9 +126,11 @@ try{
       sc.name+": unnecessary Pet Menu opener is gone");
     const actionBar=page.getByTestId("inventory-pet-action-menu");
     await actionBar.waitFor({state:"visible"});
-    assert.equal(await actionBar.locator('[data-pet-action]').count(),4,
-      sc.name+": all four pet actions appear without another tap");
+    assert.equal(await actionBar.locator('[data-pet-action]').count(),3,
+      sc.name+": all three remaining pet actions appear without another tap");
     assert.equal(await actionBar.getAttribute("data-pet-inventory-id"),"pet-a");
+    assert.deepEqual(await actionBar.locator("[data-pet-action]").evaluateAll(items=>items.map(item=>item.getAttribute("data-pet-action"))),["care","levelUp","powerUp"]);
+    assert.equal(await page.getByTestId("inventory-pet-action-closet").count(),0);
     const getLayout=()=>page.evaluate(()=>{
       const rect=selector=>{
         const e=document.querySelector(selector);
@@ -183,7 +185,7 @@ try{
     assert.match(await page.getByTestId("text-featured-pet-name").innerText(),/Moss Deer/);
     assert.equal(await actionBar.getAttribute("data-pet-inventory-id"),"pet-b",
       sc.name+": visible action targets update to the selected inventory ID");
-    assert.equal(await page.locator('[data-pet-action]').count(),4);
+    assert.equal(await page.locator('[data-pet-action]').count(),3);
     const geometry=await page.evaluate(()=>{
       const hero=document.querySelector('[data-testid="inventory-featured-pet"]')?.getBoundingClientRect();
       const menu=document.querySelector('[data-testid="inventory-pet-action-menu"]')?.getBoundingClientRect();
@@ -205,7 +207,7 @@ try{
         sc.name+": action buttons do not overlap");
     }
     await page.keyboard.press("Escape");
-    assert.equal(await actionBar.locator('[data-pet-action]').count(),4,
+    assert.equal(await actionBar.locator('[data-pet-action]').count(),3,
       sc.name+": Escape does not dismiss the permanent tools");
 
     await page.getByRole("button",{name:"Select Companion 9, level 2"}).click();
@@ -226,7 +228,7 @@ try{
     assert.deepEqual(await page.getByTestId("inventory-pet-eggs")
       .locator(".pet-collection__egg-name").allInnerTexts(),["Moon Egg","Dawn Egg"],
       sc.name+": eggs sort highest-star rarity before name");
-    assert.equal(await actionBar.locator('[data-pet-action]').count(),4,
+    assert.equal(await actionBar.locator('[data-pet-action]').count(),3,
       sc.name+": changing tabs never removes the selected pet actions");
     await page.getByTestId("card-pet-egg-wait").click();
     await page.getByTestId("button-close-inv-speedup").waitFor({state:"visible"});

@@ -37,7 +37,7 @@ test("selected pet actions stay routed by inventory ID without a featured compan
   assert.match(menu, /<FloatingPetActionMenu/);
   assert.match(menu, /if \(alwaysVisible\) return/);
   assert.match(menu, /if \(!alwaysVisible\)/);
-  assert.match(menuCss, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+  assert.match(menuCss, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
   assert.match(menuCss, /font: 700 clamp\(10px, 2\.8vw, 12px\)/);
 });
 

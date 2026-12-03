@@ -70,6 +70,7 @@ type Props = {
   onRoam: (mode:"bird"|"insect"|"area")=>void;
   onFish: () => void;
   onRoomButtons: () => void;
+  hatcheryRoom?: boolean;
   onMoveBanker: () => void;
   onMoveShopOwner: () => void;
 };
@@ -403,7 +404,7 @@ export default function WorldSceneControls(props: Props) {
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("bird")}>+ Bird</button>
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("insect")}>+ Insect</button>
         <button type="button" className={roomQuickButton} onClick={()=>props.onRoam("area")}>+ Roam Area</button>
-        <button type="button" className={roomQuickButton} onClick={props.onRoomButtons}>Add Button</button>
+        <button type="button" className={roomQuickButton} onClick={props.onRoomButtons}>{props.hatcheryRoom?"+ Hatching Spot":"Add Button"}</button>
         <WorldBankRoomTools key={props.worldId + ":" + props.activeBuilding.id} worldId={props.worldId} building={props.activeBuilding} buttonClass={roomQuickButton} onMoveBanker={props.onMoveBanker}/>
         <WorldCostumeShopRoomTools key={"costume:" + props.activeBuilding.id} worldId={props.worldId} buildingId={props.activeBuilding.id} buttonClass={roomQuickButton} onMoveOwner={props.onMoveShopOwner} onRoomButtons={props.onRoomButtons}/>
       </> : <>

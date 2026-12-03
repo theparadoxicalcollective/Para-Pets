@@ -9,7 +9,7 @@ export interface MiniPetInventoryItem {
   animationStyle: "breath" | "float"; isListed: boolean; isEquipped: boolean;
 }
 
-/** The Closet and costume shop share the same ownership, equipment and cache
+/** Adornment shops share the same ownership, equipment and cache
  * lifecycle. Server rules still decide which companion can be equipped. */
 export function useMiniPetEquipment(petInventoryId: string) {
   const qc = useQueryClient();
@@ -27,6 +27,7 @@ export function useMiniPetEquipment(petInventoryId: string) {
       qc.invalidateQueries({ queryKey: ["/api/mini-pets/inventory"] }),
       qc.invalidateQueries({ queryKey: ["/api/pet", petInventoryId, "mini-pet"] }),
       qc.invalidateQueries({ queryKey: ["/api/inventory"] }),
+      qc.invalidateQueries({ queryKey: ["/api/quests/ginny-mini-pet"] }),
     ]);
   };
   const equip = useMutation({

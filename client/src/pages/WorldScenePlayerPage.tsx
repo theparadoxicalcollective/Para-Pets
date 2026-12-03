@@ -1,3 +1,5 @@
+import WorldHatchery from "@/components/world/WorldHatchery";
+import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
 import WorldCostumeMiniPetPicker from "@/components/world/WorldCostumeMiniPetPicker";
@@ -1631,7 +1633,7 @@ export default function WorldScenePlayerPage({
           subRoom={!!subRoom} onOpenRoom={setSubRoomId}
           lonelleQuest={!subRoom&&activeBuilding.lonelleQuestShop?lonelleQuest:undefined} runLonelle={runLonelle}
           lonelleBusy={lonelleBusy} lonelleError={lonelleError} onExit={()=>setInside(null)}
-          worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={subRoom ? {...activeBuilding, isShop:false, isBank:false, costumeShop:undefined} : activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
+          worldId={worldId} userId={userId} userCoins={clockAccount?.coins ?? 0} building={subRoom ? {...activeBuilding, isShop:false, isBank:false, costumeShop:undefined, roomPurpose:undefined, hatchingSpots:undefined} : activeBuilding} shopName={activeAsset?.name ?? linkedPage?.name ?? "Shop"}
           onTouchAction={() => { touchTapPending.current = true; }}
           items={subRoom ? [] : (sceneContent?.interiorItems ?? []).filter(item => item.buildingId === activeBuilding.id)}
           assets={assetsById} miniPets={miniPetsById} lighting={lighting} swimAreas={sceneContent?.swimAreas} swimFish={sceneContent?.swimFish} />
@@ -1740,6 +1742,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
   const [bankAction, setBankAction] = useState<BankAction | null>(null);
   const [miniPetPickerOpen,setMiniPetPickerOpen] = useState(false);
+  const [accessoryPanelOpen,setAccessoryPanelOpen] = useState(false);
   const [costumePickerOpen, setCostumePickerOpen] = useState(false);
   const [displayPet, setDisplayPet] = useState<CostumeDisplayPet | null>(null);
   const costumeShop = building.costumeShop;
@@ -1762,7 +1765,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       const b=costumeShop.bed.position;setCenter({x:b.xPct,y:b.yPct});
     }
   },[touring,tourStep,lonelleQuest?.stage,costumeShop?.button,costumeShop?.bed,costumePickerOpen]);
-  useEffect(() => { setCostumePickerOpen(false); setMiniPetPickerOpen(false); setDisplayPet(null); }, [building.id, !!costumeShop]);
+  useEffect(() => { setCostumePickerOpen(false); setMiniPetPickerOpen(false); setAccessoryPanelOpen(false); setDisplayPet(null); }, [building.id, !!costumeShop]);
   const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank);
   const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank);
   const [bankBoxNumber, setBankBoxNumber] = useState<number | undefined>();
@@ -1839,7 +1842,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       // The Soul Exchange stone uses the room's tap-versus-pan recognizer.
       // Capture its touch from the start so image decoding, iOS implicit
       // capture and small finger movements cannot swallow its release.
-      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank" || tapTarget?.dataset.worldInteriorAction === "costume" || tapTarget?.dataset.worldInteriorAction === "room");
+      const stoneTouch = event.pointerType !== "mouse" && (tapTarget?.dataset.worldInteriorAction === "soul-exchange" || tapTarget?.dataset.worldInteriorAction === "bank" || tapTarget?.dataset.worldInteriorAction === "costume" || tapTarget?.dataset.worldInteriorAction === "room" || tapTarget?.dataset.worldInteriorAction === "hatchery");
       if (stoneTouch || !(event.target instanceof Element && event.target.closest("button, a, input, select, textarea, [data-interactive]"))) {
         safeSetPointerCapture(event.currentTarget, event.pointerId);
       }
@@ -1958,6 +1961,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
             hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle" grounded showMiniPet={false}/>
         </div>}
       </button>}
+      {ready && !subRoom && building.roomPurpose === "hatchery" && <WorldHatchery key={building.id+":"+userId} worldId={worldId} buildingId={building.id} userId={userId} spots={building.hatchingSpots??[]}/>}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}
         itemIds={building.shopItemIds} placements={building.shopItemPlacements}
@@ -1974,10 +1978,13 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       </button>
     </div>}
     {costumePickerOpen && costumeShop && <ViewportModalPortal><WorldCostumePetPicker selected={displayPet}
-      onSelect={pet => {setDisplayPet(pet); setMiniPetPickerOpen(false); setCostumePickerOpen(false);if(touring)setTourStep("head");}} onClose={() => setCostumePickerOpen(false)}/></ViewportModalPortal>}
-    {miniPetPickerOpen && costumeShop?.bed && displayPet && <ViewportModalPortal>
+      onSelect={pet => {setDisplayPet(pet); setMiniPetPickerOpen(false); setAccessoryPanelOpen(false); setCostumePickerOpen(false);if(touring)setTourStep("head");}} onClose={() => setCostumePickerOpen(false)}/></ViewportModalPortal>}
+    {miniPetPickerOpen && costumeShop && displayPet && <ViewportModalPortal>
       <WorldCostumeMiniPetPicker key={displayPet.inventoryId} petInventoryId={displayPet.inventoryId}
         petName={costumePetName(displayPet)} onClose={()=>setMiniPetPickerOpen(false)}/>
+    </ViewportModalPortal>}
+    {accessoryPanelOpen && costumeShop && displayPet && <ViewportModalPortal>
+      <WorldPetAccessoryPanel key={displayPet.inventoryId} petInventoryId={displayPet.inventoryId} petName={costumePetName(displayPet)} userCoins={userCoins} onClose={()=>setAccessoryPanelOpen(false)}/>
     </ViewportModalPortal>}
     {bankAction && bank.data && userId && <WorldBankDialog key={bankAction + ":" + bankBoxNumber} url={playerBankUrl(worldId, building.id)}
       userId={userId} initialAction={bankAction} initialNumber={bankBoxNumber} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
@@ -1998,11 +2005,16 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
     </Suspense>}
   </div>
   {ready && costumeShop && <WorldCostumeBarHud config={costumeShop.bar ?? DEFAULT_COSTUME_BAR}>
-    {displayPet ? <PetCostumeEquipmentSection key={displayPet.inventoryId}
+    {displayPet ? <>
+      {!touring&&lonelleQuest?.stage!=="equipped"&&<div className="flex justify-center gap-1 pointer-events-auto">
+        <button type="button" data-testid="world-pet-accessories" onClick={()=>setAccessoryPanelOpen(true)} className="rounded-full bg-black/75 px-2 py-1 text-[10px] text-[#ffe1a0]">Accessories</button>
+        {!costumeShop.bed&&<button type="button" data-testid="world-costume-mini-pet-trigger" onClick={()=>setMiniPetPickerOpen(true)} className="rounded-full bg-black/75 px-2 py-1 text-[10px] text-[#ffe1a0]">Mini Pets</button>}
+      </div>}
+      <PetCostumeEquipmentSection key={displayPet.inventoryId}
       petInventoryId={displayPet.inventoryId} petName={displayPet.petNickname || displayPet.name}
-      rarityColor="#e6c873" userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}
+      userCoins={userCoins} deviceSurface bar={costumeShop.bar ?? DEFAULT_COSTUME_BAR}
       tutorialRewardId={touring&&tourStep==="equip"?lonelleQuest?.reward?.inventoryId:undefined} onTutorialPickerChange={setRewardPicker}
-      onTutorialEquipped={()=>{if(touring)void runLonelle("equip",displayPet.inventoryId);}}/> : undefined}
+      onTutorialEquipped={()=>{if(touring)void runLonelle("equip",displayPet.inventoryId);}}/></> : undefined}
   </WorldCostumeBarHud>}
   {ready&&costumeShop&&lonelleQuest&&<>
     {(lonelleQuest.stage==="finding"&&lonelleQuest.hasScarf||lonelleQuest.stage==="reward")&&

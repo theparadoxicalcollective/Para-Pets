@@ -16,7 +16,7 @@ test("Active Pet independent Pet Menu owns full-device HUD", () => {
   assert.match(section, /data-testid="button-open-pet-menu"/);
   assert.match(section, /left: 12/);
   assert.match(section, /safe-area-inset-bottom/);
-  for (const selector of ["button-action-power-up", "button-action-level-up", "button-action-equip-accessories", "button-action-care-feed"]) {
+  for (const selector of ["button-action-power-up", "button-action-level-up", "button-action-care-feed"]) {
     assert.equal(section.includes(selector), true, selector);
   }
   assert.equal(section.includes("button-action-pet-stats"), false);

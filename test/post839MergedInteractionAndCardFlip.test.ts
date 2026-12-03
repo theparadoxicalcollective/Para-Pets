@@ -28,12 +28,7 @@ test("badge list retains hidden scrollbar and vertical scrolling", () => {
   assert.match(source, /\[&::-webkit-scrollbar\]:hidden/);
 });
 
-test("market backdrop and closet pet preview remain non-interactive", () => {
+test("market backdrop remains non-interactive", () => {
   const market = file("client/src/pages/MarketPage.tsx");
-  const closet = file("client/src/components/PetEquipAccessoriesPage.tsx");
-  const adornments = file("client/src/components/PetCostumeEquipmentSection.tsx");
   assert.match(market, /data-testid="market-viewport-backdrop"[\s\S]*?pointer-events-none/);
-  assert.match(closet, /closet-pet-preview[^\n]*pointer-events-none/);
-  assert.match(closet, /z-\[8\] closet-accessory-slots/);
-  assert.match(adornments, /z-\[8\] closet-adornment-slots/);
 });

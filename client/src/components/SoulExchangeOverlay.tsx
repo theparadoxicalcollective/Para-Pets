@@ -27,7 +27,7 @@ type BlockUi = { label: string; actionLabel?: string; route?: string };
 const BLOCK_UI: Record<SoulExchangeBlock, BlockUi> = {
   egg: { label: "Not Hatched", actionLabel: "View Pets", route: "/pets" },
   active: { label: "Active Pet", actionLabel: "Change Active Pet", route: "/pets" },
-  accessories: { label: "Accessories Equipped", actionLabel: "Remove Accessories", route: "/equip-accessories" },
+  accessories: { label: "Accessories Equipped", actionLabel: "Remove Accessories at Shop", route: "/map" },
   market: { label: "Marketplace Listing", actionLabel: "Open Market", route: "/market" },
   pvp: { label: "PvP Team", actionLabel: "Manage PvP Team", route: "/pvp" },
   house: { label: "Pet House", actionLabel: "Open Pet House", route: "/pet-house" },

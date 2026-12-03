@@ -13,7 +13,7 @@ test("owner house pet double taps expose the Home edit panel without opening car
   assert.match(ownerPage, /data-testid="button-pet-home-size-minus"/);
   assert.match(ownerPage, /data-testid="button-pet-home-size-plus"/);
   assert.match(ownerPage, /data-testid="button-pet-home-flip"/);
-  assert.match(ownerPage, /data-testid="button-pet-home-closet"/);
+  assert.doesNotMatch(ownerPage, /data-testid="button-pet-home-closet"/);
   assert.match(ownerPage, /\{pending \? "Returning…" : "Return"\}/);
   assert.match(ownerPage, /isSecondHomeEditTap\(outdoorPetTapRef\.current, drag\.inventoryId, now\)/);
   assert.match(ownerPage, /isSecondHomeEditTap\(petTapRef\.current, drag\.inventoryId, now\)/);

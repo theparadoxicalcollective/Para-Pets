@@ -37,7 +37,7 @@ export default function WorldSceneCreateForm({
   const [nightInteriorImage, setNightInteriorImage] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [size, setSize] = useState(kind === "building" ? 300 : 100);
-  const [buildingType, setBuildingType] = useState<"regular" | "shop" | "bank" | "costume">("regular");
+  const [buildingType, setBuildingType] = useState<"regular" | "shop" | "bank" | "costume" | "hatchery" | "mini_game" | "attraction">("regular");
   const [newDecorRole, setNewDecorRole] = useState<WorldDecorRole>("barrier");
   const [decorSwim, setDecorSwim] = useState(EMPTY_DECOR_SWIM);
   const [effects, setEffects] = useState<ParkDecorEffect[]>([]);
@@ -91,6 +91,7 @@ export default function WorldSceneCreateForm({
         isShop: isBuilding && buildingType === "shop",
         isBank: isBuilding && buildingType === "bank",
         isCostumeShop: isBuilding && buildingType === "costume",
+        roomPurpose: isBuilding && (buildingType === "hatchery" || buildingType === "mini_game" || buildingType === "attraction") ? buildingType : null,
         legacyLocationId: null, shopItemIds: [],
       };
       const placementResponse = await apiRequest("POST", root + (inside ? "/interior-items" : "/placements"), insidePayload);
@@ -154,7 +155,7 @@ export default function WorldSceneCreateForm({
         </p>
       </div>
       <div className="space-y-2" data-testid="world-create-shop-options">
-        {([["shop", "Shop", "Is Shop building"], ["bank", "Bank", "Bank"], ["costume", "Costume Shop", "Costume Shop"]] as const).map(([type, label, ariaLabel]) =>
+        {([["shop", "Shop", "Is Shop building"], ["bank", "Bank", "Bank"], ["costume", "Costume Shop", "Costume Shop"], ["hatchery", "Hatchery", "Hatchery"], ["mini_game", "Mini Game", "Mini Game"], ["attraction", "Attraction", "Attraction"]] as const).map(([type, label, ariaLabel]) =>
           <WorldBuildingTypeCheckbox key={type} label={label} ariaLabel={ariaLabel} checked={buildingType === type}
             disabled={saving} onChange={checked => setBuildingType(checked ? type : "regular")}/>)}
       </div>

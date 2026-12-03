@@ -17,7 +17,6 @@ const visitorRoute = readFileSync("server/routes/petHouseVisitor.routes.ts", "ut
 const storage = readFileSync("server/storage.ts", "utf8");
 const schema = readFileSync("shared/schema.ts", "utf8");
 const boot = readFileSync("server/startup/migrations/runEssentialBoot.ts", "utf8");
-const equip = readFileSync("client/src/pages/EquipAccessoriesPage.tsx", "utf8");
 const app = readFileSync("client/src/App.tsx", "utf8");
 
 test("Home pet size controls are bounded and use stronger decrease than increase", () => {
@@ -58,12 +57,12 @@ test("owner pet UI drags immediately but only opens edit controls on double tap"
   assert.match(owner, /zIndex: isSelectedPet \? 180/);
 });
 
-test("pet edit panel exposes size, flip, Closet, and remove actions", () => {
+test("pet edit panel exposes size, flip and remove actions", () => {
   assert.match(owner, /data-testid="house-pet-control-panel"/);
   assert.match(owner, /data-testid="button-pet-home-size-minus"/);
   assert.match(owner, /data-testid="button-pet-home-size-plus"/);
   assert.match(owner, /data-testid="button-pet-home-flip"/);
-  assert.match(owner, /data-testid="button-pet-home-closet"/);
+  assert.doesNotMatch(owner, /data-testid="button-pet-home-closet"/);
   assert.match(owner, /data-testid="button-remove-pet-from-home"/);
 });
 
@@ -80,18 +79,14 @@ test("Home pets keep saved scale and flip in owner and visitor views", () => {
   assert.match(visitorRoute, /homeFlipped: pos\?\.flipped \?\? false/);
 });
 
-test("Closet route opens the clicked Home pet without changing active pet", () => {
-  assert.match(owner, /navigate\(\`\/equip-accessories\/\$\{encodeURIComponent\(outdoorPopupPet\.inventoryId\)\}\`\)/);
-  assert.match(owner, /onOpenCloset=\{\(inventoryId\) => navigate/);
+test("Old Closet URLs redirect safely without reopening the page", () => {
   assert.match(app, /location\.startsWith\("\/equip-accessories\/"\)/);
-  assert.match(app, /petInventoryId=\{location\.startsWith/);
-  assert.match(equip, /petInventoryId \?\? user\?\.activePetId/);
-  assert.match(equip, /onClose=\{\(\) => navigate\(returnPath\)\}/);
+  assert.match(app, /<Redirect to="\/pets" replace \/>/);
+  assert.doesNotMatch(owner, /onOpenCloset|onCloset/);
 });
 
 test("selected Home pets keep compact controls without a visible selection glow", () => {
   assert.doesNotMatch(owner, /filter: isSelectedPet \? "drop-shadow/);
   assert.match(owner, /width: 34, height: 32, borderRadius: 9/);
-  assert.match(owner, /minWidth: 82, minHeight: 34/);
   assert.match(owner, /minWidth: 106, minHeight: 34/);
 });

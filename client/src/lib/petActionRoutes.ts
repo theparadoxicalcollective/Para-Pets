@@ -1,12 +1,11 @@
 /** Inventory-identified pet actions. Keep the existing home and pet-house
  * entry points intact until the inventory Pet Menu ships in Avatar 04/12. */
-export type PetAction = "care" | "levelUp" | "powerUp" | "closet";
+export type PetAction = "care" | "levelUp" | "powerUp";
 
 const PET_ACTION_ROUTES: Record<PetAction, string> = {
   care: "/pet-care",
   levelUp: "/pet-level-up",
   powerUp: "/pet-power-up",
-  closet: "/equip-accessories",
 };
 
 /** URLs generated for the upcoming inventory Pet Menu always return to Pets. */

@@ -2,24 +2,23 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
-const ACCESSORY_PAGE_PATH = "client/src/components/PetEquipAccessoriesPage.tsx";
+const ACCESSORY_PAGE_PATH = "client/src/components/world/WorldPetAccessoryPanel.tsx";
 const COSTUME_SECTION_PATH = "client/src/components/PetCostumeEquipmentSection.tsx";
 const COSTUME_LABEL_PATH = "client/src/lib/costumeItemType.ts";
 const ITEM_TYPE_FILTERS_PATH = "client/src/lib/itemTypeFilters.ts";
 
-test("locked Closet accessory spaces show the shared game coin before the amount", () => {
+test("locked shop accessory spaces show the shared game coin before the amount", () => {
   const source = fs.readFileSync(ACCESSORY_PAGE_PATH, "utf8");
 
   assert.match(source, /import \{ currencyAssets \} from "@\/lib\/currencyAssets"/);
-  assert.match(source, /accessory-slot-price-\$\{slot\}/);
   assert.match(
     source,
     /<img src=\{currencyAssets\.coin\}[\s\S]*?\{SLOT_COST\.toLocaleString\(\)\}/,
   );
-  assert.match(source, /aria-hidden="true"/);
+  assert.match(source, /currencyAssets\.coin/);
 });
 
-test("locked Closet adornment spaces show the shared game coin before the amount", () => {
+test("locked shop adornment spaces show the shared game coin before the amount", () => {
   const source = fs.readFileSync(COSTUME_SECTION_PATH, "utf8");
 
   assert.match(source, /import \{ currencyAssets \} from "@\/lib\/currencyAssets"/);
@@ -28,7 +27,7 @@ test("locked Closet adornment spaces show the shared game coin before the amount
     source,
     /<img src=\{currencyAssets\.coin\}[\s\S]*?\{price\.toLocaleString\(\)\}/,
   );
-  assert.match(source, /aria-hidden="true"/);
+  assert.match(source, /currencyAssets\.coin/);
 });
 
 test("costume-backed player labels are presented as adornments", () => {

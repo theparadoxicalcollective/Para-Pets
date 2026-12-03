@@ -3,7 +3,7 @@ import {validSceneId} from "./worldSceneContent";
 export const ROOM_BUTTON_LIMIT=40;
 export const ROOM_BUTTON_MIN=.015;
 export type RoomButton={id:string;label:string;x:number;y:number;width:number;height:number};
-export type RoomButtonScene={revision:number;buttons:RoomButton[];costumeShop?: import("./worldCostumeShop").CostumeShopConfig};
+export type RoomButtonScene={revision:number;buttons:RoomButton[];roomPurpose?: import("./worldHatchery").RoomPurpose;costumeShop?: import("./worldCostumeShop").CostumeShopConfig};
 export const EMPTY_ROOM_BUTTONS:RoomButtonScene={revision:0,buttons:[]};
 export const roomButtonKey=(worldId:string,buildingId:string)=>"world-room-buttons:"+worldId+":"+buildingId;
 const fraction=(n:unknown):n is number=>typeof n==="number"&&Number.isFinite(n)&&n>=0&&n<=1;

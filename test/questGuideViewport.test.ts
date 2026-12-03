@@ -102,13 +102,13 @@ test("shared quest spotlight HUD geometry works for mobile and desktop even with
     /NpcQuestDiscoveryGuide|BeginJourneyOverlay/);
 });
 
-test("Ginny mini pet guide follows the current Pet Menu and Closet actions", () => {
-  const home = readFileSync("client/src/pages/HomePage.tsx", "utf8");
+test("Ginny guides through adornment shop Mini Pet controls", () => {
+  const shop = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   const ginny = readFileSync("client/src/components/GinnyQuestOverlay.tsx", "utf8");
-  for (const id of ["button-open-pet-menu", "button-action-equip-accessories"]) {
-    assert.ok(home.includes(`data-testid="${id}"`));
-    assert.ok(ginny.includes(`[data-testid="${id}"]`));
-  }
-  assert.doesNotMatch(ginny, /\[data-testid="button-open-pet-actions"\]/);
-  assert.match(ginny, /label: "Open Pet Menu"/);
+  assert.match(shop, /data-testid="world-costume-select-pet"/);
+  assert.match(shop, /data-testid="world-costume-mini-pet-trigger"/);
+  assert.match(ginny, /world-costume-select-pet/);
+  assert.match(ginny, /world-costume-bed/);
+  assert.match(ginny, /world-costume-mini-pet-/);
+  assert.doesNotMatch(ginny, /Open The Closet|button-action-equip-accessories/);
 });

@@ -53,20 +53,6 @@ function getTargetForLabel(label: string, highlight: HTMLElement): {
   if (label === "Tap your active pet") {
     return { rect: getActivePetVisualRect(), rewriteHighlight: true, preferredSide: "below" };
   }
-  if (label === "Open Mini Pets") {
-    return {
-      rect: rectOf(document.querySelector('[data-testid="button-open-mini-pets"]')),
-      rewriteHighlight: true,
-      preferredSide: "above",
-    };
-  }
-  if (label === "Tap Main") {
-    return {
-      rect: rectOf(document.querySelector('[data-testid="nav-item-home"]')),
-      rewriteHighlight: true,
-      preferredSide: "auto",
-    };
-  }
   if (label === "Open the menu") {
     return {
       rect: rectOf(document.querySelector('[data-testid="button-floating-nav"]')),
@@ -81,23 +67,6 @@ function getTargetForLabel(label: string, highlight: HTMLElement): {
   return { rect: rectOf(highlight), rewriteHighlight: false, preferredSide: "auto" };
 }
 
-function restoreClosetStep(copy: HTMLElement, arrow: HTMLElement | null) {
-  // The user-confirmed Closet step is already positioned correctly. Explicitly
-  // restore the original inline values because React can reuse the same DOM
-  // nodes between guide steps and would otherwise retain our previous mutations.
-  copy.style.boxSizing = "";
-  copy.style.padding = "9px 12px";
-  if (!arrow) return;
-  arrow.style.position = "";
-  arrow.style.left = "";
-  arrow.style.top = "";
-  arrow.style.bottom = "";
-  arrow.style.transform = "";
-  arrow.style.animation = "";
-  arrow.style.marginTop = "3px";
-  arrow.textContent = "↓";
-}
-
 function applyAlignment() {
   const copy = document.querySelector<HTMLElement>(COPY_SELECTOR);
   const highlight = document.querySelector<HTMLElement>(HIGHLIGHT_SELECTOR);
@@ -105,10 +74,6 @@ function applyAlignment() {
 
   const label = copy.querySelector("strong")?.textContent?.trim() ?? "";
   const arrow = copy.querySelector<HTMLElement>(".ginny-guide-arrow");
-  if (label === "Open The Closet") {
-    restoreClosetStep(copy, arrow);
-    return;
-  }
 
   const target = getTargetForLabel(label, highlight);
   if (!target.rect) return;

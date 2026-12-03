@@ -12,15 +12,15 @@ import { petInventoryActionHref } from "../client/src/lib/petActionRoutes";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("four garden-style bubbles target all four existing pet pages by inventory ID", () => {
+test("three garden-style bubbles target the remaining pet pages by inventory ID", () => {
   assert.deepEqual(PET_MENU_ACTIONS.map(item => item.action),
-    ["care", "levelUp", "powerUp", "closet"]);
+    ["care", "levelUp", "powerUp"]);
   for (const entry of PET_MENU_ACTIONS) {
     assert.match(entry.label, /\S/);
     assert.match(petInventoryActionHref(entry.action, "pet-inventory-123"),
       /\/pet-inventory-123\?from=pets$/);
   }
-  assert.equal(new Set(PET_MENU_ACTIONS.map(x => x.action)).size, 4);
+  assert.equal(new Set(PET_MENU_ACTIONS.map(x => x.action)).size, 3);
 });
 
 test("arc opens inward on left and right pet cards and stays on a narrow phone", () => {
@@ -40,7 +40,7 @@ test("arc opens inward on left and right pet cards and stays on a narrow phone",
     }
   }
   assert.equal(petMenuBubbleLeft(0, "right"), 0);
-  assert.equal(petMenuBubbleLeft(0, "left"), 146);
+  assert.equal(petMenuBubbleLeft(0, "left"), 98);
 });
 
 test("near-top pet buttons open downward and the arc stays within a tablet viewport", () => {
@@ -52,7 +52,7 @@ test("near-top pet buttons open downward and the arc stays within a tablet viewp
   assert.ok(position.top + PET_MENU_HEIGHT <= 1180 - 8);
 });
 
-test("selected hatched pet shows four actions immediately; eggs keep hatch and speed-up flows", () => {
+test("selected hatched pet shows three actions immediately; eggs keep hatch and speed-up flows", () => {
   const inventory = read("client/src/components/PetInventory.tsx");
   assert.match(inventory, /const hatchedPets = sortedPets\.filter\(pet => pet\.isHatched\)/);
   assert.match(inventory, /const petEggs = sortedPets\.filter\(pet => !pet\.isHatched\)/);
