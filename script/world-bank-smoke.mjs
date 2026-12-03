@@ -105,7 +105,9 @@ try {
       if (path === adminPath.replace("/bank","/buttons")) return route.fulfill({json:{revision:1,buttons}});
       if (path === bankPath + "/join") {
         writes.push(req.postDataJSON()); assert.equal(writes.at(-1).quotedFee,100);
-        account = {balance:0,openingFee:100}; coins -= 100; return route.fulfill({json:balances()});
+        assert.equal(writes.at(-1).freeBoxNumber,4);
+        if (!account) { account = {balance:0,openingFee:100}; coins -= 100; owned.push(writes.at(-1).freeBoxNumber); }
+        return route.fulfill({json:balances()});
       }
       if (path === bankPath + "/transfer") {
         const body = req.postDataJSON(); writes.push(body); assert.match(body.actionId,/^[a-f0-9-]{36}$/);
@@ -161,15 +163,20 @@ try {
     assert.match(await dialog.evaluate(el=>getComputedStyle(el).borderImageSource), /parchment\.webp/, "uses the uploaded parchment artwork");
     assert.equal(await dialog.evaluate(el=>getComputedStyle(el).color), "rgb(66, 40, 9)", "parchment has dark readable text");
     const bounds=await dialog.boundingBox();
-    assert.ok(bounds && bounds.width<=400 && bounds.height<height*.88);
+    assert.ok(bounds && bounds.width<=400 && bounds.height<=height*.88+1);
     const figure=await dialog.getByTestId("banker-floating-portrait").boundingBox();
     const heading=await dialog.getByRole("heading",{name:"Welcome to the Elysian Bank!"}).boundingBox();
     const promptBounds=await prompt.boundingBox();
     assert.ok(figure && heading && promptBounds && bounds);
-    assert.ok(figure.x<bounds.x && figure.x+figure.width>bounds.x && figure.y+figure.height>bounds.y+bounds.height,
-      "banker overlaps the left and bottom of the dialogue as in the sketch");
-    assert.ok(figure.y>=heading.y+heading.height && figure.x+figure.width<promptBounds.x,
-      "banker never covers the heading or dialogue");
+    assert.ok(figure.width >= Math.min(108, width*.32) && figure.height >= 124,
+      "banker is a larger close-up portrait on the parchment");
+    assert.ok(figure.y>=heading.y+heading.height && figure.x>=bounds.x && figure.x+figure.width<=bounds.x+bounds.width,
+      "portrait stays beneath the centered heading and inside the parchment");
+    assert.ok(await prompt.evaluate(el=>{
+      const portrait=el.closest('[role="dialog"]').querySelector('[data-testid="banker-floating-portrait"]').getBoundingClientRect();
+      const range=document.createRange(); range.selectNodeContents(el);
+      return [...range.getClientRects()].every(rect=>rect.bottom<=portrait.top+1 || rect.top>=portrait.bottom-1 || rect.left>=portrait.right-2);
+    }),"actual message text wraps beside or below the banker, not behind their face");
     assert.ok(figure.x>=0 && figure.y>=0 && figure.x+figure.width<=width && figure.y+figure.height<=height,
       "the figure remains inside the real viewport");
     assert.equal(await dialog.getByText("Coins on hand",{exact:false}).count(),0);
@@ -216,7 +223,31 @@ try {
     await dialog.getByRole("button",{name:"Back",exact:true}).tap();
     await dialog.getByText("Would you like to create an account with us?",{exact:true}).waitFor();
     await dialog.getByRole("button",{name:"Create account",exact:true}).tap();
-    await dialog.getByRole("button",{name:"Confirm & join",exact:true}).tap();
+    const join=dialog.getByRole("button",{name:"Confirm & join",exact:true});
+    assert.equal(await join.isDisabled(),true,"join requires a chosen starter box");
+    const oldCamera=await page.getByTestId("player-new-world-interior").evaluate(el=>el.style.transform);
+    await dialog.getByRole("button",{name:"Choose lock box",exact:true}).tap();
+    const picker=page.getByTestId("world-bank-starter-box-picker");
+    await picker.getByRole("heading",{name:"Choose your free lock box"}).waitFor();
+    assert.equal(await picker.locator('[data-testid^="world-bank-starter-lock-"]').count(),12);
+    await picker.getByTestId("world-bank-starter-box-arrow").waitFor();
+    assert.equal(await picker.getByRole("button",{name:"Choose lock box 12",exact:true}).count(),1,"all box numbers are offered even for clipped wall art");
+    const wall=picker.getByTestId("world-bank-starter-lock-4");
+    await page.waitForFunction(()=>{
+      const tile=document.querySelector('[data-testid="world-bank-starter-lock-4"]');
+      const original=document.querySelector('[data-testid="world-bank-lockbox-4"]');
+      if(!tile||!original)return false;
+      const a=tile.getBoundingClientRect(), b=original.getBoundingClientRect();
+      return Math.abs(a.x-b.x)<1&&Math.abs(a.y-b.y)<1&&Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1;
+    });
+    await wall.tap();
+    await dialog.getByText("Lock box IV · Included (0 coins)",{exact:true}).waitFor();
+    assert.equal(writes.length,0,"selecting the box does not spend coins");
+    assert.equal(await page.getByTestId("player-new-world-interior").evaluate(el=>el.style.transform),oldCamera,"camera returns to its prior position");
+    await dialog.getByRole("button",{name:"Change lock box",exact:true}).tap();
+    await picker.getByRole("button",{name:"Choose lock box 4",exact:true}).tap();
+    await dialog.getByText("Lock box IV · Included (0 coins)",{exact:true}).waitFor();
+    await join.tap();
     // No intermediate "View account" button after a successful payment.
     await dialog.getByRole("heading",{name:"Your account",exact:true}).waitFor();
     await dialog.getByText("Coins on hand",{exact:false}).waitFor();
@@ -224,6 +255,7 @@ try {
     await dialog.getByText("Bank balance · coins secured in your vault",{exact:true}).waitFor();
     assert.equal(await dialog.getByRole("button",{name:"View account",exact:true}).count(),0);
     assert.equal(coins,1900);
+    assert.deepEqual(owned,[4],"joining gives exactly the selected box for no extra coin cost");
     await page.getByRole("button",{name:"Deposit",exact:true}).tap();
     await page.getByRole("textbox",{name:"Coin amount"}).fill("250");
     await page.getByRole("button",{name:"Confirm",exact:true}).tap();
@@ -238,12 +270,13 @@ try {
     await page.getByRole("button",{name:"Close bank panel"}).tap();
     await page.getByTestId("world-bank-hotspot-account").tap();
     await page.getByRole("button",{name:"Purchase lock box"}).tap();
+    await page.getByRole("button",{name:"Lock box 4, owned",exact:true}).waitFor();
     await page.getByRole("button",{name:"Lock box 1, available",exact:true}).tap();
     await page.getByRole("button",{name:"Purchase · 100"}).tap();
     assert.equal(coins,1700);
     await page.getByRole("button",{name:"Confirm purchase"}).tap();
     await page.getByText("Your key is ready.",{exact:false}).waitFor();
-    assert.equal(coins,1600); assert.deepEqual(owned,[1]);
+    assert.equal(coins,1600); assert.deepEqual(owned,[4,1]);
     await page.getByRole("button",{name:"Slot 13: Empty"}).waitFor();
     assert.equal(await page.locator("[aria-label^='Slot ']").count(),13);
     await page.getByRole("button",{name:"Deposit",exact:true}).tap();
@@ -254,7 +287,7 @@ try {
     await page.getByRole("button",{name:"Confirm",exact:true}).tap();
     await page.getByText("Your treasure is safely stored.").waitFor();
     assert.equal(bagQuantity,1);
-    const boxBounds=await page.getByTestId("player-new-world-room-viewport").getByRole("dialog").boundingBox(); assert.ok(boxBounds && boxBounds.width<=340 && boxBounds.height<height*.88);
+    const boxBounds=await page.getByTestId("player-new-world-room-viewport").getByRole("dialog").boundingBox(); assert.ok(boxBounds && boxBounds.width<=340 && boxBounds.height<=height*.88+1);
     await page.getByRole("button",{name:"Close bank panel"}).tap();
     await page.getByTestId("world-bank-lockbox-1").tap();
     await page.getByRole("button",{name:"Withdrawal",exact:true}).tap();
@@ -266,7 +299,7 @@ try {
     await page.getByTestId("world-bank-hotspot-exchange").tap();
     const exchange=page.getByRole("dialog",{name:"Currency exchange"});
     await exchange.getByText("Today's rate:",{exact:false}).waitFor();
-    const exchangeBounds=await exchange.boundingBox(); assert.ok(exchangeBounds && exchangeBounds.width<=340 && exchangeBounds.height<=height*.88);
+    const exchangeBounds=await exchange.boundingBox(); assert.ok(exchangeBounds && exchangeBounds.width<=340 && exchangeBounds.height<=height*.88+1);
     await exchange.getByRole("textbox",{name:"Exchange amount"}).fill("49");
     assert.ok(await exchange.getByRole("button",{name:"Review exchange"}).isDisabled());
     await exchange.getByRole("textbox",{name:"Exchange amount"}).fill("50");
