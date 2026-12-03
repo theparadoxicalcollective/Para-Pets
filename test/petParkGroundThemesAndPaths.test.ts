@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { PET_PARK_GROUND_THEMES, isParkGroundTheme, parkGroundTheme, parkGroundSize } from "../shared/petParkGround";
 import { PARK_TERRAIN_DETAIL_OPTIONS, isPaintableParkTerrainDetail, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "../shared/petParkTerrainDetails";
 import { PARK_GROUND_PALETTES } from "../client/src/lib/petParkGroundPalette";
-import { dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles } from "../client/src/components/PetParkTerrain";
+import { terrainRegionIndex, dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles } from "../client/src/components/PetParkTerrain";
 import { PARK_WATER_BASE, PARK_WATER_TEXTURE_URL, PARK_WATER_APPEARANCE, worldWaterStyle } from "../client/src/lib/petParkWaterTexture";
 import { parkExtendPathStroke, parkPathPoint, parkPathGrid } from "../client/src/lib/petParkTerrainBrush";
 
@@ -251,4 +251,20 @@ test("narrow water follows its long grid axis and broader pools drift slowly", (
   }
   assert.deepEqual(currents(5, 4), new Set(["pond"]));
   assert.deepEqual(currents(1, 1), new Set(["pond"]));
+});
+
+test("dense terrain raster queries retain touching and overlapping stamps in paint order", () => {
+  const patches = Array.from({ length: 2048 }, (_, i) => ({
+    left: (i % 64) * 128 - 20, top: Math.floor(i / 64) * 96,
+    right: (i % 64) * 128 + 210, bottom: Math.floor(i / 64) * 96 + 140,
+  }));
+  const query = terrainRegionIndex(patches, p => p);
+  for (const left of [-20, 384, 768, 1200]) {
+    const region = { left, top: 384, right: left + 256, bottom: 640 };
+    const touches = (p: typeof region) => p.left <= region.right && p.right >= region.left &&
+      p.top <= region.bottom && p.bottom >= region.top;
+    const nearby = query(region);
+    assert.ok(nearby.length < patches.length / 8);
+    assert.deepEqual(nearby.filter(touches), patches.filter(touches));
+  }
 });
