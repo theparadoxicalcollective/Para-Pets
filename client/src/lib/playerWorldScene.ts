@@ -3,6 +3,7 @@ import type { WorldSceneContent } from "@shared/worlds/worldSceneContent";
 import type { WorldGroundTheme } from "@shared/worlds/worldGroundTheme";
 
 export interface PlayerScene extends WorldSceneContent {
+  lonelleQuest?: import("@shared/worlds/lonelleQuest").LonelleQuestView;
   entryPoint?: WorldEntryPoint;
   groundLevel: number;
   groundTheme: WorldGroundTheme;

@@ -1,3 +1,6 @@
+import { bindLonellePickups, readLonelleProgress } from "../lonelleQuest";
+import { LONELLE_ADORNMENT_SHOP_QUEST_KEY, LONELLE_QUEST_TITLE } from "@shared/worlds/lonelleQuest";
+import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import type { Express, RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -23,18 +26,19 @@ type Store = typeof database;
 type Executor = Pick<Store, "execute">;
 type Tx = Parameters<Parameters<Store["transaction"]>[0]>[0];
 
-async function questOptions(db: Executor): Promise<WorldQuestOption[]> {
+async function questOptions(db: Executor,worldId:string): Promise<WorldQuestOption[]> {
   const result = await db.execute(sql`SELECT quest_key AS key, title FROM daily_quests
     WHERE is_active=true OR quest_key IN ('catch_fish','sell_fish') ORDER BY title,quest_key`);
-  return [...result.rows.map(row => ({key:String(row.key),title:String(row.title)})),
+  return [...result.rows.filter(row=>row.key!==LONELLE_ADORNMENT_SHOP_QUEST_KEY).map(row => ({key:String(row.key),title:String(row.title)})),
     {key:"daily_catch_fish",title:"Janson · Daily Gone Fishing"},
-    {key:"ginny-mini-pet",title:"Ginny · Mini Pet"}];
+    {key:"ginny-mini-pet",title:"Ginny · Mini Pet"},
+    ...(worldId===ELYSIAN_BAYOU_WORLD_ID?[{key:LONELLE_ADORNMENT_SHOP_QUEST_KEY,title:"Lonelle · "+LONELLE_QUEST_TITLE}]:[])];
 }
 
 /** NPC quests require acceptance; ordinary daily quests are automatically
  * available according to their own existing rules. No client-provided quest
  * state is trusted. A retired or deleted quest never authorizes a pickup. */
-async function activeQuestKeys(db: Executor, userId: string): Promise<Set<string>> {
+async function activeQuestKeys(db: Pick<Store,"execute"|"select">, userId: string,worldId:string): Promise<Set<string>> {
   const day = jansonQuestDate();
   const result = await db.execute(sql`
     SELECT q.quest_key AS key FROM daily_quests q
@@ -52,11 +56,15 @@ async function activeQuestKeys(db: Executor, userId: string): Promise<Set<string
     UNION ALL SELECT 'ginny-mini-pet' AS key FROM user_ginny_mini_pet_quests
       WHERE user_id=${userId} AND accepted_at IS NOT NULL AND completed_at IS NULL AND reward_claimed_at IS NULL
   `);
-  return new Set(result.rows.map(row => String(row.key)));
+  const keys=new Set(result.rows.map(row => String(row.key)));
+  keys.delete(LONELLE_ADORNMENT_SHOP_QUEST_KEY);
+  if(worldId===ELYSIAN_BAYOU_WORLD_ID&&(await readLonelleProgress(db,userId))?.stage==="finding")keys.add(LONELLE_ADORNMENT_SHOP_QUEST_KEY);
+  return keys;
 }
 async function storedItems(db: Executor, worldId: string) {
   const result = await db.execute(sql`SELECT value FROM game_settings WHERE key=${worldQuestItemKey(worldId)}`);
-  return parseWorldQuestItems(result.rows[0]?.value as string | undefined);
+  const rows=parseWorldQuestItems(result.rows[0]?.value as string | undefined);
+  return rows?bindLonellePickups(db,worldId,rows):null;
 }
 
 async function heldPickup(db: Pick<Store,"select">,userId:string,worldId:string) {
@@ -77,7 +85,7 @@ export async function loadWorldQuestItems(db: Store | Tx, worldId: string, viewe
   if (viewer) {
     if (!viewer.id) return {questItems:[]};
     const receipts = rows.map(item => worldQuestItemReceipt(viewer.id!, item.id));
-    const [keys, claims] = await Promise.all([activeQuestKeys(db, viewer.id),
+    const [keys, claims] = await Promise.all([activeQuestKeys(db, viewer.id,worldId),
       db.select({key:gameSettings.key}).from(gameSettings).where(inArray(gameSettings.key, receipts))]);
     const claimed = new Set(rows.filter(item => claims.some(row => row.key === worldQuestItemReceipt(viewer.id!, item.id))).map(item => item.id));
     if(carriedPickup) claimed.add(carriedPickup.id);
@@ -160,8 +168,8 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
     } catch { return res.status(500).json({message:"Could not save pickup fit"}); }
   });
   const root = "/api/admin/world-editor/:worldId/quest-items";
-  app.get(root + "/quests", isAdmin, async (_req,res) => {
-    try { return res.json(await questOptions(db)); } catch { return res.status(500).json({message:"Could not load quests"}); }
+  app.get(root + "/quests", isAdmin, async (req,res) => {
+    try { return res.json(await questOptions(db,String(req.params.worldId))); } catch { return res.status(500).json({message:"Could not load quests"}); }
   });
   for (const method of ["post","patch","delete"] as const) {
     app[method](root + (method === "post" ? "" : "/:placementId"), isAdmin, async (req,res) => {
@@ -208,7 +216,7 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
               if (!parsed.success) return {status:400,body:{message:"Invalid quest item changes"}};
               changed=parsed.data;
               if (body.questKey !== undefined && changed.questKey !== null &&
-                  !(await questOptions(tx)).some(q=>q.key===changed.questKey))
+                  !(await questOptions(tx,worldId)).some(q=>q.key===changed.questKey))
                 return {status:400,body:{message:"Select an existing quest"}};
               rows[index]=changed;
             }
@@ -251,7 +259,8 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
             const catalog=(await readLiveCatalogItems(tx,[held.itemId],"pickup")).find(row=>row.source===held.source);
             const imageUrl=catalog && sceneShopItemArt(catalog);
             if(!catalog || !imageUrl)return {status:409,body:{message:"This item is no longer available. You can drop it instead."}};
-            const reserved=await tx.insert(gameSettings).values({key:worldQuestItemReceipt(viewer.id,held.id),value:held.questKey??"pickup"})
+            const authored=(await storedItems(tx,worldId))?.find(p=>p.id===held.id);
+            const reserved=await tx.insert(gameSettings).values({key:worldQuestItemReceipt(viewer.id,held.id),value:authored?.questKey??held.questKey??"pickup"})
               .onConflictDoNothing().returning({key:gameSettings.key});
             if(!reserved.length)return {status:409,body:{message:"You already stored this pickup"}};
             const row=await grantLiveCatalogItem(tx,viewer.id,catalog);
@@ -268,7 +277,7 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
           return {status:409,body:{message:"Store or drop the item you are holding first"}};
         }
         const item=(await storedItems(tx,worldId))?.find(row=>row.id===placementId);
-        if (!item || !(item.questKey ? (await activeQuestKeys(tx,viewer.id)).has(item.questKey) : item.pickup))
+        if (!item || !(item.questKey ? (await activeQuestKeys(tx,viewer.id,worldId)).has(item.questKey) : item.pickup))
           return {status:404,body:{message:"Quest item is not available for your active quests"}};
         const [claim]=await tx.select({key:gameSettings.key}).from(gameSettings)
           .where(eq(gameSettings.key,worldQuestItemReceipt(viewer.id,item.id))).limit(1);

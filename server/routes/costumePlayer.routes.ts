@@ -209,7 +209,7 @@ export function registerCostumePlayerRoutes(app: Express) {
         if (!costumeItem || costumeItem.type !== "costume") throw new Error("Item is not a costume");
         const slotDefinition = getAdornmentSlotDefinition(slot);
         if (!slotDefinition) throw new Error("Adornment space is invalid");
-        const lonelleScarfForThirdSlot = slot === 3 && isRetiredQuestScarf(costumeItem.name);
+        const lonelleScarfForThirdSlot = slot === 3 && (isRetiredQuestScarf(costumeItem.name) || costumeItem.name.trim().toLowerCase() === "firefly cluster");
         if (costumeItem.adornmentSlot && costumeItem.adornmentSlot !== slotDefinition.key && !lonelleScarfForThirdSlot) {
           throw new Error(`This adornment belongs in the ${slotDefinition.label} space`);
         }

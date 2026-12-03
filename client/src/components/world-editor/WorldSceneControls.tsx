@@ -78,6 +78,7 @@ export default function WorldSceneControls(props: Props) {
   const { toast } = useToast();
   const [panel, setPanel] = useState<Panel>("library");
   const [busy, setBusy] = useState(false);
+  const [pendingQuestItem,setPendingQuestItem]=useState<string|null>(null);
   const [pendingDecorRole, setPendingDecorRole] = useState<{ id: string; role: WorldDecorRole } | null>(null);
   const [buildingNameDraft, setBuildingNameDraft] = useState("");
   const [decorNameDraft, setDecorNameDraft] = useState("");
@@ -635,15 +636,18 @@ export default function WorldSceneControls(props: Props) {
           {props.selected?.kind === "quest_item" && props.selected.questItem && <section className="rounded-lg border border-[#b99a4c]/55 p-3 space-y-2">
             <h4 className="text-sm font-semibold">{props.selected.questItem.name}</h4>
             <p className="text-xs text-amber-100/75">Visibility: {props.selected.questItem.questKey ? "Players with that active quest only" : props.selected.questItem.pickup ? "All players" : "Admin only (legacy placement)"}. Each player can collect this placement once.</p>
-            <label className="block text-xs">Activate in quest
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" aria-label="Quest item"
+              checked={!!props.selected.questItem.questKey||pendingQuestItem===props.selected.id}
+              disabled={busy} onChange={e=>{if(e.target.checked)setPendingQuestItem(props.selected!.id);else{setPendingQuestItem(null);void patchSelected({questKey:null,pickup:true});}}}/> Quest item</label>
+            {(props.selected.questItem.questKey||pendingQuestItem===props.selected.id)&&<label className="block text-xs">Activate in quest
               <select aria-label="Activate in quest" className={nameField} disabled={busy||questOptions.isLoading||questOptions.isError}
-                value={props.selected.questItem.questKey??""} onChange={e=>void patchSelected({questKey:e.target.value||null,pickup:true})}>
-                <option value="">{props.selected.questItem.pickup ? "All players — no quest assigned" : "Admin only — legacy placement"}</option>
+                value={props.selected.questItem.questKey??""} onChange={e=>{if(e.target.value){setPendingQuestItem(null);void patchSelected({questKey:e.target.value,pickup:true});}}}>
+                <option value="">Choose a quest</option>
                 {props.selected.questItem.questKey && !questOptions.data?.some(q=>q.key===props.selected?.questItem?.questKey) &&
                   <option value={props.selected.questItem.questKey}>Unavailable quest</option>}
                 {questOptions.data?.map(q=><option key={q.key} value={q.key}>{q.title}</option>)}
               </select>
-            </label>
+            </label>}
             {!props.selected.questItem.pickup && <button type="button" className={quickButton} disabled={busy} onClick={()=>void patchSelected({pickup:true})}>Enable pickup</button>}
             {questOptions.isError&&<button type="button" onClick={()=>void questOptions.refetch()} className="text-xs text-red-200">Could not load quests. Retry</button>}
           </section>}

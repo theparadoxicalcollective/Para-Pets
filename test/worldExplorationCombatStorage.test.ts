@@ -6,6 +6,8 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import type { db as database } from "../server/db";
 import { applyWorldCombatCommand, readWorldCombat, readWorldVisitBag, returnWorldVisitPickup } from "../server/worldExplorationCombat";
+import { advanceLonelleQuest, loadLonelleQuest } from "../server/lonelleQuest";
+import { lonelleQuestSetting, LONELLE_ADORNMENT_SHOP_QUEST_KEY as QUEST } from "../shared/worlds/lonelleQuest";
 import { lonelleAdornmentShopLocked } from "../server/routes/worldScenePublication.routes";
 import { LONELLE_ADORNMENT_SHOP_QUEST_KEY } from "../shared/worlds/elysianBayou";
 import { registerWorldQuestItemRoutes, loadWorldQuestItems } from "../server/routes/worldQuestItems.routes";
@@ -173,6 +175,8 @@ export async function exerciseWorldPickupStore(db:typeof database){
     (${LONELLE_ADORNMENT_SHOP_QUEST_KEY},${owner.id},'2026-01-01',false)`);
   assert.equal(await lonelleAdornmentShopLocked(db,"swamp",owner),true,"old, other-player and incomplete quests cannot unlock");
   await db.execute(sql`UPDATE user_daily_quest_progress SET completed=true WHERE user_id=${owner.id} AND quest_key=${LONELLE_ADORNMENT_SHOP_QUEST_KEY}`);
+  assert.equal(await lonelleAdornmentShopLocked(db,"swamp",owner),true,"reserved daily rows do not grant story completion");
+  await db.execute(sql`INSERT INTO game_settings(key,value) VALUES(${lonelleQuestSetting(owner.id)},${JSON.stringify({stage:"complete",rewardInventoryId:"old-reward",rewardItemId:"reward-sku"})})`);
   assert.equal(await lonelleAdornmentShopLocked(db,"swamp",owner),false,"completion remains valid on a later day");
   assert.equal((await call("collect",{position:{x:.9,y:.9}})).status,400);
   const grab=await call("collect",{position:{x:.5,y:.5}});
@@ -308,5 +312,77 @@ test("Postgres legacy Lantern recovery and authenticated visit-ground items pres
   const setup=new pg.Pool({connectionString:url});await setup.query(`CREATE SCHEMA "${schema}"`);
   const pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema}`});
   try{await pool.query(combatFixtureDDL);await exerciseWorldBagGround(drizzle(pool) as unknown as typeof database);}
+  finally{await pool.end();await setup.query(`DROP SCHEMA "${schema}" CASCADE`);await setup.end();}
+});
+
+export const lonelleFixtureDDL=combatFixtureDDL+`
+CREATE TABLE pet_equipped_costumes(id varchar PRIMARY KEY DEFAULT gen_random_uuid(),pet_inventory_id varchar,costume_inventory_id varchar,slot integer);
+`;
+export async function exerciseLonelleLostScarf(db:typeof database){
+  const held={id:"held-scarf-player"},stored={id:"stored-scarf-player"},other={id:"other-player"};
+  const scarf=randomUUID(),reward=randomUUID(),placementId=randomUUID(),extraPlacementId=randomUUID(),petSku=randomUUID();
+  await db.execute(sql`INSERT INTO users(id) VALUES(${held.id}),(${stored.id}),(${other.id})`);
+  await db.execute(sql`INSERT INTO world_scene_drafts VALUES('swamp',1)`);
+  await db.execute(sql`INSERT INTO shop_items(id,name,type,price,image_url) VALUES
+    (${scarf},'Lonelle’s Scarf','costume',0,'/scarf.png'),
+    (${reward},'Firefly Cluster','costume',0,'/firefly.png'),
+    (${petSku},'Pet','pet',0,'/pet.png')`);
+  const placement={id:placementId,itemId:scarf,source:"shop",questKey:null,pickup:true,xPct:.5,yPct:.5,size:90,flipped:false,groundLevel:1};
+  await db.execute(sql`INSERT INTO game_settings(key,value) VALUES(${worldQuestItemKey("swamp")},${JSON.stringify([placement,{...placement,id:extraPlacementId,questKey:QUEST}])})`);
+  const oldScarf=randomUUID();
+  await db.execute(sql`INSERT INTO user_inventory(id,user_id,shop_item_id,quantity) VALUES(${oldScarf},${stored.id},${scarf},1)`);
+  let handler:any;
+  const app={get(){},put(){},patch(){},delete(){},post(path:string,_auth:any,fn:any){if(path.endsWith("/:action"))handler=fn;}};
+  registerWorldQuestItemRoutes(app as any,{db,isAuthenticated:((_req:any,_res:any,next:any)=>next()),isAdmin:((_req:any,_res:any,next:any)=>next())});
+  const call=async(action:string,body:any,user=held)=>{
+    let status=200,payload:any;
+    await handler({params:{worldId:"swamp",placementId,action},body,user},{status(code:number){status=code;return this;},json(data:any){payload=data;}});
+    assert.equal(status,200,JSON.stringify(payload));return payload;
+  };
+  for(const player of [held,stored]){
+    assert.equal(await lonelleAdornmentShopLocked(db,"swamp",player),true);
+    assert.equal((await loadWorldQuestItems(db,"swamp",player)).questItems.length,0);
+    assert.equal((await advanceLonelleQuest(db,player,"start")).stage,"finding");
+    assert.equal((await loadWorldQuestItems(db,"swamp",player)).questItems.length,2);
+    await assert.rejects(advanceLonelleQuest(db,player,"give"),/Bring Lonelle/);
+    const grab=await call("collect",{position:{x:.5,y:.5}},player);
+    assert.equal((await loadLonelleQuest(db,player.id)).hasScarf,true);
+    assert.equal(await lonelleAdornmentShopLocked(db,"swamp",player),false);
+    if(player===stored){
+      await call("store",{holdId:grab.carriedPickup.holdId},player);
+      assert.equal((await readWorldBag(db,player.id,"swamp")).length,1);
+    }
+    const returned=await advanceLonelleQuest(db,player,"give");
+    assert.equal(returned.stage,"reward");assert.equal(returned.reward?.id,reward);
+    assert.equal((await advanceLonelleQuest(db,player,"give")).reward?.inventoryId,returned.reward?.inventoryId);
+    assert.equal((await readWorldBag(db,player.id,"swamp")).length,0);
+    assert.equal((await loadWorldQuestItems(db,"swamp",player)).carriedPickup,null);
+    assert.equal((await loadWorldQuestItems(db,"swamp",player)).questItems.length,0);
+    assert.equal((await db.execute(sql`SELECT id FROM user_inventory WHERE user_id=${player.id} AND shop_item_id=${reward}`)).rows.length,1);
+    await assert.rejects(advanceLonelleQuest(db,player,"finish"),/lesson/);
+    await advanceLonelleQuest(db,player,"continue");
+    const pet=randomUUID();
+    await db.execute(sql`INSERT INTO user_inventory(id,user_id,shop_item_id,quantity,is_hatched) VALUES(${pet},${player.id},${petSku},1,true)`);
+    await assert.rejects(advanceLonelleQuest(db,player,"equip",pet),/right-hand/);
+    await db.execute(sql`INSERT INTO pet_equipped_costumes(pet_inventory_id,costume_inventory_id,slot) VALUES(${pet},${returned.reward!.inventoryId},3)`);
+    assert.equal((await advanceLonelleQuest(db,player,"equip",pet)).stage,"equipped");
+    assert.equal((await advanceLonelleQuest(db,player,"finish")).stage,"complete");
+    assert.equal(await lonelleAdornmentShopLocked(db,"swamp",player),false);
+  }
+  assert.equal((await db.execute(sql`SELECT id FROM user_inventory WHERE id=${oldScarf}`)).rows.length,1,"legacy inventory preserved");
+  assert.equal((await loadLonelleQuest(db,other.id)).stage,"available");
+  assert.equal(await lonelleAdornmentShopLocked(db,"swamp",other),true);
+  await advanceLonelleQuest(db,other,"start");
+  assert.equal((await loadWorldQuestItems(db,"swamp",other)).questItems.length,2,"another player's scarf remains available");
+  assert.equal((await db.execute(sql`SELECT value FROM game_settings WHERE key=${worldQuestItemReceipt(held.id,placementId)}`)).rows[0].value,QUEST);
+}
+
+test("Lost Scarf held and stored return are atomic, private and reward once (Postgres)",{
+  skip:!process.env.PURCHASE_TEST_DATABASE_URL,
+},async()=>{
+  const schema="lonelle_"+randomUUID().replaceAll("-",""),url=process.env.PURCHASE_TEST_DATABASE_URL!;
+  const setup=new pg.Pool({connectionString:url});await setup.query(`CREATE SCHEMA "${schema}"`);
+  const pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema}`});
+  try{await pool.query(lonelleFixtureDDL);await exerciseLonelleLostScarf(drizzle(pool) as unknown as typeof database);}
   finally{await pool.end();await setup.query(`DROP SCHEMA "${schema}" CASCADE`);await setup.end();}
 });

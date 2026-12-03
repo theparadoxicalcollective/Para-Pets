@@ -32,7 +32,7 @@ test("unlinked quest placements never leak, active/claimed visibility is per pla
   assert.notEqual(worldQuestItemReceipt("player-a",id2),worldQuestItemReceipt("player-b",id2));
   const routes=readFileSync("server/routes/worldQuestItems.routes.ts","utf8");
   assert.match(routes,/questKey:null/);
-  assert.match(routes,/await activeQuestKeys\(tx,viewer.id\)/);
+  assert.match(routes,/await activeQuestKeys\(tx,viewer.id,worldId\)/);
   assert.match(routes,/onConflictDoNothing\(\)/);
   assert.match(routes,/grantLiveCatalogItem\(tx,viewer.id,catalog\)/);
 });

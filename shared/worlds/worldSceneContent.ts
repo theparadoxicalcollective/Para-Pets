@@ -33,7 +33,7 @@ export type WorldScenePlacement = {
   interiorNightDarkness: number | null;
   xPct: number; yPct: number; size: number; flipped: boolean; rotation?: number; layer: number;
   decorEffects: ParkDecorEffect[]; isWaterSource: boolean; decorSurface: WorldDecorSurface;
-  isShop: boolean; isBank?: boolean; costumeShop?: import("./worldCostumeShop").CostumeShopView; costumeShopLocked?: boolean; legacyLocationId: string | null;
+  isShop: boolean; isBank?: boolean; costumeShop?: import("./worldCostumeShop").CostumeShopView; costumeShopLocked?: boolean; lonelleQuestShop?: boolean; legacyLocationId: string | null;
   shopItemIds: string[]; shopItemPlacements: ParkShopPlacement[];
 };
 

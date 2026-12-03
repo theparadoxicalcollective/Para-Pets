@@ -36,15 +36,15 @@ function QuestCard({ quest, busy, onGo, onClaim }: {
         <span style={{ display: "block", fontSize: 7, textTransform: "uppercase", letterSpacing: ".13em" }}>{quest.questKey === "daily_catch_fish" ? "Daily · Janson" : "One-Time · Janson"}</span>
         <strong style={{ fontSize: 11 }}>{quest.title}</strong>
       </div>
-      {quest.status === "completed" ? <button type="button" disabled={busy} onClick={onClaim} data-testid={`button-claim-janson-${quest.questKey}`} style={actionStyle}>{busy ? "…" : "CLAIM"}</button>
-        : <button type="button" onClick={onGo} data-testid={`button-go-janson-${quest.questKey}`} style={actionStyle}>{quest.status === "available" ? "GO" : "GUIDE"}</button>}
+      {quest.status === "completed" ? <button type="button" disabled={busy} onClick={onClaim} data-testid={`button-claim-janson-${quest.questKey}`} className="game-message-choice game-message-choice--primary" style={actionStyle}>{busy ? "…" : "CLAIM"}</button>
+        : <button type="button" onClick={onGo} data-testid={`button-go-janson-${quest.questKey}`} className="game-message-choice game-message-choice--primary" style={actionStyle}>{quest.status === "available" ? "GO" : "GUIDE"}</button>}
     </div>
     <div style={{ fontSize: 9, marginTop: 4 }}>{quest.description} · {Math.min(quest.progress, quest.targetCount)}/{quest.targetCount}</div>
     {(quest.coinReward > 0 || quest.rewardItemName) && <div style={{ fontSize: 8, marginTop: 3 }}>Reward: {quest.coinReward > 0 ? `${quest.coinReward} coins` : ""}{quest.rewardItemName ? ` ${quest.rewardItemQuantity} × ${quest.rewardItemName}` : ""}</div>}
   </div>;
 }
 
-const actionStyle: CSSProperties = { flexShrink: 0, padding: "5px 8px", borderRadius: 6, border: "1px solid #d7b469", background: "#386143", color: "#fff4d8", fontSize: 9, fontWeight: 800, cursor: "pointer" };
+const actionStyle: CSSProperties = { flexShrink: 0, padding: "5px 8px",  fontSize: 9, fontWeight: 800, cursor: "pointer" };
 
 export default function JansonQuestOverlay() {
   const [pathname, navigate] = useLocation();
