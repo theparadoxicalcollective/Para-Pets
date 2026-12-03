@@ -128,3 +128,24 @@ test("older door markers can be fitted into the owner square without changing th
   for (const key of ["left", "right", "top", "bottom"] as const) assert.ok(Math.abs(original[key] - fitted[key]) < 1e-9);
   assert.equal(legacy.effectType, worldDoorReference(buildingId));
 });
+
+test("an inset attached door has a walkable approach through the front of its own foundation", () => {
+  const marker = { ...door, effectType: attachedWorldDoorReference(buildingId), xPct: .65, yPct: .65, size: 120 };
+  for (const rotation of [0, 45, 90]) for (const flipped of [false, true]) {
+    const owner = { ...building, rotation, flipped };
+    const areas = worldDoorAreas([owner, marker], world, new Set([buildingId]));
+    const blocked = worldWalkCollision([owner], world, () => mask, undefined, undefined, areas);
+    const transform = (u: number, v: number) => {
+      const angle = rotation * Math.PI / 180;
+      const x = (u - .5) * owner.size * (flipped ? -1 : 1), y = (v - .5) * owner.size;
+      return { x: owner.xPct + (x * Math.cos(angle) - y * Math.sin(angle)) / world.width,
+        y: owner.yPct + (x * Math.sin(angle) + y * Math.cos(angle)) / world.height };
+    };
+    const outside = transform(.65, 1.05), approach = transform(.65, .96), threshold = transform(.65, .68);
+    assert.equal(blocked(approach), false);
+    assert.equal(blocked.crosses!(outside, threshold), false);
+    assert.equal(worldDoorEntered(areas, outside, approach), undefined);
+    assert.equal(worldDoorEntered(areas, approach, threshold)?.buildingId, owner.id);
+    assert.equal(blocked(transform(.78, .96)), true);
+  }
+});
