@@ -91,17 +91,19 @@ export function playerWorldCameraPreview(rendered: SceneCamera, next: SceneCamer
 /** An overscanned anchor can preview zooming in cheaply. Zooming out or a
  * combined pinch/pan may expose scenery outside its cache; in that case
  * refresh the anchor rather than displaying blank terrain/missing objects. */
-export function playerWorldCameraPreviewCoversViewport(rendered: SceneCamera, next: SceneCamera, viewport: SceneViewport) {
+export function playerWorldCameraPreviewCoversViewport(rendered: SceneCamera, next: SceneCamera, viewport: SceneViewport, margin = 0) {
   const { ratio, dx, dy } = playerWorldCameraPreview(rendered, next);
   const pad = PLAYER_WORLD_CAMERA_PADDING;
-  return dx - pad * ratio <= 0 && dy - pad * ratio <= 0 &&
-    dx + (viewport.width + pad) * ratio >= viewport.width &&
-    dy + (viewport.height + pad) * ratio >= viewport.height;
+  return dx - pad * ratio <= -margin && dy - pad * ratio <= -margin &&
+    dx + (viewport.width + pad) * ratio >= viewport.width + margin &&
+    dy + (viewport.height + pad) * ratio >= viewport.height + margin;
 }
 
 export function playerWorldCameraNeedsCommit(rendered: SceneCamera, next: SceneCamera, viewport?: SceneViewport, previewZoom = false) {
   if (rendered.zoom !== next.zoom && previewZoom && viewport)
-    return !playerWorldCameraPreviewCoversViewport(rendered, next, viewport);
+    // Keep painting the old raster while React prepares its replacement.
+    return !playerWorldCameraPreviewCoversViewport(rendered, next, viewport,
+      PLAYER_WORLD_CAMERA_PADDING - PLAYER_WORLD_CAMERA_COMMIT_DISTANCE);
   return rendered.zoom !== next.zoom ||
     Math.max(Math.abs(rendered.pan.x - next.pan.x), Math.abs(rendered.pan.y - next.pan.y)) >= PLAYER_WORLD_CAMERA_COMMIT_DISTANCE;
 }
