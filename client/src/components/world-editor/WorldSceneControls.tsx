@@ -697,7 +697,7 @@ export default function WorldSceneControls(props: Props) {
         imageUrl={selectedDecorAsset.imageUrl} initial={selectedDecorAsset.decorSwim} disabled={busy}
         onSave={async swimAreas => Boolean(await mutate("PATCH", `/assets/${selectedDecorAsset.id}`, {swimAreas}))} />}
       {!props.activeBuilding && props.selected?.kind === "decor" && <>
-        <DecorSurfaceSelector worldFootprint name={`world-decor-role-${props.selected.id}`}
+        <DecorSurfaceSelector worldFootprint includeArchway name={`world-decor-role-${props.selected.id}`}
           testId="world-decoration-behavior"
           value={pendingDecorRole?.id === props.selected.id ? pendingDecorRole.role : decorRole(props.selected)}
           disabled={busy} onChange={role => void changeDecorRole(role)} />

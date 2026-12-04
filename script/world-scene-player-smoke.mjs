@@ -59,6 +59,9 @@ const art=image(200,200,"#a68356"), room=image(800,1000,"#31512e"), night=image(
 const visibleMedia="/api/media/12345678-1234-1234-1234-123456789abc";
 const distantMedia="/api/media/12345678-1234-1234-1234-123456789abd";
 const artBody=Buffer.from(art.split(",")[1],"base64");
+const nightMedia="/api/media/12345678-1234-1234-1234-123456789abe";
+const nightPreview=nightMedia+"/world-v1/512";
+const nightBody=Buffer.from(night.split(",")[1],"base64");
 const miniPet={shopItemId:"wisp-catalog",name:"Willow Wisp",imageUrl:art,animationStyle:"breath",
   parts:[{id:"body",partType:"body",imageUrl:art},{id:"open",partType:"eyes",imageUrl:art},{id:"closed",partType:"closed_eyes",imageUrl:art}]};
 const npc={id:"catalog-janson",name:"Janson",imageUrl:art,type:"npc",worldId:"__npc_catalog__",specialSkill:null,legacyLocationId:"old-janson"};
@@ -78,8 +81,10 @@ try{
     const errors=[],writes=[],mediaReads=[];page.on("pageerror",e=>errors.push(e.message));
     const merchandise={id:"fixture-potion",name:"Fixture Potion",type:"potion",price:25,imageUrl:art,eggImageUrl:null,hatchedImageUrl:null};
     let coins=200;
+    let releaseRoomArtwork;
+    const roomArtworkGate=new Promise(resolve=>{releaseRoomArtwork=resolve;});
     const scene={groundLevel:1,groundTheme:"swamp",
-      assets:[{id:"building-art",kind:"building",name:"New Shop",worldId:"swamp",imageUrl:visibleMedia,interiorImageUrl:room,nightInteriorImageUrl:night},
+      assets:[{id:"building-art",kind:"building",name:"New Shop",worldId:"swamp",imageUrl:visibleMedia,interiorImageUrl:room,nightInteriorImageUrl:nightMedia},
         {id:"decor-art",kind:"decor",name:"Room Decor",worldId:"swamp",imageUrl:art},
         {id:"distant-art",kind:"building",name:"Distant Building",worldId:"swamp",imageUrl:distantMedia}],
       placements:[{...base,id:"shop",kind:"building",assetId:"building-art",xPct:.54,yPct:.55,isShop:true,legacyLocationId:"old-shop",
@@ -96,7 +101,8 @@ try{
         {id:"room-colored-lamp",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"colored_light",effectColor:"#ee7755",xPct:.7,yPct:.21,size:55,flipped:false},
         {id:"room-fire",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"fire",xPct:.64,yPct:.42,size:60,flipped:false},
         {id:"room-sleep",worldId:"swamp",buildingId:"shop",kind:"effect",assetId:null,effectType:"sleep",xPct:.14,yPct:.78,size:100,flipped:false},
-        {id:"room-mini",worldId:"swamp",buildingId:"shop",kind:"mini_pet",assetId:miniPet.shopItemId,effectType:null,xPct:.14,yPct:.78,size:65,flipped:false}],
+        {id:"room-mini",worldId:"swamp",buildingId:"shop",kind:"mini_pet",assetId:miniPet.shopItemId,effectType:null,xPct:.14,yPct:.78,size:65,flipped:false},
+        {id:"room-mini-awake",worldId:"swamp",buildingId:"shop",kind:"mini_pet",assetId:miniPet.shopItemId,effectType:null,xPct:.55,yPct:.74,size:65,flipped:false}],
       linkedPages:[oldShop,oldJanson,{id:"old-distant",worldId:"swamp",name:"Distant Building",type:"building",bgUrl:null}],npcs:[npc],miniPets:[miniPet],
       enemies:[{id:"96000000-0000-4000-8000-000000000001",name:"Shadow Moth",imageUrl:art,atk:12,health:80,isBoss:false,naturalFacing:"left",parts:[{id:"body",partType:"body",imageUrl:art,posX:0,posY:0,width:400,height:400,zIndex:1},{id:"wing",partType:"left_wing",imageUrl:art,posX:0,posY:70,width:160,height:200,zIndex:0},{id:"left-leg",partType:"left_leg",imageUrl:art,posX:120,posY:290,width:80,height:95,zIndex:2},{id:"right-leg",partType:"right_leg",imageUrl:art,posX:200,posY:290,width:80,height:95,zIndex:2}]}],
       enemyPlacements:[{id:"96000000-0000-4000-8000-000000000002",enemyId:"96000000-0000-4000-8000-000000000001",
@@ -113,6 +119,11 @@ try{
     await page.route("**/api/**",route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
       if(req.method()!=="GET")writes.push(path);
+      if(path.startsWith(nightMedia)){
+        mediaReads.push(path);
+        if(path!==nightPreview) return roomArtworkGate.then(()=>route.fulfill({body:nightBody,contentType:"image/svg+xml"}));
+        return route.fulfill({body:nightBody,contentType:"image/svg+xml",headers:{"Cache-Control":"public, max-age=31536000, immutable"}});
+      }
       if(path.startsWith(visibleMedia)||path.startsWith(distantMedia)){
         mediaReads.push(path);
         return route.fulfill({body:artBody,contentType:"image/svg+xml"});
@@ -195,10 +206,10 @@ try{
       await page.clock.setFixedTime(new Date(iso));
       await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
     };
-    await mini.locator('[data-mini-pet-sleeping="true"]').waitFor();
-    assert.equal(await mini.locator(".world-scene-roaming").count(),0,"overnight sleep without a spot");
-    await clock("2026-11-27T05:00:00Z");
-    assert.equal(await janson.count(),0,"animal wakeup does not wake NPCs early");
+    assert.equal(await mini.count(),0,"outdoor Mini Pets are absent at night");
+    await clock("2026-11-27T05:59:59Z");
+    assert.equal(await janson.count(),0,"NPCs remain hidden before 6 AM");
+    assert.equal(await mini.count(),0,"Mini Pets remain hidden before 6 AM");
     await clock("2026-11-27T06:00:00Z");
     await janson.locator(".scene-npc-float").waitFor({state:"visible"});
 
@@ -271,10 +282,14 @@ try{
     await page.evaluate(()=>window.refreshScene());
     await mini.locator(".world-scene-roaming").waitFor();
     assert.equal(await mini.getByTestId("pet-sleep-zzz").count(),0,"removing the spot wakes the pet during the day");
-    await clock("2026-11-27T20:00:00Z");
+    await clock("2026-11-27T18:59:59Z");
+    await mini.waitFor({state:"attached"});
+    scene.placements.push({...base,id:"outdoor-sleep",kind:"effect",effectType:"sleep",xPct:.5,yPct:.46,size:108});
+    await page.evaluate(()=>window.refreshScene());
     await mini.locator('[data-mini-pet-sleeping="true"]').waitFor();
-    assert.equal(await mini.locator(".world-scene-roaming").count(),0,"night begins exactly at 20:00");
-    assert.equal(await mini.getByTestId("pet-sleep-zzz").count(),1);
+    await clock("2026-11-27T19:00:00Z");
+    await mini.waitFor({state:"detached"});
+    await janson.waitFor({state:"detached"});
     await clock("2026-11-27T23:00:00Z");
     assert.equal(await page.getByTestId("player-world-zoom-in").count(),0,"zoom buttons are hidden");
     assert.equal(await page.getByTestId("player-world-zoom-out").count(),0);
@@ -337,7 +352,16 @@ try{
     scene.placements.find(item=>item.id==="shop").rotation=15;
     await page.evaluate(()=>window.refreshScene());
     await page.waitForFunction(()=>document.querySelector('[data-testid="location-old-shop"]')?.style.transform.includes("rotate(15deg)"));
+    assert.ok(mediaReads.includes(nightPreview),"nearby nighttime room preview is fetched before entry");
+    assert.deepEqual(mediaReads.filter(path=>path.startsWith(nightMedia)&&path!==nightPreview),[],"high resolution waits until entry");
+    await page.evaluate(() => { window.outdoorTerrain = document.querySelector('[data-testid="pet-park-painterly-terrain"]'); });
     await shop.tap();
+    const transition=page.getByTestId("world-room-transition");
+    await transition.getByText("Loading room details…").waitFor();
+    await page.getByTestId("world-room-art-preview").waitFor({state:"visible"});
+    assert.equal(await page.getByRole("button",{name:"Leave building"}).isVisible(),true);
+    releaseRoomArtwork();
+    await transition.waitFor({state:"detached"});
     const interior=page.getByTestId("player-new-world-interior");
     await interior.waitFor({state:"visible"});
     await page.getByTestId("player-new-world-interior-item-room-decor").waitFor({state:"visible"});
@@ -347,6 +371,12 @@ try{
     assert.equal(await roomMini.locator('[data-mini-pet-part="eyes"]').evaluate(el=>getComputedStyle(el).opacity),"0");
     assert.equal(await roomMini.getByTestId("pet-sleep-zzz").count(),1);
     assert.equal(await page.getByTestId("player-new-world-interior-item-room-sleep").count(),0);
+    const roomMiniAwake=page.getByTestId("player-new-world-interior-item-room-mini-awake");
+    assert.equal(await roomMiniAwake.count(),0,"room Mini Pets without a sleep spot are absent at night");
+    await clock("2026-11-28T06:00:00Z");
+    await roomMiniAwake.waitFor({state:"attached"});
+    await clock("2026-11-27T23:00:00Z");
+    await roomMiniAwake.waitFor({state:"detached"});
 
     const roomLamp = page.getByTestId("player-new-world-interior-item-room-lamp");
     await roomLamp.waitFor({state:"visible"});
@@ -468,6 +498,8 @@ try{
     await closeRoom.tap();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await mainNav.waitFor({state:"visible"});
+    assert.equal(await page.evaluate(() => window.outdoorTerrain === document.querySelector('[data-testid="pet-park-painterly-terrain"]')),true,
+      "leaving the room reuses the terrain canvas and its tiles");
     await shop.tap();
     await interior.waitFor({state:"visible"});
     scene.interiorItems[0].xPct=.25;

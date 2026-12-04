@@ -10,19 +10,22 @@ const OPTIONS: { value: DecorRole; label: string; description: string }[] = [
 const FENCE_OPTION = { value: "fence", label: "Fence",
   description: "A narrow solid line along the fence’s ground edge. Players can walk in front of or behind it, not through it." } as const;
 
+const ARCHWAY_OPTION = { value: "archway", label: "Archway",
+  description: "Players can pass beneath the arch. The visible bases of the posts block walking." } as const;
+
 type CommonProps = { includeWater?: boolean; disabled?: boolean; name: string; testId: string };
 type SelectorProps = CommonProps & (
-  { value: DecorRole; onChange: (value: DecorRole) => void; worldFootprint?: false } |
-  { value: WorldDecorRole; onChange: (value: WorldDecorRole) => void; worldFootprint: true }
+  { value: DecorRole; onChange: (value: DecorRole) => void; worldFootprint?: false; includeArchway?: false } |
+  { value: WorldDecorRole; onChange: (value: WorldDecorRole) => void; worldFootprint: true; includeArchway?: boolean }
 );
 
 /** Single-choice controls make conflicting decor behavior settings impossible. */
 export default function DecorSurfaceSelector(props: SelectorProps) {
   const { value, disabled = false, name, testId, worldFootprint = false } = props;
-  const options = (worldFootprint ? [OPTIONS[0], FENCE_OPTION, ...OPTIONS.slice(1)] : OPTIONS).filter(option => props.includeWater !== false || option.value !== "water");
+  const options = (worldFootprint ? [OPTIONS[0], FENCE_OPTION, ...(props.includeArchway ? [ARCHWAY_OPTION] : []), ...OPTIONS.slice(1)] : OPTIONS).filter(option => props.includeWater !== false || option.value !== "water");
   const choose = (role: WorldDecorRole) => {
     if (props.worldFootprint) props.onChange(role);
-    else if (role !== "fence") props.onChange(role);
+    else if (role !== "fence" && role !== "archway") props.onChange(role);
   };
   return <fieldset data-testid={testId}
     disabled={disabled}

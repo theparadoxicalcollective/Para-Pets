@@ -1,5 +1,4 @@
-import { validHomeDecorName, validHomeDecorPrice } from "@shared/homeDecorCatalog";
-import { isWorldDecorSurface } from "@shared/decorSurface";
+import { isHomeDecorSurface, validHomeDecorName, validHomeDecorPrice } from "@shared/homeDecorCatalog";
 import { DecorSwimInputError } from "../decorSwimAreas";
 import type { Express, RequestHandler } from "express";
 import { clampHomeScenePlayerSize, getHouseBuildingDecorLimit, getHouseOutdoorDecorLimit, homeSceneItemCountsTowardDecorLimit, sanitizeHomeCatalogEffect } from "@shared/housing";
@@ -103,7 +102,7 @@ export function registerHomeDecorRoutes(
         patch.price = req.body.price;
       }
       const surface = req.body?.decorSurface;
-      if (surface !== undefined && !isWorldDecorSurface(surface)) return res.status(400).json({message: "Invalid decoration behavior"});
+      if (surface !== undefined && !isHomeDecorSurface(surface)) return res.status(400).json({message: "Invalid decoration behavior"});
       if (req.body?.homeSceneSize !== undefined) {
         const homeSceneSize = Math.max(60, Math.min(500, Math.round(Number(req.body.homeSceneSize))));
         if (!Number.isFinite(homeSceneSize)) return res.status(400).json({ message: "homeSceneSize must be a number" });

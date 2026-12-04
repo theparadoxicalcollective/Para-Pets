@@ -8,8 +8,8 @@
 export const DECOR_SURFACES = ["barrier", "grass", "ground"] as const;
 export type DecorSurface = typeof DECOR_SURFACES[number];
 export type DecorRole = DecorSurface | "water";
-// Fence is an outdoor World Editor role, not a new Pet Park behavior.
-export type WorldDecorSurface = DecorSurface | "fence";
+// Outdoor scenery adds footprint-based roles to the shared decor options.
+export type WorldDecorSurface = DecorSurface | "fence" | "archway";
 export type WorldDecorRole = WorldDecorSurface | "water";
 type DecorRoleInput<S extends WorldDecorSurface = WorldDecorSurface> = {
   isWaterSource?: boolean | null; decorSurface?: S | null;
@@ -19,7 +19,7 @@ export function isDecorSurface(value: unknown): value is DecorSurface {
   return value === "barrier" || value === "grass" || value === "ground";
 }
 export function isWorldDecorSurface(value: unknown): value is WorldDecorSurface {
-  return value === "fence" || isDecorSurface(value);
+  return value === "fence" || value === "archway" || isDecorSurface(value);
 }
 export function decorRole(item: DecorRoleInput<DecorSurface>): DecorRole;
 export function decorRole(item: DecorRoleInput): WorldDecorRole;

@@ -105,22 +105,37 @@ export function waterSurfaceTiles(stamps: readonly ParkDirtPatch[], width: numbe
   });
 }
 
+type WaterSurfaceTile = ReturnType<typeof waterSurfaceTiles>[number];
+const waterTileBounds = (tile: WaterSurfaceTile) => ({
+  left: tile.x - tile.size / 2, right: tile.x + tile.size / 2,
+  top: tile.y - tile.size / 4, bottom: tile.y + tile.size / 4,
+});
+
 /** One moving copy of the actual water artwork per visible current direction.
  * Only the translucent surface moves. The terrain raster owns the banks. */
-function WaterSurface({ view, tiles, image }: { view: ParkTerrainViewport;
-  tiles: ReturnType<typeof waterSurfaceTiles>; image: HTMLImageElement }) {
+function WaterSurface({ view, queryTiles, image }: { view: ParkTerrainViewport;
+  queryTiles: (bounds: TerrainBounds) => readonly WaterSurfaceTile[]; image: HTMLImageElement }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const { left, top, right, bottom } = parkVisibleTerrainBounds(view);
-  const paths = useMemo(() => {
-    const paths: Record<WaterFlow, string[]> = { pond: [], east: [], west: [] };
-    for (const tile of tiles) {
-      if (tile.x + tile.size / 2 < left || tile.x - tile.size / 2 > right ||
-          tile.y + tile.size / 4 < top || tile.y - tile.size / 4 > bottom) continue;
-      paths[tile.flow].push(tile.path);
+  const visible = useMemo(() => {
+    const groups = new Map<WaterFlow, { paths: string[]; bounds: TerrainBounds }>();
+    for (const tile of queryTiles({ left, top, right, bottom })) {
+      const bounds = waterTileBounds(tile);
+      if (bounds.right < left || bounds.left > right || bounds.bottom < top || bounds.top > bottom) continue;
+      const group = groups.get(tile.flow);
+      if (!group) {
+        groups.set(tile.flow, { paths: [tile.path], bounds });
+        continue;
+      }
+      group.paths.push(tile.path);
+      group.bounds.left = Math.min(group.bounds.left, bounds.left);
+      group.bounds.top = Math.min(group.bounds.top, bounds.top);
+      group.bounds.right = Math.max(group.bounds.right, bounds.right);
+      group.bounds.bottom = Math.max(group.bounds.bottom, bounds.bottom);
     }
-    return paths;
-  }, [tiles, left, top, right, bottom]);
-  if (!paths.pond.length && !paths.east.length && !paths.west.length) return null;
+    return groups;
+  }, [queryTiles, left, top, right, bottom]);
+  if (!visible.size) return null;
   return <svg aria-hidden="true" className="park-moving-water absolute left-0 top-0 pointer-events-none"
     width={view.viewportWidth} height={view.viewportHeight} style={{ overflow: "hidden" }}>
     <style>{`
@@ -143,11 +158,17 @@ function WaterSurface({ view, tiles, image }: { view: ParkTerrainViewport;
       <clipPath id={id+"-world"}><rect width={view.worldWidth} height={view.worldHeight}/></clipPath>
     </defs>
     <g transform={`translate(${view.panX} ${view.panY}) scale(${view.scale})`} clipPath={`url(#${id}-world)`}>
-      {(["pond","east","west"] as const).map(flow => paths[flow].length ? <g key={flow}>
-        <defs><clipPath id={id+flow}><path d={paths[flow].join("")}/></clipPath></defs>
-        <g clipPath={`url(#${id}${flow})`}><rect className={"park-current-"+flow}
-          x={left-24} y={top-14} width={right-left+48} height={bottom-top+28} fill={`url(#${id}-texture)`}/></g>
-      </g> : null)}
+      {Array.from(visible, ([flow, { paths, bounds }]) => {
+        // Size moving textures only to the water they cover, plus enough
+        // padding for the maximum animation travel in authored units.
+        const x = Math.max(left, bounds.left) - 24, y = Math.max(top, bounds.top) - 14;
+        return <g key={flow}>
+          <defs><clipPath id={id+flow}><path d={paths.join("")}/></clipPath></defs>
+          <g clipPath={`url(#${id}${flow})`}><rect className={"park-current-"+flow}
+            x={x} y={y} width={Math.min(right, bounds.right)-x+24} height={Math.min(bottom, bounds.bottom)-y+14}
+            fill={`url(#${id}-texture)`}/></g>
+        </g>;
+      })}
     </g>
   </svg>;
 }
@@ -322,6 +343,8 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   /** Published worlds reuse static ground rasters. Editors keep the direct
    * paint path so live brush strokes are never cached. */
   cacheRasterTiles?: boolean;
+  suspended?: boolean;
+  rasterPixelRatioCap?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hasWater = !!view.waterPatches?.length;
@@ -355,7 +378,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   const painted = useRef<null | {
     view: ParkTerrainViewport & { groundTheme?: ParkGroundTheme; groundPalette?: ParkGroundPalette;
       dirtPatches?: readonly ParkDirtPatch[]; stonePatches?: readonly ParkDirtPatch[];
-      waterPatches?: readonly ParkDirtPatch[]; waterStyle?: ParkWaterStyle; cacheRasterTiles?: boolean };
+      waterPatches?: readonly ParkDirtPatch[]; waterStyle?: ParkWaterStyle; cacheRasterTiles?: boolean; rasterPixelRatioCap?: number };
     marginX: number; marginY: number; waterTexture?: HTMLImageElement;
   }>(null);
   // The exposed path edges depend only on saved stamps and world geometry.
@@ -383,12 +406,13 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     view.waterPatches, dirtEdges, stoneEdges, waterGeometry]);
   const surfaceTiles = useMemo(() => waterSurfaceTiles(view.waterPatches ?? [], view.worldWidth, view.worldHeight, waterGeometry),
     [view.waterPatches, view.worldWidth, view.worldHeight, waterGeometry]);
+  const querySurfaceTiles = useMemo(() => terrainRegionIndex(surfaceTiles, waterTileBounds), [surfaceTiles]);
   // Reproject the existing bitmap in the same commit as the artwork layer.
   // A passive effect could leave terrain and scenery one displayed frame apart.
   // New raster generation still uses the existing overscan/idle schedule.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || view.viewportWidth < 2 || view.viewportHeight < 2) return;
+    if (!canvas || view.suspended || view.viewportWidth < 2 || view.viewportHeight < 2) return;
     const marginX = view.viewportWidth * 0.18;
     const marginY = view.viewportHeight * 0.18;
     const expanded: typeof view = {
@@ -465,7 +489,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       const ctx = canvas.getContext("2d", { alpha: false });
       if (!ctx) return;
       // Keep raster size bounded on large tablets and high-DPI phones.
-      const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+      const ratio = Math.min(window.devicePixelRatio || 1, view.rasterPixelRatioCap ?? 1.5);
       const width = Math.max(1, Math.ceil(expanded.viewportWidth * ratio));
       const height = Math.max(1, Math.ceil(expanded.viewportHeight * ratio));
       if (canvas.width !== width) canvas.width = width;
@@ -560,6 +584,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       previous.view.groundTheme !== view.groundTheme ||
       previous.view.groundPalette !== view.groundPalette ||
       previous.view.waterStyle !== view.waterStyle ||
+      previous.view.rasterPixelRatioCap !== view.rasterPixelRatioCap ||
       previous.view.dirtPatches !== view.dirtPatches ||
       previous.view.stonePatches !== view.stonePatches ||
       previous.view.waterPatches !== view.waterPatches ||
@@ -603,13 +628,13 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       if(warmWork!==undefined)window.cancelIdleCallback(warmWork);
     };
   }, [view.viewportWidth, view.viewportHeight, view.worldWidth, view.worldHeight,
-      view.scale, view.panX, view.panY, view.dirtPatches, view.stonePatches,
-      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, rasterRegions, dirtEdges, stoneEdges, waterGeometry, waterTexture, waterStyle]);
+      view.scale, view.panX, view.panY, view.suspended, view.dirtPatches, view.stonePatches,
+      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, view.rasterPixelRatioCap, rasterRegions, dirtEdges, stoneEdges, waterGeometry, waterTexture, waterStyle]);
 
   return <><canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
     data-entry-water-ready={!hasWater || !!waterTexture || failedWaterStyle === waterStyle}
     className="pointer-events-none absolute" style={{ backgroundColor: (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base }} />
-    {waterTexture && surfaceTiles.length > 0 && <WaterSurface view={view} tiles={surfaceTiles} image={waterTexture}/>}
+    {!view.suspended && waterTexture && surfaceTiles.length > 0 && <WaterSurface view={view} queryTiles={querySurfaceTiles} image={waterTexture}/>}
   </>;
 }
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isHomeDecorSurface } from "../shared/homeDecorCatalog";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
@@ -30,8 +31,22 @@ test("Fence is an explicit world-only role that participates in normal depth and
   assert.equal(decorDrawDepth({decorSurface:"fence"},5_400_000,2),5_400_000);
   const migration=read("server/startup/migrations/ensureWorldSceneContentStorage.ts");
   assert.match(migration,/DROP CONSTRAINT world_scene_placements_decor_surface_check/);
-  assert.match(migration,/CHECK \(decor_surface IN \('barrier', 'grass', 'ground', 'fence'\)\)/);
+  assert.match(migration,/CHECK \(decor_surface IN \('barrier', 'grass', 'ground', 'fence', 'archway'\)\)/);
   assert.match(read("client/src/components/DecorSurfaceSelector.tsx"),/worldFootprint \? \[OPTIONS\[0\], FENCE_OPTION/);
+});
+
+test("Archway is saved as a world-only role and uses normal decor depth", () => {
+  assert.equal(isWorldDecorSurface("archway"), true);
+  assert.equal(isDecorSurface("archway"), false);
+  assert.equal(isHomeDecorSurface("archway"), false);
+  assert.equal(decorRole({ decorSurface: "archway" }), "archway");
+  assert.deepEqual(decorRoleUpdate("archway"), { isWaterSource: false, decorSurface: "archway" });
+  assert.equal(decorDrawDepth({ decorSurface: "archway" }, 5_400_000, 2), 5_400_000);
+  for (const file of ["WorldSceneControls", "WorldSceneCreateForm"]) {
+    assert.match(read(`client/src/components/world-editor/${file}.tsx`), /<DecorSurfaceSelector worldFootprint includeArchway/);
+  }
+  assert.match(read("server/startup/migrations/ensureWorldSceneContentStorage.ts"),
+    /position\('archway' in pg_get_constraintdef\(oid\)\) = 0/);
 });
 
 test("only grass and ground allow walking, independently of transparent alpha", () => {

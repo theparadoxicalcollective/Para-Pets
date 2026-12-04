@@ -516,6 +516,26 @@ test("explicit Fence follows a sloping foot line and preserves genuinely open pa
   }
 });
 
+test("archway feet block swept movement while the passage under hanging artwork stays open", () => {
+  const art = worldWalkArtworkMask((u, v) =>
+    (u > .1 && u < .9 && v > .15 && v < .23) ||
+    (u > .4 && u < .6 && v > .2 && v < .59) ||
+    (u > .12 && u < .24 && v > .2 && v < .74) ||
+    (u > .76 && u < .88 && v > .2 && v < .87));
+  for (const size of [90, 360, 720]) for (const transform of [{}, { flipped: true }, { rotation: 35 }, { rotation: 90, flipped: true }]) {
+    const p = placement({ size, ...transform, decorSurface: "archway" });
+    // Even an asset named "SwampGate" needs to obey the new explicit role.
+    const collision = worldWalkCollision([p], world, () => art, undefined, () => true);
+    assert.equal(collision.crosses!(pointAt(p, .5, .96), pointAt(p, .5, .1)), false);
+    assert.equal(collision.crosses!(pointAt(p, .5, .1), pointAt(p, .5, .96)), false);
+    assert.equal(collision.crosses!(pointAt(p, .18, .54), pointAt(p, .18, .8)), true, "raised post");
+    assert.equal(collision.crosses!(pointAt(p, .82, .7), pointAt(p, .82, .96)), true, "lower post");
+    assert.equal(collision(pointAt(p, .18, .3)), false, "post above the ground strip");
+    assert.equal(collision(pointAt(p, .5, .55)), false, "hanging ornament");
+    assert.equal(collision.crosses!(pointAt(p, .08, .6), pointAt(p, .08, .96)), false, "transparent padding");
+  }
+});
+
 test("legacy uploaded fence names recognize camel case, underscores and numbered art",()=>{
   for (const name of ["ElysianFencePiece01.png","Wooden_Fence_02","Railings","rope-fence3","SwampGate","Fence01"])
     assert.equal(worldWalkBarrierHint(name),true,name);
