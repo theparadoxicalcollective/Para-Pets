@@ -69,12 +69,18 @@ const hat={category:"head",inventoryId:"hat-owned",shopItemId:"hat-shop",name:"H
   segments:[{partType:"head",imageUrl:art,fit,renderPlane:"with_part",canvasAligned:false}]};
 await server.listen();
 const webkitInput = process.env.WORLD_TOUCH_BROWSER === "webkit";
-const browser=await (webkitInput ? webkit : chromium).launch({headless:true,...(!webkitInput && process.env.CHROMIUM_EXECUTABLE_PATH?{
-  executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
 try {
   for(const [width,height,worldId] of [[320,700,"haunted_woods"],[390,844,"swamp"],[834,1194,"volcanic"]]){
+    // Reclaim native renderer/compositor memory between dense scene fixtures.
+    // Closing a context alone can leave the browser process and graphics cache
+    // alive; WebKit has crashed on the final tablet building-exit case in CI.
+    // Each viewport still exercises the full scene, original DPR and assertions.
+    const browser=await (webkitInput ? webkit : chromium).launch({headless:true,...(!webkitInput && process.env.CHROMIUM_EXECUTABLE_PATH?{
+      executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
+    try {
     const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,deviceScaleFactor:2});
     const page=await context.newPage();page.setDefaultTimeout(12000);
+    page.on("crash",()=>console.error("World walk browser page crashed",width,height,worldId));
     await page.clock.setFixedTime(new Date("2026-11-26T23:00:00Z"));
     const errors=[],writes=[];page.on("pageerror",e=>errors.push(e.message));
     const base={worldId,kind:"decor",assetId:null,npcId:null,effectType:null,effectColor:null,terrainKey:null,
@@ -856,6 +862,7 @@ try {
     }
     await cdp.detach();await context.close();
     console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, padded and oversized solid barriers and tall ground-contact scenery, camera, pinch and building",width,height,worldId);
+    } finally {await browser.close();}
   }
-} finally {await browser.close();await server.close();}
+} finally {await server.close();}
 
