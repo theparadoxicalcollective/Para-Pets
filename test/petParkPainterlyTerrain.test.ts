@@ -56,7 +56,7 @@ test("terrain is visual-only behind the existing interactive world and keeps ori
   assert.match(painter, /pointer-events-none/);
   assert.match(painter, /ctx\.clip\(\)/);
   assert.match(painter, /requestAnimationFrame/);
-  assert.match(painter, /Math\.min\(window\.devicePixelRatio \|\| 1, 1\.5\)/);
+  assert.match(painter, /Math\.min\(window\.devicePixelRatio \|\| 1, view\.rasterPixelRatioCap \?\? 1\.5\)/);
   // Offscreen rasters are bounded and opt-in for published worlds only.
   // The original park stays on one visible canvas and the direct painter.
   assert.doesNotMatch(page, /cacheRasterTiles/);

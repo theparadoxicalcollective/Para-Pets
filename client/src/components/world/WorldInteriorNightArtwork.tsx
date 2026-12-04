@@ -10,13 +10,15 @@ const artworkClass = "absolute inset-0 h-full w-full object-fill select-none poi
  * fallback) for one locally brightened copy. Lights never paint opaque tinted
  * discs or reveal the daytime windows. No canvas reads, per-light image
  * copies, animation loops or extra artwork URL variants. */
-export default memo(function WorldInteriorNightArtwork({ imageUrl, visible, width, height, effects, testId, cssSize }: {
+export default memo(function WorldInteriorNightArtwork({ imageUrl, visible, width, height, effects, testId, cssSize, onArtworkLoad, onArtworkError }: {
   imageUrl: string; visible: boolean; width: number; height: number;
   effects: readonly HouseInteriorEffect[]; testId: string; cssSize?: number;
+  onArtworkLoad?: (event: SyntheticEvent<HTMLImageElement>) => void; onArtworkError?: () => void;
 }) {
   const [loaded, setLoaded] = useState<{ imageUrl: string; source: string } | null>(null);
   const mask = visible ? worldInteriorNightLightMask(effects, width, height) : null;
   const onLoad = (event: SyntheticEvent<HTMLImageElement>) => {
+    onArtworkLoad?.(event);
     const image = event.currentTarget;
     const source = image.currentSrc || image.src;
     if (image.naturalWidth > 0 && source) setLoaded(previous =>
@@ -31,7 +33,7 @@ export default memo(function WorldInteriorNightArtwork({ imageUrl, visible, widt
   return <>
     {cssSize === undefined
       ? <img key={imageUrl} src={imageUrl} {...common} />
-      : <WorldSceneArtwork key={imageUrl} imageUrl={imageUrl} cssSize={cssSize} {...common} />}
+      : <WorldSceneArtwork key={imageUrl} imageUrl={imageUrl} cssSize={cssSize} fetchPriority="high" onArtworkError={onArtworkError} {...common} />}
     {mask && loaded?.imageUrl === imageUrl && <img
       aria-hidden="true" alt="" draggable={false} decoding="async"
       data-testid="world-interior-night-light"

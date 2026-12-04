@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
-import { WORLD_ARTWORK_SIZES, worldArtworkSize, worldArtworkUrl } from "../shared/worlds/worldArtworkSize";
+import { WORLD_ARTWORK_SIZES, worldArtworkSize, worldArtworkUrl, worldRoomPreviewUrl } from "../shared/worlds/worldArtworkSize";
 import { worldEditorCameraGeometry, worldEditorMinZoom } from "../client/src/lib/worldEditorCamera";
 import { clampPlayerWorldZoom } from "../shared/worlds/worldScenePublication";
 import { parkTerrainRasterTileWindow, parkTerrainWarmTileWindow, PARK_TERRAIN_TILE_PIXELS } from "../client/src/lib/petParkTerrain";
@@ -22,6 +22,12 @@ test("world artwork buckets match rendered physical pixels and only transform st
   assert.equal(worldArtworkUrl(url, 300, 2), `${url}/world-v1/768`);
   for (const other of ["/assets/scene.png", "data:image/png;base64,hello", "https://example.org/art.png", "/api/media/invalid", `${url}?foo=1`])
     assert.equal(worldArtworkUrl(other, 300, 2), other);
+});
+
+test("room previews have a fixed cacheable URL and never prefetch an unscaled remote original", () => {
+  assert.equal(worldRoomPreviewUrl(url), `${url}/world-v1/512`);
+  assert.equal(worldRoomPreviewUrl("https://example.org/room.png"), undefined);
+  assert.equal(worldRoomPreviewUrl("data:image/png;base64,abc"), undefined);
 });
 
 test("world viewport culls distant art while keeping adjacent art eligible for preloading", () => {

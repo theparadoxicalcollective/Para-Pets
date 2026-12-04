@@ -10,6 +10,7 @@ const fixture = `
 import React,{useState} from "react";
 import {createRoot} from "react-dom/client";
 import PetParkTerrain from "@/components/PetParkTerrain";
+import WorldOutdoorAtmosphere from "@/components/WorldOutdoorAtmosphere";
 import {HomeOutdoorAtmosphereLayer} from "@/components/HomeOutdoorAtmosphere";
 import {parkSceneDarkness} from "@/lib/parkSceneLighting";
 import {MiniPetArtwork,SceneCharacterMotionStyles,sceneNpcIdleClass} from "@/components/MiniPetRenderer";
@@ -45,7 +46,13 @@ function Fixture(){
    <div data-testid="mini-pet-placement" style={{position:"absolute",left:150,top:100,width:100,height:100}}>
      <MiniPetArtwork pet={miniPet} scene placementId="webkit" idleAnimation="breath"/>
    </div>
- </>:mode.startsWith("mask") ? <HomeOutdoorAtmosphereLayer parkLampFalloff darkness={parkSceneDarkness(1)}
+ </>:mode.startsWith("water-light") ? <WorldOutdoorAtmosphere
+    darkness={mode==="water-light-day"?0:parkSceneDarkness(1)}
+    nightStrength={mode==="water-light-day"?0:1} lampStrength={0} fireflyStrength={0} fireflies={empty} effects={empty}
+    panX={panX} panY={panY} imgWidth={worldWidth} sceneHeight={worldHeight}
+    sceneWindow={{x:-panX,y:-panY,width,height}} sceneMaskRef={null} transitionMs={0}
+    waterPatches={mode==="water-light-off"?empty:shore} terrainScale={1}
+ /> : mode.startsWith("mask") ? <HomeOutdoorAtmosphereLayer parkLampFalloff darkness={parkSceneDarkness(1)}
    nightStrength={1} lampStrength={1} effects={lamps} panX={panX} panY={panY} imgWidth={3240} sceneHeight={4860}
    sceneWindow={mode==="mask-window"?{x,y,width:width+2*cell,height:height+2*cell}:undefined}
    transitionMs={0} zIndex={2}/> :
@@ -216,6 +223,20 @@ try{
   await page.emulateMedia({reducedMotion:"no-preference"});
   await set({panX:-1000,panY:-1000});
   assert.equal(await surface.count(),0,"offscreen water does not animate");
+  await set({mode:"water-light-off",panX:0,panY:0});
+  const unlitWater=await snapshot();
+  await set({mode:"water-light-night"});
+  const litWater=await snapshot();
+  const gain=async(x,y)=>(await pixelAt(litWater,x,y))[1]-(await pixelAt(unlitWater,x,y))[1];
+  const surfaceGain=await gain(100,100), edgeGain=await gain(100,142);
+  assert.ok(surfaceGain>20&&edgeGain>1&&edgeGain<surfaceGain,JSON.stringify({surfaceGain,edgeGain}));
+  assert.equal(await gain(100,165),0,"the shore halo does not light distant dry ground");
+  await set({mode:"water-light-night",panX:-30,panY:-25});
+  const pannedWater=await pixelAt(await snapshot(),70,75), originalWater=await pixelAt(litWater,100,100);
+  assert.ok(pannedWater.every((channel,i)=>Math.abs(channel-originalWater[i])<=2),"water glow stays attached under pan");
+  await set({mode:"water-light-day",panX:0,panY:0});
+  const daylight=await snapshot();
+  assert.deepEqual(await pixelAt(daylight,100,100),await pixelAt(daylight,100,165),"daylight has no artificial glow");
   // Restore the original lighting camera for the existing mask regressions.
   await set({mode:"mask-full",panX:-720,panY:-900,scale:.6,waterStyle:"teal"});
   const fullMask=await snapshot();

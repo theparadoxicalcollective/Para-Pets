@@ -59,6 +59,9 @@ const art=image(200,200,"#a68356"), room=image(800,1000,"#31512e"), night=image(
 const visibleMedia="/api/media/12345678-1234-1234-1234-123456789abc";
 const distantMedia="/api/media/12345678-1234-1234-1234-123456789abd";
 const artBody=Buffer.from(art.split(",")[1],"base64");
+const nightMedia="/api/media/12345678-1234-1234-1234-123456789abe";
+const nightPreview=nightMedia+"/world-v1/512";
+const nightBody=Buffer.from(night.split(",")[1],"base64");
 const miniPet={shopItemId:"wisp-catalog",name:"Willow Wisp",imageUrl:art,animationStyle:"breath",
   parts:[{id:"body",partType:"body",imageUrl:art},{id:"open",partType:"eyes",imageUrl:art},{id:"closed",partType:"closed_eyes",imageUrl:art}]};
 const npc={id:"catalog-janson",name:"Janson",imageUrl:art,type:"npc",worldId:"__npc_catalog__",specialSkill:null,legacyLocationId:"old-janson"};
@@ -78,8 +81,10 @@ try{
     const errors=[],writes=[],mediaReads=[];page.on("pageerror",e=>errors.push(e.message));
     const merchandise={id:"fixture-potion",name:"Fixture Potion",type:"potion",price:25,imageUrl:art,eggImageUrl:null,hatchedImageUrl:null};
     let coins=200;
+    let releaseRoomArtwork;
+    const roomArtworkGate=new Promise(resolve=>{releaseRoomArtwork=resolve;});
     const scene={groundLevel:1,groundTheme:"swamp",
-      assets:[{id:"building-art",kind:"building",name:"New Shop",worldId:"swamp",imageUrl:visibleMedia,interiorImageUrl:room,nightInteriorImageUrl:night},
+      assets:[{id:"building-art",kind:"building",name:"New Shop",worldId:"swamp",imageUrl:visibleMedia,interiorImageUrl:room,nightInteriorImageUrl:nightMedia},
         {id:"decor-art",kind:"decor",name:"Room Decor",worldId:"swamp",imageUrl:art},
         {id:"distant-art",kind:"building",name:"Distant Building",worldId:"swamp",imageUrl:distantMedia}],
       placements:[{...base,id:"shop",kind:"building",assetId:"building-art",xPct:.54,yPct:.55,isShop:true,legacyLocationId:"old-shop",
@@ -114,6 +119,11 @@ try{
     await page.route("**/api/**",route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
       if(req.method()!=="GET")writes.push(path);
+      if(path.startsWith(nightMedia)){
+        mediaReads.push(path);
+        if(path!==nightPreview) return roomArtworkGate.then(()=>route.fulfill({body:nightBody,contentType:"image/svg+xml"}));
+        return route.fulfill({body:nightBody,contentType:"image/svg+xml",headers:{"Cache-Control":"public, max-age=31536000, immutable"}});
+      }
       if(path.startsWith(visibleMedia)||path.startsWith(distantMedia)){
         mediaReads.push(path);
         return route.fulfill({body:artBody,contentType:"image/svg+xml"});
@@ -342,7 +352,16 @@ try{
     scene.placements.find(item=>item.id==="shop").rotation=15;
     await page.evaluate(()=>window.refreshScene());
     await page.waitForFunction(()=>document.querySelector('[data-testid="location-old-shop"]')?.style.transform.includes("rotate(15deg)"));
+    assert.ok(mediaReads.includes(nightPreview),"nearby nighttime room preview is fetched before entry");
+    assert.deepEqual(mediaReads.filter(path=>path.startsWith(nightMedia)&&path!==nightPreview),[],"high resolution waits until entry");
+    await page.evaluate(() => { window.outdoorTerrain = document.querySelector('[data-testid="pet-park-painterly-terrain"]'); });
     await shop.tap();
+    const transition=page.getByTestId("world-room-transition");
+    await transition.getByText("Loading room details…").waitFor();
+    await page.getByTestId("world-room-art-preview").waitFor({state:"visible"});
+    assert.equal(await page.getByRole("button",{name:"Leave building"}).isVisible(),true);
+    releaseRoomArtwork();
+    await transition.waitFor({state:"detached"});
     const interior=page.getByTestId("player-new-world-interior");
     await interior.waitFor({state:"visible"});
     await page.getByTestId("player-new-world-interior-item-room-decor").waitFor({state:"visible"});
@@ -479,6 +498,8 @@ try{
     await closeRoom.tap();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await mainNav.waitFor({state:"visible"});
+    assert.equal(await page.evaluate(() => window.outdoorTerrain === document.querySelector('[data-testid="pet-park-painterly-terrain"]')),true,
+      "leaving the room reuses the terrain canvas and its tiles");
     await shop.tap();
     await interior.waitFor({state:"visible"});
     scene.interiorItems[0].xPct=.25;
