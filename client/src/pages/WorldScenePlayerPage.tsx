@@ -1589,7 +1589,7 @@ export default function WorldScenePlayerPage({
         <PetParkTerrain cacheRasterTiles key={worldId} suspended={!!activeBuilding} rasterPixelRatioCap={1.25}
           groundTheme={worldGroundRenderTheme(groundTheme)}
           groundPalette={worldGroundPalette(groundTheme)}
-          waterStyle={worldWaterStyle(worldId)}
+          waterStyle={worldWaterStyle(worldId)} waterNightStrength={lighting.nightStrength}
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING}
           worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
           scale={camera.scale} panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
@@ -1626,7 +1626,7 @@ export default function WorldScenePlayerPage({
         <div className="absolute inset-0 z-[14] pointer-events-none" data-testid="player-new-world-atmosphere">
           <WorldOutdoorAtmosphereLayer darkness={parkSceneDarkness(lighting.nightStrength)}
             nightStrength={lighting.nightStrength} lampStrength={lighting.lampStrength}
-            effects={lights} fireflies={fireflies} waterPatches={terrain.water} terrainScale={camera.scale}
+            effects={lights} fireflies={fireflies}
             readMovingLamps={carriedPickup?.decorEffects?.some(e=>e.type==="lamp_light")?readCarriedLamps:undefined}
             sceneWindow={sceneWindow} sceneMaskRef={sceneMaskRef}
             fireflyStrength={lighting.fireflyStrength}

@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { PET_PARK_GROUND_THEMES, isParkGroundTheme, parkGroundTheme, parkGroundSize } from "../shared/petParkGround";
 import { PARK_TERRAIN_DETAIL_OPTIONS, isPaintableParkTerrainDetail, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "../shared/petParkTerrainDetails";
 import { PARK_GROUND_PALETTES } from "../client/src/lib/petParkGroundPalette";
-import { terrainRegionIndex, dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles } from "../client/src/components/PetParkTerrain";
+import { terrainRegionIndex, dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles, pondShoreEdges } from "../client/src/components/PetParkTerrain";
 import { PARK_WATER_BASE, PARK_WATER_TEXTURE_URL, PARK_WATER_APPEARANCE, worldWaterStyle } from "../client/src/lib/petParkWaterTexture";
 import { parkExtendPathStroke, parkPathPoint, parkPathGrid } from "../client/src/lib/petParkTerrainBrush";
 
@@ -245,12 +245,42 @@ test("narrow water follows its long grid axis and broader pools drift slowly", (
     return new Set(waterSurfaceTiles(patches, world.width, world.height,
       waterPathGeometry(patches, world.width, world.height)).map(tile => tile.flow));
   }
-  for (const width of [1, 2]) {
+  for (const width of [1, 2, 3]) {
     assert.deepEqual(currents(6, width), new Set(["east"]));
     assert.deepEqual(currents(width, 6), new Set(["west"]));
   }
   assert.deepEqual(currents(5, 4), new Set(["pond"]));
   assert.deepEqual(currents(1, 1), new Set(["pond"]));
+});
+
+test("only exposed pond banks get shore waves and channel banks stay current-only", () => {
+  const world = { width: 2400, height: 1600 };
+  const patches = (columns: number, rows: number) => Array.from({length: columns * rows}, (_, index) => ({
+    ...parkPathPoint({u: index % columns, v: Math.floor(index / columns)}, world, 100), size: 100,
+  }));
+  const pool = patches(6, 5), channel = patches(6, 3);
+  const geometry = waterPathGeometry(pool, world.width, world.height);
+  const edges = pondShoreEdges(waterSurfaceTiles(pool, world.width, world.height, geometry), geometry);
+  assert.deepEqual(edges, geometry.edges);
+  assert.ok(edges.length > 0);
+  const interior = pool[2 + 2 * 6];
+  assert.ok(!edges.some(edge => Math.abs(edge.cx - interior.xPct * world.width) < .001 &&
+    Math.abs(edge.cy - interior.yPct * world.height) < .001), "no ripple on shared interior seams");
+  const channelGeometry = waterPathGeometry(channel, world.width, world.height);
+  assert.deepEqual(pondShoreEdges(waterSurfaceTiles(channel, world.width, world.height, channelGeometry), channelGeometry), []);
+});
+
+test("narrow winding channels follow their grid axes and retain stable direction when reordered", () => {
+  const world = { width: 2400, height: 1600 };
+  const grids = [...Array.from({length: 5}, (_,u) => ({u,v:0})),
+    ...Array.from({length: 4}, (_,i) => ({u:4,v:i+1}))];
+  const patches = grids.map(grid => ({...parkPathPoint(grid,world,100),size:100}));
+  const flows = (stamps: typeof patches) => waterSurfaceTiles(stamps, world.width, world.height,
+    waterPathGeometry(stamps,world.width,world.height)).map(tile => tile.flow);
+  const result = flows(patches);
+  assert.deepEqual(result.slice(0,4), ["east","east","east","east"]);
+  assert.deepEqual(result.slice(5), ["west","west","west","west"]);
+  assert.deepEqual(flows([...patches].reverse()).reverse(), result);
 });
 
 test("dense terrain raster queries retain touching and overlapping stamps in paint order", () => {
