@@ -38,8 +38,9 @@ try{
   ['tablet',834,1194,true],
   ['desktop portrait frame',1440,900,false],
  ]){
-  const context=await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch});
+  const context=await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch,timezoneId:"UTC"});
   const page=await context.newPage();page.setDefaultTimeout(12000);
+    await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let player='player-a';
   const states={
@@ -65,7 +66,7 @@ try{
    if(path==='/api/quests/ginny-mini-pet'&&route.request().method()==='GET')
     return route.fulfill({json:quest()});
    if(path==='/api/quests/ginny-mini-pet/choose'){
-    assert.deepEqual(route.request().postDataJSON(),{choice:'bat'});
+    assert.deepEqual(route.request().postDataJSON(),{choice:'bat',npcTimeZone:'UTC'});
     choiceCount++;
     states[player]={status:'accepted',miniPetInventoryId:'mini-a'};
     return route.fulfill({json:quest()});
@@ -84,6 +85,13 @@ try{
   await page.goto(url);
   await marker.waitFor({state:'visible'});
   assert.equal(await guide.count(),0,name+': no guide before choosing a Mini Pet');
+  await activate(marker);
+  await page.getByTestId('ginny-quest-dialog').waitFor();
+  const clock=async iso=>{await page.clock.setFixedTime(new Date(iso));await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));};
+  await clock("2026-11-27T19:00:00Z");
+  await marker.waitFor({state:'detached'});await page.getByTestId('ginny-quest-dialog').waitFor({state:'hidden'});
+  assert.equal(choiceCount,0);
+  await clock("2026-11-28T06:00:00Z");
   await activate(marker);
   await activate(page.getByTestId('button-ginny-choose-bat'));
   await guide.waitFor({state:'visible'});

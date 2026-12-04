@@ -83,3 +83,8 @@ try {
 } finally {
   await browser.close();
 }
+
+// Keep the public coin-bundle artwork and admin edit regression in the existing
+// browser smoke group without requiring a new GitHub Actions workflow change.
+console.log("Running coin bundle artwork and admin editor regression");
+await import("./coin-bundle-egg-artwork-smoke.mjs");

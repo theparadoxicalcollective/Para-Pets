@@ -1,3 +1,4 @@
+import { useWorldNpcAvailability } from "@/hooks/useWorldNpcAvailability";
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { setNavHidden } from "@/lib/navVisibility";
@@ -85,6 +86,7 @@ interface WorldPageProps {
     coins: number;
     isAdmin: boolean;
     isModerator?: boolean;
+    timeZone?: string | null;
     activePetId: string | null;
     lastUsernameChange: string | null;
     lastProfilePicChange: string | null;
@@ -445,6 +447,9 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
     staleTime: 0, refetchInterval: 20_000,
   });
   const hiddenLocationIds = hideRetired && Array.isArray(retiredIds) ? retiredIds : [];
+  const npcsAvailable = useWorldNpcAvailability(currentUser.timeZone);
+  const hiddenLocationIdsForClock = npcsAvailable || currentUser.isAdmin ? hiddenLocationIds :
+    [...hiddenLocationIds, ...locations.filter(loc=>loc.type==="npc").map(loc=>loc.id)];
   const linkedLocation = locations.find(item => item.id === linkedLocationId);
   const linkedNeedsInventory = !!linkedLocation && !currentUser.isAdmin &&
     worldLocationRequiresHatchedPet(linkedLocation) && !!currentUser.activePetId;
@@ -1319,6 +1324,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   }, [currentUser.isAdmin, navigate, openDangerLocation, openFishingLocation, openScenicLocation, openShopLocation, toast, worldId]);
 
   const handleLocationClick = useCallback((loc: WorldLocationData) => {
+    if (loc.type === "npc" && !npcsAvailable && !currentUser.isAdmin) return;
     if (shouldIgnoreLocationClick() || mapJustPannedRef.current) return;
     if (handleAdminLocationClick(loc.id, () => openLocation(loc))) return;
     if (worldLocationRequiresHatchedPet(loc) && (!currentUser.activePetId || !hasHatchedActivePet)) {
@@ -1329,6 +1335,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
     openLocation(loc);
   }, [
     currentUser.activePetId,
+    currentUser.isAdmin, npcsAvailable,
     handleAdminLocationClick,
     hasHatchedActivePet,
     openLocation,
@@ -1341,6 +1348,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   // hotspot selection gesture. WorldLocations still owns special destinations
   // such as the casino and invokes this callback for ordinary locations.
   const openLinkedLocation = useCallback((loc: WorldLocationData) => {
+    if (loc.type === "npc" && !npcsAvailable && !currentUser.isAdmin) return;
     if (!currentUser.isAdmin && worldLocationRequiresHatchedPet(loc) &&
         (!currentUser.activePetId || !hasHatchedActivePet)) {
       showNoPetWarning();
@@ -1348,7 +1356,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
     }
     playMapTap();
     openLocation(loc);
-  }, [currentUser.isAdmin, currentUser.activePetId, hasHatchedActivePet, showNoPetWarning, openLocation]);
+  }, [currentUser.isAdmin, currentUser.activePetId, npcsAvailable, hasHatchedActivePet, showNoPetWarning, openLocation]);
 
   // LOAD saved team when battle prep opens (or when the location changes).
   useEffect(() => {
@@ -1748,7 +1756,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
 
             <WorldLocations
               locations={locations}
-              hiddenLocationIds={hiddenLocationIds}
+              hiddenLocationIds={hiddenLocationIdsForClock}
               worldId={worldId}
               accent={accent}
               isAdmin={currentUser.isAdmin}
@@ -2581,6 +2589,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
           decor={shopDecorForSale}
           coins={currentUser.coins}
           isAdmin={currentUser.isAdmin}
+          npcsAvailable={npcsAvailable || currentUser.isAdmin}
           ownedShopItemIds={ownedItemIds}
           ownedGardenToolKinds={ownedGardenToolKinds}
           ownedPetCount={(itemId) => inventory.filter(item => item.shopItemId === itemId).length}
@@ -3320,7 +3329,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
                 );
               })}
 
-              {activeLoc.ownerImageUrl && (
+              {(npcsAvailable || currentUser.isAdmin) && activeLoc.ownerImageUrl && (
                 <div className="absolute bottom-4 left-4 z-20 pointer-events-none" style={{ animation: "locFloat 4s ease-in-out infinite" }}>
                   <img src={activeLoc.ownerImageUrl} alt="Owner" className="w-24 h-24 object-contain" style={{ filter: `drop-shadow(0 3px 10px rgba(0,0,0,0.6)) drop-shadow(0 0 15px ${accent}30)` }} />
                 </div>

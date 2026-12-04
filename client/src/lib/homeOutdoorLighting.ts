@@ -1,5 +1,6 @@
 import type { HomeOutdoorLightingMode } from "@shared/housing";
 import { localClockMinutes } from "@shared/playerTimeZone";
+import { WORLD_NPC_DAY_START_MINUTE, WORLD_NPC_NIGHT_START_MINUTE, worldNpcsAvailableAt } from "@shared/worlds/worldNpcAvailability";
 
 export type { HomeOutdoorLightingMode } from "@shared/housing";
 
@@ -19,15 +20,14 @@ export function worldAnimalsSleepAt(date: Date, timeZone?: string | null): boole
   return minute >= 20 * 60 || minute < 5 * 60;
 }
 export const PARK_LAMPS_OFF_MINUTE = 6 * 60;
-export const PARK_NIGHT_INTERIOR_START_MINUTE = 19 * 60;
-export const PARK_DAY_INTERIOR_START_MINUTE = 6 * 60;
+export const PARK_NIGHT_INTERIOR_START_MINUTE = WORLD_NPC_NIGHT_START_MINUTE;
+export const PARK_DAY_INTERIOR_START_MINUTE = WORLD_NPC_DAY_START_MINUTE;
 
 /** Night art: 19:00 through 05:59:59; day art returns at 06:00 sharp. */
 export function isNightInteriorArtworkActive(mode: HomeOutdoorLightingMode, date: Date, timeZone?: string | null): boolean {
   if (mode === "day") return false;
   if (mode === "night") return true;
-  const minute = localClockMinutes(date, timeZone);
-  return minute >= PARK_NIGHT_INTERIOR_START_MINUTE || minute < PARK_DAY_INTERIOR_START_MINUTE;
+  return !worldNpcsAvailableAt(date, timeZone);
 }
 
 /** Outdoor lamps activate at 18:00 and fade with the approaching dawn, fully

@@ -76,6 +76,8 @@ import { chooseNpcMessage, getNpcQuestAssociations, parseNpcMetadata } from "@/l
 import { ParkEffectVisual } from "@/components/ParkEffectVisual";
 import WorldDecorEffects from "@/components/world-editor/WorldDecorEffects";
 import { useHomeOutdoorLighting } from "@/components/HomeOutdoorAtmosphere";
+import { WORLD_NPC_AWAY_MESSAGE, worldNpcsAvailableAt } from "@shared/worlds/worldNpcAvailability";
+import { detectedPlayerTimeZone } from "@shared/playerTimeZone";
 import OutdoorAtmosphere from "@/components/WorldOutdoorAtmosphere";
 import { parkOutdoorLightEffects, parkOutdoorFireflyFields } from "@shared/petParkAtmosphere";
 import { parkOutdoorEffectOpacity, parkSceneDarkness } from "@/lib/parkSceneLighting";
@@ -516,13 +518,18 @@ export default function WorldScenePlayerPage({
     queryKey: ["/api/auth/me"], enabled: !!userId, staleTime: 60_000,
   });
   const lighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
+  const npcsAvailable = !lighting.nightInteriorArtworkActive;
   const sceneContent = scene.data;
   const lonelleQuest=sceneContent?.lonelleQuest;
   const runLonelle:LonelleRun=async(action,petInventoryId)=>{
+    if (!worldNpcsAvailableAt(new Date(), clockAccount?.timeZone)) {
+      setLonelleError(WORLD_NPC_AWAY_MESSAGE);
+      return false;
+    }
     if(lonellePending.current)return false;
     lonellePending.current=true;setLonelleBusy(true);setLonelleError(null);
     try{
-      const result:LonelleQuestView=await (await apiRequest("POST","/api/quests/lonelle-lost-scarf/"+action,{petInventoryId})).json();
+      const result:LonelleQuestView=await (await apiRequest("POST","/api/quests/lonelle-lost-scarf/"+action,{petInventoryId,npcTimeZone:detectedPlayerTimeZone()})).json();
       queryClient.setQueryData<PlayerScene>(playerWorldSceneQuery(worldId,userId).queryKey,old=>old?{...old,lonelleQuest:{...result,guide:old.lonelleQuest?.guide??null}}:old);
       await Promise.all([
         queryClient.invalidateQueries({queryKey:playerWorldSceneQuery(worldId,userId).queryKey}),
@@ -537,11 +544,11 @@ export default function WorldScenePlayerPage({
   const carriedPickup=sceneContent?.carriedPickup??null;
   const retiredNpcIds = useMemo(() => new Set((sceneContent?.npcs ?? []).filter(n => isRetiredWorldNpc(n.name)).map(n => n.id)), [sceneContent?.npcs]);
   const placements = useMemo(() => [
-    ...(sceneContent?.placements ?? []).filter(p => p.kind !== "npc" || !retiredNpcIds.has(p.npcId ?? "")),
+    ...(sceneContent?.placements ?? []).filter(p => p.kind !== "npc" || (npcsAvailable && !retiredNpcIds.has(p.npcId ?? ""))),
     ...(sceneContent?.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
     ...(sceneContent?.questItems ?? []).map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
     ...(ground.data??[]).map(p=>worldQuestItemPlacementView(p,worldId,groundLevel)),
-  ], [sceneContent?.placements, retiredNpcIds, sceneContent?.enemyPlacements, sceneContent?.questItems, ground.data, worldId, groundLevel]);
+  ], [sceneContent?.placements, retiredNpcIds, npcsAvailable, sceneContent?.enemyPlacements, sceneContent?.questItems, ground.data, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
   const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent);
   const combatView = combat.view;
@@ -1279,6 +1286,7 @@ export default function WorldScenePlayerPage({
     }
     if (item.kind === "building") setInside(item.id);
     if (item.kind === "npc") {
+      if (!npcsAvailable) return;
       const npc = item.npcId ? npcsById.get(item.npcId) : null;
       if (!npc || isRetiredWorldNpc(npc.name)) return;
       if (worldId === ELYSIAN_BAYOU_WORLD_ID && isJansonNpc(npc.name)) {
@@ -1301,6 +1309,9 @@ export default function WorldScenePlayerPage({
     }
   }
   useEffect(() => {setSelectedNpc(null);setLonelleOpen(false);setLonelleLocked(false);}, [worldId]);
+  useEffect(() => {
+    if (!npcsAvailable) { setSelectedNpc(null); setLonelleOpen(false); }
+  }, [npcsAvailable]);
 
   // The actual camera moves the single artwork layer every frame. Rebuild
   // its immutable children only when the overscanned camera cell, zoom,
@@ -1669,9 +1680,9 @@ export default function WorldScenePlayerPage({
         onClose={() => setSelectedWaterSourceId(null)}
         onRefilled={() => void queryClient.invalidateQueries({ queryKey: ["/api/inventory"] })} />
     </ViewportModalPortal>}
-    {lonelleLocked&&<LonelleLockedDialog onClose={()=>setLonelleLocked(false)}/>}
-    {lonelleOpen&&lonelleQuest&&<LonelleDialogue quest={lonelleQuest} onClose={()=>setLonelleOpen(false)} run={runLonelle} busy={lonelleBusy} error={lonelleError}/>}
-    {selectedNpc && <div className="absolute inset-x-6 bottom-7 z-30 game-message-box p-2"
+    {lonelleLocked&&<LonelleLockedDialog message={!npcsAvailable?"Lonelle is away until 6:00 AM. Come back during the day.":undefined} onClose={()=>setLonelleLocked(false)}/>}
+    {npcsAvailable&&lonelleOpen&&lonelleQuest&&<LonelleDialogue quest={lonelleQuest} onClose={()=>setLonelleOpen(false)} run={runLonelle} busy={lonelleBusy} error={lonelleError}/>}
+    {npcsAvailable && selectedNpc && <div className="absolute inset-x-6 bottom-7 z-30 game-message-box p-2"
       role="dialog" aria-label={selectedNpc.name}>
       <div className="flex justify-between items-center">
         <span>{selectedNpc.name}</span>
@@ -1748,13 +1759,17 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   const [accessoryPanelOpen,setAccessoryPanelOpen] = useState(false);
   const [costumePickerOpen, setCostumePickerOpen] = useState(false);
   const [displayPet, setDisplayPet] = useState<CostumeDisplayPet | null>(null);
-  const costumeShop = building.costumeShop;
+  const npcsAvailable = !lighting.nightInteriorArtworkActive;
+  // The unfinished tour is NPC-led. Hide its interactive controls overnight
+  // rather than letting a player advance the tutorial without Lonelle.
+  const lonellePaused = !npcsAvailable && !!lonelleQuest && lonelleQuest.stage !== "complete";
+  const costumeShop = lonellePaused ? undefined : building.costumeShop;
   const hatcheryNpc = !subRoom && building.roomPurpose === "hatchery" ? building.hatcheryNpc : undefined;
   const [hatcheryDialogue,setHatcheryDialogue] = useState<string|null>(null);
   const previousHatcheryMessage = useRef<string|null>(null);
   useEffect(()=>{setHatcheryDialogue(null);previousHatcheryMessage.current=null;},[building.id,hatcheryNpc?.npc.id]);
   const talkToHatcheryNpc = () => {
-    if (!hatcheryNpc) return;
+    if (!hatcheryNpc || !npcsAvailable) return;
     const message = chooseNpcMessage(parseNpcMetadata(hatcheryNpc.specialSkill).messages, previousHatcheryMessage.current)
       ?? "Welcome to the hatchery! Choose a hatching spot to place an egg, then check its progress while it grows.";
     previousHatcheryMessage.current=message;
@@ -1762,15 +1777,25 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
   };
   const [tourStep,setTourStep]=useState<"select"|"head"|"left"|"right"|"equip"|"bed"|"farewell">("select");
   const [rewardPicker,setRewardPicker]=useState(false);
-  const touring=lonelleQuest?.stage==="tour";
+  const touring=npcsAvailable && lonelleQuest?.stage==="tour";
   const tourInventory=useQuery<CostumeDisplayPet[]>({queryKey:["/api/inventory"],enabled:lonelleQuest?.stage==="equipped"});
   useEffect(()=>{
-    if(lonelleQuest?.stage==="equipped"){
+    if(npcsAvailable&&lonelleQuest?.stage==="equipped"){
       const pet=costumeDisplayPets(tourInventory.data??[]).find(p=>p.inventoryId===lonelleQuest.petInventoryId);
       if(pet)setDisplayPet(pet);
     }
-  },[lonelleQuest?.stage,lonelleQuest?.petInventoryId,tourInventory.data]);
+  },[npcsAvailable,lonelleQuest?.stage,lonelleQuest?.petInventoryId,tourInventory.data]);
   useEffect(()=>{if(lonelleQuest?.stage==="equipped")setTourStep("bed");},[lonelleQuest?.stage]);
+  useEffect(()=>{
+    if (!npcsAvailable) {
+      setHatcheryDialogue(null);
+      setTourStep(lonelleQuest?.stage==="equipped" ? "bed" : "select");
+      setRewardPicker(false);
+      if (lonellePaused) {
+        setCostumePickerOpen(false); setMiniPetPickerOpen(false); setAccessoryPanelOpen(false); setDisplayPet(null);
+      }
+    }
+  },[npcsAvailable,lonelleQuest?.stage,lonellePaused]);
   useEffect(()=>{
     if(touring&&tourStep==="select"&&costumeShop&&!costumePickerOpen){
       const b=costumeShop.button;setCenter({x:b.x+b.width/2,y:b.y+b.height/2});
@@ -1779,9 +1804,9 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       const b=costumeShop.bed.position;setCenter({x:b.xPct,y:b.yPct});
     }
   },[touring,tourStep,lonelleQuest?.stage,costumeShop?.button,costumeShop?.bed,costumePickerOpen]);
-  useEffect(() => { setCostumePickerOpen(false); setMiniPetPickerOpen(false); setAccessoryPanelOpen(false); setDisplayPet(null); }, [building.id, !!costumeShop]);
-  const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank);
-  const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank);
+  useEffect(() => { setCostumePickerOpen(false); setMiniPetPickerOpen(false); setAccessoryPanelOpen(false); setDisplayPet(null); }, [building.id, !!building.costumeShop]);
+  const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank && npcsAvailable);
+  const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank && npcsAvailable);
   const [bankBoxNumber, setBankBoxNumber] = useState<number | undefined>();
   const bankBoxCamera = useRef<Point | null>(null);
   const restoreBankCamera = () => {
@@ -1789,7 +1814,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
     bankBoxCamera.current = null;
   };
   useEffect(() => { if (bank.data === null || !building.isBank) setBankAction(null); }, [bank.data, building.isBank]);
+  useEffect(() => {
+    if (!npcsAvailable) { restoreBankCamera(); setBankAction(null); }
+  }, [npcsAvailable]);
   const activateBank = (action: BankAction, number?: number) => {
+    if (!npcsAvailable) return;
     setBankBoxNumber(number);
     setBankAction(action);
     void bank.refetch();
@@ -1907,11 +1936,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         sunlightStrength={lighting.daylightStrength} keepMaskMounted transitionMs={0} zIndex={2} worldRoomCutouts />}
       {ready && (["decor", "effect"] as const).map(kind => <div key={kind}
         className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
-        {kind === "decor" && building.isBank && bank.data?.banker && <WorldBankerArtwork banker={bank.data.banker}
+        {kind === "decor" && npcsAvailable && building.isBank && bank.data?.banker && <WorldBankerArtwork banker={bank.data.banker}
           position={bank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={width} height={height}/>}
-        {kind === "decor" && hatcheryNpc && <WorldBankerArtwork banker={hatcheryNpc.npc} position={hatcheryNpc.position}
+        {kind === "decor" && npcsAvailable && hatcheryNpc && <WorldBankerArtwork banker={hatcheryNpc.npc} position={hatcheryNpc.position}
           width={width} height={height} onTalk={talkToHatcheryNpc}/>}
-        {kind === "decor" && costumeShop?.owner && <WorldBankerArtwork banker={costumeShop.owner} position={costumeShop.ownerPosition} width={width} height={height}/>}
+        {kind === "decor" && npcsAvailable && costumeShop?.owner && <WorldBankerArtwork banker={costumeShop.owner} position={costumeShop.ownerPosition} width={width} height={height}/>}
         {items.filter(item => !isRoomDoor(item) && (kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep")).map(item => {
           const asset = item.kind === "decor" && item.assetId ? assets.get(item.assetId) : null;
           const miniPet = item.kind === "mini_pet" ? miniPets.get(item.assetId ?? "") : undefined;
@@ -1948,7 +1977,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         className="pointer-events-auto absolute z-20 touch-none border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200"
         style={{left: item.xPct*width, top: item.yPct*height, width: item.size*width/850, height: item.size*width/850, transform:"translate(-50%, -50%)"}}
         onClick={() => onOpenRoom(item.id)}/>)}
-      {ready && !subRoom && bank.data?.buttons.map(button => {
+      {ready && !subRoom && npcsAvailable && bank.data?.buttons.map(button => {
         const action = bankButtonAction(button.id);
         if (action === "lockBoxes" && lockBoxes.data) {
           return <div key={button.id} className="pointer-events-none absolute z-20"
@@ -1987,13 +2016,13 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
     {!ready && <div role={artError ? "alert" : "status"} className="absolute inset-0 grid place-items-center p-6 text-center text-[#f1d899]">
       {artError ? "Room artwork could not be loaded. Close and reopen the room." : "Loading room artwork…"}
     </div>}
-    {ready && building.isBank && !bank.data && <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 flex justify-center">
+    {ready && npcsAvailable && building.isBank && !bank.data && <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 flex justify-center">
       <button type="button" disabled={bank.isFetching} onClick={() => void bank.refetch()}
         className="rounded-lg border border-[#b99a4c]/60 bg-[#10291d]/95 px-3 py-2 text-xs text-amber-100">
         {bank.isFetching ? "Opening bank services…" : bank.isError ? "Bank unavailable · retry" : "Bank services unavailable · retry"}
       </button>
     </div>}
-    {hatcheryDialogue && hatcheryNpc && <ViewportModalPortal>
+    {npcsAvailable && hatcheryDialogue && hatcheryNpc && <ViewportModalPortal>
       <WorldBankPanel title={hatcheryNpc.npc.name} dialogue closeLabel="Close hatchery dialogue"
         floatingPortrait={<BankerGuideFigure banker={hatcheryNpc.npc} phase="talking_casual" testId="hatchery-guide-figure"/>}
         portraitTestId="hatchery-floating-portrait" onClose={()=>setHatcheryDialogue(null)}>
@@ -2012,7 +2041,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
     {accessoryPanelOpen && costumeShop && displayPet && <ViewportModalPortal>
       <WorldPetAccessoryPanel key={displayPet.inventoryId} petInventoryId={displayPet.inventoryId} petName={costumePetName(displayPet)} userCoins={userCoins} onClose={()=>setAccessoryPanelOpen(false)}/>
     </ViewportModalPortal>}
-    {bankAction && bank.data && userId && <WorldBankDialog key={bankAction + ":" + bankBoxNumber} url={playerBankUrl(worldId, building.id)}
+    {npcsAvailable && bankAction && bank.data && userId && <WorldBankDialog key={bankAction + ":" + bankBoxNumber} url={playerBankUrl(worldId, building.id)}
       userId={userId} initialAction={bankAction} initialNumber={bankBoxNumber} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
       lockBoxes={lockBoxes.data} boxGeometry={boxGeometry} boxesRefreshing={lockBoxes.isFetching}
       refreshLockBoxes={() => lockBoxes.refetch()}
@@ -2042,7 +2071,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
       tutorialRewardId={touring&&tourStep==="equip"?lonelleQuest?.reward?.inventoryId:undefined} onTutorialPickerChange={setRewardPicker}
       onTutorialEquipped={()=>{if(touring)void runLonelle("equip",displayPet.inventoryId);}}/></> : undefined}
   </WorldCostumeBarHud>}
-  {ready&&costumeShop&&lonelleQuest&&<>
+  {ready && (lonellePaused || (!npcsAvailable && building.isBank)) && <div role="status" data-testid="world-npc-away-message"
+    className="pointer-events-none absolute inset-x-5 bottom-5 z-30 game-message-box game-message-box--compact p-2 text-center text-sm">
+    {lonellePaused ? "Lonelle returns at 6:00 AM. Your quest progress is saved." : "The banker returns at 6:00 AM."}
+  </div>}
+  {ready&&npcsAvailable&&costumeShop&&lonelleQuest&&<>
     {(lonelleQuest.stage==="finding"&&lonelleQuest.hasScarf||lonelleQuest.stage==="reward")&&
       <LonelleDialogue room quest={lonelleQuest} onClose={onExit} run={runLonelle} busy={lonelleBusy} error={lonelleError}/>}
     {(touring||lonelleQuest.stage==="equipped")&&tourStep!=="farewell"&&

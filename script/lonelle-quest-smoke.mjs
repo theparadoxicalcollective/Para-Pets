@@ -51,7 +51,8 @@ await server.listen();
 let browser;
 try{
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
-  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:"reduce",timezoneId:"UTC"});
+  await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
   page.setDefaultTimeout(20000);
   const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error(e.message);});
   await page.route("**/api/**",async route=>{
@@ -80,6 +81,7 @@ try{
     return route.fulfill({json:[]});
   });
   const go=()=>page.goto("http://127.0.0.1:4318/world",{waitUntil:"domcontentloaded"});
+  const clock=async iso=>{await page.clock.setFixedTime(new Date(iso));await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));};
   await go();
   const shop=page.getByTestId("player-new-world-object-shop"),lonelle=page.getByTestId("player-new-world-object-lonelle");
   await shop.waitFor();await shop.tap();
@@ -88,6 +90,14 @@ try{
   await page.getByRole("button",{name:"Okay",exact:true}).tap();
   await page.getByTestId("lonelle-quest-marker").waitFor();
   await lonelle.tap();await page.getByText("Hi there explorer!",{exact:false}).waitFor();
+  await clock("2026-11-27T19:00:00Z");
+  await lonelle.waitFor({state:"detached"});
+  await page.getByTestId("lonelle-quest-dialogue").waitFor({state:"hidden"});
+  assert.equal(writes.length,0,"offer does not advance at sunset");
+  await shop.tap();await page.getByText(/Lonelle is away until 6:00 AM/).waitFor();
+  await page.getByRole("button",{name:"Okay",exact:true}).tap();
+  await clock("2026-11-28T06:00:00Z");
+  await lonelle.tap();await page.getByText("Hi there explorer!",{exact:false}).waitFor();
   await page.getByRole("button",{name:"Later",exact:true}).tap();assert.equal(writes.length,0);
   await lonelle.tap();await page.getByRole("button",{name:"Continue",exact:true}).tap();
   await page.getByText("I have lost my scarf",{exact:false}).waitFor();
@@ -95,12 +105,24 @@ try{
   hasScarf=true;await page.reload({waitUntil:"domcontentloaded"});
   await shop.waitFor();await shop.tap();
   await page.getByText("Oh, you found it! Wonderful.",{exact:true}).waitFor();
+  await clock("2026-11-28T19:00:00Z");
+  await page.getByTestId("world-npc-away-message").waitFor();
+  await page.getByTestId("lonelle-quest-dialogue").waitFor({state:"hidden"});
+  assert.equal(stage,"finding");assert.equal(hasScarf,true,"scarf survives the night");
+  await clock("2026-11-29T06:00:00Z");
+  await page.getByText("Oh, you found it! Wonderful.",{exact:true}).waitFor();
   await page.getByRole("button",{name:"Give Lonelle her scarf",exact:true}).tap();
   await page.getByText("Let me give you this in return",{exact:false}).waitFor();
   await page.getByRole("button",{name:"Continue",exact:true}).tap();
   await page.getByRole("heading",{name:"Received Firefly Cluster"}).waitFor();
   await page.getByRole("button",{name:"Continue",exact:true}).tap();
   const hint=page.getByTestId("lonelle-shop-guide-hint");
+  await hint.getByText(/Click Select Pet/).waitFor();
+  await clock("2026-11-29T19:00:00Z");
+  await hint.waitFor({state:"hidden"});
+  assert.equal(await page.getByTestId("world-costume-select-pet").count(),0);
+  assert.equal(stage,"tour","reward is not granted again overnight");
+  await clock("2026-11-30T06:00:00Z");
   await hint.getByText(/Click Select Pet/).waitFor();
   await page.getByTestId("world-costume-select-pet").tap();
   await hint.getByText(/Choose your first pet/).waitFor();

@@ -66,8 +66,9 @@ await server.listen();
 const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
 try {
   for(const [name,width,height] of [["phone",390,844],["tablet",834,1194]]) {
-    const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
+    const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,timezoneId:"UTC"});
     const page=await context.newPage(); page.setDefaultTimeout(20000);
+    await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
     await page.addInitScript(()=>localStorage.setItem("fishingTutorialSeen","true"));
     const reads=[],writes=[],errors=[];
     page.on("pageerror",e=>errors.push(e.message));

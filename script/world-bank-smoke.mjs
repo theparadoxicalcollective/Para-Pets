@@ -45,8 +45,9 @@ let browser;
 try {
   browser = await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
   for (const [width,height] of [[320,568],[390,844],[834,1194]]) {
-    const context = await browser.newContext({ viewport:{width,height}, isMobile:true, hasTouch:true, reducedMotion:"reduce" });
+    const context = await browser.newContext({ viewport:{width,height}, isMobile:true, hasTouch:true, reducedMotion:"reduce" ,timezoneId:"UTC"});
     const page = await context.newPage();
+    await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
     page.setDefaultTimeout(15000);
     const errors = [], writes = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -144,6 +145,14 @@ try {
     // Non-members who tap either service are directed to the banker,
     // not into the account-opening flow or a service with a wallet balance.
     const dialog=page.getByTestId("player-new-world-room-viewport").getByRole("dialog");
+    const clock=async iso=>{await page.clock.setFixedTime(new Date(iso));await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));};
+    await lockBox.tap();await dialog.waitFor();
+    await clock("2026-11-27T19:00:00Z");
+    await playerBanker.waitFor({state:"detached"});await dialog.waitFor({state:"hidden"});
+    assert.equal(await lockBox.count(),0);
+    await page.getByText("The banker returns at 6:00 AM.",{exact:true}).waitFor();
+    await clock("2026-11-28T06:00:00Z");
+    await playerBanker.waitFor();await lockBox.waitFor();
     for (const hotspot of [lockBox, page.getByTestId("world-bank-hotspot-exchange")]) {
       await hotspot.tap();
       await dialog.getByText("See Banker before using these services",{exact:true}).waitFor();

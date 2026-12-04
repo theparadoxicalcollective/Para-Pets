@@ -19,7 +19,7 @@ import coinPack2500 from "@assets/Photoroom_20260629_101901_PM_1782789946363.png
 import coinPack5000 from "@assets/Photoroom_20260629_102055_PM_1782789968022.png";
 import coinPack10000 from "@assets/Photoroom_20260629_102138_PM_1782789980383.png";
 import limitedBannerImg from "@assets/Photoroom_20260617_64201_AM_1781696551801.png";
-import midnightJugglerEggImg from "@assets/limited_eggs/midnight_juggler_egg.webp";
+import CoinBundleEggArtworkEditor from "@/components/CoinBundleEggArtworkEditor";
 
 interface CoinShopUser {
   id: string;
@@ -44,7 +44,8 @@ interface CoinPack {
   label: string;
   eggBonus?: {
     itemName: string;
-    itemImageUrl?: string;
+    itemImageUrl?: string | null;
+    catalogItemId?: string | null;
   };
 }
 
@@ -64,12 +65,6 @@ function imageForCoins(coins: number): string {
   if (coins <= 20000)  return coinPack5000;   // pack 5
   return coinPack10000;                       // pack 6 (50000)
 }
-
-// Package-specific promotional art. The reward name itself comes from the
-// server-owned package configuration so checkout, fulfillment, and UI cannot drift.
-const LIMITED_BONUS_ART: Record<string, string> = {
-  pack_v2_20000: midnightJugglerEggImg,
-};
 
 interface PackStyle { glow: string; border: string; outerGlow: string; }
 function styleForCoins(coins: number): PackStyle {
@@ -145,6 +140,7 @@ export default function CoinShopPage({ user }: CoinShopProps) {
   const [showSupport, setShowSupport] = useState(false);
   const [supportMessage, setSupportMessage] = useState("");
   const [supportSent, setSupportSent] = useState(false);
+  const [editingEggPackId, setEditingEggPackId] = useState<string | null>(null);
   const [milestonePopup, setMilestonePopup] = useState<number | null>(null);
   const [milestoneClaimSuccess, setMilestoneClaimSuccess] = useState(false);
 
@@ -285,8 +281,11 @@ export default function CoinShopPage({ user }: CoinShopProps) {
       });
   }, [verifyAttempt]);
 
-  const { data: packsData, isLoading } = useQuery<PacksResponse>({
+  const { data: packsData, isLoading, refetch: refetchPacks } = useQuery<PacksResponse>({
     queryKey: ["/api/coins/packs", user?.id ?? "guest"],
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const response = await apiRequest("GET", "/api/coins/packs");
       return response.json();
@@ -403,6 +402,7 @@ export default function CoinShopPage({ user }: CoinShopProps) {
     checkoutMutation.mutate(packId);
   };
 
+  const editingEggPack = packsData?.packs.find(pack => pack.id === editingEggPackId && pack.eggBonus);
   const dailyRemaining = user && packsData ? packsData.dailyLimit - packsData.dailySpent : Number.POSITIVE_INFINITY;
 
   return (
@@ -932,16 +932,15 @@ export default function CoinShopPage({ user }: CoinShopProps) {
               const bonus = pack.eggBonus
                 ? {
                     name: pack.eggBonus.itemName,
-                    eggUrl: LIMITED_BONUS_ART[pack.id] ?? pack.eggBonus.itemImageUrl,
+                    eggUrl: pack.eggBonus.itemImageUrl,
                   }
                 : null;
+              const canEditEgg = !!currentUser?.isAdmin && !!bonus;
               return (
-                <button
+                <div
                   key={pack.id}
-                  data-testid={`button-buy-pack-${pack.id}`}
-                  onClick={() => { if (!isDisabled && !isBuying) { handleBuy(pack.id); } }}
-                  disabled={isDisabled || isBuying}
-                  className="relative rounded-xl flex flex-col items-center gap-2 transition-all active:scale-[0.97] disabled:opacity-50 disabled:active:scale-100"
+                  data-testid={`coin-pack-card-${pack.id}`}
+                  className="relative rounded-xl flex flex-col items-center gap-2 transition-all"
                   style={{
                     padding: bonus ? "30px 16px 16px" : "16px",
                     background: bonus
@@ -949,9 +948,18 @@ export default function CoinShopPage({ user }: CoinShopProps) {
                       : `linear-gradient(145deg, rgba(5,15,8,0.98) 0%, rgba(10,28,14,0.98) 50%, rgba(5,18,10,0.98) 100%)`,
                     border: `1.5px solid ${isDisabled ? 'rgba(50,80,55,0.2)' : borderColor}`,
                     boxShadow: isDisabled ? 'none' : `${outerGlow}, inset 0 1px 0 rgba(127,255,212,0.08)`,
-                    cursor: isDisabled ? 'not-allowed' : 'pointer',
+                    opacity: isDisabled && !canEditEgg ? 0.5 : 1,
                   }}
                 >
+                  {/* The purchase and admin artwork controls are separate siblings:
+                      the egg slot never becomes a nested checkout button. */}
+                  <button type="button"
+                    data-testid={`button-buy-pack-${pack.id}`}
+                    aria-label={user ? `Buy ${pack.label} for $${pack.priceUsd}` : `Sign in to purchase ${pack.label}`}
+                    onClick={() => { if (!isDisabled && !isBuying) handleBuy(pack.id); }}
+                    disabled={isDisabled || isBuying}
+                    className="absolute inset-0 z-[5] rounded-xl bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300 disabled:cursor-not-allowed"
+                  />
                   <div style={{
                     position: "absolute", inset: 0, borderRadius: "inherit", pointerEvents: "none",
                     background: `radial-gradient(ellipse at center 30%, ${glowColor.replace(/[\d.]+\)$/, '0.08)')} 0%, transparent 70%)`,
@@ -1006,7 +1014,7 @@ export default function CoinShopPage({ user }: CoinShopProps) {
                   </div>
 
                   {/* This row reserves egg height; the artwork peeks past the side only. */}
-                  {bonus?.eggUrl && (
+                  {bonus && (
                     <div className="relative w-full flex flex-col items-center gap-1" data-testid={`limited-egg-row-${pack.id}`}>
                       <div
                         data-testid={`limited-egg-spotlight-${pack.id}`}
@@ -1022,7 +1030,7 @@ export default function CoinShopPage({ user }: CoinShopProps) {
                           zIndex: 4,
                         }}
                       >
-                        <img
+                        {bonus.eggUrl ? <img
                           src={bonus.eggUrl}
                           alt={bonus.name}
                           className="object-contain coin-shop-limited-egg-art"
@@ -1032,6 +1040,7 @@ export default function CoinShopPage({ user }: CoinShopProps) {
                             filter: "drop-shadow(0 0 12px rgba(200,80,255,0.9)) drop-shadow(0 0 22px rgba(160,40,220,0.7)) drop-shadow(0 3px 8px rgba(0,0,0,0.65))",
                           }}
                         />
+                        : <div className="w-full h-full flex items-center justify-center rounded-lg border border-amber-300/30 text-amber-200 text-xs">Egg artwork unavailable</div>}
                         <span className="coin-shop-egg-sparkle coin-shop-egg-sparkle-one" aria-hidden="true">✦</span>
                         <span className="coin-shop-egg-sparkle coin-shop-egg-sparkle-two" aria-hidden="true">✧</span>
                         <span className="coin-shop-egg-sparkle coin-shop-egg-sparkle-three" aria-hidden="true">✦</span>
@@ -1046,6 +1055,14 @@ export default function CoinShopPage({ user }: CoinShopProps) {
                       >
                         + {bonus.name}
                       </span>
+                      {canEditEgg && <>
+                        <span className="font-fantasy text-[10px] text-amber-200">Edit egg artwork</span>
+                        <button type="button" data-testid={`edit-bundle-egg-${pack.id}`}
+                          aria-label={`Edit ${bonus.name} artwork`}
+                          onClick={() => setEditingEggPackId(pack.id)}
+                          className="absolute inset-y-0 left-0 -right-6 z-[6] rounded-lg border border-amber-300/60 bg-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200"
+                        />
+                      </>}
                     </div>
                   )}
 
@@ -1066,7 +1083,7 @@ export default function CoinShopPage({ user }: CoinShopProps) {
                       Daily limit reached
                     </span>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -1144,6 +1161,24 @@ export default function CoinShopPage({ user }: CoinShopProps) {
         />
       )}
 
+
+      {currentUser?.isAdmin && editingEggPack?.eggBonus && <CoinBundleEggArtworkEditor
+        key={`${editingEggPack.id}:${editingEggPack.eggBonus.catalogItemId ?? "unresolved"}`}
+        packLabel={editingEggPack.label} rewardName={editingEggPack.eggBonus.itemName}
+        catalogItemId={editingEggPack.eggBonus.catalogItemId ?? null}
+        imageUrl={editingEggPack.eggBonus.itemImageUrl ?? null}
+        onClose={() => setEditingEggPackId(null)}
+        onRefresh={() => refetchPacks({ throwOnError: true })}
+        onSave={imageUrl => {
+          const catalogItemId = editingEggPack.eggBonus?.catalogItemId;
+          queryClient.setQueriesData<PacksResponse>({ queryKey: ["/api/coins/packs"] }, old => old ? {
+            ...old,
+            packs: old.packs.map(pack => pack.eggBonus && pack.eggBonus.catalogItemId === catalogItemId
+              ? { ...pack, eggBonus: { ...pack.eggBonus, itemImageUrl: imageUrl } }
+              : pack),
+          } : old);
+        }}
+      />}
 
       {/* Contact Support Modal */}
       {showSupport && (
