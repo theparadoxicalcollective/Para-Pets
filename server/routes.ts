@@ -37,6 +37,7 @@ import sharp from "sharp";
 import { encodeSceneBackground } from "./sceneBackgroundImage";
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
 import { COIN_PACKAGES } from "./payments/config";
+import { loadCoinPackDisplays } from "./payments/coinPackDisplay";
 import { fulfillStripePurchase } from "./payments/fulfillStripePurchase";
 import { StripePurchaseError } from "./payments/errors";
 import { claimPurchaseMilestone } from "./milestones/claimPurchaseMilestone";
@@ -1636,8 +1637,9 @@ export async function registerRoutes(
     try {
       const user = req.isAuthenticated() ? req.user as any : null;
       const dailyTotal = user ? await storage.getDailyPurchaseTotal(user.id) : 0;
+      res.setHeader("Cache-Control", "no-store");
       return res.json({
-        packs: COIN_PACKS,
+        packs: await loadCoinPackDisplays(db),
         dailySpent: dailyTotal,
         dailyLimit: MAX_PER_DAY,
         sessionLimit: MAX_PER_SESSION,

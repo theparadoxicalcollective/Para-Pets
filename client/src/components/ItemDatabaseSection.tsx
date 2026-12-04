@@ -250,6 +250,7 @@ export default function ItemDatabaseSection({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/admin/shop-items-all"] });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/costumes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/coins/packs"] });
       toast({ title: "Deleted", description: "Item removed from game" });
     },
     onError: () => {
@@ -273,6 +274,7 @@ export default function ItemDatabaseSection({
     queryClient.invalidateQueries({ queryKey: ["/api/admin/shop-items-all"] });
     queryClient.invalidateQueries({ queryKey: ["/api/admin/costumes"] });
     queryClient.invalidateQueries({ queryKey: ["/api/inventory"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/coins/packs"] });
     WORLD_OPTIONS.forEach(w => {
       queryClient.invalidateQueries({ queryKey: ["/api/shop", w.id] });
     });

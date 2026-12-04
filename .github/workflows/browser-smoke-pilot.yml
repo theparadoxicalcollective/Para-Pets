@@ -55,6 +55,9 @@ on:
       - 'vite.config.ts'
       - 'client/src/pages/HomePage.tsx'
       - 'client/src/pages/PetInventoryPage.tsx'
+      - 'client/src/pages/CoinShopPage.tsx'
+      - 'client/src/components/CoinBundleEggArtworkEditor.tsx'
+      - 'server/payments/coinPackDisplay.ts'
       - 'client/src/pages/SellFishPage.tsx'
       - 'client/src/lib/queryClient.ts'
       - 'client/src/lib/questGuide*.ts'
@@ -133,6 +136,7 @@ jobs:
           node script/avatar-base-editor-smoke.mjs
           node script/avatar-clothing-canvas-smoke.mjs
           node script/home-player-hud-smoke.mjs
+          node script/coin-bundle-egg-artwork-smoke.mjs
       - name: Exercise essential worlds browser regressions
         if: ${{ matrix.group == 'worlds' }}
         shell: bash

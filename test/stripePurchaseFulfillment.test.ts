@@ -113,10 +113,11 @@ test("limited pet packages resolve live pets and paid delivery uses the Reward i
   assert.doesNotMatch(fulfillment, /INSERT INTO user_inventory/);
 });
 
-test("coin shop renders the server-owned bonus name with Midnight Juggler promotional art", () => {
+test("coin shop renders the server-owned bonus name and live catalog art", () => {
   const shop = readFileSync("client/src/pages/CoinShopPage.tsx", "utf8");
   assert.match(shop, /pack\.eggBonus\.itemName/);
-  assert.match(shop, /pack_v2_20000: midnightJugglerEggImg/);
+  assert.match(shop, /eggUrl: pack\.eggBonus\.itemImageUrl/);
+  assert.doesNotMatch(shop, /LIMITED_BONUS_ART|midnightJugglerEggImg/);
   assert.doesNotMatch(shop, /Cerberus Serpent Egg/);
 });
 
