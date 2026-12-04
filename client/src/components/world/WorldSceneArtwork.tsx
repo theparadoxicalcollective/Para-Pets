@@ -6,9 +6,12 @@ import { worldArtworkUrl } from "@shared/worlds/worldArtworkSize";
  * retain the untouched original artwork URLs. Fall back to the original if a
  * variant is temporarily unavailable (including during a rolling deployment). */
 export default function WorldSceneArtwork({
-  imageUrl, cssSize, onArtworkError, queue, loadPriority = 0, onLoad, style, ...props
+  imageUrl, cssSize, onArtworkError, queue, loadPriority = 0, fetchPriority, onLoad, style, ...props
 }: Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "onError"> & { imageUrl: string; cssSize: number; onArtworkError?: () => void; queue?: WorldArtworkQueue; loadPriority?: number }) {
-  const src = worldArtworkUrl(imageUrl, cssSize, typeof window === "undefined" ? 1 : window.devicePixelRatio);
+  const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+  // Queued outdoor scenery can put dozens of decoded layers on screen at
+  // once. Cap their raster density independently of full-screen room art.
+  const src = worldArtworkUrl(imageUrl, cssSize, queue ? Math.min(2, dpr) : dpr);
   const priority = useRef(loadPriority);
   priority.current = loadPriority;
   const [grant, setGrant] = useState<{ key: string; source: string } | null>(null);
@@ -18,7 +21,9 @@ export default function WorldSceneArtwork({
   const source = !queue ? src : grant?.key === src ? grant.source : undefined;
   const [settled, setSettled] = useState<{ key: string; error: boolean } | null>(null);
   const status = settled?.key === src ? settled.error ? "error" : "ready" : "loading";
-  return <img {...props} src={source} decoding="async" data-world-artwork-status={status}
+  // React 18 forwards the lowercase HTML attribute without warning.
+  const priorityAttribute = fetchPriority ? { fetchpriority: fetchPriority } : undefined;
+  return <img {...props} {...priorityAttribute} src={source} decoding="async" data-world-artwork-status={status}
     style={{ ...style, visibility: status === "ready" ? style?.visibility : "hidden" }}
     onLoad={event => {
       if(queue && source) queue.finish(src, event.currentTarget.getAttribute("src") ?? source);

@@ -33,7 +33,7 @@ import WorldSwimFish from "@/components/WorldSwimFish";
 import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from "react";
 import { useLocation, useSearch } from "wouter";
 import armorIcon from "@assets/accessory_swamp_armor.png";
 import ClearingEquipmentModal from "@/components/ClearingEquipmentModal";
@@ -108,6 +108,8 @@ import { showClickSparkles } from "@/lib/interactionEffects";
 import { bindWorldPointerInput, worldGestureViewportInvalidated, WORLD_JOYSTICK_HOLD_MS, worldWalkDeflected, worldIntentionalWalk, worldJoystickCenter, worldTapSlop, worldShortTap, worldPlacementLocal, worldTerrainHitIndex } from "@/lib/worldSceneInput";
 import { useWorldArtworkMasks } from "@/hooks/useWorldArtworkMasks";
 import { useWorldEntryReady } from "@/hooks/useWorldEntryReady";
+import { worldArtworkUrl, worldRoomPreviewUrl } from "@shared/worlds/worldArtworkSize";
+import WorldRoomTransition from "@/components/world/WorldRoomTransition";
 import NewWorldLoadingOverlay from "@/components/world/NewWorldLoadingOverlay";
 import { WORLD_AVATAR_SIZE, WORLD_WALK_SPAWN, worldWalkBounds, worldWalkBarrierHint, worldWalkArtworkAffectsTraversal, worldWalkCameraPan, worldWalkCollision, worldWalkPlacementDepth, worldWalkPlacementDepthAt, worldWalkSpawn, createWorldWalkResolver } from "@/lib/worldSceneWalk";
 
@@ -583,17 +585,29 @@ export default function WorldScenePlayerPage({
   }, [placements, npcsById, linkedById, worldId]);
   const activeBuilding = placements.find(item => item.id === inside && item.kind === "building" && !item.costumeShopLocked) ?? null;
   const activeAsset = activeBuilding?.assetId ? assetsById.get(activeBuilding.assetId) : null;
+  const activeBuildingId = activeBuilding?.id;
+  const roomExteriorUrl = useMemo(() => {
+    if (!activeAsset || !activeBuildingId) return;
+    // Reuse the already decoded outdoor sprite when opening from the scene.
+    const image = placementNodes.current.get(activeBuildingId)?.querySelector<HTMLImageElement>('img[data-world-artwork-status="ready"]');
+    return image?.currentSrc || worldArtworkUrl(activeAsset.imageUrl, 256);
+  }, [activeAsset, activeBuildingId]);
   const linkedPage = activeBuilding?.legacyLocationId ? linkedById.get(activeBuilding.legacyLocationId) : null;
   // Preserve authored room art and its day/night pair; linked art is a fallback.
   const interiorUrl = activeAsset?.interiorImageUrl ?? linkedPage?.bgUrl ?? null;
   const subRoom = roomDoorImage(sceneContent?.interiorItems.find(item => item.id === subRoomId && item.buildingId === activeBuilding?.id));
   useEffect(() => { setSubRoomId(null); }, [inside]);
 
-  const terrain = useMemo(() => ({
-    dirt: placements.filter(p => p.kind === "terrain" && p.effectType === "dirt_path"),
-    stone: placements.filter(p => p.kind === "terrain" && p.effectType === "stone_path"),
-    water: placements.filter(p => p.kind === "terrain" && p.effectType === "water_path"),
-  }), [placements]);
+  const terrain = useMemo(() => {
+    const paths = { dirt: [] as WorldScenePlacement[], stone: [] as WorldScenePlacement[], water: [] as WorldScenePlacement[] };
+    for (const p of sceneContent?.placements ?? []) {
+      if (p.kind !== "terrain") continue;
+      if (p.effectType === "dirt_path") paths.dirt.push(p);
+      if (p.effectType === "stone_path") paths.stone.push(p);
+      if (p.effectType === "water_path") paths.water.push(p);
+    }
+    return paths;
+  }, [sceneContent?.placements]);
   const worldSize = useMemo(() => ({ width: camera.worldWidth, height: camera.worldHeight }),
     [camera.worldWidth, camera.worldHeight]);
   const bounds = useMemo(() => worldWalkBounds(worldSize), [worldSize]);
@@ -966,6 +980,46 @@ export default function WorldScenePlayerPage({
     width: viewport.width + 2 * (PLAYER_WORLD_CULL_CELL + PLAYER_WORLD_CAMERA_PADDING),
     height: viewport.height + 2 * (PLAYER_WORLD_CULL_CELL + PLAYER_WORLD_CAMERA_PADDING),
   }), [cullX, cullY, viewport.width, viewport.height]);
+  const roomPreview = useMemo(() => {
+    if (!entryReady || activeBuilding || !camera.scale) return;
+    const centerX = (viewport.width / 2 - cullX - PLAYER_WORLD_CULL_CELL / 2) / camera.scale;
+    const centerY = (viewport.height / 2 - cullY - PLAYER_WORLD_CULL_CELL / 2) / camera.scale;
+    const radius = Math.min(420, Math.min(viewport.width, viewport.height) / (2 * camera.scale));
+    let closest = radius;
+    let preview: string | undefined;
+    const nearby = placementIndex({ left: centerX - radius, right: centerX + radius, top: centerY - radius, bottom: centerY + radius });
+    for (const p of nearby) {
+      if (p.kind !== "building" || p.costumeShopLocked) continue;
+      const distance = Math.hypot(p.xPct * worldSize.width - centerX, p.yPct * worldSize.height - centerY);
+      if (distance >= closest) continue;
+      const asset = assetsById.get(p.assetId ?? "");
+      const day = asset?.interiorImageUrl ?? linkedById.get(p.legacyLocationId ?? "")?.bgUrl;
+      const night = day && lighting.nightInteriorArtworkActive ? asset?.nightInteriorImageUrl : null;
+      const source = night || day;
+      const url = source ? worldRoomPreviewUrl(source) : undefined;
+      if (url) { closest = distance; preview = url; }
+    }
+    return preview;
+  }, [entryReady, activeBuilding, camera.scale, viewport, cullX, cullY, placementIndex, worldSize, assetsById, linkedById, lighting.nightInteriorArtworkActive]);
+  const lastRoomPreview = useRef<string>();
+  useEffect(() => {
+    if (!roomPreview || lastRoomPreview.current === roomPreview) return;
+    let timer: number;
+    const warm = () => {
+      if (document.hidden) return;
+      if (points.current.size) { timer = window.setTimeout(warm, 450); return; }
+      const preview = new Image();
+      preview.fetchPriority = "low";
+      preview.decoding = "async";
+      lastRoomPreview.current = roomPreview;
+      preview.onerror = () => {
+        if (lastRoomPreview.current === roomPreview) lastRoomPreview.current = undefined;
+      };
+      preview.src = roomPreview;
+    };
+    timer = window.setTimeout(warm, 450);
+    return () => window.clearTimeout(timer);
+  }, [roomPreview]);
   const roamWindow = useMemo(() => ({ ...sceneWindow, sceneWidth: camera.sceneWidth, sceneHeight: camera.sceneHeight }),
     [sceneWindow, camera.sceneWidth, camera.sceneHeight]);
   // Synchronize the live transforms after a React anchor commit, asset
@@ -1523,11 +1577,12 @@ export default function WorldScenePlayerPage({
         cancelZoomSettle();
         zoomSettleTimer.current = window.setTimeout(finishCameraGesture, PLAYER_WORLD_ZOOM_SETTLE_MS);
       }}>
-      {sceneContent && viewportReady && !activeBuilding && <>
+      {sceneContent && viewportReady && <>
         <div ref={terrainMotionRef} className="absolute pointer-events-none" style={{
+          visibility: activeBuilding ? "hidden" : undefined,
           left: -PLAYER_WORLD_CAMERA_PADDING, top: -PLAYER_WORLD_CAMERA_PADDING, transformOrigin: "0 0",
           width: viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING, height: viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING }}>
-        <PetParkTerrain cacheRasterTiles
+        <PetParkTerrain cacheRasterTiles key={worldId} suspended={!!activeBuilding} rasterPixelRatioCap={1.25}
           groundTheme={worldGroundRenderTheme(groundTheme)}
           groundPalette={worldGroundPalette(groundTheme)}
           waterStyle={worldWaterStyle(worldId)}
@@ -1536,6 +1591,7 @@ export default function WorldScenePlayerPage({
           scale={camera.scale} panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
           dirtPatches={terrain.dirt} stonePatches={terrain.stone} waterPatches={terrain.water} />
         </div>
+        {!activeBuilding && <>
         <div ref={artworkRef} data-testid="player-new-world-art" className="pointer-events-none absolute left-0 top-0 z-0"
           style={{ width: camera.sceneWidth, height: camera.sceneHeight, transformOrigin: "0 0", transform: `translate3d(${actualPan.x}px,${actualPan.y}px,0)` }}>
         <WorldSwimFish areas={sceneContent?.swimAreas} fish={sceneContent?.swimFish} buildingId={null} groundLevel={groundLevel} sleeping={lighting.animalsSleeping}
@@ -1566,7 +1622,7 @@ export default function WorldScenePlayerPage({
         <div className="absolute inset-0 z-[14] pointer-events-none" data-testid="player-new-world-atmosphere">
           <WorldOutdoorAtmosphereLayer darkness={parkSceneDarkness(lighting.nightStrength)}
             nightStrength={lighting.nightStrength} lampStrength={lighting.lampStrength}
-            effects={lights} fireflies={fireflies}
+            effects={lights} fireflies={fireflies} waterPatches={terrain.water} terrainScale={camera.scale}
             readMovingLamps={carriedPickup?.decorEffects?.some(e=>e.type==="lamp_light")?readCarriedLamps:undefined}
             sceneWindow={sceneWindow} sceneMaskRef={sceneMaskRef}
             fireflyStrength={lighting.fireflyStrength}
@@ -1583,6 +1639,7 @@ export default function WorldScenePlayerPage({
             background: "linear-gradient(to bottom, transparent 0%, rgba(0,0,0,.32) 20%, rgba(0,0,0,.62) 40%, rgba(0,0,0,.68) 100%)",
           }} />}
         {walkEnabled && <WorldJoystick ref={joystickVisual} worldId={worldId} />}
+        </>}
       </>}
     </div>
     {entryReady && userId && !activeBuilding && <div data-testid="world-explore-toolbar" className="absolute left-[max(12px,env(safe-area-inset-left))] z-20 flex items-center gap-1"
@@ -1642,7 +1699,7 @@ export default function WorldScenePlayerPage({
       aria-label={activeAsset?.name ?? linkedPage?.name ?? "Building"}>
       <div className="absolute inset-0">
         {interiorUrl ? <PlayerRoom key={activeBuilding.id + ":" + (subRoom ? subRoomId : interiorUrl)}
-          imageUrl={subRoom ?? interiorUrl}
+          imageUrl={subRoom ?? interiorUrl} exteriorUrl={roomExteriorUrl}
           nightImageUrl={!subRoom && activeAsset?.interiorImageUrl ? activeAsset.nightInteriorImageUrl : null}
           subRoom={!!subRoom} onOpenRoom={setSubRoomId}
           lonelleQuest={!subRoom&&activeBuilding.lonelleQuestShop?lonelleQuest:undefined} runLonelle={runLonelle}
@@ -1738,8 +1795,8 @@ function RoomLeaveButton({ onClose, room = false }: { onClose: () => void; room?
 
 /** Match the authored room's natural aspect ratio and editor-relative 850px
  * size basis. A separate viewport keeps the room and UI above outdoor depth. */
-function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish, subRoom = false, onOpenRoom, lonelleQuest, runLonelle, lonelleBusy, lonelleError, onExit }: Partial<WorldSwimScene> & {
-  worldId: string; userId?: string; userCoins: number; imageUrl: string; nightImageUrl: string | null; building: WorldScenePlacement; shopName: string;
+function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exteriorUrl, building, shopName, onTouchAction, items, assets, miniPets, lighting, swimAreas, swimFish, subRoom = false, onOpenRoom, lonelleQuest, runLonelle, lonelleBusy, lonelleError, onExit }: Partial<WorldSwimScene> & {
+  worldId: string; userId?: string; userCoins: number; imageUrl: string; nightImageUrl: string | null; exteriorUrl?: string | null; building: WorldScenePlacement; shopName: string;
   onTouchAction: () => void;
   subRoom?: boolean; onOpenRoom: (id: string) => void;
   lonelleQuest?:LonelleQuestView;runLonelle:LonelleRun;lonelleBusy:boolean;lonelleError:string|null;onExit:()=>void;
@@ -1748,9 +1805,15 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const [ratio, setRatio] = useState<number | null>(null);
+  const [art, setArt] = useState<{ url: string; ratio: number; full: boolean } | null>(null);
   const [center, setCenter] = useState({ x: .5, y: .5 });
-  const [artError, setArtError] = useState(false);
+  const [failedArt, setFailedArt] = useState<string | null>(null);
+  const [failedNight, setFailedNight] = useState<string | null>(null);
+  const [artAttempt, setArtAttempt] = useState(0);
+  const useNight = !!nightImageUrl && lighting.nightInteriorArtworkActive && failedNight !== nightImageUrl;
+  const roomArtUrl = useNight ? nightImageUrl : imageUrl;
+  const loadedArt = art?.url === roomArtUrl ? art : null;
+  const ratio = loadedArt?.ratio ?? art?.ratio ?? null;
   const roomDrag = useRef<{ id: number; x: number; y: number; pan: Point; tapTarget: HTMLButtonElement | null } | null>(null);
   const roomMoved = useRef(false);
   const [soulStoneId, setSoulStoneId] = useState<string | null>(null);
@@ -1845,7 +1908,23 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
     width: boxButton.width * width, height: boxButton.height * height,
     viewportWidth: viewport.width, viewportHeight: viewport.height,
   } : undefined;
-  const ready = ratio !== null && viewport.width > 0 && viewport.height > 0;
+  const measured = viewport.width > 0 && viewport.height > 0;
+  const artSize = Math.max(viewport.width, viewport.height);
+  const fullSource = worldArtworkUrl(roomArtUrl, artSize, typeof window === "undefined" ? 1 : window.devicePixelRatio);
+  const previewSource = worldRoomPreviewUrl(roomArtUrl);
+  const roomPreviewUrl = previewSource !== fullSource ? previewSource : undefined;
+  const ready = !!loadedArt && measured;
+  const onRoomArtLoad = (event: SyntheticEvent<HTMLImageElement>, full: boolean) => {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    if (!naturalWidth || !naturalHeight) return;
+    setArt(previous => previous?.url === roomArtUrl && previous.full && !full
+      ? previous : { url: roomArtUrl, ratio: naturalWidth / naturalHeight, full });
+  };
+  const retryRoomArt = () => {
+    setFailedArt(null);
+    setFailedNight(null);
+    setArtAttempt(attempt => attempt + 1);
+  };
   useEffect(() => { roomDrag.current = null; }, [viewport.width, viewport.height, ratio]);
   const endRoomDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.type === "lostpointercapture" && event.target !== event.currentTarget) return;
@@ -1916,17 +1995,17 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
     }}>
     <div data-testid="player-new-world-interior" className="absolute left-0 top-0 overflow-hidden isolate"
       style={{ width, height, transform: `translate3d(${pan.x}px,${pan.y}px,0)`, visibility: ready ? "visible" : "hidden" }}>
-      {viewport.width > 0 && viewport.height > 0 && <WorldSceneArtwork imageUrl={imageUrl} cssSize={Math.max(viewport.width, viewport.height)} alt="Building interior" draggable={false}
-        className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
-        onArtworkError={() => setArtError(true)}
-        onLoad={event => {
-          setArtError(false);
-          const image = event.currentTarget;
-          if (image.naturalWidth && image.naturalHeight) setRatio(image.naturalWidth / image.naturalHeight);
-        }} />}
-      {ready && nightImageUrl && lighting.nightInteriorArtworkActive && <WorldInteriorNightArtwork
-        imageUrl={nightImageUrl} visible width={width} height={height} effects={lights}
-        cssSize={Math.max(viewport.width, viewport.height)} testId="player-new-world-interior-night" />}
+      {measured && roomPreviewUrl && !loadedArt?.full && <img key={roomPreviewUrl} src={roomPreviewUrl}
+        alt="" draggable={false} decoding="async" data-testid="world-room-art-preview"
+        className="absolute inset-0 h-full w-full object-fill pointer-events-none"
+        onLoad={event => onRoomArtLoad(event, false)} />}
+      {measured && (useNight ? <WorldInteriorNightArtwork key={roomArtUrl + artAttempt}
+        imageUrl={roomArtUrl} visible width={width} height={height} effects={lights}
+        cssSize={artSize} testId="player-new-world-interior-night"
+        onArtworkLoad={event => onRoomArtLoad(event, true)} onArtworkError={() => setFailedNight(roomArtUrl)} />
+        : <WorldSceneArtwork key={roomArtUrl + artAttempt} imageUrl={roomArtUrl} cssSize={artSize} alt="Building interior"
+          fetchPriority="high" draggable={false} className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none"
+          onArtworkError={() => setFailedArt(roomArtUrl)} onLoad={event => onRoomArtLoad(event, true)} />)}
       {ready && !subRoom && <WorldSwimFish areas={swimAreas} fish={swimFish} buildingId={building.id} groundLevel={1} sleeping={lighting.animalsSleeping}
         width={width} height={height} scale={width / 850} panX={pan.x} panY={pan.y}
         viewportWidth={viewport.width} viewportHeight={viewport.height} />}
@@ -2013,9 +2092,8 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
         canEditPark={false} imageWidth={width} imageHeight={height}
         showPicker={false} onShowPickerChange={() => {}} />}
     </div>
-    {!ready && <div role={artError ? "alert" : "status"} className="absolute inset-0 grid place-items-center p-6 text-center text-[#f1d899]">
-      {artError ? "Room artwork could not be loaded. Close and reopen the room." : "Loading room artwork…"}
-    </div>}
+    {!loadedArt?.full && <WorldRoomTransition roomName={shopName} exteriorUrl={exteriorUrl}
+      showingPreview={ready} failed={failedArt === roomArtUrl} onRetry={retryRoomArt} />}
     {ready && npcsAvailable && building.isBank && !bank.data && <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 flex justify-center">
       <button type="button" disabled={bank.isFetching} onClick={() => void bank.refetch()}
         className="rounded-lg border border-[#b99a4c]/60 bg-[#10291d]/95 px-3 py-2 text-xs text-amber-100">

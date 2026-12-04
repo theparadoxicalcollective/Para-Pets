@@ -14,3 +14,9 @@ export function worldArtworkUrl(url: string, cssSize: number, pixelRatio = 1) {
   const id = url.startsWith("/api/media/") ? url.slice("/api/media/".length) : "";
   return WORLD_MEDIA_ID.test(id) ? `${url}/world-v1/${worldArtworkSize(cssSize, pixelRatio)}` : url;
 }
+
+/** The single room preview URL is shared by proximity loading and entry. */
+export function worldRoomPreviewUrl(url: string): string | undefined {
+  const preview = worldArtworkUrl(url, 512);
+  return preview === url ? undefined : preview;
+}
