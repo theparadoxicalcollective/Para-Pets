@@ -1,3 +1,5 @@
+import { HOME_TANK_SLOT_PREFIX, homeDecorHabitatKey, type HomeDecorHabitat } from "@shared/homeDecorHabitat";
+import { returnHomeTankFish, saveHomeDecorHabitat, withHomeDecorHabitat, withHomeTankFish } from "./housing/homeDecorHabitat";
 import { homeDecorSurfaceKey, readHomeDecorSurface } from "@shared/homeDecorCatalog";
 import type { WorldDecorSurface } from "@shared/decorSurface";
 import { ENEMY_FACING_PREFIX, enemyFacingKey, readEnemyFacing, type EnemyFacing } from "@shared/enemyArtwork";
@@ -95,6 +97,7 @@ const PET_TEAM_RECORD_COLUMNS = {
 export interface HomeSceneCatalogItem {
   decorSurface?: WorldDecorSurface;
   decorSwim?: DecorSwimScene;
+  homeHabitat?: HomeDecorHabitat;
   id: string;
   name: string;
   imageUrl: string | null;
@@ -2257,60 +2260,47 @@ export class DatabaseStorage implements IStorage {
   }
 
   async syncAquariumFish(userId: string, counts: { shopItemId: string; count: number }[]): Promise<void> {
-    // Reset all aquarium flags for this user
-    await db.update(playerFishInventory)
-      .set({ inAquarium: false })
-      .where(eq(playerFishInventory.userId, userId));
-
-    // Mark exactly `count` fish per shopItemId as inAquarium
-    for (const { shopItemId, count } of counts) {
-      if (count <= 0) continue;
-      const fish = await db.select({ id: playerFishInventory.id })
-        .from(playerFishInventory)
-        .where(and(
-          eq(playerFishInventory.userId, userId),
-          eq(playerFishInventory.shopItemId, shopItemId)
-        ))
-        .limit(count);
-      if (fish.length > 0) {
-        await db.update(playerFishInventory)
-          .set({ inAquarium: true })
+    await db.transaction(async tx => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+      const regularFish = and(eq(playerFishInventory.userId, userId),
+        sql`${playerFishInventory.aquariumSlot} NOT LIKE ${HOME_TANK_SLOT_PREFIX + "%"}`);
+      await tx.update(playerFishInventory).set({ inAquarium: false }).where(regularFish);
+      for (const { shopItemId, count } of counts) {
+        if (count <= 0) continue;
+        const fish = await tx.select({ id: playerFishInventory.id })
+          .from(playerFishInventory).where(and(regularFish, eq(playerFishInventory.shopItemId, shopItemId),
+            eq(playerFishInventory.inAquarium, false))).limit(count).for("update");
+        if (fish.length) await tx.update(playerFishInventory).set({ inAquarium: true })
           .where(inArray(playerFishInventory.id, fish.map(f => f.id)));
       }
-    }
+    });
   }
 
   async addFishToAquarium(userId: string, shopItemId: string, slot = "main"): Promise<string | null> {
-    const [fish] = await db.select({ id: playerFishInventory.id })
-      .from(playerFishInventory)
-      .where(and(
-        eq(playerFishInventory.userId, userId),
-        eq(playerFishInventory.shopItemId, shopItemId),
-        eq(playerFishInventory.inAquarium, false)
-      ))
-      .limit(1);
-    if (!fish) return null;
-    await db.update(playerFishInventory)
-      .set({ inAquarium: true, aquariumSlot: slot })
-      .where(eq(playerFishInventory.id, fish.id));
-    return fish.id;
+    if (slot.startsWith(HOME_TANK_SLOT_PREFIX)) return null;
+    return db.transaction(async tx => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+      const [fish] = await tx.select({ id: playerFishInventory.id }).from(playerFishInventory).where(and(
+        eq(playerFishInventory.userId, userId), eq(playerFishInventory.shopItemId, shopItemId),
+        eq(playerFishInventory.inAquarium, false),
+      )).limit(1).for("update");
+      if (!fish) return null;
+      await tx.update(playerFishInventory).set({ inAquarium: true, aquariumSlot: slot }).where(eq(playerFishInventory.id, fish.id));
+      return fish.id;
+    });
   }
 
   async removeFishFromAquarium(userId: string, shopItemId: string, slot = "main"): Promise<boolean> {
-    const [fish] = await db.select({ id: playerFishInventory.id })
-      .from(playerFishInventory)
-      .where(and(
-        eq(playerFishInventory.userId, userId),
-        eq(playerFishInventory.shopItemId, shopItemId),
-        eq(playerFishInventory.inAquarium, true),
-        eq(playerFishInventory.aquariumSlot, slot)
-      ))
-      .limit(1);
-    if (!fish) return false;
-    await db.update(playerFishInventory)
-      .set({ inAquarium: false, aquariumSlot: "main" })
-      .where(eq(playerFishInventory.id, fish.id));
-    return true;
+    if (slot.startsWith(HOME_TANK_SLOT_PREFIX)) return false;
+    return db.transaction(async tx => {
+      const [fish] = await tx.select({ id: playerFishInventory.id }).from(playerFishInventory).where(and(
+        eq(playerFishInventory.userId, userId), eq(playerFishInventory.shopItemId, shopItemId),
+        eq(playerFishInventory.inAquarium, true), eq(playerFishInventory.aquariumSlot, slot),
+      )).limit(1).for("update");
+      if (!fish) return false;
+      await tx.update(playerFishInventory).set({ inAquarium: false, aquariumSlot: "main" }).where(eq(playerFishInventory.id, fish.id));
+      return true;
+    });
   }
 
   async getAquariumUnlocks(userId: string): Promise<string[]> {
@@ -3353,7 +3343,7 @@ export class DatabaseStorage implements IStorage {
 
   async getHomeDecorItems() {
     const rows = await withDecorSwimScenes(db, "home", await db.select().from(homeDecorItems).orderBy(asc(homeDecorItems.createdAt)), item => item.id);
-    return this.withHomeDecorSurfaces(rows, item => item.id);
+    return this.withHomeDecorSurfaces(await withHomeDecorHabitat(db, rows, item => item.id), item => item.id);
   }
 
   // Only confirmed imports become real catalogue items. The world asset ID
@@ -3392,7 +3382,7 @@ export class DatabaseStorage implements IStorage {
     });
   }
 
-  async importHomeDecorWorldAsset(id: string, data: Partial<HomeDecorItem> & { name: string; price: number }, rawSwimAreas?: unknown, decorSurface?: WorldDecorSurface) {
+  async importHomeDecorWorldAsset(id: string, data: Partial<HomeDecorItem> & { name: string; price: number }, rawSwimAreas?: unknown, decorSurface?: WorldDecorSurface, habitat?: Partial<HomeDecorHabitat>) {
     const areas = await prepareDecorSwimAreas(db, rawSwimAreas);
     return db.transaction(async tx => {
       const [currentAsset] = await tx.select().from(worldSceneAssets).where(and(eq(worldSceneAssets.id, id), eq(worldSceneAssets.kind, "decor"))).for("update");
@@ -3404,32 +3394,39 @@ export class DatabaseStorage implements IStorage {
       if (!item) return null;
       if (areas?.length) await saveDecorSwimAreas(tx, "home", item.id, areas);
       if (decorSurface) await tx.insert(gameSettings).values({key: homeDecorSurfaceKey(item.id), value: decorSurface}).onConflictDoUpdate({target: gameSettings.key, set: {value: decorSurface}});
-      return {...item, decorSurface: readHomeDecorSurface(decorSurface)};
+      const homeHabitat = await saveHomeDecorHabitat(tx, item.id, habitat);
+      return {...item, decorSurface: readHomeDecorSurface(decorSurface), homeHabitat};
     });
   }
 
-  async createHomeDecorItem(data: { name: string; imageUrl?: string; price: number }, rawSwimAreas?: unknown): Promise<HomeDecorItem> {
+  async createHomeDecorItem(data: { name: string; imageUrl?: string; price: number }, rawSwimAreas?: unknown, habitat?: Partial<HomeDecorHabitat>): Promise<HomeDecorItem> {
     const areas = await prepareDecorSwimAreas(db, rawSwimAreas);
     const createDecor = async (tx: Pick<typeof db, "insert" | "select" | "delete">) => {
       const [d] = await tx.insert(homeDecorItems).values(data).returning();
       if (areas?.length) await saveDecorSwimAreas(tx, "home", d.id, areas);
+      if (habitat) await saveHomeDecorHabitat(tx, d.id, habitat);
       return d;
     };
-    return areas?.length ? db.transaction(createDecor) : createDecor(db);
+    return areas?.length || habitat ? db.transaction(createDecor) : createDecor(db);
   }
 
-  async updateHomeDecorItem(id: string, data: Partial<HomeDecorItem>, rawSwimAreas?: unknown, decorSurface?: WorldDecorSurface) {
+  async updateHomeDecorItem(id: string, data: Partial<HomeDecorItem>, rawSwimAreas?: unknown, decorSurface?: WorldDecorSurface, habitat?: Partial<HomeDecorHabitat>) {
     const areas = await prepareDecorSwimAreas(db, rawSwimAreas);
     const updateDecor = async (tx: Pick<typeof db, "update" | "select" | "insert" | "delete">) => {
       const [d] = Object.keys(data).length ? await tx.update(homeDecorItems).set(data).where(eq(homeDecorItems.id, id)).returning()
-        : await tx.select().from(homeDecorItems).where(eq(homeDecorItems.id, id));
+        : await tx.select().from(homeDecorItems).where(eq(homeDecorItems.id, id)).for("update");
       if (!d) return d;
       await saveDecorSwimAreas(tx, "home", d.id, areas);
+      if (areas?.length === 0) {
+        const placements = await tx.select({ id: placedHomeDecor.id }).from(placedHomeDecor).where(eq(placedHomeDecor.decorItemId, id));
+        await returnHomeTankFish(tx, placements.map(p => p.id));
+      }
+      const homeHabitat = await saveHomeDecorHabitat(tx, id, habitat);
       if (decorSurface) await tx.insert(gameSettings).values({key: homeDecorSurfaceKey(d.id), value: decorSurface}).onConflictDoUpdate({target: gameSettings.key, set: {value: decorSurface}});
       const [setting] = await tx.select().from(gameSettings).where(eq(gameSettings.key, homeDecorSurfaceKey(id)));
-      return {...d, decorSurface: readHomeDecorSurface(setting?.value)};
+      return {...d, decorSurface: readHomeDecorSurface(setting?.value), homeHabitat};
     };
-    return areas === undefined && !decorSurface ? updateDecor(db) : db.transaction(updateDecor);
+    return db.transaction(updateDecor);
   }
 
   async deleteHomeDecorItem(id: string): Promise<void> {
@@ -3437,7 +3434,9 @@ export class DatabaseStorage implements IStorage {
       await tx.delete(locationHomeDecor).where(eq(locationHomeDecor.decorId, id));
       await tx.delete(homeDecorItems).where(eq(homeDecorItems.id, id));
       await saveDecorSwimAreas(tx, "home", id, []);
-      await tx.delete(gameSettings).where(eq(gameSettings.key, homeDecorSurfaceKey(id)));
+      const placements = await tx.select({ id: placedHomeDecor.id }).from(placedHomeDecor).where(eq(placedHomeDecor.decorItemId, id));
+      await returnHomeTankFish(tx, placements.map(p => p.id));
+      await tx.delete(gameSettings).where(inArray(gameSettings.key, [homeDecorSurfaceKey(id), homeDecorHabitatKey(id)]));
     });
   }
 
@@ -3672,7 +3671,8 @@ export class DatabaseStorage implements IStorage {
     }
     const catalog = await withDecorSwimScenes(db, "home", result.map(row => row.item), item => item.type === "decor" ? item.id : null);
     const surfaces = await this.withHomeDecorSurfaces(catalog, item => item.type === "decor" ? item.id : null);
-    return result.map((row, index) => ({...row, item: surfaces[index]}));
+    const habitats = await withHomeDecorHabitat(db, surfaces, item => item.type === "decor" ? item.id : null);
+    return withHomeTankFish(db, userId, result.map((row, index) => ({...row, item: habitats[index]})));
   }
 
   async updatePlacedHomeDecor(id: string, userId: string, data: Partial<{ xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean }>): Promise<PlacedHomeDecor> {

@@ -275,3 +275,18 @@ test("active Home decor lamps fully reveal nearby night scenery without changing
   assert.equal(homePointDarkness(65, effects, new Set([effects[0].id]), lit.xPct, lit.yPct, 2), 65);
   assert.equal(homePointDarkness(65, buildHomeLampItemEffects([{...lit, effectEnabled: false}], 800), new Set(), lit.xPct, lit.yPct, 2), 65);
 });
+
+test("a single decor toggle lights every saved lamp and mirrors all of them", () => {
+  const placement = {
+    id: "tank", xPct: .5, yPct: .5, size: 200, flipped: true, effectEnabled: true,
+    item: {
+      type: "decor" as const, homeEffect: "lamp_light" as const, homeEffectX: .2, homeEffectY: .6,
+      homeHabitat: { fishCapacity: 4, extraLamps: [{ x: .8, y: .4, size: 60 }] },
+    },
+  };
+  const lights = buildHomeLampItemEffects([placement], 1000);
+  assert.deepEqual(lights.map(light => [light.id, light.x, light.y]), [
+    ["home-item-lamp:tank", .56, .52], ["home-item-lamp:tank:0", .44, .48],
+  ]);
+  assert.deepEqual(buildHomeLampItemEffects([{ ...placement, effectEnabled: false }], 1000), []);
+});

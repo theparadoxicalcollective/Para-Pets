@@ -1,4 +1,5 @@
 import { and, eq, gte, sql } from "drizzle-orm";
+import { returnHomeTankFish } from "./homeDecorHabitat";
 import { db } from "../db";
 import { homeDecorItems, petHousePositions, placedHomeDecor, shopItems, userHomeDecorInventory, userInventory, users, type PlacedHomeDecor } from "@shared/schema";
 
@@ -81,6 +82,7 @@ export async function executeStoreAllHomeScene(userId: string): Promise<{ return
     }
 
     if (placements.length > 0) {
+      await returnHomeTankFish(tx, placements.map(placement => placement.id), userId);
       await tx.delete(placedHomeDecor).where(eq(placedHomeDecor.userId, userId));
     }
 
@@ -211,6 +213,7 @@ const postgresDecorOperations: DecorTransactionOperations = {
           .where(eq(shopItems.id, placement.decorItemId))
           .for("share");
         if (!shopCatalog) {
+          await returnHomeTankFish(tx, [placementId], userId);
           await tx.delete(placedHomeDecor)
             .where(and(eq(placedHomeDecor.id, placementId), eq(placedHomeDecor.userId, userId)));
           return { decorItemId: placement.decorItemId };
@@ -232,6 +235,7 @@ const postgresDecorOperations: DecorTransactionOperations = {
         }
       }
 
+      await returnHomeTankFish(tx, [placementId], userId);
       const removed = await tx.delete(placedHomeDecor)
         .where(and(eq(placedHomeDecor.id, placementId), eq(placedHomeDecor.userId, userId)))
         .returning({ decorItemId: placedHomeDecor.decorItemId });

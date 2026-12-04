@@ -79,6 +79,7 @@ import { executeAcceptGift, executeSendGift } from "./gifts/transactions";
 import { executeDecorPlacement, executeDecorRemoval } from "./housing/decorTransactions";
 import { applyActiveHouseBundleIncludedItemTemplates, grantHouseBundleIncludedItemsInTransaction } from "./housing/bundleContents";
 import { registerGiftRoutes } from "./routes/gift.routes";
+import { moveHomeTankFish } from "./housing/homeDecorHabitat";
 import { registerHomeDecorRoutes } from "./routes/homeDecor.routes";
 import { registerHouseBundleRoutes } from "./routes/houseBundle.routes";
 import { registerPetHouseVisitorRoutes } from "./routes/petHouseVisitor.routes";
@@ -4632,7 +4633,7 @@ export async function registerRoutes(
 
   registerHouseBundleRoutes(app, { db, storage, isAuthenticated, isAdmin, processWorldImage });
 
-  registerHomeDecorRoutes(app, { storage, isAuthenticated, isAdmin, executeDecorPlacement, executeDecorRemoval, processWorldImage, applyBundleTemplates: applyActiveHouseBundleIncludedItemTemplates });
+  registerHomeDecorRoutes(app, { storage, isAuthenticated, isAdmin, executeDecorPlacement, executeDecorRemoval, processWorldImage, transferTankFish: (...args) => moveHomeTankFish(db, ...args), applyBundleTemplates: applyActiveHouseBundleIncludedItemTemplates });
 
   registerClientErrorRoutes(app, { isAdmin });
 

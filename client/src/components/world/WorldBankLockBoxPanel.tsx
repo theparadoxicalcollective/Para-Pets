@@ -18,8 +18,8 @@ function ItemImage({ item }: { item: LockBoxItem }) {
   return item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" className="h-11 w-full object-contain"/> : <LockKeyhole size={22} className="mx-auto text-[#633b09]"/>;
 }
 type Selection = { kind: "deposit" | "withdraw"; item: LockBoxItem; actionId: string };
-export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumber, onBack, onBusy }: {
-  url: string; userId: string; coins: number; initialNumber?: number; onBack: () => void; onBusy: (busy: boolean) => void;
+export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumber, onBack, onBusy, ownedOnly = false }: {
+  url: string; userId: string; coins: number; initialNumber?: number; onBack: () => void; onBusy: (busy: boolean) => void; ownedOnly?: boolean;
 }) {
   const cache = useQueryClient();
   const query = usePlayerLockBoxes(url, userId, true);
@@ -56,7 +56,7 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
     } finally { sending.current = false; setBusy(false); onBusy(false); }
   }
   function confirmPurchase() {
-    if (!purchase) return;
+    if (!purchase || ownedOnly) return;
     void run(async () => {
       await Promise.all([cache.cancelQueries({ queryKey: [url, userId] }), cache.cancelQueries({ queryKey: [url + "/lock-boxes", userId] }), cache.cancelQueries({ queryKey: PLAYER_CURRENCY_QUERY_KEY })]);
       const receipt = await bankRequest<{ coins: number; boxes: LockBoxState }>(url + "/lock-boxes/" + purchase.number + "/purchase", "POST", { quotedPrice: purchase.price });
@@ -98,10 +98,11 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
     {query.isError && <button className={button + " w-full"} onClick={() => void query.refetch()}>Retry loading lock boxes</button>}
     {!boxes && !query.isError && <p role="status">Preparing your keys…</p>}
     {boxes && number === null && <>
-      <p className="text-xs text-[#633b09]">Choose a numbered box. Each is yours alone and holds {LOCK_BOX_CAPACITY} treasures. A new key costs {coin(boxes.price)}.</p>
+      <p className="text-xs text-[#633b09]">Choose a numbered box. Each holds {LOCK_BOX_CAPACITY} treasures.{!ownedOnly && <> A new key costs {coin(boxes.price)}.</>}</p>
       <div className="grid max-h-[44vh] grid-cols-4 gap-1.5 overflow-y-auto">
         {Array.from({ length: boxes.count }, (_, i) => {
           const n = i + 1, box = boxes.owned.find(b => b.number === n);
+          if (ownedOnly && !box) return null;
           return <button key={n} className={button + " flex flex-col items-center gap-1 px-1"} onClick={() => choose(n)} aria-label={"Lock box " + n + (box ? ", owned" : ", available")}>
             {box ? <LockKeyholeOpen size={18}/> : <LockKeyhole size={18}/>}
             <strong>{lockBoxLabel(n)}</strong><span className="text-[10px] font-normal">{box ? box.occupied + "/13" : "Available"}</span>
@@ -109,7 +110,7 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
         })}
       </div>
     </>}
-    {boxes && number !== null && !owned && !purchase && <>
+    {!ownedOnly && boxes && number !== null && !owned && !purchase && <>
       {number > boxes.count ? <p>This box is no longer available.</p> : <>
         <div className="flex items-center gap-3 rounded-lg border border-[#b99a4c]/30 bg-[#a46a20]/10 p-3">
           <LockKeyhole size={30} className="shrink-0 text-[#633b09]"/><p>Shall we cut a key for this vault? Your own lock box can hold 13 treasured items.</p>
@@ -118,12 +119,13 @@ export default function WorldBankLockBoxPanel({ url, userId, coins, initialNumbe
         {coins < boxes.price && <p className="text-xs">You need more coins on hand.</p>}
       </>}
     </>}
-    {purchase && <div className="space-y-2 rounded-lg border border-[#b99a4c]/40 bg-[#a46a20]/10 p-3">
+    {!ownedOnly && purchase && <div className="space-y-2 rounded-lg border border-[#b99a4c]/40 bg-[#a46a20]/10 p-3">
       <p>Purchase lock box {lockBoxLabel(purchase.number)} for {coin(purchase.price)}?</p>
       <div className="grid grid-cols-2 gap-2"><button className={secondary} disabled={busy || uncertain} onClick={clear}>Cancel</button>
         <button className={button} disabled={busy || (!uncertain && !owned && (coins < purchase.price || boxes?.price !== purchase.price))}
           onClick={confirmPurchase}>{busy ? "Working…" : uncertain ? "Retry" : "Confirm purchase"}</button></div>
     </div>}
+    {ownedOnly && boxes && number !== null && !owned && <p role="status">This lock box isn’t available.</p>}
     {owned && !purchase && <>
       {contents.isError && <button className={button + " w-full"} onClick={() => void contents.refetch()}>Retry loading contents</button>}
       {!contents.data && !contents.isError && <p role="status">Unlocking your box…</p>}

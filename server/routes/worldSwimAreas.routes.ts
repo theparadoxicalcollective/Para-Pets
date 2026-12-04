@@ -13,9 +13,11 @@ const catalogFields = { id: shopItems.id, name: shopItems.name, imageUrl: shopIt
 };
 const fishFilter = () => and(eq(shopItems.type, "fishing"), eq(shopItems.fishingType, "fish"), isNotNull(shopItems.imageUrl), ne(shopItems.imageUrl, ""));
 export const fishIds = (areas: WorldSwimArea[]) => [...new Set(areas.flatMap(a => a.fish.map(f => f.fishId)))];
-export async function referencedFish(db: FishStore, areas: WorldSwimArea[]) {
-  const ids = fishIds(areas);
+export function decorFishCatalog(db: FishStore, ids: string[]) {
   return ids.length ? db.select(catalogFields).from(shopItems).where(and(fishFilter(), inArray(shopItems.id, ids))) : [];
+}
+export async function referencedFish(db: FishStore, areas: WorldSwimArea[]) {
+  return decorFishCatalog(db, fishIds(areas));
 }
 export async function loadWorldSwimScene(db: Store, worldId: string, placements: {id: string; kind: string}[]): Promise<WorldSwimScene> {
   const [row] = await db.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, swimAreaKey(worldId))).limit(1);

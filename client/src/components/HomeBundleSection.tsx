@@ -1,3 +1,4 @@
+import { DEFAULT_HOME_TANK_FISH, MAX_HOME_TANK_FISH, validHomeTankCapacity, type HomeDecorHabitat } from "@shared/homeDecorHabitat";
 import type { HomeDecorDetails } from "@shared/homeDecorCatalog";
 import type { WorldDecorSurface } from "@shared/decorSurface";
 import DecorSwimFish from "@/components/DecorSwimFish";
@@ -23,6 +24,7 @@ import { BUILDING_SIZE_CAPACITY, DEFAULT_OUTDOOR_DECOR_LIMIT, DEFAULT_OUTDOOR_PE
 interface HomeDecorItem {
   decorSurface?: WorldDecorSurface;
   decorSwim?: DecorSwimScene;
+  homeHabitat?: HomeDecorHabitat;
   id: string; name: string; imageUrl: string | null; price: number; homeSceneSize: number; homeEffect: HomeCatalogEffect | null;
   homeEffectX: number; homeEffectY: number; homeEffectSize: number; createdAt: string;
 }
@@ -2022,6 +2024,7 @@ function DecorSubTab() {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [decorSwim, setDecorSwim] = useState(EMPTY_DECOR_SWIM);
+  const [fishCapacity, setFishCapacity] = useState(String(DEFAULT_HOME_TANK_FISH));
   const [imageData, setImageData] = useState<string | null>(null);
   const [editingItem, setEditingItem] = useState<(Omit<HomeDecorItem, "price"> & {price: number | null; worldId?: string}) | null>(null);
   const imgRef = useRef<HTMLInputElement>(null);
@@ -2036,13 +2039,14 @@ function DecorSubTab() {
   const createMutation = useMutation({
     mutationFn: async () => {
       if (!name.trim()) throw new Error("Name is required");
-      return apiRequest("POST", "/api/admin/home-decor", { name: name.trim(), price: price.trim() ? parseInt(price, 10) : 0, imageData: imageData ?? undefined, ...(decorSwim.swimAreas.length ? {swimAreas: decorSwim.swimAreas} : {}) });
+      if (decorSwim.swimAreas.length && (!fishCapacity.trim() || !validHomeTankCapacity(Number(fishCapacity)))) throw new Error("Enter a valid fish capacity");
+      return apiRequest("POST", "/api/admin/home-decor", { name: name.trim(), price: price.trim() ? parseInt(price, 10) : 0, imageData: imageData ?? undefined, ...(decorSwim.swimAreas.length ? {swimAreas: decorSwim.swimAreas, fishCapacity: Number(fishCapacity)} : {}) });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/admin/home-decor"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/home-decor/world-assets"] });
       toast({ title: "Decor item created!" });
-      setShowForm(false); setName(""); setPrice(""); setImageData(null); setDecorSwim(EMPTY_DECOR_SWIM);
+      setShowForm(false); setName(""); setPrice(""); setImageData(null); setDecorSwim(EMPTY_DECOR_SWIM); setFishCapacity(String(DEFAULT_HOME_TANK_FISH));
     },
     onError: (e: any) => toast({ title: "Error", description: e.message, variant: "destructive" }),
   });
@@ -2157,7 +2161,14 @@ function DecorSubTab() {
                 <p className="font-fantasy text-[10px] mb-1.5" style={{ color: GOLD }}>Price (coins)</p>
                 <input data-testid="input-decor-price" type="number" min="0" value={price} onChange={e => setPrice(e.target.value)} placeholder="0" className="w-full rounded-xl px-3 py-2.5 font-fantasy text-[11px]" style={{ background: GOLD_DIM, border: `1px solid ${GOLD_BORDER}`, color: GOLD, outline: "none" }} />
               </div>
-              <DecorSwimEditor imageUrl={imageData} value={decorSwim} onChange={setDecorSwim} disabled={createMutation.isPending} />
+              <>
+                <DecorSwimEditor imageUrl={imageData} value={decorSwim} onChange={setDecorSwim} disabled={createMutation.isPending} />
+                {!!decorSwim.swimAreas.length && <label className="flex items-center justify-between gap-2 text-xs text-[#f6dfa5]">
+                  Player fish capacity
+                  <input type="number" min={0} max={MAX_HOME_TANK_FISH} step={1} value={fishCapacity}
+                    onChange={event => setFishCapacity(event.target.value)} className="w-20 rounded-lg border border-[#a78c47] bg-[#071b12] p-2" />
+                </label>}
+              </>
               <button data-testid="button-save-decor" onClick={() => createMutation.mutate()} disabled={createMutation.isPending || !name.trim()} className="w-full py-3 rounded-xl font-fantasy text-sm tracking-widest transition-transform active:scale-95" style={{ background: name.trim() ? "rgba(255,215,0,0.15)" : "rgba(255,215,0,0.05)", border: `1px solid ${name.trim() ? "rgba(255,215,0,0.4)" : GOLD_BORDER}`, color: name.trim() ? GOLD : "rgba(255,215,0,0.3)", cursor: name.trim() ? "pointer" : "not-allowed" }}>
                 {createMutation.isPending ? "Saving..." : "Save Decor Item"}
               </button>
