@@ -6,7 +6,7 @@ import { PET_PARK_GROUND_THEMES, isParkGroundTheme, parkGroundTheme, parkGroundS
 import { PARK_TERRAIN_DETAIL_OPTIONS, isPaintableParkTerrainDetail, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "../shared/petParkTerrainDetails";
 import { PARK_GROUND_PALETTES } from "../client/src/lib/petParkGroundPalette";
 import { terrainRegionIndex, dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles, pondShoreEdges } from "../client/src/components/PetParkTerrain";
-import { PARK_WATER_BASE, PARK_WATER_TEXTURE_URL, PARK_WATER_APPEARANCE, worldWaterStyle } from "../client/src/lib/petParkWaterTexture";
+import { PARK_WATER_BASE, PARK_WATER_TEXTURE_URL, PARK_WATER_APPEARANCE, worldWaterStyle, parkWaterStyleForType } from "../client/src/lib/petParkWaterTexture";
 import { parkExtendPathStroke, parkPathPoint, parkPathGrid } from "../client/src/lib/petParkTerrainBrush";
 
 const page = readFileSync("client/src/pages/PetParkPage.tsx", "utf8");
@@ -38,16 +38,16 @@ test("five named ground styles use the original green default, stable geometric 
 });
 
 test("terrain types expose only dirt/stone/water brush buttons; legacy Stones remain readable", () => {
-  assert.deepEqual(PARK_TERRAIN_DETAIL_OPTIONS.map(x => x.type), ["dirt_path", "stone_path", "water_path", "garden_plot"]);
+  assert.deepEqual(PARK_TERRAIN_DETAIL_OPTIONS.map(x => x.type), ["dirt_path", "dirt_path_sand", "dirt_path_clay", "dirt_path_dark", "stone_path", "stone_path_cobble", "stone_path_sandstone", "stone_path_slate", "water_path", "water_path_blue", "water_path_emerald", "water_path_violet", "garden_plot"]);
   for (const option of PARK_TERRAIN_DETAIL_OPTIONS) {
     assert.equal(isPaintableParkTerrainDetail(option.type), true);
     assert.equal(isParkConnectedPath(option.type), option.type !== "garden_plot");
     assert.equal(parkTerrainHeightRatio(option.type), .5);
     assert.equal(option.size, 150);
     const artwork = readFileSync("client/src/components/PetParkTerrainDetail.tsx", "utf8");
-    assert.match(artwork, /type === "stone_path"/);
-    assert.match(artwork, /type === "water_path"/);
-    assert.match(artwork, /polygon\(50% 0%, 100% 50%, 50% 100%, 0% 50%\)/);
+    assert.match(artwork, /isParkStonePath\(type\)/);
+    assert.match(artwork, /isParkWaterPath\(type\)/);
+    assert.match(artwork, /ROUND_DIAMOND.*Q120 0/);
   }
   assert.equal(isPaintableParkTerrainDetail("stone_patch"), false);
   assert.equal(isParkTerrainDetail("stone_patch"), true);
@@ -120,8 +120,8 @@ test("stone and water render as merged world-space diamonds with only outer edge
   assert.ok(painter.includes("const ground = groundPalette ?? PARK_GROUND_PALETTES[groundTheme]"),
     "World Editor can supply an optional palette while Pet Park keeps its normal ground default");
   assert.match(painter, /rgba\(\$\{ground\.rgb\.join\(","\)\},0\)/);
-  assert.match(painter, /kind === "stone_path"/);
-  assert.match(painter, /kind === "water_path"/);
+  assert.match(painter, /isParkStonePath\(kind\)/);
+  assert.match(painter, /isParkWaterPath\(kind\)/);
 });
 
 test("water texture is a lightweight opaque teal surface with soft, seamless repeating edges", async () => {
@@ -160,7 +160,7 @@ test("water texture is a lightweight opaque teal surface with soft, seamless rep
   assert.ok(edgeDifference < interiorDifference * .8 + 3 * (width + height));
   assert.match(PARK_WATER_BASE, /^#[0-9a-f]{6}$/);
   const preview = readFileSync("client/src/components/PetParkTerrainDetail.tsx", "utf8");
-  assert.match(preview, /PARK_WATER_APPEARANCE\[waterStyle\]\.textureUrl/);
+  assert.match(preview, /PARK_WATER_APPEARANCE\[parkWaterStyleForType\(type, waterStyle\)\]/);
   assert.match(painter, /previous.waterTexture !== waterTexture/, "late texture loading must invalidate cached player rasters");
 });
 
@@ -200,7 +200,7 @@ test("water rounds free convex corners only, leaving shared and overlapping cont
   paintConnectedPaths(stone.ctx, view, [a,b], "stone_path");
   assert.deepEqual(direct.trace,cached.trace);
   assert.equal(direct.trace.filter(x=>x==="curve").length,4);
-  assert.ok(!stone.trace.includes("curve"));
+  assert.equal(stone.trace.filter(x => x === "curve").length, 4, "stone uses the same exposed corner geometry");
 });
 
 test("world-specific water variants retain the original dimensions, lightweight seamless surface and proper color", async () => {
@@ -324,4 +324,38 @@ test("dense terrain raster queries retain touching and overlapping stamps in pai
     assert.ok(nearby.length < patches.length / 8);
     assert.deepEqual(nearby.filter(touches), patches.filter(touches));
   }
+});
+
+test("new water brushes load distinct lightweight day and night textures with seamless edges", async () => {
+  for (const type of ["water_path_blue", "water_path_emerald", "water_path_violet"] as const) {
+    const style = parkWaterStyleForType(type, "teal");
+    const appearance = PARK_WATER_APPEARANCE[style];
+    const day = readFileSync("client/public" + appearance.textureUrl);
+    const night = readFileSync("client/public" + appearance.nightTextureUrl);
+    assert.ok(day.length < 80 * 1024 && night.length < 80 * 1024);
+    const { data, info } = await sharp(day).raw().toBuffer({ resolveWithObject: true });
+    assert.deepEqual([info.width, info.height, info.channels], [768,512,3]);
+    const bright = await sharp(night).raw().toBuffer();
+    let gain = 0, seam = 0;
+    for (let i = 0; i < data.length; i++) gain += bright[i] - data[i];
+    for (let y = 0; y < info.height; y++) for (let c = 0; c < 3; c++)
+      seam += Math.abs(data[(y * info.width) * 3 + c] - data[(y * info.width + info.width - 1) * 3 + c]);
+    for (let x = 0; x < info.width; x++) for (let c = 0; c < 3; c++)
+      seam += Math.abs(data[x * 3 + c] - data[((info.height - 1) * info.width + x) * 3 + c]);
+    assert.ok(gain / data.length > 24, style + " night surface remains luminous");
+    assert.ok(seam / (3 * (info.width + info.height)) < 5, style + " repeats without visible hard seams");
+  }
+});
+
+test("different water colors share a single connected topology with no artificial banks", () => {
+  const world = { width: 1000, height: 1000 };
+  const mixed = Array.from({length: 5}, (_, n) => ({
+    xPct: .25 + n * .075, yPct: .25 + n * .0375, size: 150,
+    effectType: n % 2 ? "water_path_blue" : "water_path_emerald",
+  }));
+  const geometry = waterPathGeometry(mixed, world.width, world.height);
+  const tiles = waterSurfaceTiles(mixed, world.width, world.height, geometry);
+  assert.deepEqual(new Set(tiles.map(t => t.flow)), new Set(["east"]));
+  assert.deepEqual(pondShoreEdges(tiles, geometry), []);
+  assert.equal(geometry.roundedCorners.size, 4);
 });

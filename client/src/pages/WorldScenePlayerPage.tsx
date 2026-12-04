@@ -83,7 +83,7 @@ import OutdoorAtmosphere from "@/components/WorldOutdoorAtmosphere";
 import { parkOutdoorLightEffects, parkOutdoorFireflyFields } from "@shared/petParkAtmosphere";
 import { parkOutdoorEffectOpacity, parkSceneDarkness } from "@/lib/parkSceneLighting";
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
-import { isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
+import { isParkDirtPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
 import {
   worldEditorCameraGeometry, worldEditorClampCamera, worldEditorMinZoom, worldEditorZoomAnchorPan,
 } from "@/lib/worldEditorCamera";
@@ -606,9 +606,9 @@ export default function WorldScenePlayerPage({
     const paths = { dirt: [] as WorldScenePlacement[], stone: [] as WorldScenePlacement[], water: [] as WorldScenePlacement[] };
     for (const p of sceneContent?.placements ?? []) {
       if (p.kind !== "terrain") continue;
-      if (p.effectType === "dirt_path") paths.dirt.push(p);
-      if (p.effectType === "stone_path") paths.stone.push(p);
-      if (p.effectType === "water_path") paths.water.push(p);
+      if (isParkDirtPath(p.effectType)) paths.dirt.push(p);
+      if (isParkStonePath(p.effectType)) paths.stone.push(p);
+      if (isParkWaterPath(p.effectType)) paths.water.push(p);
     }
     return paths;
   }, [sceneContent?.placements]);
@@ -1320,7 +1320,7 @@ export default function WorldScenePlayerPage({
       return;
     }
     if ((item.kind === "decor" && item.isWaterSource) ||
-        (item.kind === "terrain" && item.effectType === "water_path")) {
+        (item.kind === "terrain" && isParkWaterPath(item.effectType))) {
       setSelectedGardenPlotId(null);
       setSelectedWaterSourceId(item.id);
       return;

@@ -1,5 +1,12 @@
-import type { ParkTerrainDetailType } from "@shared/petParkTerrainDetails";
-import { PARK_WATER_APPEARANCE, type ParkWaterStyle } from "@/lib/petParkWaterTexture";
+import { useId } from "react";
+import { isParkDirtPath, isParkStonePath, isParkWaterPath, type ParkTerrainDetailType } from "@shared/petParkTerrainDetails";
+import { PARK_WATER_APPEARANCE, parkWaterStyleForType, type ParkWaterStyle } from "@/lib/petParkWaterTexture";
+
+import { PARK_DIRT_APPEARANCE, PARK_STONE_APPEARANCE } from "@/lib/petParkPathAppearance";
+
+// Same 30% corner cutaway as the shared terrain renderer, for standalone
+// brush previews. The saved union keeps connecting corners intact.
+const ROUND_DIAMOND = "M84 18 Q120 0 156 18 L204 42 Q240 60 204 78 L156 102 Q120 120 84 102 L36 78 Q0 60 36 42 Z";
 
 /**
  * A soft-edged terrain preview stamp in the existing 2.5D park scene.
@@ -7,40 +14,41 @@ import { PARK_WATER_APPEARANCE, type ParkWaterStyle } from "@/lib/petParkWaterTe
  */
 export default function PetParkTerrainDetail({ type, tilled = false, waterStyle = "teal" }: { type: ParkTerrainDetailType; tilled?: boolean; waterStyle?: ParkWaterStyle }) {
   const base = "pointer-events-none absolute inset-0 overflow-hidden rounded-[50%]";
-  // The brush preview shows an opaque isometric dirt tile. Once saved,
-  // adjoining tiles merge into one textured path in PetParkTerrain's canvas.
-  if (type === "dirt_path") return <div aria-hidden="true"
-    className="pointer-events-none absolute inset-0 overflow-hidden rounded-[3%]"
-    style={{ clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)", backgroundColor: "#624832", backgroundImage: [
-      "radial-gradient(ellipse at 22% 34%, rgba(171,132,88,.13), transparent 33%)",
-      "radial-gradient(ellipse at 78% 66%, rgba(64,45,30,.15), transparent 40%)",
-    ].join(",") }} />;
+  const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, "") + "-terrain";
+  if (isParkDirtPath(type) || isParkStonePath(type) || isParkWaterPath(type)) {
+    const dirt = isParkDirtPath(type) ? PARK_DIRT_APPEARANCE[type] : undefined;
+    const stone = isParkStonePath(type) ? PARK_STONE_APPEARANCE[type] : undefined;
+    const water = isParkWaterPath(type) ? PARK_WATER_APPEARANCE[parkWaterStyleForType(type, waterStyle)] : undefined;
+    return <svg aria-hidden="true" viewBox="0 0 240 120" preserveAspectRatio="none"
+      className="pointer-events-none absolute inset-0 h-full w-full">
+      <defs><clipPath id={clipId}><path d={ROUND_DIAMOND} /></clipPath></defs>
+      <g clipPath={`url(#${clipId})`}>
+        <rect width="240" height="120" fill={dirt?.base ?? stone?.base ?? water?.base} />
+        {water && <image href={water.textureUrl} width="500" height="333" x="-100" y="-100" />}
+        {dirt && [[40,54],[80,37],[112,77],[151,42],[180,68],[96,56],[130,27],[64,79],[161,93]].map(([x,y],i) =>
+          <ellipse key={i} cx={x} cy={y} rx={i%2 ? 11 : 7} ry={i%2 ? 4 : 2.5} fill={i%2 ? dirt.light : dirt.dark} />)}
+        {stone && [[57,45],[101,40],[144,45],[187,63],[77,72],[123,76],[159,84]].map(([x,y],i) =>
+          stone.rounded ? <ellipse key={i} cx={x} cy={y} rx="19" ry="11" fill={i%2 ? stone.light : stone.dark} stroke={stone.grout} /> :
+          <path key={i} d={`M${x-24} ${y-6} l17 -10 29 8 -6 20 -29 4 Z`} fill={i%2 ? stone.light : stone.dark} stroke={stone.grout} strokeWidth="2" />)}
+      </g>
+    </svg>;
+  }
   // Brush ghosts use the same 2:1 footprint as the saved union canvas. Only
   // the preview is a DOM stamp; saved material uses one seamless canvas.
   if (type === "garden_plot") return <div aria-hidden="true"
     data-testid={tilled ? "pet-park-tilled-soil" : "pet-park-untilled-soil"}
     className="pointer-events-none absolute inset-0 overflow-hidden"
-    style={{
-      clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
-      // Match the first dirt path's warm forest-brown rather than sandy tan.
-      // Every diamond keeps all four edges, including beside a snapped plot.
-      backgroundColor: tilled ? "#36261d" : "#624832",
-      backgroundImage: tilled ? [
-        "radial-gradient(ellipse at 21% 32%,rgba(118,82,48,.30) 0%,transparent 19%)",
-        "radial-gradient(ellipse at 72% 66%,rgba(15,13,12,.27) 0%,transparent 28%)",
-        "radial-gradient(ellipse at 51% 47%,#493024 4%,#36261d 82%)",
-      ].join(",") : [
-        "radial-gradient(ellipse at 29% 35%,rgba(133,94,60,.24) 0%,transparent 37%)",
-        "radial-gradient(ellipse at 75% 70%,rgba(36,26,19,.28) 0%,transparent 32%)",
-        "radial-gradient(ellipse at center,#684a34,#5b412e 91%)",
-      ].join(","),
-    }}>
+    >
     <svg className="absolute inset-0 h-full w-full" viewBox="0 0 240 120" preserveAspectRatio="none">
+      <defs><clipPath id={clipId}><path d="M106 7 Q120 0 134 7 L226 53 Q240 60 226 67 L134 113 Q120 120 106 113 L14 67 Q0 60 14 53 Z" /></clipPath>
+      <radialGradient id={clipId+"-soil"}><stop stopColor={tilled ? "#493024" : "#684a34"} /><stop offset="1" stopColor={tilled ? "#36261d" : "#5b412e"} /></radialGradient></defs>
+      <g clipPath={`url(#${clipId})`}>
+      <rect width="240" height="120" fill={`url(#${clipId}-soil)`} />
       {/* A distinct edge on every side is intentional; neighboring plots
           retain their own border instead of dissolving into the path union. */}
-      <path d="M120 3 L237 60 L120 117 L3 60 Z" fill="none"
+      <path d="M106 10 Q120 3 134 10 L223 53 Q237 60 223 67 L134 110 Q120 117 106 110 L17 67 Q3 60 17 53 Z" fill="none"
         stroke={tilled ? "#281a14" : "#3d2b20"} strokeWidth="5" strokeLinejoin="round" />
-      <path d="M120 7 L230 60 L120 112 L10 60 Z" fill="none"
+      <path d="M106 14 Q120 7 134 14 L216 53 Q230 60 216 67 L134 105 Q120 112 106 105 L24 67 Q10 60 24 53 Z" fill="none"
         stroke={tilled ? "#8c6245" : "#997452"} strokeWidth="2" strokeOpacity={tilled ? ".48" : ".55"} />
       {/* Smooth dark tilled earth: softly graded browns and scattered soil
           flecks only. No curved/striped furrows; the four individual diamond
@@ -55,22 +63,9 @@ export default function PetParkTerrainDetail({ type, tilled = false, waterStyle 
         <ellipse key={i} cx={x} cy={y} rx={rx} ry={ry}
           fill={tilled ? (i%3===0 ? "#936946" : "#201912") : (i%3===0 ? "#967453" : "#35271c")}
           opacity={tilled ? ".33" : ".25"} />)}
+      </g>
     </svg>
   </div>;
-  if (type === "stone_path") return <div aria-hidden="true"
-    className="pointer-events-none absolute inset-0 overflow-hidden"
-    style={{ clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)", background: "#747671" }}>
-    <svg viewBox="0 0 240 120" preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
-      <path d="M4 50 L60 12 L116 45 L52 91 Z M118 25 L177 17 L235 58 L172 92 Z M75 72 L129 51 L172 94 L117 116 Z"
-        fill="#9c9b8c" fillOpacity=".45" stroke="#3f4e4b" strokeOpacity=".45" strokeWidth="2" />
-      <path d="M31 49 L56 37 M144 50 L173 58 M90 93 L116 84" stroke="#d0cbb6" strokeWidth="1.7" strokeOpacity=".5" />
-    </svg>
-  </div>;
-  if (type === "water_path") return <div aria-hidden="true"
-    className="pointer-events-none absolute inset-0 overflow-hidden"
-    style={{ clipPath: "polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)",
-      backgroundColor: PARK_WATER_APPEARANCE[waterStyle].base, backgroundImage: `url(${PARK_WATER_APPEARANCE[waterStyle].textureUrl})`,
-      backgroundSize: "512% auto", backgroundPosition: "20% 45%" }} />;
   if (type === "stone_patch") return <div aria-hidden="true" className={base}>
     <div className="absolute inset-[6%] rounded-[50%]" style={{ background: "radial-gradient(ellipse,rgba(74,96,61,.22),transparent 70%)" }} />
     <svg viewBox="0 0 240 125" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" fill="none">

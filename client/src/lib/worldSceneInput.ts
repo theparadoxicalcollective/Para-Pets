@@ -1,3 +1,4 @@
+import { isParkWaterPath } from "@shared/petParkTerrainDetails";
 import type { WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 
 export type WorldInputPoint = { x: number; y: number };
@@ -65,7 +66,7 @@ export function worldPlacementLocal(placement: WorldScenePlacement, point: World
 export function worldTerrainHitIndex(placements: readonly WorldScenePlacement[], world: WorldSize) {
   const cells = new Map<string, Array<{ placement: WorldScenePlacement; x: number; y: number; cos: number; sin: number }>>();
   for (const placement of placements) {
-    if (placement.kind !== "terrain" || (placement.effectType !== "garden_plot" && placement.effectType !== "water_path")) continue;
+    if (placement.kind !== "terrain" || (placement.effectType !== "garden_plot" && !isParkWaterPath(placement.effectType))) continue;
     const x = placement.xPct * world.width, y = placement.yPct * world.height;
     const angle = (placement.rotation ?? 0) * Math.PI / 180;
     const entry = { placement, x, y, cos: Math.cos(angle), sin: Math.sin(angle) };

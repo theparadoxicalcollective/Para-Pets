@@ -16,6 +16,7 @@ import { readFileAsDataUrl } from "@/lib/utils";
 import { HOME_FIXED_VIEWPORT_STYLE, HOME_TOUCH_SURFACE_STYLE, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { QuillBadge } from "@/components/QuillBadge";
 import { HomeSceneSizeEditor, type HomeSceneSizeEditorItem } from "@/components/HomeSceneSizeEditor";
+import HomeBundleTerrainLayer from "@/components/HomeBundleTerrainLayer";
 import HomeBundleGardenPlotsControl from "@/components/HomeBundleGardenPlotsControl";
 import { HomeInteriorDarknessLayer, HomeInteriorEffectsLayer, HOME_INTERIOR_EFFECT_OPTIONS, HOME_OUTDOOR_EFFECT_OPTIONS } from "@/components/HomeInteriorEffect";
 import { BUILDING_SIZE_CAPACITY, DEFAULT_OUTDOOR_DECOR_LIMIT, DEFAULT_OUTDOOR_PET_LIMIT, HOUSE_INTERIOR_DARKNESS_MAX, HOUSE_INTERIOR_EFFECT_MAX_COUNT, HOUSE_INTERIOR_EFFECT_MAX_SIZE, HOUSE_INTERIOR_EFFECT_MIN_SIZE, type BuildingSize, type HomeCatalogEffect, type HouseBuildingType, type HouseInteriorEffect, type HouseInteriorEffectType } from "@shared/housing";
@@ -1368,6 +1369,7 @@ function BundleBgEditor({ bundle, onClose, onBgUpdated, onBundleUpdated }: { bun
         <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(0,0,0,0.18) 0%, transparent 18%, transparent 72%, rgba(0,0,0,0.45) 100%)" }} />
       </div>
 
+      <HomeBundleTerrainLayer key={bundle.id} bundleId={bundle.id} panX={panX} imgWidth={imgWidth} sceneHeight={containerH} admin />
       {imgWidth>0 && <div className="absolute pointer-events-none" style={{top:0,left:panX,width:imgWidth,height:"100%",zIndex:3}}>
         <SceneRoamArtwork scope="home-bundle" sceneId={bundle.id} admin />
       </div>}

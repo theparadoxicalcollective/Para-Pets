@@ -30,7 +30,7 @@ import PetParkTerrain from "@/components/PetParkTerrain";
 import PetParkTerrainBrush from "@/components/PetParkTerrainBrush";
 import { isParkTerrainNearViewport } from "@/lib/petParkTerrainVisibility";
 import PetParkTerrainDetail from "@/components/PetParkTerrainDetail";
-import { isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio, type ParkTerrainDetailType } from "@shared/petParkTerrainDetails";
+import { isParkDirtPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio, type ParkTerrainDetailType } from "@shared/petParkTerrainDetails";
 import { isParkEffect, DEFAULT_PARK_LIGHT_COLOR } from "@shared/petParkEffects";
 import { getAlphaBounds } from "@/lib/alphaBounds";
 import { parkImageHitAt, parkImageHitClipPath, parkImageVisualCenter } from "@/lib/petParkImageHit";
@@ -566,8 +566,8 @@ export default function PetParkPage() {
       if (item.kind !== "terrain" || !isParkConnectedPath(item.effectType)) continue;
       const shown = selectedPlacement?.kind === "item" && selectedPlacement.id === item.id && placementDraft
         ? { ...item, ...placementDraft } : item;
-      if (item.effectType === "dirt_path") paths.dirtPatches.push(shown);
-      else if (item.effectType === "stone_path") paths.stonePatches.push(shown);
+      if (isParkDirtPath(item.effectType)) paths.dirtPatches.push(shown);
+      else if (isParkStonePath(item.effectType)) paths.stonePatches.push(shown);
       else paths.waterPatches.push(shown);
     }
     return paths;
@@ -1052,7 +1052,7 @@ export default function PetParkPage() {
           const visibleDecorImage = parkItemImage(item);
           const miniPet = item.kind === "mini_pet" && item.miniPetId ? miniPetsById.get(item.miniPetId) : undefined;
           const isGardenPlot = item.kind === "terrain" && item.effectType === "garden_plot";
-          const isWaterTile = item.kind === "terrain" && item.effectType === "water_path";
+          const isWaterTile = item.kind === "terrain" && isParkWaterPath(item.effectType);
           const savedGardenPlot = isGardenPlot ? garden?.plots?.find(plot => plot.plotItemId === item.id) : undefined;
           // Use the square artwork bounds (not a terrain diamond), plus enough
           // space for its small idle drift. Only nearby pets mount layers.

@@ -185,7 +185,7 @@ export default function WorldTerrainBrush(props: Props) {
               disabled={!!draft.length || saving || changingGround} aria-pressed={type === option.type}
               onClick={() => { setType(option.type); setSize(option.size); setShowOptions(false); }}
               className={`min-h-10 rounded-lg border px-2 py-2 text-[11px] disabled:opacity-50 ${type === option.type ? "border-[#e5c66a] bg-[#245037] font-semibold" : "border-[#b99a4c]/45 bg-[#0b2016]"}`}>
-              {option.label}
+              <span aria-hidden="true" className="relative mx-auto block h-5 w-10"><PetParkTerrainDetail type={option.type} waterStyle={worldWaterStyle(props.worldId)} /></span>{option.label}
             </button>)}
           </div>
         </div>

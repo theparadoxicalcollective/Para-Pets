@@ -13,6 +13,7 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import SendGiftModal from "@/components/SendGiftModal";
 import { HomeInteriorDarknessLayer, HomeInteriorEffectsLayer, HomeInteriorExitSparkle } from "@/components/HomeInteriorEffect";
 import HomeCapacityIndicator from "@/components/HomeCapacityIndicator";
+import HomeBundleTerrainLayer from "@/components/HomeBundleTerrainLayer";
 import PetParkTerrainDetail from "@/components/PetParkTerrainDetail";
 import type { HomeBundleGardenPlot } from "@shared/homeBundleGardenPlots";
 import { HomeOutdoorAtmosphereLayer, useHomeOutdoorLighting } from "@/components/HomeOutdoorAtmosphere";
@@ -878,6 +879,7 @@ export default function VisitPetHousePage() {
         <div className="absolute inset-0" style={{ zIndex: 1, background: "linear-gradient(180deg, rgba(0,0,0,0.18) 0%, transparent 18%, transparent 72%, rgba(0,0,0,0.45) 100%)" }} />
       </div>
 
+      {!openInterior && activeBundle?.id && <HomeBundleTerrainLayer key={activeBundle.id} bundleId={activeBundle.id} panX={panX} imgWidth={imgWidth} sceneHeight={containerH} nightStrength={outdoorLighting.nightStrength} />}
       {!openInterior && activeBundle?.id && imgWidth>0 && <div className="absolute pointer-events-none" style={{left:panX,top:0,width:imgWidth,height:containerH,zIndex:2}}><SceneRoamArtwork scope="home-bundle" sceneId={activeBundle.id}/></div>}
       {/* Read-only bundle-authored soil, below buildings and decor for visitors. */}
       {!openInterior && imgWidth > 0 && homeBundleGardenPlots.length > 0 && (

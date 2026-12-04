@@ -7,7 +7,7 @@ import type { ParkDecorEffect } from "../petParkDecorEffects";
 import type { ParkShopPlacement } from "../petParkShopPlacements";
 import { isValidParkDecorEffects } from "../petParkDecorEffects";
 import { isParkEffect, isValidParkLightColor, type ParkEffectType } from "../petParkEffects";
-import { isPaintableParkTerrainDetail } from "../petParkTerrainDetails";
+import { isPaintableParkTerrainDetail, type ParkPaintableTerrainType } from "../petParkTerrainDetails";
 import type { WorldDecorSurface } from "../decorSurface";
 
 export type WorldAssetKind = "decor" | "building";
@@ -55,7 +55,7 @@ export type WorldSceneContent = Partial<WorldSwimScene> & Partial<WorldEnemyScen
 };
 
 export const WORLD_TERRAIN_BRUSH_SIZES = [150, 300] as const;
-export type WorldTerrainType = "dirt_path" | "stone_path" | "water_path" | "garden_plot";
+export type WorldTerrainType = ParkPaintableTerrainType;
 export function isWorldTerrainType(value: unknown): value is WorldTerrainType {
   return isPaintableParkTerrainDetail(value);
 }

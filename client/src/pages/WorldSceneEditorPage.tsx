@@ -63,7 +63,7 @@ import { parkImageHitAt } from "@/lib/petParkImageHit";
 import { pickParkAdminArtwork } from "@/lib/petParkAdminSelection";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { parkBrushWorldPoint } from "@/lib/petParkTerrainBrush";
-import { isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
+import { isParkDirtPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
 import { PET_PARK_MAX_GROUND_LEVEL } from "@shared/petParkGround";
 import type { WorldGroundTheme } from "@shared/worlds/worldGroundTheme";
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
@@ -719,12 +719,12 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     setInteriorCenterX(next.center.x);
   };
 
-  const dirtPatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && p.effectType === "dirt_path")
-    .map(p => ({ xPct: p.xPct, yPct: p.yPct, size: p.size })), [content.placements]);
-  const stonePatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && p.effectType === "stone_path")
-    .map(p => ({ xPct: p.xPct, yPct: p.yPct, size: p.size })), [content.placements]);
-  const waterPatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && p.effectType === "water_path")
-    .map(p => ({ xPct: p.xPct, yPct: p.yPct, size: p.size })), [content.placements]);
+  const dirtPatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && isParkDirtPath(p.effectType))
+    .map(p => ({ xPct: p.xPct, yPct: p.yPct, size: p.size, effectType: p.effectType })), [content.placements]);
+  const stonePatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && isParkStonePath(p.effectType))
+    .map(p => ({ xPct: p.xPct, yPct: p.yPct, size: p.size, effectType: p.effectType })), [content.placements]);
+  const waterPatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && isParkWaterPath(p.effectType))
+    .map(p => ({ xPct: p.xPct, yPct: p.yPct, size: p.size, effectType: p.effectType })), [content.placements]);
 
   if (!world || !initial) return (
     <div className="w-full h-full flex items-center justify-center bg-[#101b16] text-[#e8d8ac]">

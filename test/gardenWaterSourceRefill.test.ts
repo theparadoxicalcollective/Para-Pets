@@ -54,11 +54,11 @@ test("painted water terrain refills through the same secured route, without chan
   const refill = readFileSync("server/routes/gardenRefill.routes.ts", "utf8");
   const park = readFileSync("client/src/pages/PetParkPage.tsx", "utf8");
   assert.match(refill, /eq\(petParkSceneItems\.kind, "decor"\), eq\(petParkSceneItems\.isWaterSource, true\)/);
-  assert.match(refill, /eq\(petParkSceneItems\.kind, "terrain"\), eq\(petParkSceneItems\.effectType, "water_path"\)/);
+  assert.match(refill, /eq\(petParkSceneItems\.kind, "terrain"\), inArray\(petParkSceneItems\.effectType, PARK_WATER_PATH_TYPES\)/);
   assert.match(refill, /or\(/);
   assert.match(refill, /await database\.transaction/);
   assert.match(refill, /FOR UPDATE/);
-  assert.match(park, /isWaterTile = item\.kind === "terrain" && item\.effectType === "water_path"/);
+  assert.match(park, /isWaterTile = item\.kind === "terrain" && isParkWaterPath\(item\.effectType\)/);
   assert.match(park, /data-testid="pet-park-water-tile-source"/);
   const tile = park.split('data-testid="pet-park-water-tile-source"')[1]?.split("</button>")[0];
   assert.ok(tile);

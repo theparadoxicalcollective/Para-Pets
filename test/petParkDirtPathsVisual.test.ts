@@ -35,6 +35,7 @@ test("adjoining saved dirt tiles are one opaque painted shape, not separate tran
     ellipse() {},
     moveTo(...values: number[]) { trace.push({ rect: values }); },
     lineTo(...values: number[]) { trace.push({ rect: values }); },
+    quadraticCurveTo(...values: number[]) { trace.push({ rect: values }); },
     closePath() {},
     createLinearGradient() { trace.push("gradient"); return { addColorStop() {} }; },
     fillStyle: "", shadowColor: "", shadowBlur: 0,
@@ -44,15 +45,11 @@ test("adjoining saved dirt tiles are one opaque painted shape, not separate tran
   const first = { xPct: 0.4, yPct: 0.5, size: 200 };
   const second = { xPct: 0.45, yPct: 0.5, size: 200 };
   paintDirtPaths(ctx, view, [first, second]);
-  const expected = [dirtPatchWorldRect(first, 1200, 1600), dirtPatchWorldRect(second, 1200, 1600)];
-  const rects = trace.filter((x): x is { rect: number[] } => typeof x !== "string" && "rect" in x);
-  assert.deepEqual(rects.slice(1, 9).map(x => x.rect), expected.flatMap(r => [
-    [r.x + r.width / 2, r.y], [r.x + r.width, r.y + r.height / 2],
-    [r.x + r.width / 2, r.y + r.height], [r.x, r.y + r.height / 2],
-  ]));
   const firstFill = trace.indexOf("fill");
-  const lastRect = trace.findIndex((x, i) => i > 1 && typeof x !== "string" && x.rect[0] === expected[1].x + expected[1].width / 2);
-  assert.ok(firstFill > lastRect, "both tiles enter one common path before the base fill");
+  const union = trace.slice(0, firstFill);
+  assert.ok(union.filter(x => typeof x !== "string" && x.rect.length === 4).length > 1,
+    "the free outer corners use quadratic curves");
+  assert.equal(union.filter(x => x === "begin").length, 2, "both tiles enter one path before the base fill");
   assert.ok(trace.indexOf("clip", firstFill) > firstFill, "world-anchored dirt grain is clipped to the merged fill");
   assert.ok(trace.includes("restore"));
   assert.ok(trace.filter(x => x === "gradient").length > 8, "short varied edge gradients should feather the exposed portions without a single uniform border");
@@ -65,8 +62,8 @@ test("editing and brush previews use the same path stamps without introducing a 
   assert.match(page, /placementSave\.mutate/);
   assert.match(page, /onWheel=\{e =>/);
   assert.match(painter, /ctx\.closePath\(\)/);
-  assert.match(painter, /kind === "dirt_path" \? "#624832"/);
-  assert.match(preview, /polygon\(50% 0%, 100% 50%, 50% 100%, 0% 50%\)/);
+  assert.match(painter, /PARK_DIRT_APPEARANCE\[kind\]/);
+  assert.match(preview, /ROUND_DIAMOND.*Q120 0/);
   assert.doesNotMatch(preview, /radial-gradient\(ellipse at 52% 50%/);
 });
 

@@ -1,5 +1,6 @@
+import { PARK_WATER_PATH_TYPES } from "@shared/petParkTerrainDetails";
 import type { Express, RequestHandler } from "express";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import {
   petParkSceneItems, petParkSettings, shopItems, userInventory, users,
 } from "@shared/schema";
@@ -7,7 +8,7 @@ import { GARDEN_WATER_CAPACITY, gardenItemNeedsRefill } from "@shared/garden";
 import { db } from "../db";
 
 /**
- * Only a marked Water Source decoration or a saved painted water_path terrain
+ * Only a marked Water Source decoration or a saved painted water terrain
  * tile and an owned, explicitly refillable,
  * unlisted item can participate. The inventory row is locked so a refill
  * cannot race a future garden watering transaction on the same item.
@@ -41,7 +42,7 @@ export function registerGardenRefillRoutes(app: Express, isAuthenticated: Reques
           eq(petParkSceneItems.id, sourceId),
           or(
             and(eq(petParkSceneItems.kind, "decor"), eq(petParkSceneItems.isWaterSource, true)),
-            and(eq(petParkSceneItems.kind, "terrain"), eq(petParkSceneItems.effectType, "water_path")),
+            and(eq(petParkSceneItems.kind, "terrain"), inArray(petParkSceneItems.effectType, PARK_WATER_PATH_TYPES)),
           ),
         ));
         if (!source) return { status: 404 as const, message: "This item is not a water source" };

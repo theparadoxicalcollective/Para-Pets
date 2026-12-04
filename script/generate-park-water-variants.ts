@@ -5,6 +5,9 @@ import sharp from "sharp";
 const source = "client/public/park-water-surface.webp";
 const { data, info } = await sharp(source).removeAlpha().raw().toBuffer({ resolveWithObject: true });
 const palettes = {
+  blue: [[9, 29, 54], [18, 61, 104], [32, 107, 164], [77, 165, 216], [180, 226, 250]],
+  emerald: [[9, 34, 25], [18, 67, 46], [38, 113, 77], [76, 166, 117], [167, 231, 185]],
+  violet: [[38, 20, 55], [73, 42, 104], [124, 76, 156], [174, 128, 202], [236, 211, 251]],
   haunted: [[21, 22, 45], [39, 41, 76], [65, 68, 125], [113, 119, 187], [190, 197, 239]],
   volcanic: [[40, 9, 17], [92, 20, 24], [157, 43, 26], [222, 91, 33], [255, 196, 95]],
 } as const;
@@ -26,7 +29,8 @@ for (const [style, colors] of Object.entries(palettes)) {
 // caustic detail by rolling bright peaks off instead of hard-clipping RGB.
 // No runtime pixel conversion, CSS filter or extra request during daylight.
 for (const [style, texture] of Object.entries({ teal: source,
-  haunted: "client/public/park-water-haunted.webp", volcanic: "client/public/park-water-volcanic.webp" })) {
+  blue: "client/public/park-water-blue.webp", emerald: "client/public/park-water-emerald.webp",
+  violet: "client/public/park-water-violet.webp", haunted: "client/public/park-water-haunted.webp", volcanic: "client/public/park-water-volcanic.webp" })) {
   const { data, info } = await sharp(texture).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   for (let i = 0; i < data.length; i += 3) {
     const peak = Math.max(data[i], data[i + 1], data[i + 2]);

@@ -1,3 +1,4 @@
+import { isParkWaterPath } from "@shared/petParkTerrainDetails";
 import { worldDoorOpensPlacement, type WorldDoorArea } from "@shared/worlds/worldDoors";
 import { decorAllowsWalking } from "@shared/decorSurface";
 import { worldSceneRotatedSquareExtent, type WorldScenePlacement } from "@shared/worlds/worldSceneContent";
@@ -341,7 +342,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
     doors: readonly WorldDoorArea[]; mask?: WorldWalkArtworkMask; physicalSample?: Sampler };
   const cells = new Map<string, Entry[]>();
   for (const p of placements) {
-    if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && p.effectType === "water_path")) continue;
+    if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && isParkWaterPath(p.effectType))) continue;
     const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2;
     const r = (p.rotation ?? 0) * Math.PI / 180;
     const entry: Entry = { p, x: p.xPct * world.width, y: p.yPct * world.height,

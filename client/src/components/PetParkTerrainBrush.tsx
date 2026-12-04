@@ -14,6 +14,7 @@ type Props = {
   panX: number; panY: number; scale: number;
   raised: boolean; onSaved: () => void; onExit: () => void;
   groundTheme: ParkGroundTheme;
+  homeBundleId?: string;
 };
 
 /** The only painting surface is an overlay on the EXISTING Pet Park camera.
@@ -46,7 +47,9 @@ export default function PetParkTerrainBrush(props: Props) {
     setSaving(true);
     setSaveFailed(false);
     try {
-      await apiRequest("POST", `/api/admin/pet-park/${erasing ? "terrain-erase" : "terrain-strokes"}`, { type, size, points });
+      const endpoint = props.homeBundleId ? `/api/admin/house-bundles/${props.homeBundleId}` : "/api/admin/pet-park";
+      await apiRequest("POST", `${endpoint}/${erasing ? "terrain-erase" : "terrain-strokes"}`,
+        { type, size, points, ...(props.homeBundleId ? { worldWidth: props.worldWidth } : {}) });
       props.onSaved();
       draftRef.current = [];
       setDraft([]);
@@ -114,8 +117,8 @@ export default function PetParkTerrainBrush(props: Props) {
     setSaveFailed(false);
   };
 
-  return <div className="pointer-events-none absolute inset-0 z-10" data-testid="pet-park-brush-mode">
-    <div ref={surface} aria-label={erasing ? "Erase Pet Park ground" : "Paint Pet Park ground"} data-testid="pet-park-terrain-brush-surface"
+  return <div className={`pointer-events-none absolute inset-0 ${props.homeBundleId ? "z-[55]" : "z-10"}`} data-testid={props.homeBundleId ? "home-terrain-brush-mode" : "pet-park-brush-mode"}>
+    <div ref={surface} aria-label={`${erasing ? "Erase" : "Paint"} ${props.homeBundleId ? "Home Bundle" : "Pet Park"} ground`} data-testid="pet-park-terrain-brush-surface"
       className="pointer-events-auto absolute inset-0 cursor-crosshair touch-none"
       onPointerDown={start} onPointerMove={move} onPointerUp={finish}
       onPointerCancel={cancel} onLostPointerCapture={cancel} />
@@ -159,19 +162,19 @@ export default function PetParkTerrainBrush(props: Props) {
       </p>}
       {showOptions && <div data-testid="pet-park-terrain-brush-palette"
         className="mt-2 max-h-[min(50dvh,360px)] space-y-3 overflow-y-auto overscroll-contain border-t border-[#b99a4c]/40 pt-2">
-        <p className="text-[11px] text-amber-100/75">Choose a path or plot, then tap or drag on the park. Release to save. Enable Erase to remove only the selected material.</p>
+        <p className="text-[11px] text-amber-100/75">Choose a material, then tap or drag on the ground. Release to save. Enable Erase to remove only the selected material.</p>
         <div>
-          <p className="mb-1 text-xs font-semibold">Paths, Water & Garden</p>
+          <p className="mb-1 text-xs font-semibold">{props.homeBundleId ? "Paths & Water" : "Paths, Water & Garden"}</p>
           <div className="grid grid-cols-2 gap-1.5">
-            {PARK_TERRAIN_DETAIL_OPTIONS.map(option => <button key={option.type} type="button"
+            {PARK_TERRAIN_DETAIL_OPTIONS.map(option => (!props.homeBundleId || option.type !== "garden_plot") && <button key={option.type} type="button"
               disabled={!!draft.length || saving || changingGround} aria-pressed={type === option.type}
               onClick={() => { setType(option.type); setSize(option.size); setShowOptions(false); }}
               className={`min-h-10 rounded-lg border px-2 py-2 text-[11px] disabled:opacity-50 ${type === option.type ? "border-[#e5c66a] bg-[#245037] font-semibold" : "border-[#b99a4c]/45 bg-[#0b2016]"}`}>
-              {option.label}
+              <span aria-hidden="true" className="relative mx-auto block h-5 w-10"><PetParkTerrainDetail type={option.type} /></span>{option.label}
             </button>)}
           </div>
         </div>
-        <div className="border-t border-[#b99a4c]/35 pt-2">
+        {!props.homeBundleId && <div className="border-t border-[#b99a4c]/35 pt-2">
           <p className="mb-1 text-xs font-semibold">Ground appearance</p>
           <div className="grid grid-cols-3 gap-1" role="group" aria-label="Pet Park ground style">
             {PET_PARK_GROUND_THEMES.map(option => <button key={option.type} type="button"
@@ -183,7 +186,7 @@ export default function PetParkTerrainBrush(props: Props) {
                 style={{ background: option.swatch }} />{option.label}
             </button>)}
           </div>
-        </div>
+        </div>}
         {saveFailed && <div className="flex gap-2">
           <button type="button" disabled={saving} onClick={() => void saveStroke(draftRef.current)}
             className="min-h-10 flex-1 rounded-lg border border-[#e5c66a]/60 bg-[#245037] px-2 text-xs">Retry save</button>

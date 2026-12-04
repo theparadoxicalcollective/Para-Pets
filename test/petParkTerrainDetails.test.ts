@@ -12,7 +12,7 @@ const migration = readFileSync("server/startup/migrations/ensurePetParkStorage.t
 const artwork = readFileSync("client/src/components/PetParkTerrainDetail.tsx", "utf8");
 
 test("only supported ground detail types may be created; unrelated effects stay distinct", () => {
-  assert.deepEqual(PARK_TERRAIN_DETAIL_OPTIONS.map(x=>x.type), ["dirt_path", "stone_path", "water_path", "garden_plot"]);
+  assert.deepEqual(PARK_TERRAIN_DETAIL_OPTIONS.map(x=>x.type), ["dirt_path", "dirt_path_sand", "dirt_path_clay", "dirt_path_dark", "stone_path", "stone_path_cobble", "stone_path_sandstone", "stone_path_slate", "water_path", "water_path_blue", "water_path_emerald", "water_path_violet", "garden_plot"]);
   for(const option of PARK_TERRAIN_DETAIL_OPTIONS) assert.equal(isPaintableParkTerrainDetail(option.type), true);
   for(const legacy of ["stone_patch", "wildflowers", "wild_grass"]) {
     assert.equal(isParkTerrainDetail(legacy), true, "saved legacy stamps must stay readable until cleared");

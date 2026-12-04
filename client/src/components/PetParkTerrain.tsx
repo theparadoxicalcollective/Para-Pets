@@ -8,9 +8,12 @@ import {
 } from "@/lib/petParkTerrain";
 
 import { waterCenterKey, waterFlowDirections, type WaterFlow } from "@/lib/petParkWaterFlow";
-import { PARK_WATER_APPEARANCE, parkWaterImage, type ParkWaterStyle } from "@/lib/petParkWaterTexture";
+import { PARK_WATER_APPEARANCE, parkWaterImage, parkWaterStyleForType, type ParkWaterStyle } from "@/lib/petParkWaterTexture";
 
-export type ParkDirtPatch = { xPct: number; yPct: number; size: number };
+import { isParkDirtPath, isParkStonePath, isParkWaterPath, type ParkConnectedPathType } from "@shared/petParkTerrainDetails";
+import { PARK_DIRT_APPEARANCE, PARK_STONE_APPEARANCE } from "@/lib/petParkPathAppearance";
+
+export type ParkDirtPatch = { xPct: number; yPct: number; size: number; effectType?: string | null };
 
 // Use the same normalized item coordinates and 2.5D ground footprint as the editor.
 export function dirtPatchWorldRect(patch: ParkDirtPatch, width: number, height: number) {
@@ -52,28 +55,28 @@ export type DirtExposedEdge = {
   inwardX: number; inwardY: number;
 };
 
-const WATER_CORNER_FRACTION = .30;
+const PATH_CORNER_FRACTION = .30;
 const pointKey = (x: number, y: number) => Math.round(x * 1000) + ":" + Math.round(y * 1000);
-type WaterGeometry = { edges: DirtExposedEdge[]; roundedCorners: Set<string> };
+type RoundedPathGeometry = { edges: DirtExposedEdge[]; roundedCorners: Set<string> };
 type Point = readonly [number, number];
 const towards = (from: Point, to: Point, t: number): Point =>
   [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
 const diamondPoints = (cx: number, cy: number, halfW: number, halfH: number): Point[] =>
   [[cx, cy - halfH], [cx + halfW, cy], [cx, cy + halfH], [cx - halfW, cy]];
 
-type WaterPathSink = Pick<CanvasRenderingContext2D, "moveTo" | "lineTo" | "quadraticCurveTo" | "closePath">;
-function traceWaterDiamond(sink: WaterPathSink, points: Point[], geometry: WaterGeometry) {
+type RoundedPathSink = Pick<CanvasRenderingContext2D, "moveTo" | "lineTo" | "quadraticCurveTo" | "closePath">;
+function traceRoundedDiamond(sink: RoundedPathSink, points: Point[], geometry: RoundedPathGeometry) {
   for (let i = 0; i < 4; i++) {
     const vertex = points[i];
     const rounded = geometry.roundedCorners.has(pointKey(...vertex));
-    const incoming = rounded ? towards(vertex, points[(i + 3) % 4], WATER_CORNER_FRACTION) : vertex;
+    const incoming = rounded ? towards(vertex, points[(i + 3) % 4], PATH_CORNER_FRACTION) : vertex;
     if (i === 0) sink.moveTo(...incoming); else sink.lineTo(...incoming);
-    if (rounded) sink.quadraticCurveTo(...vertex, ...towards(vertex, points[(i + 1) % 4], WATER_CORNER_FRACTION));
+    if (rounded) sink.quadraticCurveTo(...vertex, ...towards(vertex, points[(i + 1) % 4], PATH_CORNER_FRACTION));
   }
   sink.closePath();
 }
 
-export function waterSurfaceTiles(stamps: readonly ParkDirtPatch[], width: number, height: number, geometry: WaterGeometry) {
+export function waterSurfaceTiles(stamps: readonly ParkDirtPatch[], width: number, height: number, geometry: RoundedPathGeometry) {
   const tiles = stamps.filter(p => Number.isFinite(p.xPct) && Number.isFinite(p.yPct) && Number.isFinite(p.size) && p.size > 0)
     .map(p => ({ x: p.xPct * width, y: p.yPct * height, size: p.size }));
   const flows = waterFlowDirections(tiles);
@@ -81,7 +84,7 @@ export function waterSurfaceTiles(stamps: readonly ParkDirtPatch[], width: numbe
     const {x, y} = p;
     const flow = flows.get(waterCenterKey(x, y, p.size)) ?? "pond";
     let path = "";
-    traceWaterDiamond({
+    traceRoundedDiamond({
       moveTo: (a, b) => { path += `M${a} ${b}`; },
       lineTo: (a, b) => { path += `L${a} ${b}`; },
       quadraticCurveTo: (a, b, c, d) => { path += `Q${a} ${b} ${c} ${d}`; },
@@ -104,7 +107,7 @@ const shoreEdgeBounds = (edge: DirtExposedEdge) => ({
 
 /** Only exposed, non-channel banks get shoreward waves. Shared tile seams
  * never enter this list, and legacy overlapping stamps use the rounded union. */
-export function pondShoreEdges(tiles: readonly WaterSurfaceTile[], geometry: WaterGeometry) {
+export function pondShoreEdges(tiles: readonly WaterSurfaceTile[], geometry: RoundedPathGeometry) {
   const ponds = new Set(tiles.filter(tile => tile.flow === "pond").map(tile => waterCenterKey(tile.x, tile.y, tile.size)));
   return geometry.edges.filter(e => ponds.has(waterCenterKey(e.cx, e.cy, e.size)));
 }
@@ -114,7 +117,7 @@ const flowOffset: Record<Exclude<WaterFlow, "pond">, readonly [number, number]> 
 };
 const shoreOffset = [[-3,-6], [3,-6], [-3,6], [3,6]] as const;
 const rippleColors: Record<ParkWaterStyle, string> = {
-  teal: "#92e5da", haunted: "#b9a5f3", volcanic: "#f6a178",
+  teal: "#92e5da", haunted: "#b9a5f3", volcanic: "#f6a178", blue: "#a4ddff", emerald: "#a5efbf", violet: "#e6c3ff",
 };
 
 /** Batch visible water into a handful of shared texture and shore layers.
@@ -228,10 +231,10 @@ function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, wate
   </svg>;
 }
 
-/** Calculate rounded water corners and exposed banks in the same spatial pass.
+/** Calculate rounded path corners and exposed banks in the same spatial pass.
  * A corner is rounded only if its entire cutaway is clear of other stamps.
  * Shared sides, point contacts and legacy overlapping stamps remain intact. */
-export function waterPathGeometry(stamps: readonly ParkDirtPatch[], width: number, height: number): WaterGeometry {
+export function waterPathGeometry(stamps: readonly ParkDirtPatch[], width: number, height: number): RoundedPathGeometry {
   const roundedCorners = new Set<string>();
   const edges = exposedDirtEdges(stamps, width, height, undefined, roundedCorners);
   return { edges, roundedCorners };
@@ -250,7 +253,7 @@ export function exposedDirtEdges(
 ): DirtExposedEdge[] {
   const edges = new Map<string, { edge: DirtExposedEdge; count: number }>();
   const tilesByCell = new Map<string, Array<{ cx: number; cy: number; halfW: number; halfH: number }>>();
-  const waterTiles: Array<{ cx: number; cy: number; halfW: number; halfH: number }> = [];
+  const roundedTiles: Array<{ cx: number; cy: number; halfW: number; halfH: number }> = [];
   const cellSize = 200;
   const cellKey = (x: number, y: number) => x + ":" + y;
   const seen = new Set<string>();
@@ -265,7 +268,7 @@ export function exposedDirtEdges(
     if (seen.has(tileKey)) continue;
     seen.add(tileKey);
     const tile = { cx, cy, halfW, halfH };
-    if (roundedCorners) waterTiles.push(tile);
+    if (roundedCorners) roundedTiles.push(tile);
     // A sparse world-space lookup keeps exposed-edge tests local even after
     // administrators paint hundreds of strokes across expanded park ground.
     for (let cellY = Math.floor((cy - halfH) / cellSize); cellY <= Math.floor((cy + halfH) / cellSize); cellY++) {
@@ -332,11 +335,11 @@ export function exposedDirtEdges(
   if (!roundedCorners) return exposed;
 
   const curved: DirtExposedEdge[] = [];
-  for (const tile of waterTiles) {
+  for (const tile of roundedTiles) {
     const { cx, cy, halfW, halfH } = tile;
     const points = diamondPoints(cx, cy, halfW, halfH);
-    const rx = halfW * WATER_CORNER_FRACTION + .002;
-    const ry = halfH * WATER_CORNER_FRACTION + .002;
+    const rx = halfW * PATH_CORNER_FRACTION + .002;
+    const ry = halfH * PATH_CORNER_FRACTION + .002;
     for (let i = 0; i < 4; i++) {
       const vertex = points[i];
       const [vx, vy] = vertex;
@@ -352,8 +355,8 @@ export function exposedDirtEdges(
       }
       if (joined) continue;
       roundedCorners.add(pointKey(vx, vy));
-      const start = towards(vertex, points[(i + 3) % 4], WATER_CORNER_FRACTION);
-      const end = towards(vertex, points[(i + 1) % 4], WATER_CORNER_FRACTION);
+      const start = towards(vertex, points[(i + 3) % 4], PATH_CORNER_FRACTION);
+      const end = towards(vertex, points[(i + 1) % 4], PATH_CORNER_FRACTION);
       // Follow the same quadratic curve with short feathering spans.
       let a = start;
       for (let j = 1; j <= 4; j++) {
@@ -370,7 +373,7 @@ export function exposedDirtEdges(
   for (const edge of exposed) {
     const a: Point = [edge.ax, edge.ay], b: Point = [edge.bx, edge.by];
     const length = Math.hypot(edge.bx - edge.ax, edge.by - edge.ay);
-    const trim = edge.size * Math.sqrt(5) / 4 * WATER_CORNER_FRACTION;
+    const trim = edge.size * Math.sqrt(5) / 4 * PATH_CORNER_FRACTION;
     const start = roundedCorners.has(pointKey(...a)) ? trim : 0;
     const end = roundedCorners.has(pointKey(...b)) ? trim : 0;
     if (length <= start + end) continue;
@@ -387,10 +390,34 @@ export function exposedDirtEdges(
  * Organic washes and restrained 2:1 diamond highlights create a painterly,
  * isometric-inspired ground, not a new projection of gameplay coordinates.
  */
+function terrainStampIndex(stamps: readonly ParkDirtPatch[], width: number, height: number) {
+  return terrainRegionIndex(stamps, p => {
+    const r = dirtPatchWorldRect(p, width, height);
+    return { left: r.x, top: r.y, right: r.x + r.width, bottom: r.y + r.height };
+  });
+}
+function terrainPathLayers(stamps: readonly ParkDirtPatch[], fallback: "dirt_path" | "stone_path", width: number, height: number) {
+  const geometry = waterPathGeometry(stamps, width, height);
+  const groups = new Map<ParkConnectedPathType, ParkDirtPatch[]>();
+  for (const patch of stamps) {
+    const kind = (fallback === "dirt_path" ? isParkDirtPath(patch.effectType) : isParkStonePath(patch.effectType))
+      ? patch.effectType as ParkConnectedPathType : fallback;
+    const group = groups.get(kind);
+    if (group) group.push(patch); else groups.set(kind, [patch]);
+  }
+  return [...groups].map(([kind, patches]) => {
+    const keys = new Set(patches.map(p => waterCenterKey(p.xPct * width, p.yPct * height, p.size)));
+    return { kind, geometry, stamps: terrainStampIndex(patches, width, height),
+      edges: terrainRegionIndex(geometry.edges.filter(e => keys.has(waterCenterKey(e.cx, e.cy, e.size))), shoreEdgeBounds) };
+  });
+}
+
 export default function PetParkTerrain(view: ParkTerrainViewport & {
   groundTheme?: ParkGroundTheme;
   /** Optional world-only appearance override; omitted for all Pet Park scenes. */
   groundPalette?: ParkGroundPalette;
+  /** Home uses its existing painted background instead of procedural ground. */
+  transparentGround?: boolean;
   dirtPatches?: readonly ParkDirtPatch[];
   stonePatches?: readonly ParkDirtPatch[];
   waterPatches?: readonly ParkDirtPatch[];
@@ -404,21 +431,42 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   rasterPixelRatioCap?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const hasWater = !!view.waterPatches?.length;
   const waterStyle = view.waterStyle ?? "teal";
-  const [loadedWater, setLoadedWater] = useState<{ style: ParkWaterStyle; image: HTMLImageElement }>();
-  const waterTexture = loadedWater?.style === waterStyle ? loadedWater.image : undefined;
-  const [failedWaterStyle, setFailedWaterStyle] = useState<ParkWaterStyle>();
+  // Choose one style per exact cell (last authored wins), so overlapping
+  // explicit colors cannot illuminate or animate the same tile twice.
+  const waterPatches = useMemo(() => {
+    const cells = new Map<string, ParkDirtPatch>();
+    for (const patch of view.waterPatches ?? []) {
+      cells.set(waterCenterKey(patch.xPct * view.worldWidth, patch.yPct * view.worldHeight, patch.size), patch);
+    }
+    return Array.from(cells.values());
+  }, [view.waterPatches, view.worldWidth, view.worldHeight]);
+  const waterGroups = useMemo(() => {
+    const groups = new Map<ParkWaterStyle, ParkDirtPatch[]>();
+    for (const patch of waterPatches) {
+      const style = parkWaterStyleForType(isParkWaterPath(patch.effectType) ? patch.effectType : "water_path", waterStyle);
+      const group = groups.get(style);
+      if (group) group.push(patch); else groups.set(style, [patch]);
+    }
+    return groups;
+  }, [waterPatches, waterStyle]);
+  const waterStyles = [...waterGroups.keys()].sort().join(",");
+  const [waterTexture, setWaterTexture] = useState<Partial<Record<ParkWaterStyle, HTMLImageElement | null>>>({});
   useEffect(() => {
-    if (!hasWater) return;
-    const image = parkWaterImage(waterStyle);
-    const ready = () => setLoadedWater({ style: waterStyle, image });
-    const failed = () => setFailedWaterStyle(waterStyle);
-    if (image.complete) { if (image.naturalWidth) ready(); else failed(); return; }
-    image.addEventListener("load", ready);
-    image.addEventListener("error", failed);
-    return () => { image.removeEventListener("load", ready); image.removeEventListener("error", failed); };
-  }, [hasWater, waterStyle]);
+    const cleanup: (() => void)[] = [];
+    for (const style of waterStyles ? waterStyles.split(",") as ParkWaterStyle[] : []) {
+      const image = parkWaterImage(style);
+      const save = (value: HTMLImageElement | null) => setWaterTexture(old => old[style] === value ? old : { ...old, [style]: value });
+      const ready = () => save(image);
+      const failed = () => save(null);
+      if (image.complete) { if (image.naturalWidth) ready(); else failed(); continue; }
+      image.addEventListener("load", ready);
+      image.addEventListener("error", failed);
+      cleanup.push(() => { image.removeEventListener("load", ready); image.removeEventListener("error", failed); });
+    }
+    return () => cleanup.forEach(fn => fn());
+  }, [waterStyles]);
+  const waterReady = [...waterGroups.keys()].every(style => waterTexture[style] !== undefined);
   const rasterCache = useRef({ scale: 0, ratio: 0, tiles: new Map<string, HTMLCanvasElement>(), speculative: new Set<string>() });
   const clearRasterCache = () => {
     // Explicitly release backing stores instead of leaving WebKit to retain
@@ -435,37 +483,34 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   const painted = useRef<null | {
     view: ParkTerrainViewport & { groundTheme?: ParkGroundTheme; groundPalette?: ParkGroundPalette;
       dirtPatches?: readonly ParkDirtPatch[]; stonePatches?: readonly ParkDirtPatch[];
-      waterPatches?: readonly ParkDirtPatch[]; waterStyle?: ParkWaterStyle; cacheRasterTiles?: boolean; rasterPixelRatioCap?: number };
-    marginX: number; marginY: number; waterTexture?: HTMLImageElement;
+      waterPatches?: readonly ParkDirtPatch[]; waterStyle?: ParkWaterStyle; transparentGround?: boolean; cacheRasterTiles?: boolean; rasterPixelRatioCap?: number };
+    marginX: number; marginY: number; waterTexture: typeof waterTexture;
   }>(null);
   // The exposed path edges depend only on saved stamps and world geometry.
   // Reuse them when the camera outruns its raster overscan; rebuilding the
   // adjacency map for every repaint is particularly expensive in dense maps.
-  const dirtEdges = useMemo(() => exposedDirtEdges(view.dirtPatches ?? [], view.worldWidth, view.worldHeight),
+  // Round only exposed corners, using all stamps of the same ground family
+  // (including differently colored neighbors). Build indexes once, not on pan.
+  const dirtLayers = useMemo(() => terrainPathLayers(view.dirtPatches ?? [], "dirt_path", view.worldWidth, view.worldHeight),
     [view.dirtPatches, view.worldWidth, view.worldHeight]);
-  const stoneEdges = useMemo(() => exposedDirtEdges(view.stonePatches ?? [], view.worldWidth, view.worldHeight),
+  const stoneLayers = useMemo(() => terrainPathLayers(view.stonePatches ?? [], "stone_path", view.worldWidth, view.worldHeight),
     [view.stonePatches, view.worldWidth, view.worldHeight]);
-  const waterGeometry = useMemo(() => waterPathGeometry(view.waterPatches ?? [], view.worldWidth, view.worldHeight),
-    [view.waterPatches, view.worldWidth, view.worldHeight]);
-  const rasterRegions = useMemo(() => {
-    if (!view.cacheRasterTiles) return;
-    const stamps = (patches: readonly ParkDirtPatch[] = []) => terrainRegionIndex(patches, p => {
-      const { x, y, width, height } = dirtPatchWorldRect(p, view.worldWidth, view.worldHeight);
-      return { left: x, top: y, right: x + width, bottom: y + height };
+  const waterGeometry = useMemo(() => waterPathGeometry(waterPatches, view.worldWidth, view.worldHeight),
+    [waterPatches, view.worldWidth, view.worldHeight]);
+  const waterLayers = useMemo(() => {
+    const surfaceTiles = waterSurfaceTiles(waterPatches, view.worldWidth, view.worldHeight, waterGeometry);
+    const shore = pondShoreEdges(surfaceTiles, waterGeometry);
+    return [...waterGroups].map(([style, stamps]) => {
+      const keys = new Set(stamps.map(p => waterCenterKey(p.xPct * view.worldWidth, p.yPct * view.worldHeight, p.size)));
+      const owns = (x: number, y: number, size: number) => keys.has(waterCenterKey(x, y, size));
+      return {
+        style, stamps: terrainStampIndex(stamps, view.worldWidth, view.worldHeight),
+        edges: terrainRegionIndex(waterGeometry.edges.filter(e => owns(e.cx, e.cy, e.size)), shoreEdgeBounds),
+        queryTiles: terrainRegionIndex(surfaceTiles.filter(t => owns(t.x, t.y, t.size)), waterTileBounds),
+        queryShore: terrainRegionIndex(shore.filter(e => owns(e.cx, e.cy, e.size)), shoreEdgeBounds),
+      };
     });
-    const banks = (edges: readonly DirtExposedEdge[]) => terrainRegionIndex(edges, e => ({
-      left: Math.min(e.ax, e.bx) - 16, right: Math.max(e.ax, e.bx) + 16,
-      top: Math.min(e.ay, e.by) - 16, bottom: Math.max(e.ay, e.by) + 16,
-    }));
-    return { dirt: stamps(view.dirtPatches), stone: stamps(view.stonePatches), water: stamps(view.waterPatches),
-      dirtEdges: banks(dirtEdges), stoneEdges: banks(stoneEdges), waterEdges: banks(waterGeometry.edges) };
-  }, [view.cacheRasterTiles, view.worldWidth, view.worldHeight, view.dirtPatches, view.stonePatches,
-    view.waterPatches, dirtEdges, stoneEdges, waterGeometry]);
-  const surfaceTiles = useMemo(() => waterSurfaceTiles(view.waterPatches ?? [], view.worldWidth, view.worldHeight, waterGeometry),
-    [view.waterPatches, view.worldWidth, view.worldHeight, waterGeometry]);
-  const querySurfaceTiles = useMemo(() => terrainRegionIndex(surfaceTiles, waterTileBounds), [surfaceTiles]);
-  const queryShoreEdges = useMemo(() => terrainRegionIndex(pondShoreEdges(surfaceTiles, waterGeometry), shoreEdgeBounds),
-    [surfaceTiles, waterGeometry]);
+  }, [waterPatches, waterGroups, view.worldWidth, view.worldHeight, waterGeometry]);
   // Reproject the existing bitmap in the same commit as the artwork layer.
   // A passive effect could leave terrain and scenery one displayed frame apart.
   // New raster generation still uses the existing overscan/idle schedule.
@@ -486,21 +531,24 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     let warmWork: number|undefined;
     const drawRaster = (ctx: CanvasRenderingContext2D, rasterView: typeof view, ratio: number) => {
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      paintTerrain(ctx, rasterView);
+      if (view.transparentGround) ctx.clearRect(0, 0, rasterView.viewportWidth, rasterView.viewportHeight);
+      else paintTerrain(ctx, rasterView);
       const theme = view.groundTheme ?? "grass";
       const bounds = parkVisibleTerrainBounds(rasterView);
-      if (view.dirtPatches?.length) paintConnectedPaths(ctx, rasterView, rasterRegions?.dirt(bounds) ?? view.dirtPatches,
-        "dirt_path", theme, view.groundPalette, rasterRegions?.dirtEdges(bounds) ?? dirtEdges);
-      if (view.stonePatches?.length) paintConnectedPaths(ctx, rasterView, rasterRegions?.stone(bounds) ?? view.stonePatches,
-        "stone_path", theme, view.groundPalette, rasterRegions?.stoneEdges(bounds) ?? stoneEdges);
-      if (view.waterPatches?.length) paintConnectedPaths(ctx, rasterView, rasterRegions?.water(bounds) ?? view.waterPatches,
-        "water_path", theme, view.groundPalette, rasterRegions?.waterEdges(bounds) ?? waterGeometry.edges, waterTexture, waterStyle, waterGeometry);
+      for (const layer of [...dirtLayers, ...stoneLayers]) {
+        paintConnectedPaths(ctx, rasterView, layer.stamps(bounds), layer.kind, theme, view.groundPalette,
+          layer.edges(bounds), undefined, waterStyle, layer.geometry, view.transparentGround);
+      }
+      for (const layer of waterLayers) {
+        paintConnectedPaths(ctx, rasterView, layer.stamps(bounds), "water_path", theme, view.groundPalette,
+          layer.edges(bounds), waterTexture[layer.style] ?? undefined, layer.style, waterGeometry, view.transparentGround);
+      }
     };
     const makeTile = (position:{x:number;y:number},ratio:number) => {
       const tileSize=PARK_TERRAIN_TILE_PIXELS,gutter=PARK_TERRAIN_TILE_GUTTER;
       const tile=document.createElement("canvas");
       tile.width=tile.height=tileSize+2*gutter;
-      const ctx=tile.getContext("2d",{alpha:false});
+      const ctx=tile.getContext("2d",{alpha:!!view.transparentGround});
       if(!ctx){tile.width=tile.height=1;return;}
       drawRaster(ctx,{...view,viewportWidth:tile.width/ratio,viewportHeight:tile.height/ratio,
         panX:-(position.x-gutter)/ratio,panY:-(position.y-gutter)/ratio},ratio);
@@ -545,7 +593,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       schedule();
     };
     const paint = () => {
-      const ctx = canvas.getContext("2d", { alpha: false });
+      const ctx = canvas.getContext("2d", { alpha: !!view.transparentGround });
       if (!ctx) return;
       // Keep raster size bounded on large tablets and high-DPI phones.
       const ratio = Math.min(window.devicePixelRatio || 1, view.rasterPixelRatioCap ?? 1.5);
@@ -559,7 +607,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       canvas.style.height = expanded.viewportHeight + "px";
       canvas.style.transform = "";
       canvas.dataset.parkCameraPreview = "false";
-      canvas.dataset.parkWaterTexture = waterTexture ? "ready" : "fallback";
+      canvas.dataset.parkWaterTexture = [...waterGroups.keys()].some(style => !!waterTexture[style]) ? "ready" : "fallback";
       const cache = rasterCache.current;
       if (staticChanged || cache.scale !== view.scale || cache.ratio !== ratio || !view.cacheRasterTiles) {
         clearRasterCache();
@@ -643,6 +691,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       previous.view.groundTheme !== view.groundTheme ||
       previous.view.groundPalette !== view.groundPalette ||
       previous.view.waterStyle !== view.waterStyle ||
+      previous.view.transparentGround !== view.transparentGround ||
       previous.view.rasterPixelRatioCap !== view.rasterPixelRatioCap ||
       previous.view.dirtPatches !== view.dirtPatches ||
       previous.view.stonePatches !== view.stonePatches ||
@@ -688,13 +737,16 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     };
   }, [view.viewportWidth, view.viewportHeight, view.worldWidth, view.worldHeight,
       view.scale, view.panX, view.panY, view.suspended, view.dirtPatches, view.stonePatches,
-      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, view.rasterPixelRatioCap, rasterRegions, dirtEdges, stoneEdges, waterGeometry, waterTexture, waterStyle]);
+      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, view.rasterPixelRatioCap, dirtLayers, stoneLayers, waterLayers, waterGeometry, waterTexture, waterStyle, view.transparentGround]);
 
   return <><canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
-    data-entry-water-ready={!hasWater || !!waterTexture || failedWaterStyle === waterStyle}
-    className="pointer-events-none absolute" style={{ backgroundColor: (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base }} />
-    {!view.suspended && waterTexture && surfaceTiles.length > 0 && <WaterSurface view={view} queryTiles={querySurfaceTiles} queryShore={queryShoreEdges}
-      image={waterTexture} nightStrength={view.waterNightStrength ?? 0} waterStyle={waterStyle}/>}
+    data-entry-water-ready={waterReady}
+    className="pointer-events-none absolute" style={{ backgroundColor: view.transparentGround ? "transparent" : (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base }} />
+    {!view.suspended && waterLayers.map(layer => {
+      const image = waterTexture[layer.style];
+      return image && <WaterSurface key={layer.style} view={view} queryTiles={layer.queryTiles} queryShore={layer.queryShore}
+        image={image} nightStrength={view.waterNightStrength ?? 0} waterStyle={layer.style}/>;
+    })}
   </>;
 }
 
@@ -807,18 +859,18 @@ export function paintDirtPaths(ctx: CanvasRenderingContext2D, view: ParkTerrainV
   return paintConnectedPaths(ctx, view, stamps, "dirt_path", groundTheme, groundPalette);
 }
 
-export type ParkConnectedPathKind = "dirt_path" | "stone_path" | "water_path";
+export type ParkConnectedPathKind = ParkConnectedPathType;
 /** Unified path fill, clipping, world grain, and exposed-edge feathering.
  * All materials use the identical 2:1 snapped diamond union, never separate
  * translucent DOM tiles or an additional map interaction layer. */
 export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTerrainViewport,
   stamps: readonly ParkDirtPatch[], kind: ParkConnectedPathKind, groundTheme: ParkGroundTheme = "grass", groundPalette?: ParkGroundPalette,
   cachedEdges?: readonly DirtExposedEdge[], waterTexture?: HTMLImageElement,
-  waterStyle: ParkWaterStyle = "teal", cachedWaterGeometry?: WaterGeometry) {
-  const waterGeometry = kind === "water_path"
-    ? cachedWaterGeometry ?? waterPathGeometry(stamps, view.worldWidth, view.worldHeight)
-    : undefined;
-  const waterAppearance = PARK_WATER_APPEARANCE[waterStyle];
+  waterStyle: ParkWaterStyle = "teal", cachedWaterGeometry?: RoundedPathGeometry, transparentGround = false) {
+  const waterGeometry = cachedWaterGeometry ?? waterPathGeometry(stamps, view.worldWidth, view.worldHeight);
+  const dirt = isParkDirtPath(kind) ? PARK_DIRT_APPEARANCE[kind] : undefined;
+  const stone = isParkStonePath(kind) ? PARK_STONE_APPEARANCE[kind] : undefined;
+  const waterAppearance = PARK_WATER_APPEARANCE[isParkWaterPath(kind) ? parkWaterStyleForType(kind, waterStyle) : waterStyle];
   const visible = parkVisibleTerrainBounds(view);
   if (visible.left >= visible.right || visible.top >= visible.bottom) return;
 
@@ -837,16 +889,8 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
     const rect = dirtPatchWorldRect(patch, view.worldWidth, view.worldHeight);
     if (rect.x > visible.right || rect.x + rect.width < visible.left ||
         rect.y > visible.bottom || rect.y + rect.height < visible.top) continue;
-    if (waterGeometry) {
-      const points = diamondPoints(patch.xPct * view.worldWidth, patch.yPct * view.worldHeight, patch.size / 2, patch.size / 4);
-      traceWaterDiamond(ctx, points, waterGeometry);
-    } else {
-      ctx.moveTo(rect.x + rect.width / 2, rect.y);
-      ctx.lineTo(rect.x + rect.width, rect.y + rect.height / 2);
-      ctx.lineTo(rect.x + rect.width / 2, rect.y + rect.height);
-      ctx.lineTo(rect.x, rect.y + rect.height / 2);
-      ctx.closePath();
-    }
+    const points = diamondPoints(patch.xPct * view.worldWidth, patch.yPct * view.worldHeight, patch.size / 2, patch.size / 4);
+    traceRoundedDiamond(ctx, points, waterGeometry);
     left = Math.min(left, rect.x);
     top = Math.min(top, rect.y);
     right = Math.max(right, rect.x + rect.width);
@@ -857,8 +901,8 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
 
   // One opaque, softly shadowed fill means overlapping tiles are seamless.
   // Adjacent stamps can overlap freely without dark or bright rings.
-  ctx.fillStyle = kind === "dirt_path" ? "#624832" : kind === "stone_path" ? "#747671" : waterAppearance.base;
-  ctx.shadowColor = kind === "water_path" ? waterAppearance.shadow : "rgba(32, 36, 21, .33)";
+  ctx.fillStyle = dirt?.base ?? stone?.base ?? waterAppearance.base;
+  ctx.shadowColor = isParkWaterPath(kind) ? waterAppearance.shadow : "rgba(32, 36, 21, .33)";
   ctx.shadowBlur = 6;
   ctx.fill();
   ctx.shadowBlur = 0;
@@ -870,7 +914,7 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
     left: Math.max(visible.left, left), top: Math.max(visible.top, top),
     right: Math.min(visible.right, right), bottom: Math.min(visible.bottom, bottom),
   };
-  if (kind === "water_path") {
+  if (isParkWaterPath(kind)) {
     // A single seamless static texture covers the entire clipped union. The
     // repeated pattern is anchored at world (0,0), never at a stamp or camera.
     const pattern = waterTexture ? ctx.createPattern(waterTexture, "repeat") : null;
@@ -880,36 +924,39 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
         grainBounds.right - grainBounds.left, grainBounds.bottom - grainBounds.top);
     }
   } else {
-    const cellSize = kind === "stone_path" ? 34 : 29;
-    const rowSize = kind === "stone_path" ? 30 : 25;
+    const cellSize = dirt?.spacing ?? stone?.spacing ?? 29;
+    const rowSize = kind === "stone_path" ? 30 : kind === "dirt_path" ? 25 : Math.round(cellSize * .85);
     const grain = parkTerrainCellWindow(grainBounds, cellSize, rowSize, 1);
     for (let row = grain.minY; row <= grain.maxY; row++) {
       for (let col = grain.minX; col <= grain.maxX; col++) {
         const tone = parkTerrainNoise(col, row, 41);
-        if (tone < (kind === "dirt_path" ? 0.18 : 0.11)) continue;
+        if (tone < (dirt ? 0.18 : 0.11)) continue;
         const x = (col + 0.15 + parkTerrainNoise(col, row, 42) * 0.7) * cellSize;
         const y = (row + 0.12 + parkTerrainNoise(col, row, 43) * 0.7) * rowSize;
         const size = 2 + parkTerrainNoise(col, row, 44) * 9;
-        if (kind === "dirt_path") {
-          ctx.fillStyle = tone > 0.59 ? "rgba(171, 132, 88, .18)" : "rgba(37, 27, 21, .20)";
+        if (dirt) {
+          ctx.fillStyle = tone > 0.59 ? dirt.light : dirt.dark;
           ctx.beginPath();
           ctx.ellipse(x, y, size, Math.max(1, size * 0.33), -0.3, 0, Math.PI * 2);
           ctx.fill();
-        } else if (kind === "stone_path") {
+        } else if (stone) {
           // Irregular weathered slate, rounded corners, mineral flecks and
           // hairline grout; all marks are globally anchored across tile seams.
-          const radius = 5 + tone * 10;
-          ctx.fillStyle = tone > .58 ? "rgba(204,203,186,.20)" : "rgba(36,47,50,.21)";
+          const radius = (5 + tone * 10) * stone.spacing / 34;
+          ctx.fillStyle = tone > .58 ? stone.light : stone.dark;
           ctx.beginPath();
-          ctx.moveTo(x - radius, y - radius * .32);
-          ctx.lineTo(x - radius * .15, y - radius * .65);
-          ctx.lineTo(x + radius, y - radius * .35);
-          ctx.lineTo(x + radius * .76, y + radius * .55);
-          ctx.lineTo(x - radius * .68, y + radius * .65);
-          ctx.closePath();
+          if (stone.rounded) ctx.ellipse(x, y, radius, radius * .60, -.12, 0, Math.PI * 2);
+          else {
+            ctx.moveTo(x - radius, y - radius * .32);
+            ctx.lineTo(x - radius * .15, y - radius * .65);
+            ctx.lineTo(x + radius, y - radius * .35);
+            ctx.lineTo(x + radius * .76, y + radius * .55);
+            ctx.lineTo(x - radius * .68, y + radius * .65);
+            ctx.closePath();
+          }
           ctx.fill();
           if (tone > .70) {
-            ctx.strokeStyle = "rgba(40,50,48,.24)";
+            ctx.strokeStyle = stone.grout;
             ctx.lineWidth = .7;
             ctx.beginPath();
             ctx.moveTo(x - radius * .63, y + radius * .38);
@@ -926,7 +973,7 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
   // per-tile alpha (which would create seams at adjoining diamonds).
   // All randomness is world-anchored: dragging or zooming never reshuffles it.
   const ground = groundPalette ?? PARK_GROUND_PALETTES[groundTheme];
-  for (const edge of cachedEdges ?? waterGeometry?.edges ?? exposedDirtEdges(stamps, view.worldWidth, view.worldHeight, visible)) {
+  for (const edge of transparentGround ? [] : cachedEdges ?? waterGeometry.edges) {
     if (Math.max(edge.ax, edge.bx) < visible.left - 16 || Math.min(edge.ax, edge.bx) > visible.right + 16 ||
         Math.max(edge.ay, edge.by) < visible.top - 16 || Math.min(edge.ay, edge.by) > visible.bottom + 16) continue;
     const dx = edge.bx - edge.ax, dy = edge.by - edge.ay;
