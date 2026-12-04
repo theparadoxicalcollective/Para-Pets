@@ -21,3 +21,19 @@ for (const [style, colors] of Object.entries(palettes)) {
   await sharp(output, { raw: { width: info.width, height: info.height, channels: 3 } })
     .webp({ quality: 93, effort: 6 }).toFile(`client/public/park-water-${style}.webp`);
 }
+
+// Bake the night glow into the same seamless tiles. Preserve hue and the
+// caustic detail by rolling bright peaks off instead of hard-clipping RGB.
+// No runtime pixel conversion, CSS filter or extra request during daylight.
+for (const [style, texture] of Object.entries({ teal: source,
+  haunted: "client/public/park-water-haunted.webp", volcanic: "client/public/park-water-volcanic.webp" })) {
+  const { data, info } = await sharp(texture).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += 3) {
+    const peak = Math.max(data[i], data[i + 1], data[i + 2]);
+    if (!peak) continue;
+    const boosted = 255 * (1 - Math.pow(1 - peak / 255, 4.5));
+    for (let c = 0; c < 3; c++) data[i + c] = Math.round(data[i + c] * boosted / peak);
+  }
+  await sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } })
+    .webp({ quality: 93, effort: 6 }).toFile(`client/public/park-water-${style}-night.webp`);
+}

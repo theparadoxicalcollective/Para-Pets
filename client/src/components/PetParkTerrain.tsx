@@ -126,6 +126,21 @@ function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, wate
   image: HTMLImageElement; nightStrength: number; waterStyle: ParkWaterStyle;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const night = Math.max(0, Math.min(1, nightStrength));
+  const needsNightTexture = night > 0;
+  // Safari/WebKit does not reliably paint CSS-filtered SVG pattern images.
+  // Load a pre-brightened version once per theme, only when night needs it.
+  // Until it loads (or if it fails), the regular surface remains visible.
+  const [loadedNight, setLoadedNight] = useState<{ style: ParkWaterStyle; image: HTMLImageElement }>();
+  const nightTexture = needsNightTexture && loadedNight?.style === waterStyle ? loadedNight.image : undefined;
+  useEffect(() => {
+    if (!needsNightTexture) return;
+    const texture = parkWaterImage(waterStyle, true);
+    const ready = () => setLoadedNight({ style: waterStyle, image: texture });
+    if (texture.complete) { if (texture.naturalWidth) ready(); return; }
+    texture.addEventListener("load", ready);
+    return () => texture.removeEventListener("load", ready);
+  }, [needsNightTexture, waterStyle]);
   const { left, top, right, bottom } = parkVisibleTerrainBounds(view);
   const visible = useMemo(() => {
     const groups = new Map<WaterFlow, { paths: string[]; bounds: TerrainBounds }>();
@@ -156,7 +171,6 @@ function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, wate
     return {groups, waves};
   }, [queryTiles, queryShore, left, top, right, bottom]);
   if (!visible.groups.size) return null;
-  const night = Math.max(0, Math.min(1, nightStrength));
   const allPaths = Array.from(visible.groups.values(), g => g.paths.join("")).join("");
   return <svg aria-hidden="true" className="park-water-surface absolute left-0 top-0 pointer-events-none"
     width={view.viewportWidth} height={view.viewportHeight} style={{ overflow: "hidden" }}>
@@ -181,14 +195,17 @@ function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, wate
     `}</style>
     <defs>
       <pattern id={id+"-texture"} patternUnits="userSpaceOnUse" width={image.naturalWidth} height={image.naturalHeight}>
-        <image href={image.src} width={image.naturalWidth} height={image.naturalHeight}
-          style={night > 0 ? {filter: `brightness(${1 + 3.5 * night}) saturate(1.15)`} : undefined}/>
+        {(!nightTexture || night < 1) && <image href={image.src} width={image.naturalWidth} height={image.naturalHeight}/>}
+        {nightTexture && <image href={nightTexture.src} width={image.naturalWidth} height={image.naturalHeight} opacity={night}/>}
       </pattern>
+      {nightTexture && <pattern id={id+"-night-texture"} patternUnits="userSpaceOnUse" width={image.naturalWidth} height={image.naturalHeight}>
+        <image href={nightTexture.src} width={image.naturalWidth} height={image.naturalHeight}/>
+      </pattern>}
       <clipPath id={id+"-world"}><rect width={view.worldWidth} height={view.worldHeight}/></clipPath>
       <clipPath id={id+"-pond"}><path d={visible.groups.get("pond")?.paths.join("") ?? ""}/></clipPath>
     </defs>
     <g transform={`translate(${view.panX} ${view.panY}) scale(${view.scale})`} clipPath={`url(#${id}-world)`}>
-      {night > 0 && <path data-testid="park-water-night-surface" d={allPaths} fill={`url(#${id}-texture)`} opacity={night}/>}
+      {nightTexture && <path data-testid="park-water-night-surface" d={allPaths} fill={`url(#${id}-night-texture)`} opacity={night}/>}
       <g className="park-moving-water">
         {Array.from(visible.groups, ([flow, { paths, bounds }]) => {
           const x = Math.max(left, bounds.left) - 24, y = Math.max(top, bounds.top) - 14;

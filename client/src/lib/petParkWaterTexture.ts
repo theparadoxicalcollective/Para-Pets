@@ -5,10 +5,10 @@ import { WORLD_IDS } from "@shared/worlds/worldRegistry";
 export const PARK_WATER_BASE = "#074653";
 export const PARK_WATER_TEXTURE_URL = "/park-water-surface.webp";
 export type ParkWaterStyle = "teal" | "haunted" | "volcanic";
-export const PARK_WATER_APPEARANCE: Record<ParkWaterStyle, { base: string; shadow: string; textureUrl: string }> = {
-  teal: { base: PARK_WATER_BASE, shadow: "rgba(5,33,38,.46)", textureUrl: PARK_WATER_TEXTURE_URL },
-  haunted: { base: "#292b50", shadow: "rgba(16,19,43,.46)", textureUrl: "/park-water-haunted.webp" },
-  volcanic: { base: "#641c1d", shadow: "rgba(44,12,17,.46)", textureUrl: "/park-water-volcanic.webp" },
+export const PARK_WATER_APPEARANCE: Record<ParkWaterStyle, { base: string; shadow: string; textureUrl: string; nightTextureUrl: string }> = {
+  teal: { base: PARK_WATER_BASE, shadow: "rgba(5,33,38,.46)", textureUrl: PARK_WATER_TEXTURE_URL, nightTextureUrl: "/park-water-teal-night.webp" },
+  haunted: { base: "#292b50", shadow: "rgba(16,19,43,.46)", textureUrl: "/park-water-haunted.webp", nightTextureUrl: "/park-water-haunted-night.webp" },
+  volcanic: { base: "#641c1d", shadow: "rgba(44,12,17,.46)", textureUrl: "/park-water-volcanic.webp", nightTextureUrl: "/park-water-volcanic-night.webp" },
 };
 
 /** World identity determines water color independently of the selected ground. */
@@ -18,14 +18,15 @@ export function worldWaterStyle(worldId: string): ParkWaterStyle {
   return "teal";
 }
 
-const textures = new Map<ParkWaterStyle, HTMLImageElement>();
+const textures = new Map<string, HTMLImageElement>();
 /** Load once on demand per theme; no extra image request per stamp or raster. */
-export function parkWaterImage(style: ParkWaterStyle = "teal"): HTMLImageElement {
-  let texture = textures.get(style);
+export function parkWaterImage(style: ParkWaterStyle = "teal", night = false): HTMLImageElement {
+  const url = night ? PARK_WATER_APPEARANCE[style].nightTextureUrl : PARK_WATER_APPEARANCE[style].textureUrl;
+  let texture = textures.get(url);
   if (!texture) {
     texture = new Image();
-    texture.src = PARK_WATER_APPEARANCE[style].textureUrl;
-    textures.set(style, texture);
+    texture.src = url;
+    textures.set(url, texture);
   }
   return texture;
 }

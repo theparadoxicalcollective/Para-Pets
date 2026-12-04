@@ -51,8 +51,8 @@ function Fixture(){
    </div>
  </>:mode.startsWith("water-light") ? <>
   <PetParkTerrain viewportWidth={width} viewportHeight={height} worldWidth={worldWidth} worldHeight={worldHeight}
-    scale={1} panX={panX} panY={panY} waterStyle="teal" waterPatches={shore}
-    waterNightStrength={mode==="water-light-night"?1:0}/>
+    scale={1} panX={panX} panY={panY} waterStyle={waterStyle} waterPatches={shore}
+    waterNightStrength={mode==="water-light-night"?1:mode==="water-light-twilight"?.5:0}/>
   <div data-testid="water-light-character" style={{position:"absolute",left:80+panX,top:70+panY,
     width:40,height:90,background:"#f0c8b0",zIndex:1}}/>
   <div style={{position:"absolute",inset:0,zIndex:2,pointerEvents:"none"}}>
@@ -248,22 +248,35 @@ try{
   await set({panX:-1000,panY:-1000});
   assert.equal(await surface.count(),0,"offscreen water does not animate");
   await page.emulateMedia({reducedMotion:"reduce"});
-  await set({mode:"water-light-off",panX:0,panY:0});
-  await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
-  const unlitWater=await snapshot();
-  await set({mode:"water-light-night"});
-  const litWater=await snapshot();
-  const surfaceGain=(await pixelAt(litWater,150,300))[1]-(await pixelAt(unlitWater,150,300))[1];
-  assert.ok(surfaceGain>3, "water is still brighter at night: "+surfaceGain);
-  for(const [x,y] of [[100,100],[100,150],[20,40]]) {
-    assert.deepEqual(await pixelAt(litWater,x,y),await pixelAt(unlitWater,x,y),
-      "enabling water light cannot change character or dry ground pixels");
+  // Verify real rendered light in every theme, including with all animation
+  // hidden. Waiting for the night path means the lazy night asset has loaded.
+  const nightSurface=page.getByTestId("park-water-night-surface");
+  for(const style of ["teal","haunted","volcanic"]){
+    const channel=style==="volcanic"?0:style==="haunted"?2:1;
+    await set({mode:"water-light-off",waterStyle:style,panX:0,panY:0});
+    await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
+    assert.equal(await nightSurface.count(),0,"unlit water does not draw a night texture");
+    const unlitWater=await snapshot();
+    await set({mode:"water-light-night"});
+    await nightSurface.waitFor({state:"visible"});
+    const litWater=await snapshot();
+    const originalWater=await pixelAt(litWater,150,300), unlitPixel=await pixelAt(unlitWater,150,300);
+    const surfaceGain=originalWater[channel]-unlitPixel[channel];
+    assert.ok(surfaceGain>3, style+" water is still brighter at night: "+surfaceGain);
+    for(const [x,y] of [[100,100],[100,150],[20,40]]) {
+      assert.deepEqual(await pixelAt(litWater,x,y),await pixelAt(unlitWater,x,y),
+        style+" water light cannot change character or dry ground pixels");
+    }
+    await set({mode:"water-light-twilight"});
+    const twilightPixel=await pixelAt(await snapshot(),150,300);
+    assert.ok(twilightPixel[channel]>unlitPixel[channel]&&twilightPixel[channel]<originalWater[channel],
+      style+" water illumination fades smoothly at twilight");
+    await set({mode:"water-light-night",panX:-30,panY:-25});
+    const pannedWater=await pixelAt(await snapshot(),120,275);
+    assert.ok(pannedWater.every((channel,i)=>Math.abs(channel-originalWater[i])<=3),"water light stays attached under pan");
+    await set({mode:"water-light-day",panX:0,panY:0});
+    assert.equal(await nightSurface.count(),0,"daylight has no artificial glow");
   }
-  await set({mode:"water-light-night",panX:-30,panY:-25});
-  const pannedWater=await pixelAt(await snapshot(),120,275), originalWater=await pixelAt(litWater,150,300);
-  assert.ok(pannedWater.every((channel,i)=>Math.abs(channel-originalWater[i])<=3),"water light stays attached under pan");
-  await set({mode:"water-light-day",panX:0,panY:0});
-  assert.equal(await page.getByTestId("park-water-night-surface").count(),0,"daylight has no artificial glow");
   await page.emulateMedia({reducedMotion:"no-preference"});
   // Restore the original lighting camera for the existing mask regressions.
   await set({mode:"mask-full",panX:-720,panY:-900,scale:.6,waterStyle:"teal"});

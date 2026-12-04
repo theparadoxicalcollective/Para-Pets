@@ -236,6 +236,33 @@ test("world-specific water variants retain the original dimensions, lightweight 
   assert.match(painter,/previous.view.waterStyle !== view.waterStyle/);
 });
 
+test("night textures preserve each water theme, light up the existing detail and stay small and seamless", async () => {
+  for (const theme of ["teal","haunted","volcanic"] as const) {
+    const appearance = PARK_WATER_APPEARANCE[theme];
+    const file = readFileSync("client/public" + appearance.nightTextureUrl);
+    assert.ok(file.length < 80 * 1024, theme+" is a single small lazy download");
+    const {data,info} = await sharp(file).raw().toBuffer({resolveWithObject:true});
+    const day = await sharp("client/public" + appearance.textureUrl).raw().toBuffer();
+    assert.deepEqual([info.width,info.height,info.channels],[768,512,3]);
+    let gain=0, tinted=0, seam=0;
+    const channel=theme==="volcanic"?0:theme==="haunted"?2:1;
+    for(let i=0;i<data.length;i+=3){
+      const [r,g,b]=[data[i],data[i+1],data[i+2]];
+      gain+=data[i+channel]-day[i+channel];
+      if(theme==="teal"?Math.min(g,b)>r+20:theme==="haunted"?b>Math.max(r,g)+15:r>Math.max(g,b)+20) tinted++;
+    }
+    assert.ok(gain/(info.width*info.height)>45,theme+" brighter night surface");
+    assert.ok(tinted/(info.width*info.height)>.95,theme+" preserves its intended hue");
+    assert.ok((await sharp(file).stats()).channels[channel].stdev>10,theme+" retains visible ripple contrast");
+    const pixel=(x:number,y:number,c:number)=>data[(y*info.width+x)*3+c];
+    for(let c=0;c<3;c++){
+      for(let y=0;y<info.height;y++) seam+=Math.abs(pixel(0,y,c)-pixel(info.width-1,y,c));
+      for(let x=0;x<info.width;x++) seam+=Math.abs(pixel(x,0,c)-pixel(x,info.height-1,c));
+    }
+    assert.ok(seam/(3*(info.width+info.height))<6,theme+" keeps a seamless world-space pattern");
+  }
+});
+
 test("narrow water follows its long grid axis and broader pools drift slowly", () => {
   const world = { width: 2400, height: 1600 };
   function currents(columns: number, rows: number) {
