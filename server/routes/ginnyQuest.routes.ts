@@ -1,3 +1,4 @@
+import { worldNpcQuestAvailableAt, WORLD_NPC_AWAY_MESSAGE } from "@shared/worlds/worldNpcAvailability";
 import type { Express, Request, Response } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
@@ -156,6 +157,8 @@ export function registerGinnyQuestRoutes(app: Express): void {
   });
 
   app.post("/api/quests/ginny-mini-pet/choose", requireAuthenticated, async (req: Request, res: Response) => {
+    if (!worldNpcQuestAvailableAt(new Date(), (req.user as {timeZone?:unknown})?.timeZone, req.body?.npcTimeZone))
+      return res.status(409).json({message:WORLD_NPC_AWAY_MESSAGE});
     const choice = parseGinnyMiniPetChoice(req.body?.choice);
     if (!choice) return res.status(400).json({ message: "Choose either the Bat or Ghost Mini Pet" });
 
@@ -217,6 +220,8 @@ export function registerGinnyQuestRoutes(app: Express): void {
   });
 
   app.post("/api/quests/ginny-mini-pet/claim", requireAuthenticated, async (req: Request, res: Response) => {
+    if (!worldNpcQuestAvailableAt(new Date(), (req.user as {timeZone?:unknown})?.timeZone, req.body?.npcTimeZone))
+      return res.status(409).json({message:WORLD_NPC_AWAY_MESSAGE});
     try {
       const user = req.user as { id: string };
       const result = await db.transaction(async tx => {

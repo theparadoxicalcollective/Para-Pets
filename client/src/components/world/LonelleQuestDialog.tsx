@@ -9,11 +9,11 @@ import lockIcon from "@assets/Photoroom_20260706_104316_PM_1783395823714.png";
 export type LonelleAction = "start"|"give"|"continue"|"equip"|"finish";
 export type LonelleRun = (action:LonelleAction,petInventoryId?:string)=>Promise<boolean>;
 
-export function LonelleLockedDialog({onClose}:{onClose:()=>void}){
+export function LonelleLockedDialog({onClose,message=LONELLE_LOCK_MESSAGE}:{onClose:()=>void;message?:string}){
   return <ViewportModalPortal><WorldBankPanel title="Adornment shop closed" onClose={onClose} closeLabel="Close message" dialogue>
     <div className="flex flex-col items-center gap-2 text-center" data-testid="lonelle-shop-locked">
       <img src={lockIcon} alt="Locked" className="h-20 w-20 object-contain"/>
-      <p>{LONELLE_LOCK_MESSAGE}</p>
+      <p>{message}</p>
       <GuideChoice primary onClick={onClose}>Okay</GuideChoice>
     </div>
   </WorldBankPanel></ViewportModalPortal>;

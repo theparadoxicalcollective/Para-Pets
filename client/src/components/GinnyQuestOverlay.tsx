@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
+import { useWorldNpcAvailability } from "@/hooks/useWorldNpcAvailability";
+import { WORLD_NPC_AWAY_MESSAGE } from "@shared/worlds/worldNpcAvailability";
+import { detectedPlayerTimeZone } from "@shared/playerTimeZone";
 import { apiRequest } from "@/lib/queryClient";
 import { usePrimaryQuestGuideActive } from "@/lib/questGuideOwnership";
 import { getQuestGuideSurface, guideBoundsInSurface, guideDialogMaxHeight } from "@/lib/questGuideViewport";
@@ -13,6 +16,7 @@ interface AuthUser {
   id: string;
   isAdmin?: boolean;
   coins?: number;
+  timeZone?: string | null;
 }
 
 interface GinnyQuestOption {
@@ -172,6 +176,7 @@ function GuideHighlight({ target }: { target: GuideTarget | null }) {
 function GinnyQuestCard({
   state,
   busy,
+  npcsAvailable,
   message,
   onGo,
   onResume,
@@ -179,6 +184,7 @@ function GinnyQuestCard({
 }: {
   state: GinnyQuestState;
   busy: boolean;
+  npcsAvailable: boolean;
   message: string | null;
   onGo: () => void;
   onResume: () => void;
@@ -207,12 +213,13 @@ function GinnyQuestCard({
           <span style={{ display: "inline-block", fontFamily: "Lora,serif", fontSize: 7, textTransform: "uppercase", letterSpacing: ".14em", color: "#5f3d15", border: "1px solid rgba(98,65,27,.3)", borderRadius: 4, padding: "1px 4px" }}>One-Time</span>
           <div style={{ marginTop: 2, fontFamily: "Lora,serif", fontSize: 11, fontWeight: 800, color: "#2a1000", lineHeight: 1.15 }}>Ginny's Little Companion</div>
         </div>
-        {state.status === "available" && <button data-testid="button-ginny-quest-go" onClick={onGo} style={questActionStyle("#315f2b")}>GO</button>}
+        {state.status === "available" && <button data-testid="button-ginny-quest-go" disabled={!npcsAvailable} onClick={onGo} style={questActionStyle("#315f2b")}>GO</button>}
         {state.status === "accepted" && <button data-testid="button-ginny-quest-guide" onClick={onResume} style={questActionStyle("#4d3970")}>GUIDE</button>}
-        {state.status === "completed" && <button data-testid="button-ginny-quest-claim" disabled={busy} onClick={onClaim} style={questActionStyle("#946300")}>{busy ? "…" : "CLAIM 500"}</button>}
+        {state.status === "completed" && <button data-testid="button-ginny-quest-claim" disabled={busy || !npcsAvailable} onClick={onClaim} style={questActionStyle("#946300")}>{busy ? "…" : "CLAIM 500"}</button>}
         {state.status === "claimed" && <span style={{ fontFamily: "Lora,serif", fontSize: 9, fontWeight: 700, color: "#56723e", whiteSpace: "nowrap" }}>✓ Done</span>}
       </div>
       <p style={{ margin: "5px 0 0", fontFamily: "Lora,serif", fontSize: 9.5, lineHeight: 1.35, color: "#5a2e0a" }}>{statusCopy}</p>
+      {!npcsAvailable && (state.status === "available" || state.status === "completed") && <p className="mt-1 text-[9px]">Ginny returns at 6:00 AM.</p>}
       <p style={{ margin: "3px 0 0", fontFamily: "Lora,serif", fontSize: 8.5, color: "#6a3a10" }}>Reward: 500 coins</p>
       {message && <p role="status" style={{ margin: "4px 0 0", fontFamily: "Lora,serif", fontSize: 8.5, color: "#7d3d20" }}>{message}</p>}
     </div>
@@ -252,6 +259,9 @@ export default function GinnyQuestOverlay() {
       return response.json();
     },
   });
+
+  const npcsAvailable = useWorldNpcAvailability(user?.timeZone, !!user);
+  useEffect(() => { if (!npcsAvailable) { setDialogOpen(false); setMessage(null); } }, [npcsAvailable]);
 
   const guideStorageKey = user?.id ? `${GUIDE_STORAGE_KEY}:${user.id}` : null;
 
@@ -364,7 +374,10 @@ export default function GinnyQuestOverlay() {
   }, [guideActive, pathname, state?.status, state?.miniPetInventoryId]);
 
   const chooseMutation = useMutation({
-    mutationFn: async (choice: "bat" | "ghost") => (await apiRequest("POST", "/api/quests/ginny-mini-pet/choose", { choice })).json() as Promise<GinnyQuestState>,
+    mutationFn: async (choice: "bat" | "ghost") => {
+      if (!npcsAvailable) throw new Error(WORLD_NPC_AWAY_MESSAGE);
+      return (await apiRequest("POST", "/api/quests/ginny-mini-pet/choose", {choice,npcTimeZone:detectedPlayerTimeZone()})).json() as Promise<GinnyQuestState>;
+    },
     onSuccess: data => {
       queryClient.setQueryData(["/api/quests/ginny-mini-pet"], data);
       queryClient.invalidateQueries({ queryKey: ["/api/mini-pets/inventory"] });
@@ -379,7 +392,10 @@ export default function GinnyQuestOverlay() {
   });
 
   const claimMutation = useMutation({
-    mutationFn: async () => (await apiRequest("POST", "/api/quests/ginny-mini-pet/claim", {})).json(),
+    mutationFn: async () => {
+      if (!npcsAvailable) throw new Error(WORLD_NPC_AWAY_MESSAGE);
+      return (await apiRequest("POST", "/api/quests/ginny-mini-pet/claim", {npcTimeZone:detectedPlayerTimeZone()})).json();
+    },
     onSuccess: data => {
       setMessage(data.coinsGranted > 0 ? "+500 coins claimed!" : "This reward was already claimed.");
       queryClient.setQueryData<GinnyQuestState>(["/api/quests/ginny-mini-pet"], (current) =>
@@ -399,7 +415,7 @@ export default function GinnyQuestOverlay() {
   const dialogWidth = Math.min(430, Math.max(280, surface.width - 24));
   const dialogMaxHeight = Math.min(720, guideDialogMaxHeight(surface.height, 48));
 
-  const marker = ginnyMount && state.status !== "claimed" ? createPortal(
+  const marker = npcsAvailable && ginnyMount && state.status !== "claimed" ? createPortal(
     <button
       type="button"
       data-testid="ginny-quest-marker"
@@ -444,6 +460,7 @@ export default function GinnyQuestOverlay() {
   const questCard = questListMount && state.status !== "claimed" ? createPortal(
     <GinnyQuestCard
       state={state}
+      npcsAvailable={npcsAvailable}
       busy={claimMutation.isPending}
       message={message}
       onGo={() => { setMessage(null); navigate(`/world/${GINNY_WORLD_ID}`); }}
@@ -481,7 +498,7 @@ export default function GinnyQuestOverlay() {
         surface.target,
       )}
 
-      {dialogOpen && createPortal(
+      {npcsAvailable && dialogOpen && createPortal(
         <div className={`${overlayPosition} inset-0 z-[2147482000] flex items-center justify-center p-3`} style={{ background: "rgba(2,2,5,.78)", backdropFilter: "blur(5px)", pointerEvents: "auto" }} onPointerDown={event => event.stopPropagation()} onClick={() => setDialogOpen(false)}>
           <section
             data-testid="ginny-quest-dialog"

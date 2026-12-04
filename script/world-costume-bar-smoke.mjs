@@ -56,8 +56,9 @@ let browser;
 try {
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
   for(const [width,height,color] of [[320,568,"red"],[390,844,"purple"],[834,1194,"blue"]]) {
-    const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+    const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:"reduce",timezoneId:"UTC"});
     const page=await context.newPage();
+    await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
     page.setDefaultTimeout(20000);
     const errors=[],writes=[];
     page.on("pageerror",error=>errors.push(error.message));
@@ -251,6 +252,12 @@ try {
     await page.getByTestId("player-new-world-object-building").tap();
     const bar=page.getByTestId("world-costume-bar"), oval=page.getByTestId("world-costume-select-pet");
     await bar.waitFor();
+    const shopOwner=page.getByTestId("world-player-banker-artwork");
+    await shopOwner.waitFor();
+    const clock=async iso=>{await page.clock.setFixedTime(new Date(iso));await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));};
+    await clock("2026-11-27T19:00:00Z");
+    await shopOwner.waitFor({state:"detached"});assert.equal(await oval.count(),1);
+    await clock("2026-11-28T06:00:00Z");await shopOwner.waitFor();
     const playerHud=await page.getByTestId("world-costume-bar-hud").boundingBox();
     assert.ok(Math.abs(adminHud.y-playerHud.y)<2,"admin preview and player bar use the same position");
     assert.equal(await oval.getByTestId("world-select-pet-circle").count(),1);

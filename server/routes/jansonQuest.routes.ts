@@ -1,3 +1,4 @@
+import { worldNpcQuestAvailableAt, WORLD_NPC_AWAY_MESSAGE } from "@shared/worlds/worldNpcAvailability";
 import type { Express, Request, Response } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "../db";
@@ -79,6 +80,8 @@ export function registerJansonQuestRoutes(app: Express): void {
   });
 
   app.post("/api/quests/janson/:questKey/start", requireAuthenticated, async (req: Request, res: Response) => {
+    if (!worldNpcQuestAvailableAt(new Date(), (req.user as {timeZone?:unknown})?.timeZone, req.body?.npcTimeZone))
+      return res.status(409).json({message:WORLD_NPC_AWAY_MESSAGE});
     const key = req.params.questKey;
     const repeatable = key === "daily_catch_fish";
     if (!repeatable && !isJansonQuestKey(key)) return res.status(404).json({ message: "Quest not found" });
@@ -114,6 +117,8 @@ export function registerJansonQuestRoutes(app: Express): void {
   });
 
   app.post("/api/quests/janson/:questKey/claim", requireAuthenticated, async (req: Request, res: Response) => {
+    if (!worldNpcQuestAvailableAt(new Date(), (req.user as {timeZone?:unknown})?.timeZone, req.body?.npcTimeZone))
+      return res.status(409).json({message:WORLD_NPC_AWAY_MESSAGE});
     const key = req.params.questKey;
     const repeatable = key === "daily_catch_fish";
     if (!repeatable && !isJansonQuestKey(key)) return res.status(404).json({ message: "Quest not found" });

@@ -188,7 +188,8 @@ try{
     assert.equal(await page.getByTestId("location-old-shop").count(),1);
     assert.equal(await page.getByTestId("world-npc-art-old-janson").count(),0,"do not duplicate legacy NPC artwork");
     const janson=page.getByTestId("player-new-world-object-janson");
-    await janson.locator(".scene-npc-float").waitFor({state:"visible"});
+    assert.equal(await janson.count(),0,"outdoor NPC is absent at night");
+    assert.equal(await page.getByTestId("button-talk-janson").count(),0,"no overnight quest marker");
     const mini=page.getByTestId("player-new-world-object-mini-wisp");
     const clock=async iso=>{
       await page.clock.setFixedTime(new Date(iso));
@@ -197,6 +198,9 @@ try{
     await mini.locator('[data-mini-pet-sleeping="true"]').waitFor();
     assert.equal(await mini.locator(".world-scene-roaming").count(),0,"overnight sleep without a spot");
     await clock("2026-11-27T05:00:00Z");
+    assert.equal(await janson.count(),0,"animal wakeup does not wake NPCs early");
+    await clock("2026-11-27T06:00:00Z");
+    await janson.locator(".scene-npc-float").waitFor({state:"visible"});
 
     await mini.locator(".world-scene-roaming").waitFor({state:"visible"});
     assert.equal(await mini.evaluate(el=>el.tagName),"DIV","scenery Mini Pets are passive artwork, not buttons");
@@ -497,6 +501,7 @@ try{
     await page.getByTestId("restore-visibility").tap();
     await page.getByTestId("location-old-shop").waitFor({state:"visible"});
     await page.getByTestId("return").tap();
+    await clock("2026-11-28T06:00:00Z");
     await page.getByTestId("button-talk-janson").waitFor({state:"visible"});
     await page.getByTestId("button-talk-janson").tap();
     await page.getByTestId("janson-quest-dialog").waitFor({state:"visible"});

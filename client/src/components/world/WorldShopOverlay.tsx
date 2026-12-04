@@ -26,7 +26,7 @@ export interface WorldShopBundle { id: string; name: string; shopImageUrl: strin
 export interface WorldShopDecor { id: string; name: string; imageUrl: string | null; price: number; }
 
 interface WorldShopOverlayProps {
-  worldId: string; worldName: string; accent: string; location: WorldShopLocation | undefined; items: WorldShopItem[]; itemsLoading: boolean; bundles: WorldShopBundle[]; decor: WorldShopDecor[]; coins: number; isAdmin: boolean; ownedShopItemIds: ReadonlySet<string>; ownedGardenToolKinds: ReadonlySet<GardenToolKind>; ownedPetCount: (shopItemId: string) => number; showSellPanel: boolean; isPurchasePending: boolean; isBundlePurchasePending: boolean; onPurchase: (itemId: string, quantity: number) => Promise<unknown>; onBuyBundle: (bundleId: string) => void; onUnassignItem: (itemId: string) => void; onOpenItemPicker: () => void; onToggleSellPanel: () => void; onClose: () => void;
+  worldId: string; worldName: string; accent: string; location: WorldShopLocation | undefined; items: WorldShopItem[]; itemsLoading: boolean; bundles: WorldShopBundle[]; decor: WorldShopDecor[]; coins: number; isAdmin: boolean; npcsAvailable: boolean; ownedShopItemIds: ReadonlySet<string>; ownedGardenToolKinds: ReadonlySet<GardenToolKind>; ownedPetCount: (shopItemId: string) => number; showSellPanel: boolean; isPurchasePending: boolean; isBundlePurchasePending: boolean; onPurchase: (itemId: string, quantity: number) => Promise<unknown>; onBuyBundle: (bundleId: string) => void; onUnassignItem: (itemId: string) => void; onOpenItemPicker: () => void; onToggleSellPanel: () => void; onClose: () => void;
 }
 
 function getItemDescription(item: WorldShopItem): string[] {
@@ -41,7 +41,7 @@ function getItemDescription(item: WorldShopItem): string[] {
 }
 
 export default function WorldShopOverlay(props: WorldShopOverlayProps) {
-  const { worldId, worldName, accent, location, items, itemsLoading, bundles: shopBundlesForSale, decor: shopDecorForSale, coins, isAdmin, ownedShopItemIds: ownedItemIds, ownedGardenToolKinds, ownedPetCount, showSellPanel, isPurchasePending, isBundlePurchasePending, onPurchase, onBuyBundle, onUnassignItem, onOpenItemPicker, onToggleSellPanel, onClose } = props;
+  const { worldId, worldName, accent, location, items, itemsLoading, bundles: shopBundlesForSale, decor: shopDecorForSale, coins, isAdmin, npcsAvailable, ownedShopItemIds: ownedItemIds, ownedGardenToolKinds, ownedPetCount, showSellPanel, isPurchasePending, isBundlePurchasePending, onPurchase, onBuyBundle, onUnassignItem, onOpenItemPicker, onToggleSellPanel, onClose } = props;
   const currentUser = { coins, isAdmin };
   const locations = location ? [location] : [];
   const activeLocationId = location?.id ?? null;
@@ -153,7 +153,7 @@ export default function WorldShopOverlay(props: WorldShopOverlayProps) {
           </div>
 
           {/* ── Volcanic Fishing Shop NPC ─────────────────────── */}
-          {isVolcanicFishing && (
+          {npcsAvailable && isVolcanicFishing && (
             <div className="relative flex-shrink-0 flex flex-col items-center px-4 pb-1" style={{ zIndex: 10 }}>
               {/* aspectRatio 1/1 = shows top 75% of the 3:4 NPC (container height = width, image is taller) */}
               <div className="relative overflow-hidden" style={{ width: "min(240px, calc(64*var(--vw)))", aspectRatio: "1/1" }}>
@@ -403,7 +403,7 @@ export default function WorldShopOverlay(props: WorldShopOverlayProps) {
           </div>
 
           {/* Owner character floating bottom-left */}
-          {activeLoc?.ownerImageUrl && (
+          {npcsAvailable && activeLoc?.ownerImageUrl && (
             <div className="absolute bottom-4 left-4 pointer-events-none" style={{ zIndex: 10, animation: "locFloat 4s ease-in-out infinite" }}>
               <img src={activeLoc.ownerImageUrl} alt="Owner" className="w-20 h-20 object-contain" style={{ filter: `drop-shadow(0 2px 8px rgba(0,0,0,0.6)) drop-shadow(0 0 12px ${accent}30)` }} />
             </div>

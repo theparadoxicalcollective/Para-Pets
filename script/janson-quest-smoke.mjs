@@ -74,8 +74,9 @@ try {
     ['tablet',834,1194,true],
     ['desktop portrait frame',1440,900,false],
   ]) {
-    const context = await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch});
+    const context = await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch,timezoneId:"UTC"});
     const page = await context.newPage();
+    await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
     page.setDefaultTimeout(20000);
     await page.addInitScript(()=>localStorage.setItem("fishingTutorialSeen","true"));
     const errors=[];
@@ -135,6 +136,12 @@ try {
     await activate(talk);
     const dialog=page.getByTestId('janson-quest-dialog');
     await dialog.waitFor({state:'visible'});
+    const clock=async iso=>{await page.clock.setFixedTime(new Date(iso));await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));};
+    await clock("2026-11-27T19:00:00Z");
+    await talk.waitFor({state:'detached'});await dialog.waitFor({state:'hidden'});
+    assert.equal(counts.starts,0);
+    await clock("2026-11-28T06:00:00Z");
+    await activate(talk);await dialog.waitFor({state:'visible'});
     const layout=await dialog.evaluate(el=>{
       const rect=el.getBoundingClientRect();
       const hud=document.getElementById('game-viewport-hud').getBoundingClientRect();

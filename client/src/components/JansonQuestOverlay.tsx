@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
+import { useWorldNpcAvailability } from "@/hooks/useWorldNpcAvailability";
+import { WORLD_NPC_AWAY_MESSAGE } from "@shared/worlds/worldNpcAvailability";
+import { detectedPlayerTimeZone } from "@shared/playerTimeZone";
 import { isJansonNpc } from "@shared/worlds/worldNpcNames";
 import { shouldUseLegacyWorld } from "@shared/worlds/worldAccess";
 import { apiRequest } from "@/lib/queryClient";
@@ -27,8 +30,8 @@ interface CatalogNpc { name: string; type: string; worldId: string; imageUrl?: s
 const API = "/api/quests/janson";
 const WORLD = ELYSIAN_BAYOU_WORLD_ID;
 
-function QuestCard({ quest, busy, onGo, onClaim }: {
-  quest: Quest; busy: boolean; onGo: () => void; onClaim: () => void;
+function QuestCard({ quest, busy, npcsAvailable, onGo, onClaim }: {
+  quest: Quest; busy: boolean; npcsAvailable: boolean; onGo: () => void; onClaim: () => void;
 }) {
   return <div data-testid={`quest-card-janson-${quest.questKey}`} style={{ border: "1px solid rgba(99,143,73,.52)", borderRadius: 7, padding: 9, background: quest.status === "completed" ? "rgba(120,80,10,.18)" : "rgba(28,76,50,.13)", color: "#492b13", fontFamily: "Lora,serif" }}>
     <div style={{ display: "flex", justifyContent: "space-between", gap: 7, alignItems: "center" }}>
@@ -36,10 +39,11 @@ function QuestCard({ quest, busy, onGo, onClaim }: {
         <span style={{ display: "block", fontSize: 7, textTransform: "uppercase", letterSpacing: ".13em" }}>{quest.questKey === "daily_catch_fish" ? "Daily · Janson" : "One-Time · Janson"}</span>
         <strong style={{ fontSize: 11 }}>{quest.title}</strong>
       </div>
-      {quest.status === "completed" ? <button type="button" disabled={busy} onClick={onClaim} data-testid={`button-claim-janson-${quest.questKey}`} className="game-message-choice game-message-choice--primary" style={actionStyle}>{busy ? "…" : "CLAIM"}</button>
-        : <button type="button" onClick={onGo} data-testid={`button-go-janson-${quest.questKey}`} className="game-message-choice game-message-choice--primary" style={actionStyle}>{quest.status === "available" ? "GO" : "GUIDE"}</button>}
+      {quest.status === "completed" ? <button type="button" disabled={busy || !npcsAvailable} onClick={onClaim} data-testid={`button-claim-janson-${quest.questKey}`} className="game-message-choice game-message-choice--primary" style={actionStyle}>{busy ? "…" : "CLAIM"}</button>
+        : <button type="button" disabled={!npcsAvailable && quest.status === "available"} onClick={onGo} data-testid={`button-go-janson-${quest.questKey}`} className="game-message-choice game-message-choice--primary" style={actionStyle}>{quest.status === "available" ? "GO" : "GUIDE"}</button>}
     </div>
     <div style={{ fontSize: 9, marginTop: 4 }}>{quest.description} · {Math.min(quest.progress, quest.targetCount)}/{quest.targetCount}</div>
+    {!npcsAvailable && (quest.status === "available" || quest.status === "completed") && <p role="status" className="mt-1 text-[9px]">Janson returns at 6:00 AM.</p>}
     {(quest.coinReward > 0 || quest.rewardItemName) && <div style={{ fontSize: 8, marginTop: 3 }}>Reward: {quest.coinReward > 0 ? `${quest.coinReward} coins` : ""}{quest.rewardItemName ? ` ${quest.rewardItemQuantity} × ${quest.rewardItemName}` : ""}</div>}
   </div>;
 }
@@ -59,7 +63,7 @@ export default function JansonQuestOverlay() {
   const lastSpokenMessage = useRef<string | null>(null);
   const speechTimeout = useRef<number | null>(null);
   useEffect(() => () => { if (speechTimeout.current !== null) window.clearTimeout(speechTimeout.current); }, []);
-  const { data: user } = useQuery<{ id: string; isAdmin: boolean } | null>({
+  const { data: user } = useQuery<{ id: string; isAdmin: boolean; timeZone?: string | null } | null>({
     queryKey: ["/api/auth/me"], retry: false, staleTime: 5_000,
     queryFn: async () => {
       const response = await fetch("/api/auth/me", { credentials: "include" });
@@ -68,6 +72,13 @@ export default function JansonQuestOverlay() {
       return response.json();
     },
   });
+  const npcsAvailable = useWorldNpcAvailability(user?.timeZone, !!user);
+  useEffect(() => {
+    if (!npcsAvailable) {
+      setDialogOpen(false); setSpokenMessage(null); setMessage(null);
+      if (speechTimeout.current !== null) { window.clearTimeout(speechTimeout.current); speechTimeout.current = null; }
+    }
+  }, [npcsAvailable]);
   const { data: state } = useQuery<JansonState>({
     queryKey: [API], enabled: Boolean(user), staleTime: 2_000, refetchOnWindowFocus: true,
     refetchInterval: query => query.state.data?.quests.some(quest => quest.status === "accepted") || query.state.data?.dailyQuest?.status === "accepted" ? 5_000 : 60_000,
@@ -123,14 +134,17 @@ export default function JansonQuestOverlay() {
   }, []);
 
   useEffect(() => {
-    if (!inBayou) return;
+    if (!inBayou || !npcsAvailable) return;
     const talk = () => { setMessage(null); setDialogOpen(true); };
     window.addEventListener("para:talk-janson", talk);
     return () => window.removeEventListener("para:talk-janson", talk);
-  }, [inBayou]);
+  }, [inBayou, npcsAvailable]);
 
   const start = useMutation({
-    mutationFn: async (key: Quest["questKey"]) => (await apiRequest("POST", `${API}/${key}/start`, {})).json() as Promise<JansonState>,
+    mutationFn: async (key: Quest["questKey"]) => {
+      if (!npcsAvailable) throw new Error(WORLD_NPC_AWAY_MESSAGE);
+      return (await apiRequest("POST", `${API}/${key}/start`, {npcTimeZone:detectedPlayerTimeZone()})).json() as Promise<JansonState>;
+    },
     onSuccess: (data, key) => {
       queryClient.setQueryData([API], data);
       setMessage(null);
@@ -149,7 +163,10 @@ export default function JansonQuestOverlay() {
     onError: (error: Error) => setMessage(error.message),
   });
   const claim = useMutation({
-    mutationFn: async (key: Quest["questKey"]) => (await apiRequest("POST", `${API}/${key}/claim`, {})).json() as Promise<JansonState & { newCoinBalance: number; coinsGranted: number; itemGranted: string | null }>,
+    mutationFn: async (key: Quest["questKey"]) => {
+      if (!npcsAvailable) throw new Error(WORLD_NPC_AWAY_MESSAGE);
+      return (await apiRequest("POST", `${API}/${key}/claim`, {npcTimeZone:detectedPlayerTimeZone()})).json() as Promise<JansonState & { newCoinBalance: number; coinsGranted: number; itemGranted: string | null }>;
+    },
     onSuccess: data => {
       queryClient.setQueryData([API], data);
       queryClient.setQueryData(["/api/auth/me"], (current: any) => current ? { ...current, coins: data.newCoinBalance } : current);
@@ -204,7 +221,7 @@ export default function JansonQuestOverlay() {
       @keyframes ginnyQuestPulse { 0%,100% { transform: translate(-50%,-50%) scale(.92); filter: brightness(.92); } 50% { transform: translate(-50%,-50%) scale(1.12); filter: brightness(1.18); } }
       @media (prefers-reduced-motion: reduce) { [data-testid="janson-quest-marker-badge"] { animation: none !important; } }
     `}</style>
-    {npcMount && createPortal(
+    {npcsAvailable && npcMount && createPortal(
       <><button type="button" data-testid="button-talk-janson" aria-label={state.marketUnlocked && repeatable?.status === "claimed" && npcMessages.length === 0 ? "Open Janson's fish market" : "Talk to Janson"}
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
@@ -258,8 +275,8 @@ export default function JansonQuestOverlay() {
          {spokenMessage}<button type="button" className="game-message-choice game-message-choice--primary" data-testid="button-janson-market-from-message" onClick={openMarket}
            style={{ fontSize: 10, display: "block", margin: "6px auto 0" }}>Open Fish Market</button>
        </div>}</>, npcMount)}
-    {questListMount && logQuest && createPortal(<QuestCard quest={logQuest} busy={claim.isPending} onGo={() => onQuestGo(logQuest)} onClaim={() => claim.mutate(logQuest.questKey)} />, questListMount)}
-    {dialogOpen && inBayou && createPortal(<div className={`${overlayPosition} inset-0 z-[2147482000] flex items-center justify-center p-3`} style={{ background: "rgba(2,10,7,.82)", pointerEvents: "auto" }} onPointerDown={event => event.stopPropagation()} onClick={() => setDialogOpen(false)}>
+    {questListMount && logQuest && createPortal(<QuestCard quest={logQuest} busy={claim.isPending} npcsAvailable={npcsAvailable} onGo={() => onQuestGo(logQuest)} onClaim={() => claim.mutate(logQuest.questKey)} />, questListMount)}
+    {npcsAvailable && dialogOpen && inBayou && createPortal(<div className={`${overlayPosition} inset-0 z-[2147482000] flex items-center justify-center p-3`} style={{ background: "rgba(2,10,7,.82)", pointerEvents: "auto" }} onPointerDown={event => event.stopPropagation()} onClick={() => setDialogOpen(false)}>
       <section className="game-message-box" role="dialog" aria-modal="true" aria-label="Janson's fishing quests" data-testid="janson-quest-dialog" onClick={event => event.stopPropagation()}
         style={{ width: dialogWidth, maxHeight: dialogMaxHeight, overflowY: "auto", padding: 4 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>

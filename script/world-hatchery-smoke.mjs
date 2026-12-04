@@ -36,8 +36,9 @@ let browser;
 try {
   browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
   for(const [width,height] of [[320,568],[390,844],[834,1194]]) {
-    const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:"reduce"});
+    const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:"reduce",timezoneId:"UTC"});
     const page=await context.newPage();page.setDefaultTimeout(20000);
+    await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
     const errors=[];page.on("pageerror",error=>errors.push(error.message));
     let saved={revision:0,buttons:[]},occupied={},potions=[{inventoryId:"potion",name:"Hatching Potion",imageUrl:potionArt,quantity:2,specialAmount:60}],hatched=false;
     const writes=[];
@@ -122,9 +123,18 @@ try {
     await page.getByText("The eggs are safe here.",{exact:true}).waitFor();
     await page.getByTestId("hatchery-guide-figure").waitFor();
     assert.equal(await page.getByTestId("hatchery-guide-figure").getAttribute("alt"),npc.name);
-    await page.getByRole("button",{name:"Continue",exact:true}).tap();
+    const clock=async iso=>{await page.clock.setFixedTime(new Date(iso));await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));};
+    await clock("2026-11-27T19:00:00Z");
+    await keeper.waitFor({state:"detached"});
+    assert.equal(await page.getByTestId("hatchery-guide-figure").count(),0);
     const hotspot=page.getByTestId("hatchery-spot-"+chosen.id);
     await hotspot.waitFor();
+    await clock("2026-11-27T19:30:00Z");
+    await hotspot.tap();await page.getByTestId("hatchery-choose-egg-egg").waitFor();
+    await page.getByRole("button",{name:"Close hatchery"}).tap();
+    await clock("2026-11-28T06:00:00Z");
+    await keeper.tap();await page.getByText("The eggs are safe here.",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Continue",exact:true}).tap();
     const box=await hotspot.boundingBox();
     assert.ok(Math.abs(box.width-box.height)<2,"spot must preserve circular geometry");
     await hotspot.tap();
