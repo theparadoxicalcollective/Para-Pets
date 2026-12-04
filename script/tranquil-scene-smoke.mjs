@@ -517,7 +517,19 @@ try{
       await page.waitForFunction(()=>document.querySelector("[data-world-swim-area]")?.getAttribute("data-world-animal-sleeping")==="true");
       assert.equal(await fishTrack.evaluate(el=>getComputedStyle(el).animationPlayState),"paused","fish rest at night in live view");
       assert.equal(await fishTrack.locator(".world-swim-rest-drift").evaluate(el=>getComputedStyle(el).animationName),"world-swim-rest-float");
-      const resting=await fishTrack.evaluate(el=>getComputedStyle(el).transform);
+      // WebKit may report the CSS pause before its pending animation pause
+      // task and last compositor frame have settled. Sample only after the
+      // browser has acknowledged the pause, not while the fish is stopping.
+      const resting=await fishTrack.evaluate(async el=>{
+        const animations=el.getAnimations();
+        if(!animations.length)throw new Error("Missing fish travel animation");
+        await Promise.all(animations.map(animation=>animation.ready));
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        if(animations.some(animation=>animation.pending||animation.playState!=="paused")){
+          throw new Error("Fish travel animation did not pause at night");
+        }
+        return getComputedStyle(el).transform;
+      });
       await page.waitForTimeout(700);
       assert.equal(await fishTrack.evaluate(el=>getComputedStyle(el).transform),resting,"resting fish float without travelling");
 
