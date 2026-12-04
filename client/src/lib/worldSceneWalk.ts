@@ -7,6 +7,7 @@ import { parkDepthIndex } from "./petParkDepth";
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type Sampler = (x: number, y: number) => boolean;
+type BarrierShape = "barrier" | "fence" | "archway";
 export const WORLD_AVATAR_SIZE = 180;
 export const WORLD_WALK_SPEED = 168; // authored units/second, independent of map tier and zoom
 const CELL = 240;
@@ -21,7 +22,7 @@ export const WORLD_WALK_SPAWN = { x: .5, y: .5 };
 export const WORLD_WALK_MASK_SIZE = 192;
 export type WorldWalkArtworkMask = {
   opaque: Sampler; footprint: Sampler; foundation: Sampler;
-  barrier: (size: number, followsFence: boolean) => Sampler;
+  barrier: (size: number, shape: BarrierShape) => Sampler;
   /** Lowest visible ground-contact row, including rotation and mirroring. */
   groundContact: (rotation: number, flipped: boolean, solid?: boolean) => number | undefined;
   /** Ground edge at the actor’s horizontal position in the rotated square. */
@@ -164,15 +165,23 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
     return ((v >= base - thickness && v <= base) || (grounded[x] === 1 &&
       v <= localBase && v >= localBase - thickness)) && opaque(u, v);
   };
-  const barrier = (size: number, followsFence: boolean): Sampler => {
+  const barrier = (size: number, shape: BarrierShape): Sampler => {
+    const followsFence = shape === "fence";
+    // Include both feet on an isometric arch whose posts can end on different
+    // rows. The low part of the visible silhouette picks out their bases.
+    const archwayStart = bottom - (bottom - top + 1) / 4;
     // In authored world units, keep the ground strip narrow at every zoom
     // and give flat rails enough depth to stop a walking foot consistently.
     const rows = Math.max(1, Math.ceil(Math.min(8, Math.max(4, band * size)) * grid / size));
     return (u, v) => {
       if (u < 0 || u > 1 || v < 0 || v > 1) return false;
       const x = Math.min(grid - 1, Math.floor(u * grid));
-      if (floor[x] < 0 || (!followsFence && !grounded[x])) return false;
+      if (floor[x] < 0) return false;
       const y = Math.min(grid - 1, Math.floor(v * grid));
+      if (shape === "archway") {
+        return floor[x] >= archwayStart && y <= floor[x] && y > floor[x] - rows && opaque(u, v);
+      }
+      if (!followsFence && !grounded[x]) return false;
       // A fence's continuous foot line can extend below an elevated rail.
       // Connect adjacent columns even on a steep diagonal; preserve authored
       // openings by never bridging a completely transparent column.
@@ -242,7 +251,7 @@ export function worldWalkBarrierHint(name: string | undefined) {
   return !!words && /\b(?:fences?|rails?|railings?|walls?|gates?|barricades?)\b/i.test(words);
 }
 const usesFenceEdge = (placement: WorldScenePlacement, fence: boolean) =>
-  (placement.decorSurface === "fence" || fence) &&
+  (placement.decorSurface === "fence" || (fence && placement.decorSurface !== "archway")) &&
   placement.kind === "decor" && !decorAllowsWalking(placement) &&
   (!placement.isWaterSource || placement.size < SMALL_REFILL_SIZE);
 
@@ -328,7 +337,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
   maskRevision?: () => number, barrierHint?: (p: WorldScenePlacement) => boolean | undefined,
   doors: readonly WorldDoorArea[] = []) {
   type Entry = { p: WorldScenePlacement; x: number; y: number; cos: number; sin: number;
-    invSize: number; passable: boolean; followsFence: boolean; revision?: number; changedAt?: number;
+    invSize: number; passable: boolean; shape: BarrierShape; revision?: number; changedAt?: number;
     doors: readonly WorldDoorArea[]; mask?: WorldWalkArtworkMask; physicalSample?: Sampler };
   const cells = new Map<string, Entry[]>();
   for (const p of placements) {
@@ -342,7 +351,8 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       doors: doors.filter(door => door.buildingId === p.id || (!door.attached &&
         door.right >= p.xPct - radius / world.width && door.left <= p.xPct + radius / world.width &&
         door.bottom >= p.yPct - radius / world.height && door.top <= p.yPct + radius / world.height)),
-      passable: p.kind === "decor" && decorAllowsWalking(p), followsFence: usesFenceEdge(p, barrierHint?.(p) ?? false) };
+      passable: p.kind === "decor" && decorAllowsWalking(p),
+      shape: p.decorSurface === "archway" ? "archway" : usesFenceEdge(p, barrierHint?.(p) ?? false) ? "fence" : "barrier" };
     for (let x = Math.floor((p.xPct * world.width - radius) / CELL); x <= Math.floor((p.xPct * world.width + radius) / CELL); x++)
       for (let y = Math.floor((p.yPct * world.height - radius) / CELL); y <= Math.floor((p.yPct * world.height + radius) / CELL); y++) {
         const k = x + ":" + y;
@@ -363,7 +373,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
         entry.physicalSample = entry.passable || !mask ? undefined :
           entry.p.kind === "building" ? mask.foundation :
           entry.p.isWaterSource && entry.p.size >= SMALL_REFILL_SIZE ? mask.footprint :
-          mask.barrier(entry.p.size, entry.followsFence);
+          mask.barrier(entry.p.size, entry.shape);
       }
       entry.revision = version;
     }

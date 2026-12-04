@@ -544,7 +544,10 @@ export default function WorldScenePlayerPage({
   const carriedPickup=sceneContent?.carriedPickup??null;
   const retiredNpcIds = useMemo(() => new Set((sceneContent?.npcs ?? []).filter(n => isRetiredWorldNpc(n.name)).map(n => n.id)), [sceneContent?.npcs]);
   const placements = useMemo(() => [
-    ...(sceneContent?.placements ?? []).filter(p => p.kind !== "npc" || (npcsAvailable && !retiredNpcIds.has(p.npcId ?? ""))),
+    ...(sceneContent?.placements ?? []).filter(p => {
+      if (p.kind === "npc") return npcsAvailable && !retiredNpcIds.has(p.npcId ?? "");
+      return p.kind !== "mini_pet" || npcsAvailable;
+    }),
     ...(sceneContent?.enemyPlacements ?? []).map(p => worldEnemyPlacementView(p, worldId, groundLevel)),
     ...(sceneContent?.questItems ?? []).map(p => worldQuestItemPlacementView(p,worldId,groundLevel)),
     ...(ground.data??[]).map(p=>worldQuestItemPlacementView(p,worldId,groundLevel)),
@@ -607,8 +610,8 @@ export default function WorldScenePlayerPage({
   }), [doorPassages, placementsById, assetsById, linkedById]);
   const sleepingMiniPets = useMemo(() => {
     const spots = worldSleepSpots(renderPlacements);
-    return new Set(renderPlacements.filter(p => worldMiniPetSleeping(p, spots, worldSize.width, worldSize.height, 1, lighting.animalsSleeping)).map(p => p.id));
-  }, [renderPlacements, worldSize, lighting.animalsSleeping]);
+    return new Set(renderPlacements.filter(p => worldMiniPetSleeping(p, spots, worldSize.width, worldSize.height)).map(p => p.id));
+  }, [renderPlacements, worldSize]);
   const placementIndex = useMemo(() => playerWorldPlacementIndex(renderPlacements,worldSize), [renderPlacements,worldSize]);
   const placementDepths = useMemo(() => new Map(renderPlacements.map(p => {
     const url = assetsById.get(p.assetId ?? "")?.imageUrl ?? npcsById.get(p.npcId ?? "")?.imageUrl;
@@ -1945,7 +1948,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
           const asset = item.kind === "decor" && item.assetId ? assets.get(item.assetId) : null;
           const miniPet = item.kind === "mini_pet" ? miniPets.get(item.assetId ?? "") : undefined;
           const sleepingOnSpot = !!miniPet && worldMiniPetSleeping(item, sleepSpots, width, height, width / 850);
-          const sleeping = !!miniPet && (sleepingOnSpot || lighting.animalsSleeping);
+          if (item.kind === "mini_pet" && !npcsAvailable && !sleepingOnSpot) return null;
           const size = item.size * width / 850;
           const isSoulStone = resolveWorldSceneInteriorAction(worldId, item.kind, asset) === "soul-exchange";
           return <div key={item.id} data-testid={`player-new-world-interior-item-${item.id}`}
@@ -1962,7 +1965,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, build
               <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
               <WorldInteriorSparkle id={item.id} edge/>
             </button> : <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="h-full w-full object-contain" />)}
-            {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={item.id} sleeping={sleeping} />}
+            {miniPet && <MiniPetArtwork pet={miniPet} scene placementId={item.id} sleeping={sleepingOnSpot} />}
             {item.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} sleeping={lighting.animalsSleeping} />}
             {item.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} sleeping={lighting.animalsSleeping} />}
             {item.kind === "effect" && item.effectType && <span className="absolute inset-0"

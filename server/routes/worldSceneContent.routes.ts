@@ -524,7 +524,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         } else if (changes.decorSurface && !("isWaterSource" in body)) {
           changes.isWaterSource = false;
         } else {
-          return res.status(400).json({ message: "Water Source cannot also be Fence, Grass or Ground" });
+          return res.status(400).json({ message: "Water Source must be selected on its own" });
         }
       }
       if ("legacyLocationId" in body) {

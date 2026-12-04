@@ -1,5 +1,5 @@
 import DecorSurfaceSelector from "@/components/DecorSurfaceSelector";
-import { validHomeDecorName, validHomeDecorPrice, type HomeDecorDetails } from "@shared/homeDecorCatalog";
+import { readHomeDecorSurface, validHomeDecorName, validHomeDecorPrice, type HomeDecorDetails } from "@shared/homeDecorCatalog";
 import type { WorldDecorSurface } from "@shared/decorSurface";
 import { broadenHomeAttachedLampIllumination } from "@/lib/homeItemEffects";
 import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
@@ -584,7 +584,7 @@ export function HomeSceneSizeEditor({
             homeEffect === "tap" ? tapImageData : null,
             { x: effectTransform.x, y: effectTransform.y, size: effectTransform.size },
             itemLabel === "Decor" ? decorSwimDraft?.swimAreas : undefined,
-            itemLabel === "Decor" ? {name: displayName.trim(), price: Number(priceText), decorSurface} : undefined,
+            itemLabel === "Decor" ? {name: displayName.trim(), price: Number(priceText), decorSurface: readHomeDecorSurface(decorSurface)} : undefined,
           )}
           disabled={saving || (itemLabel === "Decor" && !detailsValid) || (homeEffect === "tap" && !effectiveTapImage)}
           className="w-full py-3 rounded-xl font-fantasy text-sm tracking-widest disabled:opacity-50"
