@@ -2,7 +2,8 @@ import { loadDecorSwimScenes } from "../decorSwimAreas";
 import { decorSwimKey, type DecorSwimScene } from "@shared/decorSwimAreas";
 import type { Express, RequestHandler } from "express";
 import { and, asc, eq } from "drizzle-orm";
-import { homeDecorItems, houseBundleGardenPlots, houseBundleIncludedItems, houseBundles as houseBundlesTable, shopItems } from "@shared/schema";
+import { gameSettings, homeDecorItems, houseBundleGardenPlots, houseBundleIncludedItems, houseBundles as houseBundlesTable, shopItems } from "@shared/schema";
+import { applyHomeTerrainStroke, homeTerrainSettingKey, homeTerrainStroke, HOME_TERRAIN_LIMIT, parseHomeTerrain } from "@shared/homeBundleTerrain";
 import { HOME_GARDEN_PLOT_DEFAULT_SIZE, HOME_GARDEN_PLOT_MAX_PER_BUNDLE, validHomeGardenCoordinate, validHomeGardenSize } from "@shared/homeBundleGardenPlots";
 import { DEFAULT_OUTDOOR_DECOR_LIMIT, DEFAULT_OUTDOOR_PET_LIMIT, isBuildingSize, isHomeOutdoorLightingMode, isHouseBuildingType, isHouseInteriorLightEffectType, sanitizeHouseBundleIncludedItemQuantity, sanitizeHouseInteriorDarkness, sanitizeHouseInteriorEffects, sanitizeHouseOutdoorEffects } from "@shared/housing";
 import type { db as database } from "../db";
@@ -242,6 +243,39 @@ export function registerHouseBundleRoutes(
       return res.status(500).json({ message: err.message });
     }
   });
+
+  // Public, authored artwork only; admin-only painting. Keep these settings
+  // outside Home inventory, lighting and garden plot storage.
+  app.get("/api/house-bundles/:bundleId/terrain", async (req, res) => {
+    try {
+      const key = homeTerrainSettingKey(req.params.bundleId as string);
+      const [saved] = await db.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, key));
+      return res.json(parseHomeTerrain(saved?.value));
+    } catch (err: any) { return res.status(500).json({ message: err.message }); }
+  });
+  for (const erase of [false, true]) {
+    app.post(`/api/admin/house-bundles/:bundleId/${erase ? "terrain-erase" : "terrain-strokes"}`, isAdmin, async (req, res) => {
+      const bundleId = req.params.bundleId as string;
+      const stroke = homeTerrainStroke(req.body);
+      if (!stroke) return res.status(400).json({ message: "Invalid Home terrain stroke" });
+      try {
+        const result = await db.transaction(async tx => {
+          const [bundle] = await tx.select({ id: houseBundlesTable.id }).from(houseBundlesTable)
+            .where(eq(houseBundlesTable.id, bundleId)).for("update");
+          if (!bundle) return { status: 404 as const, message: "Home Bundle not found" };
+          const key = homeTerrainSettingKey(bundleId);
+          const [saved] = await tx.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, key));
+          const tiles = applyHomeTerrainStroke(parseHomeTerrain(saved?.value), stroke, erase);
+          if (tiles.length > HOME_TERRAIN_LIMIT) return { status: 409 as const, message: "Home terrain limit reached" };
+          const value = JSON.stringify(tiles);
+          await tx.insert(gameSettings).values({ key, value }).onConflictDoUpdate({ target: gameSettings.key, set: { value } });
+          return { status: 200 as const, tiles };
+        });
+        if (result.status !== 200) return res.status(result.status).json({ message: result.message });
+        return res.json(result.tiles);
+      } catch (err: any) { return res.status(500).json({ message: err.message }); }
+    });
+  }
 
   // ── Outdoor Garden Plots (bundle-authored geometry, NOT inventory) ──────────
   const listGardenPlots = async (bundleId: string) =>

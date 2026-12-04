@@ -151,12 +151,12 @@ test("crop art centers its scanned visible pixels, not the transparent canvas, a
 
 test("untilled and tilled plot designs share path brown with independent four-sided borders", () => {
   const terrain = source("client/src/components/PetParkTerrainDetail.tsx");
-  assert.match(terrain, /backgroundColor: tilled \? "#36261d" : "#624832"/);
-  assert.match(terrain, /M120 3 L237 60 L120 117 L3 60 Z/);
+  assert.match(terrain, /stopColor=\{tilled \? "#36261d" : "#5b412e"\}/);
+  assert.match(terrain, /M106 10 Q120 3 134 10/);
   assert.match(terrain, /data-testid=\{tilled \? "pet-park-tilled-soil" : "pet-park-untilled-soil"\}/);
   // After tilled soil is hoed, it remains dark and textured without the old
   // arched furrows that looked like accidental curved stripes on the tiles.
-  const gardenStamp = terrain.split('if (type === "garden_plot")')[1]?.split('if (type === "stone_path")')[0] ?? "";
+  const gardenStamp = terrain.split('if (type === "garden_plot")')[1]?.split('if (type === "stone_patch")')[0] ?? "";
   const tilledDetail = gardenStamp.split("{tilled &&")[1]?.split("{[[36,60")[0] ?? "";
   assert.match(gardenStamp, /Smooth dark tilled earth/);
   assert.match(tilledDetail, /ellipse key=\{`grain-\$\{i\}`\}/);

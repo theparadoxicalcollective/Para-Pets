@@ -146,7 +146,7 @@ test("new Garden Plot paints with existing snapped isometric terrain system", ()
   const art = source("client/src/components/PetParkTerrainDetail.tsx");
   assert.match(brush, /isParkConnectedPath\(type\) \|\| type === "garden_plot" \? parkExtendPathStroke/);
   assert.match(art, /type === "garden_plot"/);
-  assert.match(art, /polygon\(50% 0%, 100% 50%, 50% 100%, 0% 50%\)/);
+  assert.match(art, /M106 7 Q120 0/);
   const page = source("client/src/pages/PetParkPage.tsx");
   assert.match(page, /isParkTerrainDetail\(item\.effectType\)/);
   assert.doesNotMatch(page, /DESIGN_W|DESIGN_H|390\s*[*×x]\s*844/);

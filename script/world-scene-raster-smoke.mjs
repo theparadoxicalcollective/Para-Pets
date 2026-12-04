@@ -28,6 +28,9 @@ for(let row=0;row<32;row++) for(let col=0;col<20;col++){
 const shore=[{xPct:100/worldWidth,yPct:100/worldHeight,size:160},
  {xPct:150/worldWidth,yPct:300/worldHeight,size:160},
  {xPct:230/worldWidth,yPct:340/worldHeight,size:160}];
+// A broad connected water body exposes four beach directions.
+const pool=Array.from({length:30},(_,i)=>({xPct:(180+(i%6-Math.floor(i/6))*40)/worldWidth,
+  yPct:(200+(i%6+Math.floor(i/6))*20)/worldHeight,size:80}));
 const empty=[];
 const lamps=[{id:"a",type:"lamp_light",x:(720+width/2)/3240,y:(900+height/2)/4860,size:5},
   {id:"b",type:"lamp_light",x:(720+width+35)/3240,y:(900+height/2)/4860,size:5}];
@@ -46,19 +49,25 @@ function Fixture(){
    <div data-testid="mini-pet-placement" style={{position:"absolute",left:150,top:100,width:100,height:100}}>
      <MiniPetArtwork pet={miniPet} scene placementId="webkit" idleAnimation="breath"/>
    </div>
- </>:mode.startsWith("water-light") ? <WorldOutdoorAtmosphere
-    darkness={mode==="water-light-day"?0:parkSceneDarkness(1)}
-    nightStrength={mode==="water-light-day"?0:1} lampStrength={0} fireflyStrength={0} fireflies={empty} effects={empty}
-    panX={panX} panY={panY} imgWidth={worldWidth} sceneHeight={worldHeight}
-    sceneWindow={{x:-panX,y:-panY,width,height}} sceneMaskRef={null} transitionMs={0}
-    waterPatches={mode==="water-light-off"?empty:shore} terrainScale={1}
- /> : mode.startsWith("mask") ? <HomeOutdoorAtmosphereLayer parkLampFalloff darkness={parkSceneDarkness(1)}
+ </>:mode.startsWith("water-light") ? <>
+  <PetParkTerrain viewportWidth={width} viewportHeight={height} worldWidth={worldWidth} worldHeight={worldHeight}
+    scale={1} panX={panX} panY={panY} waterStyle={waterStyle} waterPatches={shore}
+    waterNightStrength={mode==="water-light-night"?1:mode==="water-light-twilight"?.5:0}/>
+  <div data-testid="water-light-character" style={{position:"absolute",left:80+panX,top:70+panY,
+    width:40,height:90,background:"#f0c8b0",zIndex:1}}/>
+  <div style={{position:"absolute",inset:0,zIndex:2,pointerEvents:"none"}}>
+    <WorldOutdoorAtmosphere darkness={mode==="water-light-day"?0:parkSceneDarkness(1)}
+      nightStrength={mode==="water-light-day"?0:1} lampStrength={0} fireflyStrength={0} fireflies={empty} effects={empty}
+      panX={panX} panY={panY} imgWidth={worldWidth} sceneHeight={worldHeight}
+      sceneWindow={{x:-panX,y:-panY,width,height}} sceneMaskRef={null} transitionMs={0}/>
+  </div>
+ </> : mode.startsWith("mask") ? <HomeOutdoorAtmosphereLayer parkLampFalloff darkness={parkSceneDarkness(1)}
    nightStrength={1} lampStrength={1} effects={lamps} panX={panX} panY={panY} imgWidth={3240} sceneHeight={4860}
    sceneWindow={mode==="mask-window"?{x,y,width:width+2*cell,height:height+2*cell}:undefined}
    transitionMs={0} zIndex={2}/> :
  <PetParkTerrain viewportWidth={width} viewportHeight={height} worldWidth={worldWidth} worldHeight={worldHeight}
    scale={scale} panX={panX} panY={panY} groundTheme={revision?"swamp":"grass"} cacheRasterTiles={mode==="cached"||mode==="shore-cached"} waterStyle={waterStyle}
-   dirtPatches={shoreMode?empty:paths[0]} stonePatches={shoreMode?empty:paths[1]} waterPatches={shoreMode?shore:paths[2]}/>}
+   dirtPatches={shoreMode?empty:paths[0]} stonePatches={shoreMode?empty:paths[1]} waterPatches={mode==="shore-pool"?pool:shoreMode?shore:paths[2]}/>}
  </div>
 }
 createRoot(document.getElementById("root")).render(<Fixture/>);
@@ -218,25 +227,57 @@ try{
     assert.deepEqual(await pixelAt(first,100,61),await pixelAt(second,100,61),"rounded shore tip remains still");
     assert.deepEqual(await pixelAt(first,20,40),await pixelAt(second,20,40),"dry ground remains still");
   }
+  await set({mode:"shore-pool",waterStyle:"teal",panX:0,panY:0,scale:1});
+  const waves=surface.locator(".park-shore-ripple");
+  assert.equal(await waves.count(),4,"a broad pool batches its exposed shores into four directions");
+  const translations=await waves.evaluateAll(nodes=>nodes.map(node=>{
+    const animation=node.getAnimations()[0], timing=animation.effect.getTiming();
+    animation.pause();
+    const position=fraction=>{
+      animation.currentTime=timing.delay+Number(timing.duration)*(2+fraction);
+      const matrix=new DOMMatrixReadOnly(getComputedStyle(node).transform);
+      return [matrix.m41,matrix.m42];
+    };
+    const start=position(.15), end=position(.75);
+    return [Math.sign(end[0]-start[0]),Math.sign(end[1]-start[1])];
+  }));
+  assert.deepEqual(translations, [[-1,-1],[1,-1],[-1,1],[1,1]],"ripples move outwards towards each bank");
   await page.emulateMedia({reducedMotion:"reduce"});
   assert.equal(await surface.isVisible(),false,"reduced motion keeps only the static water");
   await page.emulateMedia({reducedMotion:"no-preference"});
   await set({panX:-1000,panY:-1000});
   assert.equal(await surface.count(),0,"offscreen water does not animate");
-  await set({mode:"water-light-off",panX:0,panY:0});
-  const unlitWater=await snapshot();
-  await set({mode:"water-light-night"});
-  const litWater=await snapshot();
-  const gain=async(x,y)=>(await pixelAt(litWater,x,y))[1]-(await pixelAt(unlitWater,x,y))[1];
-  const surfaceGain=await gain(100,100), edgeGain=await gain(100,142);
-  assert.ok(surfaceGain>20&&edgeGain>1&&edgeGain<surfaceGain,JSON.stringify({surfaceGain,edgeGain}));
-  assert.equal(await gain(100,165),0,"the shore halo does not light distant dry ground");
-  await set({mode:"water-light-night",panX:-30,panY:-25});
-  const pannedWater=await pixelAt(await snapshot(),70,75), originalWater=await pixelAt(litWater,100,100);
-  assert.ok(pannedWater.every((channel,i)=>Math.abs(channel-originalWater[i])<=2),"water glow stays attached under pan");
-  await set({mode:"water-light-day",panX:0,panY:0});
-  const daylight=await snapshot();
-  assert.deepEqual(await pixelAt(daylight,100,100),await pixelAt(daylight,100,165),"daylight has no artificial glow");
+  await page.emulateMedia({reducedMotion:"reduce"});
+  // Verify real rendered light in every theme, including with all animation
+  // hidden. Waiting for the night path means the lazy night asset has loaded.
+  const nightSurface=page.getByTestId("park-water-night-surface");
+  for(const style of ["teal","haunted","volcanic"]){
+    const channel=style==="volcanic"?0:style==="haunted"?2:1;
+    await set({mode:"water-light-off",waterStyle:style,panX:0,panY:0});
+    await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
+    assert.equal(await nightSurface.count(),0,"unlit water does not draw a night texture");
+    const unlitWater=await snapshot();
+    await set({mode:"water-light-night"});
+    await nightSurface.waitFor({state:"visible"});
+    const litWater=await snapshot();
+    const originalWater=await pixelAt(litWater,150,300), unlitPixel=await pixelAt(unlitWater,150,300);
+    const surfaceGain=originalWater[channel]-unlitPixel[channel];
+    assert.ok(surfaceGain>3, style+" water is still brighter at night: "+surfaceGain);
+    for(const [x,y] of [[100,100],[100,150],[20,40]]) {
+      assert.deepEqual(await pixelAt(litWater,x,y),await pixelAt(unlitWater,x,y),
+        style+" water light cannot change character or dry ground pixels");
+    }
+    await set({mode:"water-light-twilight"});
+    const twilightPixel=await pixelAt(await snapshot(),150,300);
+    assert.ok(twilightPixel[channel]>unlitPixel[channel]&&twilightPixel[channel]<originalWater[channel],
+      style+" water illumination fades smoothly at twilight");
+    await set({mode:"water-light-night",panX:-30,panY:-25});
+    const pannedWater=await pixelAt(await snapshot(),120,275);
+    assert.ok(pannedWater.every((channel,i)=>Math.abs(channel-originalWater[i])<=3),"water light stays attached under pan");
+    await set({mode:"water-light-day",panX:0,panY:0});
+    assert.equal(await nightSurface.count(),0,"daylight has no artificial glow");
+  }
+  await page.emulateMedia({reducedMotion:"no-preference"});
   // Restore the original lighting camera for the existing mask regressions.
   await set({mode:"mask-full",panX:-720,panY:-900,scale:.6,waterStyle:"teal"});
   const fullMask=await snapshot();

@@ -249,7 +249,11 @@ try {
     const adminHud=await hud.boundingBox();assert.ok(adminHud.y<beforeHud.y-20);
     console.log(`PASS costume shop admin editing and bed movement ${width}x${height}`);
     await page.goto(url+"/world/swamp");
-    await page.getByTestId("player-new-world-object-building").tap();
+    // The walking smoke covers native building taps. Open via the button's
+    // keyboard action so outdoor gesture timing can't block the shop checks.
+    const entrance=page.getByTestId("player-new-world-object-building");
+    await entrance.waitFor({state:"visible"});
+    await entrance.press("Enter");
     const bar=page.getByTestId("world-costume-bar"), oval=page.getByTestId("world-costume-select-pet");
     await bar.waitFor();
     const shopOwner=page.getByTestId("world-player-banker-artwork");

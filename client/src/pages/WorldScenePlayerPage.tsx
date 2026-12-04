@@ -83,7 +83,7 @@ import OutdoorAtmosphere from "@/components/WorldOutdoorAtmosphere";
 import { parkOutdoorLightEffects, parkOutdoorFireflyFields } from "@shared/petParkAtmosphere";
 import { parkOutdoorEffectOpacity, parkSceneDarkness } from "@/lib/parkSceneLighting";
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
-import { isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
+import { isParkDirtPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
 import {
   worldEditorCameraGeometry, worldEditorClampCamera, worldEditorMinZoom, worldEditorZoomAnchorPan,
 } from "@/lib/worldEditorCamera";
@@ -606,9 +606,9 @@ export default function WorldScenePlayerPage({
     const paths = { dirt: [] as WorldScenePlacement[], stone: [] as WorldScenePlacement[], water: [] as WorldScenePlacement[] };
     for (const p of sceneContent?.placements ?? []) {
       if (p.kind !== "terrain") continue;
-      if (p.effectType === "dirt_path") paths.dirt.push(p);
-      if (p.effectType === "stone_path") paths.stone.push(p);
-      if (p.effectType === "water_path") paths.water.push(p);
+      if (isParkDirtPath(p.effectType)) paths.dirt.push(p);
+      if (isParkStonePath(p.effectType)) paths.stone.push(p);
+      if (isParkWaterPath(p.effectType)) paths.water.push(p);
     }
     return paths;
   }, [sceneContent?.placements]);
@@ -1320,7 +1320,7 @@ export default function WorldScenePlayerPage({
       return;
     }
     if ((item.kind === "decor" && item.isWaterSource) ||
-        (item.kind === "terrain" && item.effectType === "water_path")) {
+        (item.kind === "terrain" && isParkWaterPath(item.effectType))) {
       setSelectedGardenPlotId(null);
       setSelectedWaterSourceId(item.id);
       return;
@@ -1589,7 +1589,7 @@ export default function WorldScenePlayerPage({
         <PetParkTerrain cacheRasterTiles key={worldId} suspended={!!activeBuilding} rasterPixelRatioCap={1.25}
           groundTheme={worldGroundRenderTheme(groundTheme)}
           groundPalette={worldGroundPalette(groundTheme)}
-          waterStyle={worldWaterStyle(worldId)}
+          waterStyle={worldWaterStyle(worldId)} waterNightStrength={lighting.nightStrength}
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING}
           worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
           scale={camera.scale} panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
@@ -1626,7 +1626,7 @@ export default function WorldScenePlayerPage({
         <div className="absolute inset-0 z-[14] pointer-events-none" data-testid="player-new-world-atmosphere">
           <WorldOutdoorAtmosphereLayer darkness={parkSceneDarkness(lighting.nightStrength)}
             nightStrength={lighting.nightStrength} lampStrength={lighting.lampStrength}
-            effects={lights} fireflies={fireflies} waterPatches={terrain.water} terrainScale={camera.scale}
+            effects={lights} fireflies={fireflies}
             readMovingLamps={carriedPickup?.decorEffects?.some(e=>e.type==="lamp_light")?readCarriedLamps:undefined}
             sceneWindow={sceneWindow} sceneMaskRef={sceneMaskRef}
             fireflyStrength={lighting.fireflyStrength}

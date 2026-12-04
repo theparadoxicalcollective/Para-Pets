@@ -1,3 +1,4 @@
+import { homeTerrainSettingKey } from "@shared/homeBundleTerrain";
 import { HOME_TANK_SLOT_PREFIX, homeDecorHabitatKey, type HomeDecorHabitat } from "@shared/homeDecorHabitat";
 import { returnHomeTankFish, saveHomeDecorHabitat, withHomeDecorHabitat, withHomeTankFish } from "./housing/homeDecorHabitat";
 import { homeDecorSurfaceKey, readHomeDecorSurface } from "@shared/homeDecorCatalog";
@@ -3295,6 +3296,7 @@ export class DatabaseStorage implements IStorage {
     await db.delete(userHouseBundles).where(eq(userHouseBundles.bundleId, id));
     await db.delete(locationHouseBundles).where(eq(locationHouseBundles.bundleId, id));
     await db.delete(houseBundles).where(eq(houseBundles.id, id));
+    await db.delete(gameSettings).where(eq(gameSettings.key, homeTerrainSettingKey(id)));
   }
 
   async getHouseBundleBuildings(bundleId: string): Promise<HouseBundleBuilding[]> {

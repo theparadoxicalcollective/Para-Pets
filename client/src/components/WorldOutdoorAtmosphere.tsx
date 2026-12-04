@@ -4,7 +4,7 @@ import { parkOutdoorLightRadius, type ParkFireflyField } from "@shared/petParkAt
 import { parkSceneLampMaskChannel, parkSceneFireflyMaskChannel, PARK_SCENE_FIREFLY_RADIUS, PARK_SCENE_FIREFLY_ORB_RADIUS, PARK_SCENE_FIREFLY_FALLOFF } from "@/lib/parkSceneLighting";
 import { PARK_LAMP_FALLOFF_STOPS } from "./HomeOutdoorAtmosphere";
 import { PARK_FIREFLY_PARTICLES, FIREFLY_PATHS } from "./ParkFireflySwarm";
-import { worldOutdoorRasterBox, worldWaterGlowDiamonds, WORLD_WATER_GLOW_SPREAD } from "@/lib/worldOutdoorRaster";
+import { worldOutdoorRasterBox } from "@/lib/worldOutdoorRaster";
 
 const clamp01 = (n:number) => Number.isFinite(n) ? Math.max(0,Math.min(1,n)) : 0;
 const FIRE_PATHS = FIREFLY_PATHS.map(path=>path.split(";").map(point=>point.split(" ").map(Number)));
@@ -23,14 +23,12 @@ function cutout(ctx:CanvasRenderingContext2D,x:number,y:number,r:number,stops:St
  * bounded raster; only fireflies need a redraw, never walking or panning. */
 export default function WorldOutdoorAtmosphere({
   darkness,nightStrength,lampStrength,effects,fireflies,fireflyStrength,panX,panY,imgWidth,sceneHeight,
-  sceneWindow,sceneMaskRef,transitionMs,zIndex=2,readMovingLamps,waterPatches,terrainScale=1,
+  sceneWindow,sceneMaskRef,transitionMs,zIndex=2,readMovingLamps,
 }:{
   darkness:number;nightStrength:number;lampStrength:number;effects:HouseInteriorEffect[];
   fireflies:readonly ParkFireflyField[];fireflyStrength:number;panX:number;panY:number;imgWidth:number;sceneHeight:number;
   sceneWindow:{x:number;y:number;width:number;height:number};sceneMaskRef:Ref<HTMLDivElement>;transitionMs:number;zIndex?:number;
   readMovingLamps?:()=>HouseInteriorEffect[];
-  waterPatches?: readonly { xPct:number; yPct:number; size:number }[];
-  terrainScale?: number;
 }) {
   const mask = useRef<HTMLCanvasElement>(null), orbs = useRef<HTMLCanvasElement>(null);
   const box = useMemo(()=>worldOutdoorRasterBox(imgWidth,sceneHeight,sceneWindow),[imgWidth,sceneHeight,sceneWindow]);
@@ -49,43 +47,9 @@ export default function WorldOutdoorAtmosphere({
     staticMask.fillRect(0,0,pixelWidth,pixelHeight);
     staticMask.setTransform(sx,0,0,sy,-x*sx,-y*sy);
     staticMask.globalCompositeOperation="destination-out";
-    if (safeNight > 0 && waterPatches?.length) {
-      const diamonds = worldWaterGlowDiamonds(waterPatches, imgWidth, sceneHeight, terrainScale, box);
-      if (diamonds.length) {
-        // Prepaint the bank and surface into the static darkness mask. Use
-        // nested paths so overlapping tiles never accumulate brighter seams.
-        const water = new Path2D();
-        for (const {x, y, rx, ry} of diamonds) {
-          water.moveTo(x, y - ry);
-          water.lineTo(x + rx, y);
-          water.lineTo(x, y + ry);
-          water.lineTo(x - rx, y);
-          water.closePath();
-        }
-        const light = document.createElement("canvas");
-        light.width = pixelWidth;
-        light.height = pixelHeight;
-        const glowMask = light.getContext("2d");
-        if (glowMask) {
-          glowMask.setTransform(sx, 0, 0, sy, -x * sx, -y * sy);
-          glowMask.lineJoin = "round";
-          for (const [radius, strength] of [[1, .025], [.73, .045], [.46, .065], [.23, .09]]) {
-            glowMask.lineWidth = 2 * WORLD_WATER_GLOW_SPREAD * radius;
-            glowMask.strokeStyle = `rgba(0,0,0,${strength * safeNight})`;
-            glowMask.stroke(water);
-          }
-          glowMask.globalCompositeOperation = "destination-out";
-          glowMask.fill(water);
-          glowMask.globalCompositeOperation = "source-over";
-          glowMask.fillStyle = `rgba(0,0,0,${.47 * safeNight})`;
-          glowMask.fill(water);
-          staticMask.setTransform(1, 0, 0, 1, 0, 0);
-          staticMask.drawImage(light, 0, 0);
-          staticMask.setTransform(sx, 0, 0, sy, -x * sx, -y * sy);
-        }
-        light.width = light.height = 0;
-      }
-    }
+    // Water is self-lit in the terrain layer, not a cutout in this mask.
+    // A world-space water hole here would also reveal any character or
+    // scenery drawn in front of it (including on dry paths).
     for(const effect of effects) {
       if(!isHouseInteriorLightEffectType(effect.type))continue;
       const soft=effect.type==="lamp_light"||effect.type==="candle_light";
@@ -175,7 +139,7 @@ export default function WorldOutdoorAtmosphere({
       base.width=base.height=0;
       for(const {hole,orb} of stamps){hole.width=hole.height=orb.width=orb.height=0;}
     };
-  },[box,effects,fireflies,safeFire,safeLamp,safeNight,imgWidth,sceneHeight,readMovingLamps,waterPatches,terrainScale]);
+  },[box,effects,fireflies,safeFire,safeLamp,safeNight,imgWidth,sceneHeight,readMovingLamps]);
   return <>
     <div data-testid="home-outdoor-night-tint" aria-hidden="true" className="absolute inset-0 pointer-events-none"
       style={{zIndex:zIndex-1,opacity:safeNight*.30,background:"radial-gradient(circle at 52% 12%, rgba(43,69,120,.38), transparent 42%), linear-gradient(180deg, rgba(7,18,45,.5), rgba(1,5,15,.78))",transition:`opacity ${transitionMs}ms linear`,contain:"paint"}}/>

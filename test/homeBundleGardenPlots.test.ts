@@ -81,7 +81,7 @@ test("Home plot art is shown under normal buildings without altering the garden 
   assert.match(home, /queryKey: \["\/api\/house-bundles", activeBundle\?\.id, "garden-plots"\]/);
   assert.match(home, /!openInterior && imgWidth > 0 && homeBundleGardenPlots\.length > 0/);
   assert.match(art, /type === "garden_plot"/);
-  assert.match(art, /polygon\(50% 0%, 100% 50%, 50% 100%, 0% 50%\)/);
+  assert.match(art, /M106 7 Q120 0/);
   assert.doesNotMatch(home, /\/api\/pet-park\/garden\/plots.*homeBundleGardenPlots/);
   const visitor = read("client/src/pages/VisitPetHousePage.tsx");
   assert.match(visitor, /data-testid="visitor-home-garden-plot-layer"/);

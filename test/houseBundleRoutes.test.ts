@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { RequestHandler } from "express";
 import { registerHouseBundleRoutes } from "../server/routes/houseBundle.routes";
+import { gameSettings, houseBundles } from "../shared/schema";
+import { homeTerrainSettingKey } from "../shared/homeBundleTerrain";
+import { PgDialect } from "drizzle-orm/pg-core";
 
 type Route = { method: string; path: string; handlers: RequestHandler[] };
 
@@ -62,7 +65,7 @@ async function call(
   return res;
 }
 
-function setup(options: { activeBundleId?: string | null; ownsBundle?: boolean; lightingBuilding?: any } = {}) {
+function setup(options: { activeBundleId?: string | null; ownsBundle?: boolean; lightingBuilding?: any; db?: any } = {}) {
   const app = new RouteRecorder();
   let activeBundleId = options.activeBundleId ?? null;
   const calls: any = {
@@ -142,7 +145,7 @@ function setup(options: { activeBundleId?: string | null; ownsBundle?: boolean; 
   };
 
   registerHouseBundleRoutes(app as any, {
-    db: {} as any,
+    db: options.db ?? ({} as any),
     storage,
     isAuthenticated: authenticated,
     isAdmin: admin,
@@ -170,6 +173,10 @@ const expected = [
   "POST /api/admin/house-bundles",
   "PATCH /api/admin/house-bundles/:id",
   "DELETE /api/admin/house-bundles/:id",
+  // Terrain artwork endpoints are additive; only admins may paint or erase.
+  "GET /api/house-bundles/:bundleId/terrain",
+  "POST /api/admin/house-bundles/:bundleId/terrain-strokes",
+  "POST /api/admin/house-bundles/:bundleId/terrain-erase",
   // Garden plot placement endpoints are additive; existing route order remains intact.
   "GET /api/house-bundles/:bundleId/garden-plots",
   "GET /api/admin/house-bundles/:bundleId/garden-plots",
@@ -209,6 +216,72 @@ test("house bundle routes register once in the existing order and preserve auth 
       assert.equal(registered.handlers.length, 1);
     }
   }
+});
+
+test("Home terrain routes persist bundle-scoped artwork and erase only the selected material", async () => {
+  const settings = new Map<string, string>();
+  const bundles = new Set(["bundle-1", "bundle-2"]);
+  let transactions = 0;
+  let locks = 0;
+  const dialect = new PgDialect();
+  const db = {
+    select() {
+      return { from(table: unknown) {
+        return { where(condition: Parameters<typeof dialect.sqlToQuery>[0]) {
+          const [key] = dialect.sqlToQuery(condition).params as string[];
+          if (table === houseBundles) return { for: async (mode: string) => {
+            assert.equal(mode, "update");
+            locks++;
+            return bundles.has(key) ? [{ id: key }] : [];
+          } };
+          assert.equal(table, gameSettings);
+          return Promise.resolve(settings.has(key) ? [{ value: settings.get(key) }] : []);
+        } };
+      } };
+    },
+    insert(table: unknown) {
+      assert.equal(table, gameSettings);
+      return { values(data: { key: string; value: string }) {
+        return { onConflictDoUpdate: async (update: { target: unknown; set: { value: string } }) => {
+          assert.equal(update.target, gameSettings.key);
+          assert.equal(update.set.value, data.value);
+          settings.set(data.key, data.value);
+        } };
+      } };
+    },
+    async transaction<T>(work: (tx: unknown) => Promise<T>): Promise<T> {
+      transactions++;
+      return work(db);
+    },
+  };
+  const { app } = setup({ db });
+  const read = (bundleId: string) => call(app, "GET", "/api/house-bundles/:bundleId/terrain", { params: { bundleId } });
+  const paint = (bundleId: string, body: unknown, erase = false) => call(app, "POST",
+    `/api/admin/house-bundles/:bundleId/${erase ? "terrain-erase" : "terrain-strokes"}`, { params: { bundleId }, body });
+  const dirt = { type: "dirt_path_sand", size: 150, worldWidth: 800, points: [{ xPct: .5, yPct: .5 }] };
+  const water = { ...dirt, type: "water_path_blue" };
+  assert.deepEqual((await read("bundle-1")).body, []);
+  assert.equal((await paint("bundle-1", { ...dirt, type: "garden_plot" })).statusCode, 400);
+  assert.equal((await paint("bundle-1", { ...dirt, size: 0 }, true)).statusCode, 400);
+  assert.equal(transactions, 0, "invalid strokes never enter the database transaction");
+  assert.equal((await paint("unknown", dirt)).statusCode, 404);
+  assert.equal(settings.size, 0);
+  const first = await paint("bundle-1", dirt);
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.body.length, 1);
+  assert.equal(first.body[0].effectType, dirt.type);
+  assert.deepEqual((await paint("bundle-1", dirt)).body, first.body, "repeat paint is idempotent");
+  const second = await paint("bundle-1", water);
+  assert.equal(second.statusCode, 200);
+  assert.equal(second.body.length, 2);
+  assert.deepEqual((await read("bundle-1")).body, second.body);
+  assert.deepEqual((await read("bundle-2")).body, [], "another bundle cannot inherit painted tiles");
+  assert.deepEqual([...settings.keys()], [homeTerrainSettingKey("bundle-1")]);
+  const erased = await paint("bundle-1", dirt, true);
+  assert.equal(erased.statusCode, 200);
+  assert.deepEqual(erased.body, second.body.filter((tile: { effectType: string }) => tile.effectType === water.type));
+  assert.deepEqual((await read("bundle-1")).body, erased.body);
+  assert.equal(locks, transactions, "each valid mutation locks the bundle before modifying its artwork");
 });
 
 test("player purchase route keeps its existing request-level authentication check", async () => {

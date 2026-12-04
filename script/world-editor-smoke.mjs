@@ -411,10 +411,17 @@ try {
     const placedRipple = page.getByTestId("world-scene-placement-test-water-ripple").locator(".park-water-effect--water_ripple");
     await placedRipple.waitFor();
     assert.equal(await placedRipple.evaluate(el => getComputedStyle(el, ":before").borderTopColor), "rgba(190, 197, 239, 0.8)");
-    // The night editor uses the same sharp, static themed terrain as players.
-    // Admin-placed ripple effects remain available (asserted above).
+    // The night editor shares the animated terrain with players.
+    // The static themed art must still be stable when reduced motion is on;
+    // admin-placed ripple effects remain available (asserted above).
     await page.waitForFunction(() => document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkWaterTexture === "ready");
     assert.equal(await page.getByTestId("park-water-shimmer").count(),0);
+    const movingWater = page.locator(".park-moving-water");
+    await movingWater.waitFor({state:"visible"});
+    assert.ok(await movingWater.locator("rect[class^='park-current-']").first().evaluate(el =>
+      el.getAnimations().some(animation => animation.playState === "running")), name+": editor water animates normally");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    assert.equal(await movingWater.isVisible(),false,name+": reduced motion hides only moving water");
     const worldArt = await page.locator("[data-world-editor-artwork]").boundingBox();
     const waterCenter = { x: worldArt.x + .62 * worldArt.width, y: worldArt.y + .5 * worldArt.height };
     const waterWidth = Math.round(worldArt.width * 150 / 1800 * .48);
@@ -424,7 +431,9 @@ try {
     await page.waitForTimeout(600);
     const afterWater = await sharp(await page.screenshot({clip})).removeAlpha().raw().toBuffer();
     const meanWater = beforeWater.reduce((sum,value,i)=>sum+Math.abs(value-afterWater[i]),0)/beforeWater.length;
-    assert.ok(meanWater<.1,name+": static water at night; pixel difference "+meanWater);
+    assert.ok(meanWater<.1,name+": reduced-motion water at night stays static; pixel difference "+meanWater);
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    assert.equal(await movingWater.isVisible(),true,name+": water resumes when reduced motion is off");
 
     // Mobile software keyboards shrink/shift the visible app stage without
     // necessarily changing layout viewport units. Exercise the real editor

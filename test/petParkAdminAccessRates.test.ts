@@ -63,6 +63,7 @@ test("park access switches save directly without submitting unsaved reward input
 test("saved Pet Park dirt and brush preview share a darker brown color", () => {
   const terrain = readFileSync("client/src/components/PetParkTerrain.tsx", "utf8");
   const detail = readFileSync("client/src/components/PetParkTerrainDetail.tsx", "utf8");
-  assert.match(terrain, /kind === "dirt_path" \? "#624832"/);
-  assert.match(detail, /backgroundColor: "#624832"/);
+  assert.match(terrain, /PARK_DIRT_APPEARANCE\[kind\]/);
+  assert.match(detail, /PARK_DIRT_APPEARANCE\[type\]/);
+  assert.match(readFileSync("client/src/lib/petParkPathAppearance.ts", "utf8"), /dirt_path: \{ base: "#624832"/);
 });
