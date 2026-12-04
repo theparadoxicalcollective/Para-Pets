@@ -21,6 +21,7 @@ import { LonelleDialogue, LonelleLockedDialog, type LonelleRun } from "@/compone
 import LonelleShopTour from "@/components/world/LonelleShopTour";
 import { isLonelleNpc, type LonelleQuestView } from "@shared/worlds/lonelleQuest";
 import WorldBankDialog, { BankerGuideFigure, GuideChoice } from "@/components/world/WorldBankDialog";
+import WorldBankLockBoxPanel, { lockBoxLabel } from "@/components/world/WorldBankLockBoxPanel";
 import WorldBankPanel from "@/components/world/WorldBankPanel";
 import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, type WorldQuestItemView, type WorldQuestItemScene } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
@@ -1871,8 +1872,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
     }
   },[touring,tourStep,lonelleQuest?.stage,costumeShop?.button,costumeShop?.bed,costumePickerOpen]);
   useEffect(() => { setCostumePickerOpen(false); setMiniPetPickerOpen(false); setAccessoryPanelOpen(false); setDisplayPet(null); }, [building.id, !!building.costumeShop]);
-  const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank && npcsAvailable);
-  const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank && npcsAvailable);
+  const bank = usePlayerWorldBank(worldId, building.id, userId, !!building.isBank && !subRoom);
+  const lockBoxes = usePlayerLockBoxes(playerBankUrl(worldId, building.id), userId, !!building.isBank && !subRoom);
+  const ownedBoxNumbers = new Set(lockBoxes.data?.boxes.owned.map(box => box.number));
+  const hasOwnedBoxes = ownedBoxNumbers.size > 0;
+  const [nightBoxBusy, setNightBoxBusy] = useState(false);
   const [bankBoxNumber, setBankBoxNumber] = useState<number | undefined>();
   const bankBoxCamera = useRef<Point | null>(null);
   const restoreBankCamera = () => {
@@ -1881,10 +1885,10 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
   };
   useEffect(() => { if (bank.data === null || !building.isBank) setBankAction(null); }, [bank.data, building.isBank]);
   useEffect(() => {
-    if (!npcsAvailable) { restoreBankCamera(); setBankAction(null); }
-  }, [npcsAvailable]);
+    if (!npcsAvailable && (bankAction !== "lockBoxes" || !hasOwnedBoxes)) { restoreBankCamera(); setBankAction(null); }
+  }, [npcsAvailable, bankAction, hasOwnedBoxes]);
   const activateBank = (action: BankAction, number?: number) => {
-    if (!npcsAvailable) return;
+    if (!npcsAvailable && (action !== "lockBoxes" || number === undefined || !ownedBoxNumbers.has(number))) return;
     setBankBoxNumber(number);
     setBankAction(action);
     void bank.refetch();
@@ -2059,18 +2063,26 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
         className="pointer-events-auto absolute z-20 touch-none border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200"
         style={{left: item.xPct*width, top: item.yPct*height, width: item.size*width/850, height: item.size*width/850, transform:"translate(-50%, -50%)"}}
         onClick={() => onOpenRoom(item.id)}/>)}
-      {ready && !subRoom && npcsAvailable && bank.data?.buttons.map(button => {
+      {ready && !subRoom && bank.data?.buttons.map(button => {
         const action = bankButtonAction(button.id);
         if (action === "lockBoxes" && lockBoxes.data) {
           return <div key={button.id} className="pointer-events-none absolute z-20"
             style={{ left: button.x * 100 + "%", top: button.y * 100 + "%", width: button.width * 100 + "%", height: button.height * 100 + "%" }}>
-            {lockBoxes.data.layout.tiles.map(tile => { const g = lockBoxTileBounds(tile.corners); return <button key={tile.number} type="button" aria-label={"Lock box " + tile.number}
+            {lockBoxes.data.layout.tiles.map(tile => {
+              const owned = ownedBoxNumbers.has(tile.number);
+              if (!npcsAvailable && !owned) return null;
+              const g = lockBoxTileBounds(tile.corners);
+              return <button key={tile.number} type="button" aria-label={"Lock box " + tile.number} data-owned={owned || undefined}
               data-testid={"world-bank-lockbox-" + tile.number} data-world-interior-action="bank"
               className="pointer-events-auto absolute touch-none bg-transparent hover:bg-[#f5cf79]/15 focus-visible:bg-[#f5cf79]/30"
-              style={{ left: g.x * 100 + "%", top: g.y * 100 + "%", width: g.width * 100 + "%", height: g.height * 100 + "%", clipPath: "polygon(" + g.polygon + ")" }} onClick={() => activateBank(action, tile.number)}><WorldInteriorSparkle id={button.id + tile.number} small/></button>; })}
+              style={{ left: g.x * 100 + "%", top: g.y * 100 + "%", width: g.width * 100 + "%", height: g.height * 100 + "%", clipPath: "polygon(" + g.polygon + ")" }} onClick={() => activateBank(action, tile.number)}>
+                {owned ? <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
+                  <polygon points={g.polygon.replaceAll("%", "").replaceAll(", ", " ")} fill="#eac56b" fillOpacity=".12" stroke="#f8d77d" strokeWidth="4" vectorEffect="non-scaling-stroke" />
+                </svg> : <WorldInteriorSparkle id={button.id + tile.number} small/>}
+              </button>; })}
           </div>;
         }
-        return action && <button key={button.id} type="button" aria-label={button.label}
+        return npcsAvailable && action && <button key={button.id} type="button" aria-label={button.label}
           data-testid={"world-bank-hotspot-" + action} data-world-interior-action="bank"
           className="absolute z-20 touch-none rounded-md border border-transparent bg-transparent focus-visible:border-[#f5cf79] focus-visible:bg-[#163a24]/30 hover:border-[#f5cf79]/50"
           style={{ left: button.x * 100 + "%", top: button.y * 100 + "%", width: button.width * 100 + "%", height: button.height * 100 + "%" }}
@@ -2122,6 +2134,13 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
     {accessoryPanelOpen && costumeShop && displayPet && <ViewportModalPortal>
       <WorldPetAccessoryPanel key={displayPet.inventoryId} petInventoryId={displayPet.inventoryId} petName={costumePetName(displayPet)} userCoins={userCoins} onClose={()=>setAccessoryPanelOpen(false)}/>
     </ViewportModalPortal>}
+    {!npcsAvailable && bankAction === "lockBoxes" && userId && hasOwnedBoxes && <WorldBankPanel
+      title={bankBoxNumber && ownedBoxNumbers.has(bankBoxNumber) ? "Lock box " + lockBoxLabel(bankBoxNumber) : "Your lock boxes"}
+      onClose={() => { restoreBankCamera(); setBankAction(null); }} busy={nightBoxBusy}>
+      <WorldBankLockBoxPanel key={bankBoxNumber} url={playerBankUrl(worldId, building.id)} userId={userId} coins={0}
+        ownedOnly initialNumber={bankBoxNumber && ownedBoxNumbers.has(bankBoxNumber) ? bankBoxNumber : undefined}
+        onBusy={setNightBoxBusy} onBack={() => { restoreBankCamera(); setBankAction(null); }} />
+    </WorldBankPanel>}
     {npcsAvailable && bankAction && bank.data && userId && <WorldBankDialog key={bankAction + ":" + bankBoxNumber} url={playerBankUrl(worldId, building.id)}
       userId={userId} initialAction={bankAction} initialNumber={bankBoxNumber} state={bank.data} refresh={() => bank.refetch()} refreshing={bank.isFetching}
       lockBoxes={lockBoxes.data} boxGeometry={boxGeometry} boxesRefreshing={lockBoxes.isFetching}

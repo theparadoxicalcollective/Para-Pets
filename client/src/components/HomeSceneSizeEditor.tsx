@@ -1,3 +1,4 @@
+import { DEFAULT_HOME_TANK_FISH, MAX_HOME_DECOR_LAMPS, MAX_HOME_TANK_FISH, validHomeTankCapacity, type HomeDecorHabitat, type HomeDecorLamp } from "@shared/homeDecorHabitat";
 import DecorSurfaceSelector from "@/components/DecorSurfaceSelector";
 import { readHomeDecorSurface, validHomeDecorName, validHomeDecorPrice, type HomeDecorDetails } from "@shared/homeDecorCatalog";
 import type { WorldDecorSurface } from "@shared/decorSurface";
@@ -28,6 +29,7 @@ interface PreviewBuilding {
 
 export interface HomeSceneSizeEditorItem {
   decorSwim?: DecorSwimScene;
+  homeHabitat?: HomeDecorHabitat;
   price?: number | null;
   decorSurface?: WorldDecorSurface;
   worldId?: string;
@@ -70,11 +72,19 @@ export function HomeSceneSizeEditor({
   const [decorSwimDraft, setDecorSwimDraft] = useState<DecorSwimScene | null>(null);
   const [size, setSize] = useState(Math.max(60, Math.min(500, item.homeSceneSize || 250)));
   const [homeEffect, setHomeEffect] = useState<HomeCatalogEffect | null>(item.homeEffect ?? null);
-  const [effectTransform, setEffectTransform] = useState({
+  const [primaryEffect, setPrimaryEffect] = useState({
     x: Number.isFinite(item.homeEffectX) ? Number(item.homeEffectX) : 0.5,
     y: Number.isFinite(item.homeEffectY) ? Number(item.homeEffectY) : 0.5,
     size: Number.isFinite(item.homeEffectSize) ? Number(item.homeEffectSize) : 40,
   });
+  const [extraLamps, setExtraLamps] = useState(item.homeHabitat?.extraLamps ?? []);
+  const [selectedLamp, setSelectedLamp] = useState<number | null>(null);
+  const [capacity, setCapacity] = useState(String(item.homeHabitat?.fishCapacity ?? DEFAULT_HOME_TANK_FISH));
+  const effectTransform = selectedLamp === null ? primaryEffect : extraLamps[selectedLamp] ?? primaryEffect;
+  const setEffectTransform = (update: (effect: HomeDecorLamp) => HomeDecorLamp) => {
+    if (selectedLamp === null) setPrimaryEffect(update);
+    else setExtraLamps(current => current.map((lamp, index) => index === selectedLamp ? update(lamp) : lamp));
+  };
   const [effectEditMode, setEffectEditMode] = useState(false);
   const [tapImageData, setTapImageData] = useState<string | null>(null);
   const [previewTapActive, setPreviewTapActive] = useState(false);
@@ -93,18 +103,21 @@ export function HomeSceneSizeEditor({
     setDecorSurface(item.decorSurface ?? "barrier");
     setSize(Math.max(60, Math.min(500, item.homeSceneSize || 250)));
     setHomeEffect(item.homeEffect ?? null);
-    setEffectTransform({
+    setPrimaryEffect({
       x: Number.isFinite(item.homeEffectX) ? Number(item.homeEffectX) : 0.5,
       y: Number.isFinite(item.homeEffectY) ? Number(item.homeEffectY) : 0.5,
       size: Number.isFinite(item.homeEffectSize) ? Number(item.homeEffectSize) : 40,
     });
+    setSelectedLamp(null);
+    setExtraLamps(item.homeHabitat?.extraLamps ?? []);
+    setCapacity(String(item.homeHabitat?.fishCapacity ?? DEFAULT_HOME_TANK_FISH));
     setEffectEditMode(false);
     setTapImageData(null);
     setPreviewTapActive(false);
     setEffectGhost(null);
     setDropReady(false);
     effectDragRef.current = null;
-  }, [item.id, item.homeSceneSize, item.homeEffect, item.homeTapImageUrl, item.homeEffectX, item.homeEffectY, item.homeEffectSize]);
+  }, [item.id, item.homeSceneSize, item.homeEffect, item.homeTapImageUrl, item.homeEffectX, item.homeEffectY, item.homeEffectSize, item.homeHabitat]);
 
   useEffect(() => {
     const preview = previewRef.current;
@@ -158,14 +171,15 @@ export function HomeSceneSizeEditor({
 
   const spatialEffectType = homeEffect === "lamp_light" ? "lamp_light" : homeEffect === "sleep" ? "sleep" : null;
   const previewEffect: HouseInteriorEffect[] = spatialEffectType && previewDims.width > 0 && previewDims.height > 0
-    ? [{
-        id: "home-item-editor-effect",
+    ? [primaryEffect, ...(spatialEffectType === "lamp_light" ? extraLamps : [])].map((effect, index) => ({
+        id: spatialEffectType === "lamp_light" ? "home-item-lamp:editor:" + index : "home-item-editor-effect",
         type: spatialEffectType,
-        x: Math.max(0, Math.min(1, (previewDims.width / 2 + (effectTransform.x - 0.5) * size) / previewDims.width)),
-        y: Math.max(0, Math.min(1, (previewY * previewDims.height + (effectTransform.y - 0.5) * size) / previewDims.height)),
-        size: Math.max(4, Math.min(40, (size * effectTransform.size / 100 / previewDims.height) * 100)),
-      }]
+        x: Math.max(0, Math.min(1, (previewDims.width / 2 + (effect.x - 0.5) * size) / previewDims.width)),
+        y: Math.max(0, Math.min(1, (previewY * previewDims.height + (effect.y - 0.5) * size) / previewDims.height)),
+        size: Math.max(4, Math.min(40, (size * effect.size / 100 / previewDims.height) * 100)),
+      }))
     : [];
+  const swimScene = decorSwimDraft ?? item.decorSwim ?? EMPTY_DECOR_SWIM;
 
   const changeSize = (next: number) => {
     setSize(Math.max(60, Math.min(500, Math.round(next))));
@@ -199,6 +213,7 @@ export function HomeSceneSizeEditor({
     const drag = effectDragRef.current;
     effectDragRef.current = null;
     if (drag?.pid === event.pointerId && event.type === "pointerup" && pointInsideTarget(event.clientX, event.clientY)) {
+      setSelectedLamp(null);
       setHomeEffect(drag.effect);
       setPreviewTapActive(false);
       if (drag.effect === "lamp_light" || drag.effect === "sleep") setEffectEditMode(true);
@@ -340,7 +355,7 @@ export function HomeSceneSizeEditor({
         </div>
 
         {nightPreview && <HomeInteriorDarknessLayer darkness={65}
-          effects={broadenHomeAttachedLampIllumination(previewEffect.map(effect => ({...effect, id: "home-item-lamp:editor"})))}
+          effects={broadenHomeAttachedLampIllumination(previewEffect)}
           panX={0} imgWidth={previewDims.width} sceneHeight={previewDims.height} zIndex={15} keepMaskMounted />}
         <button type="button" className="absolute right-3 bottom-3 rounded-lg bg-black/80 px-3 py-2 text-xs text-[#ffe4a1]"
           style={{zIndex: 25}} onClick={() => setNightPreview(value => !value)}>{nightPreview ? "Day preview" : "Night preview"}</button>
@@ -445,7 +460,7 @@ export function HomeSceneSizeEditor({
               <button
                 type="button"
                 data-testid="button-clear-home-item-effect"
-                onClick={() => { setHomeEffect(null); setEffectEditMode(false); }}
+                onClick={() => { setHomeEffect(null); setSelectedLamp(null); setExtraLamps([]); setEffectEditMode(false); }}
                 className="rounded-full px-2.5 py-1.5 font-fantasy text-[8px]"
                 style={{ background: "rgba(145,25,25,.28)", border: "1px solid rgba(255,100,100,.32)", color: "#ffabab" }}
               >
@@ -467,6 +482,7 @@ export function HomeSceneSizeEditor({
                 onLostPointerCapture={endEffectDrag}
                 onClick={() => {
                   if (effectSuppressClickRef.current) return;
+                  setSelectedLamp(null);
                   setHomeEffect(option.effect);
                   setPreviewTapActive(false);
                   if (option.effect === "lamp_light" || option.effect === "sleep") setEffectEditMode(true);
@@ -492,13 +508,28 @@ export function HomeSceneSizeEditor({
             <button
               type="button"
               data-testid="button-position-home-item-effect"
-              onClick={() => setEffectEditMode(true)}
+              onClick={() => { setSelectedLamp(null); setEffectEditMode(true); }}
               className="w-full mt-2 rounded-xl px-3 py-2 font-fantasy text-[9px]"
               style={{ background: "rgba(80,150,80,.12)", border: "1px solid rgba(120,220,120,.28)", color: "#b7f5bd" }}
             >
-              Position / Resize {selectedEffectLabel}
+              Position / Resize {selectedEffectLabel}{homeEffect === "lamp_light" && itemLabel === "Decor" && " 1"}
             </button>
           )}
+
+          {itemLabel === "Decor" && homeEffect === "lamp_light" && <div className="mt-2 space-y-2">
+            {extraLamps.map((_, index) => <div key={index} className="flex gap-2 text-xs">
+              <button type="button" className="flex-1 rounded-xl border border-[#a78c47] px-3 py-2 text-[#f6dfa5]"
+                onClick={() => { setSelectedLamp(index); setEffectEditMode(true); }}>Position / Resize Lamp Light {index + 2}</button>
+              <button type="button" aria-label={"Remove Lamp Light " + (index + 2)} className="rounded-xl border border-red-800 px-3 text-red-200"
+                onClick={() => { setExtraLamps(lamps => lamps.filter((_, i) => i !== index)); setSelectedLamp(null); }}><X size={16}/></button>
+            </div>)}
+            <button type="button" className="rounded-xl border border-[#a78c47] px-3 py-2 text-xs text-[#f6dfa5] disabled:opacity-40"
+              disabled={extraLamps.length + 1 >= MAX_HOME_DECOR_LAMPS}
+              onClick={() => {
+                setExtraLamps(lamps => [...lamps, { x: .7, y: .5, size: 40 }]);
+                setSelectedLamp(extraLamps.length); setEffectEditMode(true);
+              }}>Add Lamp Light</button>
+          </div>}
 
           {itemLabel === "Object" && homeEffect === "tap" && (
             <div
@@ -572,9 +603,17 @@ export function HomeSceneSizeEditor({
           )}
         </div>
 
-        {itemLabel === "Decor" && !item.worldId && <SceneRoamEditor scope="decor-home" sceneId={item.id} imageUrl={item.imageUrl} disabled={saving} />}
-        {itemLabel === "Decor" && <DecorSwimEditor imageUrl={item.imageUrl}
-          value={decorSwimDraft ?? item.decorSwim ?? EMPTY_DECOR_SWIM} onChange={setDecorSwimDraft} disabled={saving} />}
+        {itemLabel === "Decor" && <>
+          <DecorSwimEditor imageUrl={item.imageUrl} value={swimScene}
+            onChange={setDecorSwimDraft} disabled={saving} />
+          {!!swimScene.swimAreas.length && <label className="flex items-center justify-between gap-3 rounded-xl border border-[#b99a4c]/50 bg-[#10291e] p-3 text-sm text-[#f6dfa5]">
+            Player fish capacity
+            <input type="number" min={0} max={MAX_HOME_TANK_FISH} step={1} value={capacity}
+              onChange={event => setCapacity(event.target.value)} disabled={saving}
+              className="w-20 rounded-lg border border-[#a78c47] bg-[#071b12] p-2" />
+          </label>}
+          {!item.worldId && <SceneRoamEditor scope="decor-home" sceneId={item.id} imageUrl={item.imageUrl} disabled={saving} />}
+        </>}
         <button
           type="button"
           data-testid="button-save-home-scene-size"
@@ -582,11 +621,13 @@ export function HomeSceneSizeEditor({
             size,
             homeEffect,
             homeEffect === "tap" ? tapImageData : null,
-            { x: effectTransform.x, y: effectTransform.y, size: effectTransform.size },
+            primaryEffect,
             itemLabel === "Decor" ? decorSwimDraft?.swimAreas : undefined,
-            itemLabel === "Decor" ? {name: displayName.trim(), price: Number(priceText), decorSurface: readHomeDecorSurface(decorSurface)} : undefined,
+            itemLabel === "Decor" ? {name: displayName.trim(), price: Number(priceText), decorSurface: readHomeDecorSurface(decorSurface),
+              extraLamps: homeEffect === "lamp_light" ? extraLamps : [],
+              ...(swimScene.swimAreas.length ? { fishCapacity: Number(capacity) } : {})} : undefined,
           )}
-          disabled={saving || (itemLabel === "Decor" && !detailsValid) || (homeEffect === "tap" && !effectiveTapImage)}
+          disabled={saving || (itemLabel === "Decor" && (!detailsValid || (!!swimScene.swimAreas.length && (!capacity.trim() || !validHomeTankCapacity(Number(capacity)))))) || (homeEffect === "tap" && !effectiveTapImage)}
           className="w-full py-3 rounded-xl font-fantasy text-sm tracking-widest disabled:opacity-50"
           style={{ background: "rgba(255,215,0,0.16)", border: "1px solid rgba(255,215,0,0.42)", color: "#ffd700" }}
         >

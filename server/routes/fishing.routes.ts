@@ -596,6 +596,7 @@ export function registerFishingAquariumRoutes(app: Express, deps: FishingRouteDe
       const user = req.user as any;
       const { shopItemId, slot } = req.body;
       if (!shopItemId) return res.status(400).json({ message: "shopItemId required" });
+      if (slot !== undefined && !aquariumSlots.has(slot)) return res.status(400).json({ message: "Invalid aquarium" });
       const fishId = await storage.addFishToAquarium(user.id, shopItemId, slot ?? "main");
       if (!fishId) return res.status(400).json({ message: "No available fish of this type" });
       return res.json({ ok: true, fishId });
@@ -610,6 +611,7 @@ export function registerFishingAquariumRoutes(app: Express, deps: FishingRouteDe
       const user = req.user as any;
       const { shopItemId, slot } = req.body;
       if (!shopItemId) return res.status(400).json({ message: "shopItemId required" });
+      if (slot !== undefined && !aquariumSlots.has(slot)) return res.status(400).json({ message: "Invalid aquarium" });
       const removed = await storage.removeFishFromAquarium(user.id, shopItemId, slot ?? "main");
       if (!removed) return res.status(400).json({ message: "No fish of this type in aquarium" });
       return res.json({ ok: true });

@@ -1,3 +1,4 @@
+import type { HomeDecorHabitat } from "./homeDecorHabitat";
 import { isDecorSurface, type DecorSurface } from "./decorSurface";
 
 export const HOME_DECOR_SURFACE_PREFIX = "home-decor-surface:";
@@ -16,4 +17,4 @@ export function validHomeDecorName(value: unknown): value is string {
 export function validHomeDecorPrice(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647;
 }
-export type HomeDecorDetails = { name: string; price: number; decorSurface: HomeDecorSurface };
+export type HomeDecorDetails = { name: string; price: number; decorSurface: HomeDecorSurface } & Partial<HomeDecorHabitat>;

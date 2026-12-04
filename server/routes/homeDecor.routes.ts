@@ -1,3 +1,6 @@
+import { validHomeDecorLamps, validHomeTankCapacity, type HomeDecorHabitat } from "@shared/homeDecorHabitat";
+import { validSceneId } from "@shared/worlds/worldSceneContent";
+import { HomeTankError, type moveHomeTankFish } from "../housing/homeDecorHabitat";
 import { isHomeDecorSurface, validHomeDecorName, validHomeDecorPrice } from "@shared/homeDecorCatalog";
 import { DecorSwimInputError } from "../decorSwimAreas";
 import type { Express, RequestHandler } from "express";
@@ -32,6 +35,7 @@ export interface HomeDecorRouteDependencies {
   executeDecorPlacement: DecorTransactions["executeDecorPlacement"];
   executeDecorRemoval: DecorTransactions["executeDecorRemoval"];
   processWorldImage: (imageData: string, maxSize: number) => Promise<string>;
+  transferTankFish?: (userId: string, placementId: string, fishId: string, action: "add" | "remove") => ReturnType<typeof moveHomeTankFish>;
   applyBundleTemplates?: (userId: string) => Promise<unknown>;
 }
 
@@ -56,6 +60,35 @@ export function registerHomeDecorRoutes(
     applyBundleTemplates = async () => undefined,
   } = dependencies;
 
+  const habitatPatch = (body: Record<string, unknown>): Partial<HomeDecorHabitat> | undefined => {
+    const { extraLamps, fishCapacity } = body;
+    if (extraLamps !== undefined && !validHomeDecorLamps(extraLamps))
+      throw new DecorSwimInputError("Invalid home lamp positions or lamp limit exceeded.");
+    if (fishCapacity !== undefined && !validHomeTankCapacity(fishCapacity))
+      throw new DecorSwimInputError("Invalid tank capacity.");
+    if (extraLamps === undefined && fishCapacity === undefined) return undefined;
+    return {
+      ...(extraLamps !== undefined && { extraLamps: extraLamps.map(({ x, y, size }) => ({ x, y, size })) }),
+      ...(fishCapacity !== undefined && { fishCapacity }),
+    };
+  };
+
+  app.patch("/api/pet-house/decor/placed/:id/fish", isAuthenticated, async (req, res) => {
+    const user = req.user as { id: string };
+    const placementId = req.params.id;
+    const { fishId, action } = req.body ?? {};
+    if (!validSceneId(placementId) || !validSceneId(fishId) || (action !== "add" && action !== "remove"))
+      return res.status(400).json({ message: "Invalid fish transfer." });
+    try {
+      if (!dependencies.transferTankFish) throw new Error("Home aquariums are unavailable.");
+      return res.json(await dependencies.transferTankFish(user.id, placementId, fishId, action));
+    } catch (error) {
+      if (error instanceof HomeTankError) return res.status(error.status).json({ message: error.message });
+      console.error("Home tank transfer failed", error);
+      return res.status(500).json({ message: "Could not move this fish. Try again." });
+    }
+  });
+
   // ── Admin: Home Decor catalog ───────────────────────────────────────────────
   app.get("/api/admin/home-decor", isAdmin, async (_req, res) => {
     try {
@@ -69,6 +102,7 @@ export function registerHomeDecorRoutes(
   app.post("/api/admin/home-decor", isAdmin, async (req, res) => {
     try {
       const { name, price, imageData, swimAreas } = req.body;
+      const habitat = habitatPatch(req.body);
       if (!validHomeDecorName(name)) return res.status(400).json({ message: "name is required" });
       if (!validHomeDecorPrice(price ?? 0)) return res.status(400).json({ message: "Price must be a non-negative whole number of coins" });
       let imageUrl: string | undefined;
@@ -77,7 +111,7 @@ export function registerHomeDecorRoutes(
         name: name.trim(),
         price: price ?? 0,
         imageUrl,
-      }, swimAreas);
+      }, swimAreas, habitat);
       return res.status(201).json(item);
     } catch (err: any) {
       if (err instanceof DecorSwimInputError) return res.status(400).json({message: err.message});
@@ -102,6 +136,7 @@ export function registerHomeDecorRoutes(
         patch.price = req.body.price;
       }
       const surface = req.body?.decorSurface;
+      const habitat = habitatPatch(req.body ?? {});
       if (surface !== undefined && !isHomeDecorSurface(surface)) return res.status(400).json({message: "Invalid decoration behavior"});
       if (req.body?.homeSceneSize !== undefined) {
         const homeSceneSize = Math.max(60, Math.min(500, Math.round(Number(req.body.homeSceneSize))));
@@ -131,10 +166,10 @@ export function registerHomeDecorRoutes(
         if (!Number.isFinite(value)) return res.status(400).json({ message: "homeEffectSize must be a number" });
         patch.homeEffectSize = Math.max(10, Math.min(220, value));
       }
-      if (Object.keys(patch).length === 0 && req.body?.swimAreas === undefined && surface === undefined) return res.status(400).json({ message: "No Home Decor changes supplied" });
+      if (Object.keys(patch).length === 0 && req.body?.swimAreas === undefined && surface === undefined && !habitat) return res.status(400).json({ message: "No Home Decor changes supplied" });
       const item = importAsset
-        ? await storage.importHomeDecorWorldAsset(req.params.id as string, patch as any, req.body?.swimAreas, surface)
-        : await storage.updateHomeDecorItem(req.params.id as string, patch as any, req.body?.swimAreas, surface);
+        ? await storage.importHomeDecorWorldAsset(req.params.id as string, patch as any, req.body?.swimAreas, surface, habitat)
+        : await storage.updateHomeDecorItem(req.params.id as string, patch as any, req.body?.swimAreas, surface, habitat);
       if (importAsset) return item ? res.status(201).json(item) : res.status(409).json({message: "World artwork no longer available or already in Home Decor"});
       if (!item) return res.status(404).json({message: "Decor not found"});
       return res.json(item);

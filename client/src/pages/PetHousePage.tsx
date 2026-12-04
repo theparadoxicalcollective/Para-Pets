@@ -1,3 +1,5 @@
+import HomeTankDialog, { HomeTankButton } from "@/components/HomeTankDialog";
+import type { HomeDecorHabitat } from "@shared/homeDecorHabitat";
 import { decorDrawDepth, type WorldDecorSurface } from "@shared/decorSurface";
 import { homePointDarkness } from "@/lib/homeItemEffects";
 import type { DecorSwimScene } from "@shared/decorSwimAreas";
@@ -143,7 +145,7 @@ interface ActiveBundle extends HouseBundle {
 }
 interface OwnedBundle { id: string; bundleId: string; bundle: HouseBundle & { shopImageUrl: string | null }; }
 interface DecorInventoryItem { id: string; decorItemId: string; quantity: number; item: { id: string; name: string; imageUrl: string | null; price: number; type: HomeSceneItemType; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
-interface PlacedDecorItem { id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean; item: { decorSurface?: WorldDecorSurface; decorSwim?: DecorSwimScene; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
+interface PlacedDecorItem { id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean; item: { decorSurface?: WorldDecorSurface; decorSwim?: DecorSwimScene; homeHabitat?: HomeDecorHabitat; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number }; }
 
 // ── Constants ────────────────────────────────────────────────────────────────
 const DEFAULT_BG_RATIO = 1920 / 2400;
@@ -261,7 +263,7 @@ function InteriorViewer({
   url, placedItems, placedPets, panStateRef,
   effects = [], darkness = 0, sunlightStrength = 1, fishSleeping = false, leaveButtonX = 0.92, leaveButtonY = 0.06,
   offEffectIds, onToggleLightEffect, petLimit, decorLimit,
-  onUpdateItem, onRemoveItem, onMovePet, onRemovePet, removingPetId, onClose,
+  onUpdateItem, onRemoveItem, onOpenTank, onMovePet, onRemovePet, removingPetId, onClose,
 }: {
   url: string;
   placedItems: PlacedDecorItem[];
@@ -279,6 +281,7 @@ function InteriorViewer({
   decorLimit: number;
   onUpdateItem: (id: string, data: { xPct?: number; yPct?: number; size?: number; flipped?: boolean; effectEnabled?: boolean }) => void;
   onRemoveItem: (id: string) => void;
+  onOpenTank: (id: string) => void;
   onMovePet: (inventoryId: string, xPct: number, yPct: number, scalePct: number, flipped: boolean) => Promise<void>;
   onRemovePet: (inventoryId: string) => Promise<void>;
   removingPetId: string | null;
@@ -775,6 +778,7 @@ function InteriorViewer({
                   <ControlBtn onClick={() => onUpdateItem(item.id, { size: clampHomeScenePlayerSize(item.item.homeSceneSize, item.size - HOME_SCENE_PLAYER_SIZE_DECREASE_STEP) })}><Minus size={15} color="#ffd700" /></ControlBtn>
                   <ControlBtn onClick={() => onUpdateItem(item.id, { size: clampHomeScenePlayerSize(item.item.homeSceneSize, item.size + HOME_SCENE_PLAYER_SIZE_INCREASE_STEP) })}><Plus size={15} color="#ffd700" /></ControlBtn>
                   <ControlBtn onClick={() => onUpdateItem(item.id, { flipped: !item.flipped })}><SvgFlip /></ControlBtn>
+                  {!!item.item.decorSwim?.swimAreas.length && <HomeTankButton name={item.item.name} onOpen={() => onOpenTank(item.id)}/>}
                   <ControlBtn danger onClick={() => { onRemoveItem(item.id); setSelectedItemId(null); }}><SvgDelete /></ControlBtn>
                 </div>
               }
@@ -1004,6 +1008,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
   const [bgAspect, setBgAspect] = useState(DEFAULT_BG_RATIO);
 
   // Outdoor decor drag state
+  const [openTankId, setOpenTankId] = useState<string | null>(null);
   const [selectedPlacedId, setSelectedPlacedId] = useState<string | null>(null);
   const [placedDragLive, setPlacedDragLive] = useState<{ id: string; xPct: number; yPct: number } | null>(null);
   const placedDragRef = useRef<{ id: string; startXPct: number; startYPct: number; startPointerX: number; startPointerY: number; pid: number; moved: boolean; canMove: boolean } | null>(null);
@@ -1321,6 +1326,10 @@ export default function PetHousePage({ user }: PetHousePageProps) {
     enabled: !!openInterior,
     staleTime: 15000,
   });
+  const openTank = openTankId
+    ? (openInterior ? interiorPlacedRaw : placedDecorRaw).find(item => item.id === openTankId)
+    : undefined;
+
 
   const { data: petsData } = useQuery<{ username: string; pets: HousePet[]; capacityCleanup?: { returnedPets: number } }>({
     queryKey: ["/api/users", user.id, "pets"],
@@ -1464,8 +1473,10 @@ export default function PetHousePage({ user }: PetHousePageProps) {
     },
     onSuccess: () => {
       setSelectedPlacedId(null);
+      setOpenTankId(null);
       setOutdoorPopupPetId(null);
       setOpenInterior(null);
+      void qc.invalidateQueries({ queryKey: ["/api/fishing/inventory"] });
       interiorPanRef.current = null;
       refetchActiveBundle();
       refetchOwned();
@@ -1517,6 +1528,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
     },
     onSuccess: () => {
       setSelectedPlacedId(null);
+      void qc.invalidateQueries({ queryKey: ["/api/fishing/inventory"] });
       qc.invalidateQueries({ queryKey: ["/api/pet-house/decor/inventory"] });
       qc.invalidateQueries({ queryKey: ["/api/pet-house/decor/placed"] });
     },
@@ -2453,6 +2465,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
                   <ControlBtn onClick={() => updateDecorMutation.mutate({ id: item.id, size: clampHomeScenePlayerSize(item.item.homeSceneSize, item.size - HOME_SCENE_PLAYER_SIZE_DECREASE_STEP) })}><Minus size={15} color="#ffd700" /></ControlBtn>
                   <ControlBtn onClick={() => updateDecorMutation.mutate({ id: item.id, size: clampHomeScenePlayerSize(item.item.homeSceneSize, item.size + HOME_SCENE_PLAYER_SIZE_INCREASE_STEP) })}><Plus size={15} color="#ffd700" /></ControlBtn>
                   <ControlBtn onClick={() => updateDecorMutation.mutate({ id: item.id, flipped: !item.flipped })}><SvgFlip /></ControlBtn>
+                  {!!item.item.decorSwim?.swimAreas.length && <HomeTankButton name={item.item.name} onOpen={() => setOpenTankId(item.id)}/>}
                   <ControlBtn danger onClick={() => removeDecorMutation.mutate(item.id)}><SvgDelete /></ControlBtn>
                 </div>
               }
@@ -2955,6 +2968,7 @@ export default function PetHousePage({ user }: PetHousePageProps) {
             leaveButtonY={openInterior.leaveButtonY}
             onUpdateItem={(id, data) => updateDecorMutation.mutate({ id, ...data })}
             onRemoveItem={(id) => removeDecorMutation.mutate(id)}
+            onOpenTank={setOpenTankId}
             onMovePet={async (inventoryId, xPct, yPct, scalePct, flipped) => {
               await placePetMutation.mutateAsync({ inventoryId, xPct, yPct, location: openInterior.buildingId, scalePct, flipped });
             }}
@@ -2964,6 +2978,12 @@ export default function PetHousePage({ user }: PetHousePageProps) {
           />
         </ErrorBoundary>
       )}
+
+      {openTank?.item.decorSwim?.swimAreas.length ? <HomeTankDialog key={openTank.id}
+        placementId={openTank.id} name={openTank.item.name} imageUrl={openTank.item.imageUrl}
+        scene={openTank.item.decorSwim} flipped={openTank.flipped} capacity={openTank.item.homeHabitat?.fishCapacity}
+        onClose={() => setOpenTankId(null)} /> : null}
+
 
       {openGiftModal && (
         <GiftClaimModal onClose={() => setOpenGiftModal(false)} />

@@ -1,3 +1,4 @@
+import type { HomeDecorHabitat } from "@shared/homeDecorHabitat";
 import { decorDrawDepth, type WorldDecorSurface } from "@shared/decorSurface";
 import { homePointDarkness } from "@/lib/homeItemEffects";
 import DecorSwimFish from "@/components/DecorSwimFish";
@@ -47,7 +48,7 @@ interface ActiveBundle {
 }
 interface PlacedDecorItem {
   id: string; decorItemId: string; xPct: number; yPct: number; size: number; flipped: boolean; effectEnabled: boolean;
-  item: { decorSurface?: WorldDecorSurface; decorSwim?: DecorSwimScene; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number };
+  item: { decorSurface?: WorldDecorSurface; decorSwim?: DecorSwimScene; homeHabitat?: HomeDecorHabitat; id: string; name: string; imageUrl: string | null; type: HomeSceneItemType; homeSceneSize: number; homeEffect: HomeCatalogEffect | null; homeTapImageUrl: string | null; homeEffectX: number; homeEffectY: number; homeEffectSize: number };
 }
 interface EquippedAccessory {
   id: string; name: string; imageUrl: string | null;

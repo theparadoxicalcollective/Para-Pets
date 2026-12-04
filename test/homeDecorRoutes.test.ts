@@ -52,6 +52,8 @@ function setup(options: {
     catalog: 0,
     created: [],
     decorSizes: [],
+    habitat: [],
+    tankTransfers: [],
     objectCatalog: 0,
     objectSizes: [],
     deleted: [],
@@ -69,6 +71,7 @@ function setup(options: {
   const app = new RouteRecorder();
 
   registerHomeDecorRoutes(app as any, {
+    transferTankFish: async (...args) => { calls.tankTransfers.push(args); return { ok: true }; },
     storage: {
       getHomeDecorWorldAssets: async () => [{id:"asset-1", name:"World lamp", price:null}] as any,
       importHomeDecorWorldAsset: async (id, data, _swimAreas, surface) => ({id, ...data, decorSurface:surface}) as any,
@@ -80,8 +83,9 @@ function setup(options: {
         calls.created.push(data);
         return { id: "decor-new", ...data } as any;
       },
-      updateHomeDecorItem: async (id: string, data: any) => {
+      updateHomeDecorItem: async (id: string, data: any, _swimAreas, _surface, habitat) => {
         calls.decorSizes.push([id, data]);
+        if (habitat) calls.habitat.push(habitat);
         return { id, ...data } as any;
       },
       getAllShopItems: async () => {
@@ -190,6 +194,7 @@ async function handler(
 }
 
 const expected = [
+  "PATCH /api/pet-house/decor/placed/:id/fish",
   "GET /api/admin/home-decor",
   "POST /api/admin/home-decor",
   "GET /api/admin/home-decor/world-assets",
@@ -634,4 +639,34 @@ test("admin can import world art and edit name, price and behavior without touch
   assert.equal((await handler(app,"POST","/api/admin/home-decor/world-assets/:id",{
     params:{id:"asset-1"},body:{name:"No price"}
   })).statusCode,400);
+});
+
+test("Home tanks use the session owner and reject invalid transfers before storage", async () => {
+  const { app, calls } = setup();
+  const path = "/api/pet-house/decor/placed/:id/fish";
+  const user = { id: "session-owner" };
+  const params = { id: "10000000-0000-4000-8000-000000000001" };
+  assert.equal((await handler(app, "PATCH", path, { user, params, body: { action: "purchase", fishId: "10000000-0000-4000-8000-000000000002" } })).statusCode, 400);
+  assert.deepEqual(calls.tankTransfers, []);
+  for (const action of ["add", "remove"]) {
+    const res = await handler(app, "PATCH", path, { user, params, body: { userId: "someone-else", action, fishId: "10000000-0000-4000-8000-000000000002" } });
+    assert.equal(res.statusCode, 200);
+  }
+  assert.deepEqual(calls.tankTransfers, [
+    ["session-owner", "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002", "add"],
+    ["session-owner", "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002", "remove"],
+  ]);
+});
+
+test("Home Decor admin accepts multiple lamp positions and validates tank capacity", async () => {
+  const { app, calls } = setup();
+  const path = "/api/admin/home-decor/:id";
+  const params = { id: "decor-1" };
+  const extraLamps = [{ x: .8, y: .4, size: 60 }, { x: .3, y: .7, size: 35 }];
+  const res = await handler(app, "PATCH", path, { params, body: { extraLamps, fishCapacity: 5 } });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(calls.habitat, [{ extraLamps, fishCapacity: 5 }]);
+  assert.equal((await handler(app, "PATCH", path, { params, body: { fishCapacity: 13 } })).statusCode, 400);
+  assert.equal((await handler(app, "PATCH", path, { params, body: { extraLamps: [{ x: 10, y: .5, size: 35 }] } })).statusCode, 400);
+  assert.equal(calls.habitat.length, 1);
 });

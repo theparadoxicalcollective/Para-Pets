@@ -288,6 +288,18 @@ try {
     assert.equal(coins,1600); assert.deepEqual(owned,[4,1]);
     await page.getByRole("button",{name:"Slot 13: Empty"}).waitFor();
     assert.equal(await page.locator("[aria-label^='Slot ']").count(),13);
+    await page.getByRole("button",{name:"Close bank panel"}).tap();
+    await clock("2026-11-28T19:00:00Z");
+    await playerBanker.waitFor({state:"detached"});
+    assert.equal(await page.getByTestId("world-bank-hotspot-exchange").count(),0);
+    assert.equal(await page.getByTestId("world-bank-lockbox-2").count(),0);
+    await lockBox.locator("polygon").waitFor({state:"visible"});
+    assert.equal(await lockBox.getAttribute("data-owned"),"true");
+    await lockBox.tap();
+    await page.getByRole("button",{name:"Back",exact:true}).tap();
+    assert.equal(await page.getByRole("button",{name:/available/}).count(),0);
+    await page.getByRole("button",{name:"Lock box 1, owned",exact:true}).tap();
+    await page.getByRole("button",{name:"Slot 13: Empty"}).waitFor();
     await page.getByRole("button",{name:"Deposit",exact:true}).tap();
     await page.getByRole("button",{name:"Potion",exact:true}).tap();
     await page.getByRole("button",{name:/Moon Potion/}).tap();
@@ -305,6 +317,7 @@ try {
     await page.getByText("Your treasure is back in your bag.").waitFor();
     assert.equal(bagQuantity,2);
     await page.getByRole("button",{name:"Close bank panel"}).tap();
+    await clock("2026-11-29T06:00:00Z");
     await page.getByTestId("world-bank-hotspot-exchange").tap();
     const exchange=page.getByRole("dialog",{name:"Currency exchange"});
     await exchange.getByText("Today's rate:",{exact:false}).waitFor();

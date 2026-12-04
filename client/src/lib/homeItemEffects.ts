@@ -1,3 +1,4 @@
+import type { HomeDecorHabitat, HomeDecorLamp } from "@shared/homeDecorHabitat";
 import { WORLD_INTERIOR_LAMP_FALLOFF, worldInteriorLampRadius } from "./worldInteriorLighting";
 import {
   getHouseInteriorPointDarkness,
@@ -21,6 +22,7 @@ export interface HomeEffectPlacement {
     homeEffectX?: number;
     homeEffectY?: number;
     homeEffectSize?: number;
+    homeHabitat?: HomeDecorHabitat;
   };
 }
 
@@ -55,19 +57,21 @@ function buildAttachedEffect(
   sceneHeight: number,
   imageWidth: number,
   idPrefix: string,
+  lamp?: HomeDecorLamp,
+  lampIndex?: number,
 ): HouseInteriorEffect {
   const safeHeight = Math.max(1, sceneHeight);
   const safeWidth = Math.max(1, imageWidth);
-  const localX = Number.isFinite(item.item.homeEffectX) ? Number(item.item.homeEffectX) : 0.5;
-  const localY = Number.isFinite(item.item.homeEffectY) ? Number(item.item.homeEffectY) : 0.5;
-  const localSize = Number.isFinite(item.item.homeEffectSize) ? Number(item.item.homeEffectSize) : 40;
+  const localX = lamp?.x ?? (Number.isFinite(item.item.homeEffectX) ? Number(item.item.homeEffectX) : 0.5);
+  const localY = lamp?.y ?? (Number.isFinite(item.item.homeEffectY) ? Number(item.item.homeEffectY) : 0.5);
+  const localSize = lamp?.size ?? (Number.isFinite(item.item.homeEffectSize) ? Number(item.item.homeEffectSize) : 40);
   const horizontalDirection = (item as HomeEffectPlacement & { flipped?: boolean }).flipped ? -1 : 1;
   const xOffsetPx = (localX - 0.5) * item.size * horizontalDirection;
   const yOffsetPx = (localY - 0.5) * item.size;
   const effectSizePx = item.size * Math.max(0.1, Math.min(2.2, localSize / 100));
 
   return {
-    id: `${idPrefix}:${item.id}`,
+    id: `${idPrefix}:${item.id}${lampIndex === undefined ? "" : ":" + lampIndex}`,
     type,
     x: Math.max(0, Math.min(1, item.xPct + xOffsetPx / safeWidth)),
     y: Math.max(0, Math.min(1, item.yPct + yOffsetPx / safeHeight)),
@@ -83,7 +87,11 @@ export function buildHomeLampItemEffects(
 ): HouseInteriorEffect[] {
   return items
     .filter(item => isLampLightHomeItem(item) && enabledForItem(item))
-    .map(item => buildAttachedEffect(item, "lamp_light", sceneHeight, imageWidth, "home-item-lamp"));
+    .flatMap(item => [
+      buildAttachedEffect(item, "lamp_light", sceneHeight, imageWidth, "home-item-lamp"),
+      ...(item.item.homeHabitat?.extraLamps ?? []).map((lamp, index) =>
+        buildAttachedEffect(item, "lamp_light", sceneHeight, imageWidth, "home-item-lamp", lamp, index)),
+    ]);
 }
 
 export function broadenHomeAttachedLampIllumination(
