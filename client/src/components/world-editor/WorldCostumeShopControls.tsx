@@ -1,3 +1,4 @@
+import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import { ROOM_PURPOSES, type RoomPurpose } from "@shared/worlds/worldHatchery";
 import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
 import { useState } from "react";
@@ -63,6 +64,7 @@ export function WorldBuildingTypes({ worldId, building, busy: outerBusy, onShopC
       const url=roomButtonsUrl(worldId,building.id);
       const next=await (await apiRequest("PUT",url,{revision:query.data.revision,buttons:query.data.buttons,roomPurpose})).json();
       cache.setQueryData([url],next);
+      void cache.invalidateQueries({queryKey:["/api/admin/world-editor",worldId,"scene"]});
       void cache.invalidateQueries({queryKey:["/api/worlds",worldId,"player-scene"]});
     } catch(err) { setPurposeError(err instanceof Error?err.message:"Could not save building type.");void query.refetch(); }
     finally {setPurposeBusy(false);}
@@ -75,9 +77,10 @@ export function WorldBuildingTypes({ worldId, building, busy: outerBusy, onShopC
     <WorldBuildingTypeCheckbox label="Costume Shop" checked={!!costume}
       disabled={outerBusy || busy || purposeBusy || loading || !!purpose || (!costume && (!!bank.data || building.isShop || !!building.legacyLocationId))}
       onChange={checked => void save(checked ? DEFAULT_COSTUME_SHOP : null)}/>
-    {ROOM_PURPOSES.map(type=><WorldBuildingTypeCheckbox key={type} label={type==="hatchery"?"Hatchery":type==="mini_game"?"Mini Game":"Attraction"} checked={purpose===type}
+    {ROOM_PURPOSES.filter(type=>type!=="attraction"||!parseAttractionSceneId(worldId)).map(type=><WorldBuildingTypeCheckbox key={type} label={type==="hatchery"?"Hatchery":type==="mini_game"?"Mini Game":"Attraction"} checked={purpose===type}
       disabled={outerBusy||busy||purposeBusy||loading||(!purpose&&(!!costume||!!bank.data||building.isShop||!!building.legacyLocationId))|| (!!purpose&&purpose!==type)}
       onChange={checked=>void savePurpose(checked?type:null)}/>)}
+    {purpose==="attraction"&&<p className="text-xs text-amber-100/70">Enter Building to edit its own mini-world. Interior background artwork is not required.</p>}
     {purpose==="hatchery"&&<p className="text-xs text-amber-100/70">Enter the room to add and resize Hatching Spots.</p>}
     {purposeError&&<p role="alert" className="text-xs text-amber-200">{purposeError}</p>}
     {query.isError && <button type="button" onClick={() => void query.refetch()} className="text-xs underline">Retry loading building types</button>}

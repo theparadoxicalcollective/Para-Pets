@@ -1,9 +1,10 @@
+import { attractionSceneDenial } from "./attractionSceneAccess";
 import { and, eq, max, gt } from "drizzle-orm";
 import { gameSettings, npcPhases, shopItems, users, worldBankAccounts, worldBanks, worldBankTransfers, worldBankLockBoxes, worldSceneAssets, worldScenePlacements } from "@shared/schema";
 import { isNpcPhase } from "@shared/npcPhases";
 import { isRetiredWorldNpc } from "@shared/worlds/worldNpcNames";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
-import { isKnownWorldId } from "@shared/worlds/worldRegistry";
+import { isWorldSceneId } from "@shared/worlds/worldAttractions";
 import { EMPTY_ROOM_BUTTONS, parseRoomButtons, roomButtonKey, type RoomButtonScene } from "@shared/worlds/worldRoomButtons";
 import { BANK_DEFAULTS, DEFAULT_BANKER_PLACEMENT, bankerPlacementKey, parseBankerPosition, bankButtonAction, bankOpeningFee, bankTransfer, installBankButtons, type BankBalances, type BankConfig, type Banker, type BankerPlacement, type BankerPosition, type BankSettings, type BankState, type BankTransferKind } from "@shared/worlds/worldBanks";
 import { lockBoxLayoutKey, validLockBoxNumber } from "@shared/worlds/worldBankLockBoxes";
@@ -141,7 +142,9 @@ export async function saveBankConfigInTransaction(tx: Tx, worldId: string, build
 }
 
 export async function resolveBank(tx: Tx, worldId: string, buildingId: string, viewer: Viewer, lock: boolean) {
-  if (!isKnownWorldId(worldId)) throw new BankError(404, "Unknown world.");
+  if (!isWorldSceneId(worldId)) throw new BankError(404, "Unknown world.");
+  const denial = await attractionSceneDenial(tx, worldId, viewer);
+  if (denial) throw new BankError(denial.status, denial.message);
   if (!canPreviewLockedWorld(viewer)) {
     const [row] = await tx.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, worldLockKey(worldId)));
     if (effectiveWorldLocked(worldId, row?.value)) throw new BankError(403, "Coming Soon");

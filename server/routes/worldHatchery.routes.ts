@@ -1,8 +1,9 @@
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import type { Express, RequestHandler } from "express";
 import { and, eq, inArray, gt } from "drizzle-orm";
 import { gameSettings, shopItems, userInventory, users, worldSceneAssets, worldScenePlacements } from "@shared/schema";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
-import { isKnownWorldId } from "@shared/worlds/worldRegistry";
+import { isWorldSceneId } from "@shared/worlds/worldAttractions";
 import { validSceneId } from "@shared/worlds/worldSceneContent";
 import { parseRoomButtons, roomButtonKey, type RoomButtonScene } from "@shared/worlds/worldRoomButtons";
 import { hatcheryPlayerKey, hatcheryProgress, hatcherySpots, isHatchingSpot, parseHatcheryAssignments,
@@ -25,7 +26,9 @@ function roomScene(value: unknown): RoomButtonScene | null {
   return scene?.roomPurpose === "hatchery" && !scene.costumeShop && buttons ? { ...scene, buttons } : null;
 }
 async function resolveHatchery(tx: Store | Tx, viewer: Viewer, worldId: string, buildingId: string, lock: boolean) {
-  if (!isKnownWorldId(worldId) || !validSceneId(buildingId)) throw new HatcheryError(404, "Hatchery not found.");
+  if (!isWorldSceneId(worldId) || !validSceneId(buildingId)) throw new HatcheryError(404, "Hatchery not found.");
+  const denial = await attractionSceneDenial(tx, worldId, viewer);
+  if (denial) throw new HatcheryError(denial.status, denial.message);
   if (!canPreviewLockedWorld(viewer)) {
     const [row] = await tx.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,worldLockKey(worldId)));
     if (effectiveWorldLocked(worldId,row?.value)) throw new HatcheryError(403,"Coming Soon");

@@ -1,5 +1,5 @@
 import type { Express, RequestHandler } from "express";
-import { isKnownWorldId } from "@shared/worlds/worldRegistry";
+import { isWorldSceneId } from "@shared/worlds/worldAttractions";
 import type { db as database } from "../db";
 import { applyWorldCombatCommand, readWorldCombat, WorldCombatError, worldCombatRequestSchema } from "../worldExplorationCombat";
 
@@ -9,7 +9,7 @@ export function registerWorldExplorationCombatRoutes(app:Express,{db,isAuthentic
   const root="/api/worlds/:worldId/exploration-combat";
   for(const method of ["get","post"] as const) app[method](root,isAuthenticated,async(req,res)=>{
     const worldId=req.params.worldId;
-    if(typeof worldId!=="string"||!isKnownWorldId(worldId))return res.status(404).json({message:"Unknown world"});
+    if(typeof worldId!=="string"||!isWorldSceneId(worldId))return res.status(404).json({message:"Unknown world"});
     const viewer=req.user as {id:string;isAdmin?:boolean;isModerator?:boolean};
     res.set("Cache-Control","private, no-store");
     try {

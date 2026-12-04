@@ -1,3 +1,4 @@
+import { attractionSceneDenial } from "./attractionSceneAccess";
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -12,7 +13,7 @@ import { WORLD_ATTACK_COOLDOWN_MS, WORLD_WEAPON_REQUIRED_MESSAGE, WORLD_CHEST_OP
   WORLD_LOOT_LIFETIME_MS, WORLD_LOOT_PICKUP_RADIUS, worldDistance, worldEnemyFeet, worldEnemyInReach,
   worldLootLanding, type WorldCombatView, type WorldPoint } from "@shared/worlds/worldExplorationCombat";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
-import type { WorldId } from "@shared/worlds/worldRegistry";
+import type { WorldSceneId } from "@shared/worlds/worldAttractions";
 import type { db as database } from "./db";
 import { getClearingLoadout } from "./clearingEquipment";
 import { buildClearingLoot } from "./clearingLoot";
@@ -100,11 +101,13 @@ async function readState(db:ReadDb,userId:string,worldId:string):Promise<State> 
   // Never silently reset a damaged state: it could award an already-collected chest again.
   return value===undefined?freshState():stateSchema.parse(JSON.parse(value));
 }
-export async function assertWorldCombatAccess(db:ReadDb,viewer:Viewer,worldId:WorldId) {
+export async function assertWorldCombatAccess(db:ReadDb,viewer:Viewer,worldId:WorldSceneId) {
+  const denial=await attractionSceneDenial(db,worldId,viewer);
+  if (denial) throw new WorldCombatError(denial.status,denial.message);
   if (!canPreviewLockedWorld(viewer) && effectiveWorldLocked(worldId,await readSetting(db,worldLockKey(worldId))))
     throw new WorldCombatError(403,"Coming Soon");
 }
-export async function readWorldCombat(db:ReadDb,viewer:Viewer,worldId:WorldId) {
+export async function readWorldCombat(db:ReadDb,viewer:Viewer,worldId:WorldSceneId) {
   await assertWorldCombatAccess(db,viewer,worldId);
   return worldCombatView(await readState(db,viewer.id,worldId),Date.now());
 }
@@ -197,7 +200,7 @@ async function grantWorldDefeatXp(tx:Tx,userId:string,participants:readonly stri
  * cooldown, chest opening and individual grants commit together. No client
  * reward contents, damage, balances, landing coordinates or quantities enter
  * the transaction. The current world supplies the authored placement. */
-export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:WorldId,request:Request,now=Date.now()) {
+export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:WorldSceneId,request:Request,now=Date.now()) {
   return db.transaction(async tx=>{
     await assertWorldCombatAccess(tx,viewer,worldId);
     const key=worldCombatStateKey(viewer.id,worldId);
@@ -262,17 +265,17 @@ export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:
 }
 
 /** Visit-only chest rewards retain their established lifetime. */
-export async function readWorldVisitPickups(db:ReadDb,userId:string,worldId:WorldId,visitId:string):Promise<WorldPickup[]> {
+export async function readWorldVisitPickups(db:ReadDb,userId:string,worldId:WorldSceneId,visitId:string):Promise<WorldPickup[]> {
   const state=await readState(db,userId,worldId);
   if(state.visitId!==visitId)return [];
   return state.bag.map(entry=>({id:entry.id,drops:[entry.drop],owned:entry.owned}));
 }
-export async function readWorldVisitBag(db:ReadDb,userId:string,worldId:WorldId,visitId:string) {
+export async function readWorldVisitBag(db:ReadDb,userId:string,worldId:WorldSceneId,visitId:string) {
   return ownedWorldBag(db,userId,await readWorldVisitPickups(db,userId,worldId,visitId));
 }
 
 /** Caller owns the same combat-state advisory lock as a chest pickup. */
-export async function takeWorldVisitPickup(tx:Tx,userId:string,worldId:WorldId,visitId:string,pickupId:string) {
+export async function takeWorldVisitPickup(tx:Tx,userId:string,worldId:WorldSceneId,visitId:string,pickupId:string) {
   const state=await readState(tx,userId,worldId);
   if(state.visitId!==visitId)return false;
   const index=state.bag.findIndex(entry=>entry.id===pickupId&&entry.owned);
@@ -286,7 +289,7 @@ export async function takeWorldVisitPickup(tx:Tx,userId:string,worldId:WorldId,v
 
 /** Recollect a temporarily placed chest item without promoting it to a
  * permanent bag receipt or granting the native item again. */
-export async function returnWorldVisitPickup(tx:Tx,userId:string,worldId:WorldId,visitId:string,pickup:WorldPickup) {
+export async function returnWorldVisitPickup(tx:Tx,userId:string,worldId:WorldSceneId,visitId:string,pickup:WorldPickup) {
   const state=await readState(tx,userId,worldId);
   if(!pickup.owned||pickup.drops.length!==1)throw new Error("Invalid world visit reward");
   if(state.visitId!==visitId){state.visitId=visitId;state.bag=[];}

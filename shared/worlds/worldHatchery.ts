@@ -1,4 +1,4 @@
-import { isKnownWorldId } from "./worldRegistry";
+import { isWorldSceneId } from "./worldAttractions";
 import { validSceneId } from "./worldSceneContent";
 import { ROOM_BUTTON_MIN, type RoomButton, type RoomButtonScene } from "./worldRoomButtons";
 
@@ -39,7 +39,7 @@ export function parseHatcheryAssignments(value: unknown): HatcheryAssignment[] {
   if (!Array.isArray(value)) return [];
   const ids = new Set<string>(), spots = new Set<string>();
   return value.filter((a): a is HatcheryAssignment => {
-    if (!a || !isKnownWorldId(a.worldId) || !validSceneId(a.buildingId) || !validSceneId(a.spotId) ||
+    if (!a || !isWorldSceneId(a.worldId) || !validSceneId(a.buildingId) || !validSceneId(a.spotId) ||
         !isHatchingSpot(a.spotId) || !validSceneId(a.inventoryId)) return false;
     const spot = [a.worldId, a.buildingId, a.spotId].join(":");
     if (ids.has(a.inventoryId) || spots.has(spot)) return false;

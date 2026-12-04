@@ -1,4 +1,5 @@
-import { isKnownWorldId, isWorldOpenToPlayers, WORLD_IDS, type WorldId } from "./worldRegistry";
+import { isKnownWorldId, isWorldOpenToPlayers, WORLD_IDS } from "./worldRegistry";
+import { sceneRootWorldId, type WorldSceneId } from "./worldAttractions";
 
 /** Original maps that still contain gameplay. Keep their IDs and page handlers
  * intact, but don't make these alternate maps part of ordinary navigation. */
@@ -6,7 +7,7 @@ export function hasRetainedLegacyWorld(worldId: string): boolean {
   return worldId === WORLD_IDS.elysianBayou || worldId === WORLD_IDS.hauntedWoods || worldId === WORLD_IDS.volcanic;
 }
 
-export const worldLockKey = (worldId: WorldId) => `world-locked:${worldId}`;
+export const worldLockKey = (worldId: WorldSceneId) => `world-locked:${sceneRootWorldId(worldId)}`;
 
 export function defaultWorldLocked(worldId: string): boolean {
   // Haunted Woods has been public on the world map since its release.
@@ -14,10 +15,11 @@ export function defaultWorldLocked(worldId: string): boolean {
 }
 
 export function effectiveWorldLocked(worldId: string, savedValue?: string): boolean {
-  if (!isKnownWorldId(worldId)) return true;
+  const rootWorld = sceneRootWorldId(worldId);
+  if (!rootWorld) return true;
   if (savedValue === "true") return true;
   if (savedValue === "false") return false;
-  return defaultWorldLocked(worldId);
+  return defaultWorldLocked(rootWorld);
 }
 
 /** Moderators have player visibility; only game administrators preview locks. */
@@ -28,7 +30,8 @@ export function canPreviewLockedWorld(viewer?: { isAdmin?: boolean; isModerator?
 export function worldLockedForPlayer(
   worldId: string, states: readonly { worldId: string; locked?: boolean }[],
 ): boolean {
-  return states.find(state => state.worldId === worldId)?.locked ?? defaultWorldLocked(worldId);
+  const rootWorld = sceneRootWorldId(worldId) ?? worldId;
+  return states.find(state => state.worldId === rootWorld)?.locked ?? defaultWorldLocked(rootWorld);
 }
 
 // Old pages are deliberately reachable by a specific link or existing gameplay

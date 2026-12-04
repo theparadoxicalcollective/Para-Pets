@@ -1,3 +1,4 @@
+import { sceneRootWorldId } from "@shared/worlds/worldAttractions";
 import type { ParkWaterPathType } from "@shared/petParkTerrainDetails";
 import { WORLD_IDS } from "@shared/worlds/worldRegistry";
 
@@ -17,8 +18,9 @@ export const PARK_WATER_APPEARANCE: Record<ParkWaterStyle, { base: string; shado
 
 /** World identity determines water color independently of the selected ground. */
 export function worldWaterStyle(worldId: string): ParkWaterStyle {
-  if (worldId === WORLD_IDS.hauntedWoods) return "haunted";
-  if (worldId === WORLD_IDS.volcanic) return "volcanic";
+  const parentWorldId = sceneRootWorldId(worldId);
+  if (parentWorldId === WORLD_IDS.hauntedWoods) return "haunted";
+  if (parentWorldId === WORLD_IDS.volcanic) return "volcanic";
   return "teal";
 }
 

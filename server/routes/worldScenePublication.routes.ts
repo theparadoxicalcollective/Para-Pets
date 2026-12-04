@@ -1,3 +1,5 @@
+import { isWorldSceneId } from "@shared/worlds/worldAttractions";
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import { hatcherySpots, isRoomPurpose, parseHatcheryNpc, type HatcheryNpcView } from "@shared/worlds/worldHatchery";
 import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { parseCostumeShop, isSelectPetButton, type CostumeShopView } from "@shared/worlds/worldCostumeShop";
@@ -201,10 +203,12 @@ export function registerWorldScenePublicationRoutes(app: Express, {
 
   app.get("/api/worlds/:worldId/player-scene", isAuthenticated, async (req, res) => {
     const worldId = req.params.worldId;
-    if (typeof worldId !== "string" || !isKnownWorldId(worldId))
+    if (typeof worldId !== "string" || !isWorldSceneId(worldId))
       return res.status(404).json({ message: "Unknown world" });
     const viewer = req.user as { id?: string; isAdmin?: boolean; isModerator?: boolean } | undefined;
     try {
+      const denial = await attractionSceneDenial(db, worldId, viewer);
+      if (denial) return res.status(denial.status).json({ message: denial.message });
       if (!canPreviewLockedWorld(viewer)) {
         const [lock] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldLockKey(worldId))).limit(1);
         if (effectiveWorldLocked(worldId, lock?.value))

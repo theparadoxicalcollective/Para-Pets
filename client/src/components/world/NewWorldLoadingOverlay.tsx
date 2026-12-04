@@ -1,3 +1,4 @@
+import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import { useEffect, useRef, useState } from "react";
 import { WORLD_DEFINITION_LIST } from "@shared/worlds/worldRegistry";
 
@@ -20,7 +21,7 @@ export default function NewWorldLoadingOverlay({ worldId, ready, onReady, onCanc
     const timer = window.setTimeout(() => callback.current(), 180);
     return () => window.clearTimeout(timer);
   }, [ready]);
-  const name = WORLD_DEFINITION_LIST.find(world => world.id === worldId)?.defaultName ?? "World";
+  const name = WORLD_DEFINITION_LIST.find(world => world.id === worldId)?.defaultName ?? (parseAttractionSceneId(worldId) ? "Attraction" : "World");
   return <div data-testid={`new-world-loading-${worldId}`} role="status" aria-live="polite"
     className="absolute inset-0 z-[200] flex flex-col items-center justify-center gap-4 overflow-hidden text-center font-fantasy text-[#f5d77b]"
     style={{
@@ -33,7 +34,7 @@ export default function NewWorldLoadingOverlay({ worldId, ready, onReady, onCanc
     <div aria-hidden className="h-px w-44 bg-gradient-to-r from-transparent via-[#b99a4c] to-transparent" />
     <p className="text-xs tracking-wide">{slow ? "Still preparing the world…" : "Preparing scenery and character…"}</p>
     {slow && !ready && onCancel && <button type="button" onClick={onCancel}
-      className="pointer-events-auto rounded-full border border-[#b99a4c]/70 px-4 py-2 text-xs">Back to Map</button>}
+      className="pointer-events-auto rounded-full border border-[#b99a4c]/70 px-4 py-2 text-xs">{parseAttractionSceneId(worldId) ? "Back to parent world" : "Back to Map"}</button>}
   </div>;
 }
 

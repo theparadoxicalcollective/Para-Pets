@@ -1,3 +1,4 @@
+import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import { DEFAULT_WORLD_DOOR_SIZE, MIN_WORLD_DOOR_SIZE, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import { WorldHatcheryNpcRoomTools } from "./WorldHatcheryNpcControls";
 import { WorldBuildingTypes, WorldCostumeShopRoomTools } from "./WorldCostumeShopControls";
@@ -368,7 +369,7 @@ export default function WorldSceneControls(props: Props) {
         className={quickButton + " pointer-events-auto col-span-full mx-auto flex min-h-11 items-center gap-2 px-4"}
         onClick={() => setToolsOpen(open => !open)}>
         {toolsOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronUp size={16} aria-hidden="true" />}
-        {toolsOpen ? "Hide tools" : "Editing tools"}
+        {toolsOpen ? "Hide tools" : parseAttractionSceneId(props.worldId) ? "Admin Controls" : "Editing tools"}
       </button>}
       {(props.activeBuilding || toolsOpen) && <div className={`pointer-events-auto col-span-full grid ${props.activeBuilding ? "grid-cols-4 gap-1" : "gap-1.5 grid-cols-3 min-[360px]:grid-cols-4"}`}>
       {props.activeBuilding ? <>
@@ -774,7 +775,7 @@ export default function WorldSceneControls(props: Props) {
           <summary>Exterior building doors ({props.scene.placements.filter(item => worldDoorTarget(item) === props.selected!.id).length})</summary>
           <WorldBuildingDoorEditor key={props.selected.id} building={props.selected} imageUrl={currentAsset.imageUrl}
             world={props.worldSize} doors={props.scene.placements.filter(item => worldDoorTarget(item) === props.selected!.id)}
-            canAdd={!!(currentAsset.interiorImageUrl || props.selected.legacyLocationId)} busy={busy}
+            canAdd={!!(props.selected.roomPurpose === "attraction" || currentAsset.interiorImageUrl || props.selected.legacyLocationId)} busy={busy}
             onAdd={async fit => {
               const row = await mutate("POST", "/placements", { kind: "effect", assetId: null, doorBuildingId: props.selected!.id,
                 attachedDoor: true, ...fit, flipped: false, layer: 0 }) as WorldScenePlacement | null;

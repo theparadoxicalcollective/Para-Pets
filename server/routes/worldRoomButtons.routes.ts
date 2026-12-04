@@ -1,3 +1,5 @@
+import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import { hatcheryButtonsValid, isHatchingSpot, isRoomPurpose, parseHatcheryNpc } from "@shared/worlds/worldHatchery";
 import type {Express,RequestHandler} from "express";
 import {and,eq} from "drizzle-orm";
@@ -18,6 +20,8 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
     const {worldId,buildingId}=req.params;
     if(typeof worldId!=="string"||!isEditableWorldSceneId(worldId)||!validSceneId(buildingId))return res.sendStatus(404);
     try{
+      const denial = await attractionSceneDenial(db, worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({ message: denial.message });
       const [building]=await db.select({id:worldScenePlacements.id}).from(worldScenePlacements).where(and(eq(worldScenePlacements.id,buildingId),eq(worldScenePlacements.worldId,worldId),eq(worldScenePlacements.kind,"building")));
       if(!building)return res.sendStatus(404);
       const [row]=await db.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,roomButtonKey(worldId,buildingId)));
@@ -34,6 +38,8 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
     const revision=req.body?.revision;
     const updatePurpose = Object.prototype.hasOwnProperty.call(req.body ?? {}, "roomPurpose");
     const purpose = req.body?.roomPurpose;
+    if (updatePurpose && purpose === "attraction" && parseAttractionSceneId(worldId))
+      return res.status(400).json({message:"Attractions cannot contain another attraction."});
     if (updatePurpose && purpose !== null && !isRoomPurpose(purpose)) return res.status(400).json({message:"Invalid building type."});
     const updateHatcheryNpc = Object.prototype.hasOwnProperty.call(req.body ?? {}, "hatcheryNpc");
     const hatcheryNpc = updateHatcheryNpc && req.body.hatcheryNpc !== null ? parseHatcheryNpc(req.body.hatcheryNpc) : null;
@@ -49,6 +55,8 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
     }
     if(!buttons||!Number.isSafeInteger(revision)||revision<0)return res.status(400).json({message:"Invalid room buttons."});
     try{
+      const denial = await attractionSceneDenial(db, worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({ message: denial.message });
       const result=await db.transaction(async tx=>{
         // Lock the building even for the first save, so a concurrent writer
         // cannot overwrite another admin's edit or save to a deleted room.

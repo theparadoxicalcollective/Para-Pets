@@ -1,3 +1,4 @@
+import { attractionSceneId, isWorldSceneId } from "@shared/worlds/worldAttractions";
 import { resolveWorldSceneAction } from "@shared/worlds/worldSceneActions";
 import type { WorldSceneAsset, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { isKnownWorldId } from "@shared/worlds/worldRegistry";
@@ -17,6 +18,7 @@ export function isWorldEditorDoubleTap(previous: WorldEditorTap | null, next: Wo
 export type WorldEditorAttachedPage =
   | { kind: "beau-prize-wheel" }
   | { kind: "room" }
+  | { kind: "attraction" }
   | { kind: "legacy"; locationId: string };
 
 export function worldEditorAttachedPage(
@@ -24,6 +26,7 @@ export function worldEditorAttachedPage(
 ): WorldEditorAttachedPage | null {
   if (!placement || placement.worldId !== worldId || !asset?.imageUrl ||
       asset.worldId !== worldId || asset.id !== placement.assetId || asset.kind !== placement.kind) return null;
+  if (placement.kind === "building" && placement.roomPurpose === "attraction" && attractionSceneId(worldId, placement.id)) return { kind: "attraction" };
   const action = resolveWorldSceneAction(worldId, placement.kind, asset);
   if (action === "beau-prize-wheel") return { kind: action };
   if (placement.kind !== "building") return null;
@@ -38,7 +41,7 @@ export function worldEditorLegacyPagePath(
   page: { id: string; worldId: string } | undefined,
 ): string | null {
   if (!page || page.id !== locationId || !isKnownWorldId(page.worldId) ||
-      !isKnownWorldId(editorWorld)) return null;
+      !isWorldSceneId(editorWorld)) return null;
   const params = new URLSearchParams({ legacyLocationId: page.id, returnEditor: editorWorld });
   return `/world/${encodeURIComponent(page.worldId)}?${params}`;
 }

@@ -1,3 +1,4 @@
+import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import WorldBuildingTypeCheckbox from "./WorldBuildingTypeCheckbox";
 import DecorSwimEditor, { EMPTY_DECOR_SWIM } from "@/components/DecorSwimEditor";
 import { useState } from "react";
@@ -155,7 +156,7 @@ export default function WorldSceneCreateForm({
         </p>
       </div>
       <div className="space-y-2" data-testid="world-create-shop-options">
-        {([["shop", "Shop", "Is Shop building"], ["bank", "Bank", "Bank"], ["costume", "Costume Shop", "Costume Shop"], ["hatchery", "Hatchery", "Hatchery"], ["mini_game", "Mini Game", "Mini Game"], ["attraction", "Attraction", "Attraction"]] as const).map(([type, label, ariaLabel]) =>
+        {([["shop", "Shop", "Is Shop building"], ["bank", "Bank", "Bank"], ["costume", "Costume Shop", "Costume Shop"], ["hatchery", "Hatchery", "Hatchery"], ["mini_game", "Mini Game", "Mini Game"], ["attraction", "Attraction", "Attraction"]] as const).filter(([type])=>type!=="attraction"||!parseAttractionSceneId(worldId)).map(([type, label, ariaLabel]) =>
           <WorldBuildingTypeCheckbox key={type} label={label} ariaLabel={ariaLabel} checked={buildingType === type}
             disabled={saving} onChange={checked => setBuildingType(checked ? type : "regular")}/>)}
       </div>

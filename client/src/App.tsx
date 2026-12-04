@@ -1,3 +1,4 @@
+import { isWorldSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import EmailGateScreen from "@/components/EmailGateScreen";
 import { Switch, Route, Redirect, useLocation, useSearch } from "wouter";
 import { fetchAuthenticatedUser, queryClient } from "./lib/queryClient";
@@ -96,7 +97,9 @@ const THEMED_WORLDS = new Set([
 
 function WorldLoadingGate({ location, user }: { location: string; user: any }) {
   const worldId = location.replace("/world/", "").split("/")[0];
-  const isThemed = THEMED_WORLDS.has(worldId);
+  const attraction = parseAttractionSceneId(worldId);
+  const isThemed = THEMED_WORLDS.has(worldId) || !!attraction;
+  const backPath = attraction ? `/world/${attraction.parentWorldId}` : "/map";
   // A linked old-world location is a safe transitional bridge. It must keep
   // the legacy WorldPage even when its parent world is switched to New.
   const search = useSearch();
@@ -104,11 +107,11 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
   const params = new URLSearchParams(search);
   const legacyLocationId = params.get("legacyLocationId");
   const admin = canPreviewLockedWorld(user);
-  const legacyView = shouldUseLegacyWorld(worldId, params, admin);
+  const legacyView = !attraction && shouldUseLegacyWorld(worldId, params, admin);
   const returnWorld = params.get("returnWorld") ?? worldId;
   const editorReturnWorld = params.get("returnEditor");
   const canReturnToEditor = !!legacyLocationId && user?.isAdmin && user?.emailVerified &&
-    !!editorReturnWorld && isKnownWorldId(editorReturnWorld);
+    !!editorReturnWorld && isWorldSceneId(editorReturnWorld);
   const { data: publications, isLoading: publicationLoading, isError: publicationError } = useQuery<WorldScenePublication[]>({
     queryKey: ["/api/world-scene-publications"],
     queryFn: async () => {
@@ -124,7 +127,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
     // Keep access current for players already in this world.
     refetchInterval: 20_000, refetchIntervalInBackground: false,
   });
-  const newWorldActive = isKnownWorldId(worldId) && !legacyView;
+  const newWorldActive = isWorldSceneId(worldId) && !legacyView;
   const locked = !admin && worldLockedForPlayer(worldId, publications ?? []);
   const [screenDone, setScreenDone] = useState(!isThemed);
   const [worldReady, setWorldReady] = useState(false);
@@ -178,12 +181,12 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
   };
 
   if (!admin && (publicationLoading || publicationError || locked)) {
-    if (publicationLoading && newWorldActive) return <NewWorldLoadingOverlay worldId={worldId} ready={false} onReady={() => {}} onCancel={() => navigate("/map")} />;
+    if (publicationLoading && newWorldActive) return <NewWorldLoadingOverlay worldId={worldId} ready={false} onReady={() => {}} onCancel={() => navigate(backPath)} />;
     return <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#10291d] p-6 text-center text-[#f5d77b]">
       <h2 data-testid="world-access-message" className="font-fantasy text-xl">
         {publicationLoading ? "Loading world…" : publicationError ? "Could not load world access" : "🔒 Coming Soon"}
       </h2>
-      <button type="button" className="rounded-full border border-[#b99a4c] px-4 py-2" onClick={() => navigate("/map")}>Back to Map</button>
+      <button type="button" className="rounded-full border border-[#b99a4c] px-4 py-2" onClick={() => navigate(backPath)}>{attraction ? "Back to parent world" : "Back to Map"}</button>
     </div>;
   }
 
@@ -200,7 +203,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
       {!screenDone && (
         <ViewportModalPortal>
           {newWorldActive
-            ? <NewWorldLoadingOverlay worldId={worldId} ready={worldReady} onReady={() => setScreenDone(true)} onCancel={() => navigate("/map")} />
+            ? <NewWorldLoadingOverlay worldId={worldId} ready={worldReady} onReady={() => setScreenDone(true)} onCancel={() => navigate(backPath)} />
             : <WorldLoadingScreen worldId={worldId} bgUrl={worldData?.bgUrl ?? null} pageReady={worldReady} onReady={() => setScreenDone(true)} />}
         </ViewportModalPortal>
       )}
@@ -209,7 +212,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
           className="absolute right-3 top-[max(60px,env(safe-area-inset-top))] z-[90] rounded-full border border-amber-500/70 bg-[#132e20]/95 px-3 py-2 text-xs font-semibold text-amber-200"
           onClick={() => navigate(`/world-editor/${encodeURIComponent(editorReturnWorld!)}`)}>← World Editor</button>
       )}
-      {screenDone && !canReturnToEditor && legacyView && isKnownWorldId(returnWorld) && (
+      {screenDone && !canReturnToEditor && legacyView && isWorldSceneId(returnWorld) && (
         <div className="absolute right-3 top-[max(60px,env(safe-area-inset-top))] z-[90] flex flex-col items-end gap-1">
           <button type="button" data-testid="button-return-to-new-world"
             className="rounded-full border border-amber-500/70 bg-[#132e20]/95 px-3 py-2 text-xs font-semibold text-amber-200"

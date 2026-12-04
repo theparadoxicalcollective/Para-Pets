@@ -1,3 +1,4 @@
+import { attractionSceneId, parseAttractionSceneId, worldSceneMaxGroundLevel } from "@shared/worlds/worldAttractions";
 import { hatcherySpots } from "@shared/worlds/worldHatchery";
 import { worldDoorTarget, buildingWorldDoorFit, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
@@ -26,7 +27,7 @@ import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import WorldFishEditor from "@/components/world-editor/WorldFishEditor";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -64,7 +65,6 @@ import { pickParkAdminArtwork } from "@/lib/petParkAdminSelection";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { parkBrushWorldPoint } from "@/lib/petParkTerrainBrush";
 import { isParkDirtPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
-import { PET_PARK_MAX_GROUND_LEVEL } from "@shared/petParkGround";
 import type { WorldGroundTheme } from "@shared/worlds/worldGroundTheme";
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
 import type { ParkEffectType } from "@shared/petParkEffects";
@@ -87,6 +87,10 @@ import {
  */
 export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const [, navigate] = useLocation();
+  const search = useSearch();
+  const attraction = parseAttractionSceneId(worldId);
+  const maxGroundLevel = worldSceneMaxGroundLevel(worldId);
+  const backPath = attraction ? (new URLSearchParams(search).get("fromEditor") === "1" ? `/world-editor/${attraction.parentWorldId}` : `/world/${worldId}`) : "/map";
   const { toast } = useToast();
   const cache = useQueryClient();
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -179,7 +183,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const worldLighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
 
   const known = isEditableWorldSceneId(worldId);
-  const world = getWorldDefinition(worldId);
+  const world = getWorldDefinition(attraction?.parentWorldId ?? worldId);
   const npcCatalog = useWorldNpcCatalog(known);
   const queryKey = ["/api/admin/world-editor", worldId, "draft"];
   useEffect(() => { setFishMode(false); setRoamMode(null); setButtonMode(false); setBankerMode(false); }, [worldId, activeBuildingId]);
@@ -350,12 +354,21 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     };
   }, [worldId, selectedId, paintMode, activeBuildingId]);
 
+  const enterBuilding = (item: WorldScenePlacement) => {
+    const miniWorld = item.roomPurpose === "attraction" ? attractionSceneId(worldId, item.id) : null;
+    if (miniWorld) { navigate(`/world-editor/${miniWorld}?fromEditor=1`); return; }
+    setEditingEntry(false); setActiveBuildingId(item.id); setSelectedInteriorId(null);
+  };
   const openSelectedPage = async (item: WorldScenePlacement) => {
     if (busyPlacement || paintMode || activeBuildingId || beauWheel.state || beauWheel.isOpening || legacyOpening.current) return;
     const target = worldEditorAttachedPage(worldId, item, assetFor(item.assetId));
     if (!target) return;
     if (target.kind === "beau-prize-wheel") {
       await beauWheel.open();
+      return;
+    }
+    if (target.kind === "attraction") {
+      enterBuilding(item);
       return;
     }
     if (target.kind === "room") {
@@ -473,7 +486,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     },
   });
   const changeLevel = (next: number) => {
-    if (next < 1 || next > PET_PARK_MAX_GROUND_LEVEL || saveDraft.isPending) return;
+    if (next < 1 || next > maxGroundLevel || saveDraft.isPending) return;
     // The server updates saved placement coordinates atomically on expansion.
     saveDraft.mutate({ groundLevel: next, groundTheme }, {
       onSuccess: () => setPan(null),
@@ -728,7 +741,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
 
   if (!world || !initial) return (
     <div className="w-full h-full flex items-center justify-center bg-[#101b16] text-[#e8d8ac]">
-      <button type="button" onClick={() => navigate("/map")}>Unknown world — return to map</button>
+      <button type="button" onClick={() => navigate(backPath)}>Unknown world — return to map</button>
     </div>
   );
 
@@ -1157,7 +1170,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           x:activeBuilding?roomCamera.pan.x:actualPan.x,y:activeBuilding?0:actualPan.y,onClose:()=>setRoamMode(null)}} />}
       {fishMode && (!activeBuilding || roomArtworkReady) && <WorldFishEditor
         key={worldId + ":" + (activeBuilding?.id ?? "outdoors")}
-        worldId={worldId} worldName={world.defaultName} buildingId={activeBuilding?.id ?? null} groundLevel={groundLevel}
+        worldId={worldId} worldName={attraction ? "Attraction" : world.defaultName} buildingId={activeBuilding?.id ?? null} groundLevel={groundLevel}
         areas={content.swimAreas ?? []} swimFish={content.swimFish} width={activeBuilding ? interiorW : camera.sceneWidth} height={activeBuilding ? interiorH : camera.sceneHeight}
         panX={activeBuilding ? roomCamera.pan.x : actualPan.x} panY={activeBuilding ? 0 : actualPan.y}
         viewportWidth={size.width} viewportHeight={size.height} onClose={() => setFishMode(false)}
@@ -1184,21 +1197,21 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
 
     <header className="pointer-events-none absolute inset-x-0 top-0 z-30 px-3 pt-[max(12px,env(safe-area-inset-top))] font-fantasy">
       <div className="flex items-center justify-between gap-2">
-        <button type="button" data-testid="button-world-draft-back" onClick={() => navigate("/map")}
+        <button type="button" data-testid="button-world-draft-back" onClick={() => navigate(backPath)}
           className="pointer-events-auto shrink-0 rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-sm text-[#f5cf64]">
           ← Back
         </button>
         <h1 className="min-w-0 truncate rounded-full bg-black/65 px-3 py-2 text-center text-sm font-semibold tracking-wider text-[#f5cf64]">
-          {world.defaultName}
+          {attraction ? "Attraction" : world.defaultName}
         </h1>
         {activeBuilding ? <button type="button"
           className="pointer-events-auto shrink-0 rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-xs text-[#f5cf64]"
           onClick={() => { setActiveBuildingId(null); setSelectedInteriorId(null); }}>Exit Room</button> :
           <button type="button" aria-label="Expand Ground"
-            disabled={editingAreas || paintMode || editingEntry || saveEntry.isPending || saveDraft.isPending || groundLevel >= PET_PARK_MAX_GROUND_LEVEL}
+            disabled={editingAreas || paintMode || editingEntry || saveEntry.isPending || saveDraft.isPending || groundLevel >= maxGroundLevel}
             onClick={() => changeLevel(groundLevel + 1)}
             className="pointer-events-auto shrink-0 rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-sm text-[#f5cf64] disabled:opacity-50">
-            {saveDraft.isPending ? "Expanding…" : groundLevel >= PET_PARK_MAX_GROUND_LEVEL ? "Full" : "⛶ Expand"}
+            {saveDraft.isPending ? "Expanding…" : groundLevel >= maxGroundLevel ? "Full" : "⛶ Expand"}
           </button>}
       </div>
       {!activeBuilding && !editingAreas && !paintMode && <div className="mt-2 flex justify-start">
@@ -1246,7 +1259,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         onChanged={() => void cache.invalidateQueries({ queryKey: sceneQueryKey })}
         onSelect={id => { resetPageGesture(); setSelectedId(id); }} onSelectInterior={setSelectedInteriorId}
         selectedPageAvailable={!!selectedPage}
-        onEnter={id => { setEditingEntry(false); setActiveBuildingId(id); setSelectedInteriorId(null); }}
+        onEnter={id => { const item = content.placements.find(p => p.id === id && p.kind === "building"); if(item) enterBuilding(item); }}
         onPaint={() => { setEditingEntry(false); setPaintMode(true); }}
         onMoveBanker={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setBankerMode(true);}}}
         onMoveShopOwner={()=>{if(activeBuilding&&roomArtworkReady){setSelectedInteriorId(null);setBankerMode(true);}}}

@@ -1,5 +1,6 @@
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import type { Express, RequestHandler } from "express";
-import { isKnownWorldId } from "@shared/worlds/worldRegistry";
+import { isWorldSceneId } from "@shared/worlds/worldAttractions";
 import type { db as database } from "../db";
 import { readWorldBag, readWorldPickupRecords, ownedWorldBag } from "../worldBag";
 import { readWorldVisitPickups, worldCombatVisitSchema, WorldCombatError } from "../worldExplorationCombat";
@@ -14,9 +15,11 @@ export function registerWorldBagRoutes(app: Express, {
   app.get("/api/worlds/:worldId/exploration-bag", isAuthenticated, async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     const worldId = req.params.worldId;
-    if (typeof worldId !== "string" || !isKnownWorldId(worldId))
+    if (typeof worldId !== "string" || !isWorldSceneId(worldId))
       return res.status(404).json({ message: "Unknown world" });
     try {
+      const denial=await attractionSceneDenial(db,worldId,req.user as {isAdmin?:boolean});
+      if (denial) return res.status(denial.status).json({message:denial.message});
       const userId=(req.user as {id:string}).id;
       if(req.query.visit!==undefined){
         const visit=worldCombatVisitSchema.safeParse(req.query.visit);
@@ -35,13 +38,13 @@ export function registerWorldBagRoutes(app: Express, {
   app.get(root,isAuthenticated,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
     const worldId=req.params.worldId,visit=worldCombatVisitSchema.safeParse(req.query.visit);
-    if(typeof worldId!=="string"||!isKnownWorldId(worldId)||!visit.success)return res.status(400).json({message:"Invalid world visit"});
+    if(typeof worldId!=="string"||!isWorldSceneId(worldId)||!visit.success)return res.status(400).json({message:"Invalid world visit"});
     try{return res.json(await readWorldGround(db,req.user as {id:string},worldId,visit.data));}
     catch(error){return res.status(error instanceof WorldCombatError?error.status:500).json({message:error instanceof WorldCombatError?error.message:"Could not load dropped items"});}
   });
   app.post(root,isAuthenticated,async(req,res)=>{
     const worldId=req.params.worldId,parsed=groundRequestSchema.safeParse(req.body);
-    if(typeof worldId!=="string"||!isKnownWorldId(worldId)||!parsed.success)return res.status(400).json({message:"Invalid item placement"});
+    if(typeof worldId!=="string"||!isWorldSceneId(worldId)||!parsed.success)return res.status(400).json({message:"Invalid item placement"});
     try{return res.json(await applyWorldGround(db,req.user as {id:string},worldId,parsed.data));}
     catch(error){
       const known=error instanceof WorldCombatError||error instanceof BankError;

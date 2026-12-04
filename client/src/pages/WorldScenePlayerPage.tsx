@@ -1,3 +1,4 @@
+import { attractionSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import WorldHatchery from "@/components/world/WorldHatchery";
 import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
@@ -133,6 +134,8 @@ export default function WorldScenePlayerPage({
   worldId, userId, focusJanson = false, onContentReady,
 }: { worldId: string; userId?: string; focusJanson?: boolean; onContentReady?: () => void }) {
   const isElysianBayou = worldId === ELYSIAN_BAYOU_WORLD_ID;
+  const attraction = parseAttractionSceneId(worldId);
+  const attractionExit = attraction ? `/world/${attraction.parentWorldId}?returnAttraction=${attraction.buildingId}` : "/map";
   const [, navigate] = useLocation();
   const search = useSearch();
   const queryClient = useQueryClient();
@@ -305,7 +308,7 @@ export default function WorldScenePlayerPage({
   const scene = useQuery<PlayerScene>({
     ...playerWorldSceneQuery(worldId,userId),
     // Refresh saved admin changes while the player stays in the scene.
-    refetchOnMount: true,
+    refetchOnMount: attraction ? "always" : true,
     refetchOnWindowFocus: true, refetchInterval: 20_000,
     refetchIntervalInBackground: false,
   });
@@ -517,7 +520,7 @@ export default function WorldScenePlayerPage({
   const avatar = userId && avatarQuery.data?.created && avatarQuery.data.base?.parts.length === 8
     ? avatarQuery.data : null;
   const equippedLayers = useMemo(() => avatar ? wardrobeLayers(avatar) : [], [avatar]);
-  const { data: clockAccount } = useQuery<{ timeZone?: string | null; coins?: number }>({
+  const { data: clockAccount } = useQuery<{ timeZone?: string | null; coins?: number; isAdmin?: boolean; emailVerified?: boolean }>({
     queryKey: ["/api/auth/me"], enabled: !!userId, staleTime: 60_000,
   });
   const lighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
@@ -620,7 +623,7 @@ export default function WorldScenePlayerPage({
     new Set(placements.filter(p => p.kind === "building").map(p => p.id))), [placements, worldSize]);
   const doors = useMemo(() => doorPassages.filter(door => {
     const building = placementsById.get(door.buildingId);
-    return building && (assetsById.get(building.assetId ?? "")?.interiorImageUrl ||
+    return building && (building.roomPurpose === "attraction" || assetsById.get(building.assetId ?? "")?.interiorImageUrl ||
       linkedById.get(building.legacyLocationId ?? "")?.bgUrl);
   }), [doorPassages, placementsById, assetsById, linkedById]);
   const sleepingMiniPets = useMemo(() => {
@@ -830,7 +833,9 @@ export default function WorldScenePlayerPage({
         touchTapPending.current = true;
         walk.stopMovement();
         clearGesture();
-        if(placementsById.get(destination)?.costumeShopLocked)setLonelleLocked(true);else setInside(destination);
+        const building = placementsById.get(destination);
+        if(building?.costumeShopLocked)setLonelleLocked(true);
+        else if (building) enterBuilding(building);
       }
       const current = latestCamera.current;
       const geometry = current.zoom === renderedCamera.current.zoom ? renderedCamera.current.geometry
@@ -851,7 +856,11 @@ export default function WorldScenePlayerPage({
   useEffect(() => {
     if (!spawnReady) return;
     const entry = sceneContent?.entryPoint;
-    const spawn = worldWalkSpawn(worldSize, blocked, entry ? { x: entry.xPct, y: entry.yPct } : WORLD_WALK_SPAWN);
+    const returned = new URLSearchParams(search).get("returnAttraction");
+    const entrance = returned && sceneContent?.placements.find(p => p.id === returned && p.kind === "building" && p.roomPurpose === "attraction");
+    const spawn = entrance
+      ? worldWalkSpawn(worldSize, blocked, { x: entrance.xPct, y: entrance.yPct + (entrance.size * .55 + 25) / worldSize.height })
+      : worldWalkSpawn(worldSize, blocked, entry ? { x: entry.xPct, y: entry.yPct } : WORLD_WALK_SPAWN);
     clearGesture();
     resetWalk.current(spawn);
     trail.current = [];
@@ -1307,6 +1316,13 @@ export default function WorldScenePlayerPage({
     const terrain = terrainHit(point);
     return terrain ? { placement: terrain, empty: false } : { empty: true };
   }
+  function enterBuilding(building: WorldScenePlacement) {
+    const miniWorld = building.roomPurpose === "attraction" ? attractionSceneId(worldId, building.id) : null;
+    if (miniWorld) {
+      walk.stopMovement(); clearGesture();
+      navigate(`/world/${miniWorld}`);
+    } else setInside(building.id);
+  }
   function activate(item: WorldScenePlacement) {
     // Pickups use the contextual hand action, not a remote artwork tap.
     if (item.questItem) {
@@ -1329,6 +1345,8 @@ export default function WorldScenePlayerPage({
     if(item.kind==="building" && item.costumeShopLocked){
       setLonelleLocked(true);walk.stopMovement();clearGesture();return;
     }
+    // An explicit attraction type takes precedence over inferred legacy actions.
+    if (item.kind === "building" && item.roomPurpose === "attraction") { enterBuilding(item); return; }
     const action = sceneActions.get(item.id);
     if (action === "mixing-tree") {
       navigate(ELYSIAN_MIXING_TREE_HREF);
@@ -1342,7 +1360,7 @@ export default function WorldScenePlayerPage({
       setFishingAction(action);
       return;
     }
-    if (item.kind === "building") setInside(item.id);
+    if (item.kind === "building") enterBuilding(item);
     if (item.kind === "npc") {
       if (!npcsAvailable) return;
       const npc = item.npcId ? npcsById.get(item.npcId) : null;
@@ -1546,10 +1564,10 @@ export default function WorldScenePlayerPage({
       showWaterProgress={wateringGardenPlotId === plot.plotItemId} />;
   }), [garden.data?.plots, gardenCrops, plotPlacements, cullX, cullY, sceneWindow, camera.sceneWidth, camera.sceneHeight, camera.scale, camera.worldHeight, wateringGardenPlotId]);
 
-  if (scene.isError && !scene.data) return <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#101b17] text-[#f5d78f] px-6 text-center pointer-events-auto"
+  if (scene.isError && (!scene.data || attraction)) return <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#101b17] text-[#f5d78f] px-6 text-center pointer-events-auto"
     data-testid="player-new-world-error" role="alert">
     <p>{scene.error instanceof Error ? scene.error.message : "Could not load this world."}</p>
-    <button onClick={() => navigate("/map")} className="border border-amber-600 rounded-lg px-4 py-2">Back to Map</button>
+    <button onClick={() => navigate(attractionExit)} className="border border-amber-600 rounded-lg px-4 py-2">{attraction ? "Back to parent world" : "Back to Map"}</button>
   </div>;
 
   return <div data-testid="player-new-world" data-world-water-style={worldWaterStyle(worldId)} data-has-haunted-spin={hasHauntedSpin ? "true" : undefined} className="relative w-full h-full overflow-hidden bg-[#08140d] pointer-events-auto"
@@ -1646,6 +1664,13 @@ export default function WorldScenePlayerPage({
         </>}
       </>}
     </div>
+    {entryReady && attraction && !activeBuilding && <div data-testid="attraction-navigation" className="pointer-events-none absolute inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-30 flex items-center justify-between gap-2">
+      <button type="button" className="pointer-events-auto rounded-full border border-[#b99a4c]/70 bg-[#10291d]/95 px-3 py-2 text-xs font-semibold text-[#f5d77b]"
+        onClick={() => { walk.stopMovement(); clearGesture(); navigate(attractionExit); }}>← Exit Attraction</button>
+      {clockAccount?.isAdmin && clockAccount.emailVerified && <button type="button" data-testid="attraction-admin-controls"
+        className="pointer-events-auto rounded-full border border-[#b99a4c]/70 bg-[#10291d]/95 px-3 py-2 text-xs font-semibold text-[#f5d77b]"
+        onClick={() => { walk.stopMovement(); clearGesture(); navigate(`/world-editor/${worldId}`); }}>Admin Controls</button>}
+    </div>}
     {entryReady && userId && !activeBuilding && <div data-testid="world-explore-toolbar" className="absolute left-[max(12px,env(safe-area-inset-left))] z-20 flex items-center gap-1"
       style={{bottom:REALM_NAV_BOOK_BOTTOM,height:REALM_NAV_BOOK_SIZE}}>
       <button type="button" aria-label="Open armor" data-testid="world-armor-button" onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
@@ -1770,7 +1795,7 @@ export default function WorldScenePlayerPage({
           </div>}
       </Suspense>
     </ViewportModalPortal>}
-    {!entryReady && !onContentReady && <NewWorldLoadingOverlay worldId={worldId} ready={false} onReady={() => {}} onCancel={() => navigate("/map")} />}
+    {!entryReady && !onContentReady && <NewWorldLoadingOverlay worldId={worldId} ready={false} onReady={() => {}} onCancel={() => navigate(attractionExit)} />}
   </div>;
 }
 
