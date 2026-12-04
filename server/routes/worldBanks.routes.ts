@@ -1,3 +1,4 @@
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import type { Express, Request, RequestHandler, Response } from "express";
 import { isEditableWorldSceneId } from "@shared/worlds/worldSceneDraft";
 import { validSceneId } from "@shared/worlds/worldSceneContent";
@@ -27,7 +28,13 @@ export function registerWorldBankRoutes(app: Express, { db, isAdmin, isAuthentic
   };
   const handle = (fn: (req: Request) => Promise<unknown>): RequestHandler => async (req, res: Response) => {
     res.set("Cache-Control", "private, no-store");
-    try { res.json(await fn(req)); }
+    try {
+      if (typeof req.params.worldId === "string" && req.path?.startsWith("/api/admin/")) {
+        const denial = await attractionSceneDenial(db, req.params.worldId, undefined, true);
+        if (denial) throw new BankError(denial.status, denial.message);
+      }
+      res.json(await fn(req));
+    }
     catch (error) {
       if (error instanceof BankError) res.status(error.status).json({ message: error.message });
       else { console.error("[world-bank]", error); res.status(500).json({ message: "The banker could not complete your request. Please try again." }); }

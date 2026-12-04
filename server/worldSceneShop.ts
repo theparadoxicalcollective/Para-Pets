@@ -1,6 +1,7 @@
+import { attractionSceneDenial } from "./attractionSceneAccess";
 import { and, eq } from "drizzle-orm";
 import { gameSettings, worldLocations, worldSceneAssets, worldScenePlacements } from "@shared/schema";
-import { isKnownWorldId } from "@shared/worlds/worldRegistry";
+import { isWorldSceneId } from "@shared/worlds/worldAttractions";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { validSceneId, validShopIds } from "@shared/worlds/worldSceneContent";
 import { readLiveCatalogItems } from "./sceneShopCatalog";
@@ -15,8 +16,10 @@ type ShopResult = { ok: true; ids: string[] } |
 /** Both preview and checkout resolve exactly the same live, enterable shop.
  * World locks and the building's authored stock are server-owned. */
 export async function resolvePlayerWorldShop(db: Store, worldId: unknown, buildingId: unknown, viewer?: Viewer): Promise<ShopResult> {
-  if (typeof worldId !== "string" || !isKnownWorldId(worldId) || !validSceneId(buildingId))
+  if (typeof worldId !== "string" || !isWorldSceneId(worldId) || !validSceneId(buildingId))
     return { ok: false, status: 400, message: "Choose a world shop" };
+  const denial = await attractionSceneDenial(db, worldId, viewer);
+  if (denial) return {ok:false,...denial};
   if (!canPreviewLockedWorld(viewer)) {
     const [lock] = await db.select({ value: gameSettings.value }).from(gameSettings)
       .where(eq(gameSettings.key, worldLockKey(worldId))).limit(1);

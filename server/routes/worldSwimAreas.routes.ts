@@ -1,3 +1,4 @@
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import type { Express, RequestHandler } from "express";
 import { and, asc, eq, ilike, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { fishTemplateParts, gameSettings, shopItems, worldScenePlacements } from "@shared/schema";
@@ -43,9 +44,13 @@ export function registerWorldSwimAreasRoutes(app: Express, {db, isAdmin}: { db: 
     }
   };
   app.get("/api/admin/decor-swim/fish-catalog", isAdmin, catalog);
-  app.get("/api/admin/world-editor/:worldId/fish-catalog", isAdmin, (req, res, next) => {
+  app.get("/api/admin/world-editor/:worldId/fish-catalog", isAdmin, async (req, res, next) => {
     if (typeof req.params.worldId !== "string" || !isEditableWorldSceneId(req.params.worldId)) return res.status(404).json({message: "Unknown world"});
-    return catalog(req, res, next);
+    try {
+      const denial = await attractionSceneDenial(db, req.params.worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({message:denial.message});
+      return catalog(req, res, next);
+    } catch (error) { console.error("[attraction] fish catalog access", error); return res.status(500).json({message:"Could not load fish"}); }
   });
   app.put("/api/admin/world-editor/:worldId/swim-areas", isAdmin, async (req, res) => {
     const worldId = req.params.worldId;
@@ -55,6 +60,8 @@ export function registerWorldSwimAreasRoutes(app: Express, {db, isAdmin}: { db: 
     const areas: WorldSwimArea[] = req.body.areas.map(({id, buildingId, groundLevel, x, y, width, height, corners, fish}: WorldSwimArea) =>
       ({id, buildingId, groundLevel, x, y, width, height, ...(corners && {corners: corners.map(({x,y})=>({x,y})) as WorldSwimArea["corners"]}), fish: fish.map(swimFishPlacement)}));
     try {
+      const denial = await attractionSceneDenial(db, worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({ message: denial.message });
       const buildings = [...new Set(areas.flatMap(a => a.buildingId ? [a.buildingId] : []))];
       if (buildings.length) {
         const rows = await db.select({id: worldScenePlacements.id}).from(worldScenePlacements)

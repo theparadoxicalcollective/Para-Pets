@@ -1,3 +1,5 @@
+import { isWorldSceneId } from "@shared/worlds/worldAttractions";
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import { bindLonellePickups, readLonelleProgress } from "../lonelleQuest";
 import { LONELLE_ADORNMENT_SHOP_QUEST_KEY, LONELLE_QUEST_TITLE } from "@shared/worlds/lonelleQuest";
 import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
@@ -6,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
 import { gameSettings, worldSceneDrafts } from "@shared/schema";
 import { defaultWorldSceneDraft, isEditableWorldSceneId } from "@shared/worlds/worldSceneDraft";
-import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { WORLD_QUEST_ITEM_LIMIT, worldQuestItemSchema, worldQuestItemKey, worldQuestItemReceipt,
   parseWorldQuestItems, visibleWorldQuestItems, worldQuestItemView, reprojectWorldQuestItem,
@@ -122,7 +123,7 @@ async function pickupFitOptions(db:Store):Promise<PickupFitOption[]> {
   const grouped = new Map<string,{item:WorldQuestItem;worldIds:string[]}>();
   for(const row of settings) {
     const worldId=row.key.slice("world-quest-items:".length);
-    if(!isKnownWorldId(worldId))continue;
+    if(!isWorldSceneId(worldId))continue;
     for(const item of parseWorldQuestItems(row.value) ?? []) {
       const key=pickupFitKey(item.source,item.itemId), previous=grouped.get(key);
       if (previous) {
@@ -169,7 +170,13 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
   });
   const root = "/api/admin/world-editor/:worldId/quest-items";
   app.get(root + "/quests", isAdmin, async (req,res) => {
-    try { return res.json(await questOptions(db,String(req.params.worldId))); } catch { return res.status(500).json({message:"Could not load quests"}); }
+    try {
+      const worldId = String(req.params.worldId);
+      if (!isWorldSceneId(worldId)) return res.status(404).json({message:"Unknown world"});
+      const denial = await attractionSceneDenial(db, worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({message:denial.message});
+      return res.json(await questOptions(db,worldId));
+    } catch { return res.status(500).json({message:"Could not load quests"}); }
   });
   for (const method of ["post","patch","delete"] as const) {
     app[method](root + (method === "post" ? "" : "/:placementId"), isAdmin, async (req,res) => {
@@ -177,6 +184,8 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
       if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId)) return res.status(404).json({message:"Unknown world"});
       const key = worldQuestItemKey(worldId);
       try {
+        const denial = await attractionSceneDenial(db, worldId, undefined, true);
+        if (denial) return res.status(denial.status).json({message:denial.message});
         const result = await db.transaction(async tx => {
           await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
           const rows = await storedItems(tx, worldId);
@@ -239,11 +248,13 @@ export function registerWorldQuestItemRoutes(app: Express, {db, isAdmin, isAuthe
   app.post("/api/worlds/:worldId/quest-items/:placementId/:action", isAuthenticated, async(req,res)=>{
     const worldId=req.params.worldId, placementId=req.params.placementId, action=req.params.action;
     const viewer=req.user as {id:string;isAdmin?:boolean;isModerator?:boolean};
-    if (typeof worldId!=="string"||!isKnownWorldId(worldId)||typeof placementId!=="string"||
+    if (typeof worldId!=="string"||!isWorldSceneId(worldId)||typeof placementId!=="string"||
         !["collect","store","drop"].includes(String(action)))
       return res.status(404).json({message:"Unknown world or pickup action"});
     try {
       const result=await db.transaction(async tx=>{
+        const denial = await attractionSceneDenial(tx, worldId, viewer);
+        if (denial) return {status:denial.status,body:{message:denial.message}};
         if (!canPreviewLockedWorld(viewer)) {
           const [lock]=await tx.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,worldLockKey(worldId))).limit(1);
           if (effectiveWorldLocked(worldId,lock?.value)) return {status:403,body:{message:"Coming Soon"}};

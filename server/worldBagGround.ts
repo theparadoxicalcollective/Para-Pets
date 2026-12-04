@@ -7,7 +7,7 @@ import { worldQuestItemKey, worldQuestItemReceipt, parseWorldQuestItems, worldQu
 import { defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { parkGroundSize } from "@shared/petParkGround";
 import { isValidParkDecorEffects } from "@shared/petParkDecorEffects";
-import type { WorldId } from "@shared/worlds/worldRegistry";
+import type { WorldSceneId } from "@shared/worlds/worldAttractions";
 import { availableWorldPickups, readWorldPickupRecords, recordWorldPickup, takeWorldBagRecord } from "./worldBag";
 import { assertWorldCombatAccess, readWorldVisitPickups, returnWorldVisitPickup, takeWorldVisitPickup, worldCombatStateKey, WorldCombatError } from "./worldExplorationCombat";
 import { secureItem } from "./worldBankLockBoxes";
@@ -48,12 +48,12 @@ async function saveVisit(tx:Tx,key:string,state:GroundVisit){
 function visible(state:GroundVisit):WorldQuestItemView[]{
   return state.entries.map(e=>({...e.view,temporary:true}));
 }
-async function placements(tx:Pick<Store,"select">,worldId:WorldId){
+async function placements(tx:Pick<Store,"select">,worldId:WorldSceneId){
   const saved=parseWorldQuestItems(await setting(tx,worldQuestItemKey(worldId)));
   if(!saved)throw new WorldCombatError(409,"Saved pickups could not be read");
   return saved;
 }
-async function lock(tx:Tx,userId:string,worldId:WorldId){
+async function lock(tx:Tx,userId:string,worldId:WorldSceneId){
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${worldQuestItemKey(worldId)}))`);
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${worldCombatStateKey(userId,worldId)}))`);
   await tx.execute(sql`SELECT id FROM users WHERE id=${userId} FOR UPDATE`);
@@ -62,7 +62,7 @@ async function lock(tx:Tx,userId:string,worldId:WorldId){
 /** Old collect granted the Lantern immediately, but created no world bag row.
  * Link only an already-owned native copy, never mint a second one. This
  * repair is scoped to the Bayou and proven legacy Lantern claim receipts. */
-export async function restoreLegacyLanternBag(db:Store,userId:string,worldId:WorldId,visitId:string){
+export async function restoreLegacyLanternBag(db:Store,userId:string,worldId:WorldSceneId,visitId:string){
   if(worldId!=="swamp")return;
   const rows=(await placements(db,worldId)).filter(p=>p.source==="home_decor");
   if(!rows.length)return;
@@ -115,7 +115,7 @@ async function closeVisit(tx:Tx,userId:string,key:string,state:GroundVisit){
   for(const entry of state.entries)await release(tx,userId,entry);
   await saveVisit(tx,key,{...fresh(),closed:true});
 }
-export async function readWorldGround(db:Store,viewer:Viewer,worldId:WorldId,visitId:string){
+export async function readWorldGround(db:Store,viewer:Viewer,worldId:WorldSceneId,visitId:string){
   await assertWorldCombatAccess(db,viewer,worldId);
   const key=keyFor(viewer.id,worldId,visitId);
   const rows=await db.select({key:gameSettings.key,value:gameSettings.value}).from(gameSettings).where(like(gameSettings.key,scope(viewer.id,worldId)+"%"));
@@ -129,7 +129,7 @@ export async function readWorldGround(db:Store,viewer:Viewer,worldId:WorldId,vis
   });
   return visible(await savedVisit(db,key));
 }
-export async function applyWorldGround(db:Store,viewer:Viewer,worldId:WorldId,request:Request){
+export async function applyWorldGround(db:Store,viewer:Viewer,worldId:WorldSceneId,request:Request){
   return db.transaction(async tx=>{
     // Leave is allowed even after an admin locks the world.
     if(request.action!=="leave")await assertWorldCombatAccess(tx,viewer,worldId);

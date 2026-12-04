@@ -1,3 +1,5 @@
+import { parseAttractionSceneId, type WorldSceneId } from "@shared/worlds/worldAttractions";
+import { attractionSceneDenial, loadAttractionBuildingIds } from "../attractionSceneAccess";
 import { isRoomPurpose } from "@shared/worlds/worldHatchery";
 import { MIN_WORLD_DOOR_SIZE, worldDoorReference, worldDoorTarget, attachedWorldDoorReference, isAttachedWorldDoor, validAttachedWorldDoorFit, buildingWorldDoorFit, isRoomDoor, roomDoorReference } from "@shared/worlds/worldDoors";
 import { DEFAULT_COSTUME_SHOP, SELECT_PET_BUTTON } from "@shared/worlds/worldCostumeShop";
@@ -31,7 +33,7 @@ import { isValidParkLightColor } from "@shared/petParkEffects";
 import { isWorldDecorSurface } from "@shared/decorSurface";
 import { HOUSE_INTERIOR_DARKNESS_MIN, HOUSE_INTERIOR_DARKNESS_MAX } from "@shared/housing";
 import { validParkShopPlacements, type ParkShopPlacement } from "@shared/petParkShopPlacements";
-import { WORLD_DEFINITION_LIST, type WorldId } from "@shared/worlds/worldRegistry";
+import { WORLD_DEFINITION_LIST } from "@shared/worlds/worldRegistry";
 import type { db as database } from "../db";
 import { referencedWorldAssetFilter, worldAssetCapacityAvailable } from "../worldSceneAssetUsage";
 
@@ -42,9 +44,11 @@ const MAX_ASSETS = WORLD_SCENE_MAX_ASSETS;
 const MAX_OBJECTS = 4500;
 const MAX_INTERIOR = 120;
 
-function worldFrom(req: Request): WorldId | null {
+async function worldFrom(req: Request, db: Store): Promise<WorldSceneId | null> {
   const id = req.params.worldId;
-  return typeof id === "string" && isEditableWorldSceneId(id) ? id : null;
+  if (typeof id !== "string" || !isEditableWorldSceneId(id)) return null;
+  try { return await attractionSceneDenial(db, id, undefined, true) ? null : id; }
+  catch (error) { console.error("[attraction] parent check failed", error); return null; }
 }
 function validName(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= 80;
@@ -75,6 +79,8 @@ async function validDoorDestination(db: Pick<Store, "select">, worldId: string, 
   const [asset] = await db.select({ interior: worldSceneAssets.interiorImageUrl }).from(worldSceneAssets)
     .where(and(eq(worldSceneAssets.worldId, worldId), eq(worldSceneAssets.id, building.assetId!)));
   if (asset?.interior) return true;
+  const attractions = await loadAttractionBuildingIds(db, worldId, [building]);
+  if (attractions.has(building.id)) return true;
   if (!building.legacyLocationId) return false;
   const [legacy] = await db.select({ id: worldLocations.id }).from(worldLocations).where(and(
     eq(worldLocations.id, building.legacyLocationId), isNotNull(worldLocations.bgUrl), ne(worldLocations.bgUrl, "")));
@@ -127,7 +133,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   registerWorldRoomButtonRoutes(app, {db,isAdmin,processWorldImage});
   // All scene reads and writes are private; no publication switch or Pet Park endpoint.
   app.get("/api/admin/world-editor/:worldId/scene", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
       const [assets, placements, interiorItems] = await Promise.all([
@@ -141,7 +147,9 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (assets.length > MAX_ASSETS || placements.length > MAX_OBJECTS || interiorItems.length > MAX_OBJECTS) {
         return res.status(409).json({ message: "World draft exceeds supported scene limits" });
       }
-      return res.json({ assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements, interiorItems: interiorItems.map(decodeWorldInteriorItem), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))), ...await loadWorldEnemyScene(db, worldId), ...await loadWorldQuestItems(db, worldId) });
+      const attractions = await loadAttractionBuildingIds(db, worldId, placements);
+      const editorPlacements = placements.map(placement => attractions.has(placement.id) ? { ...placement, roomPurpose: "attraction" as const } : placement);
+      return res.json({ assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: editorPlacements, interiorItems: interiorItems.map(decodeWorldInteriorItem), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))), ...await loadWorldEnemyScene(db, worldId), ...await loadWorldQuestItems(db, worldId) });
     } catch (error) {
       console.error("[world-editor] scene read failed", error);
       return res.status(500).json({ message: "Could not read private world scene" });
@@ -152,7 +160,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   // worlds. New draft buildings reference these IDs; original pages, images,
   // inventory, quests and links remain unchanged.
   app.get("/api/admin/world-editor/:worldId/legacy-pages", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
       const pages = await db.select({
@@ -174,7 +182,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.post("/api/admin/world-editor/:worldId/assets", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const { kind, name, imageData, tapImageData = null, interiorImageData = null, nightInteriorImageData = null } = req.body ?? {};
     if (!assetKind(kind)) return res.status(400).json({ message: "Choose building or decoration artwork." });
@@ -216,7 +224,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.patch("/api/admin/world-editor/:worldId/assets/:assetId", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
       const asset = await findAsset(db, worldId, req.params.assetId);
@@ -275,7 +283,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.delete("/api/admin/world-editor/:worldId/assets/:assetId", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
       const asset = await findAsset(db, worldId, req.params.assetId);
@@ -303,7 +311,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   // Player inventory and shop item identities remain global and shared.
   // Only the building's placement and selected stock IDs belong to a world.
   app.get("/api/admin/world-editor/:worldId/shop-catalog", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
       return res.json(await readSceneShopCatalog(db, req.query));
@@ -314,7 +322,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.get("/api/admin/world-editor/:worldId/buildings/:buildingId/shop-stock", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
       const building = await findPlacement(db, worldId, req.params.buildingId);
@@ -330,11 +338,13 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.post("/api/admin/world-editor/:worldId/placements", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const body = req.body ?? {};
     const { kind, assetId, effectType = null, effectColor = null, decorEffects = [],
       isWaterSource = false, decorSurface = "barrier", isShop = false, isBank = false, isCostumeShop = false, roomPurpose = null, legacyLocationId = null, shopItemIds = [], npcId = null, miniPetId = null, idleAnimation = null } = body;
+    if (roomPurpose === "attraction" && parseAttractionSceneId(worldId))
+      return res.status(400).json({ message: "Attractions cannot contain another attraction." });
     const doorBuildingId = body.doorBuildingId;
     const isDoor = doorBuildingId !== undefined;
     const attached = body.attachedDoor === true;
@@ -421,7 +431,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (isCostumeShop) await saveButtons(tx, worldId, placed.id, { revision: 1, buttons: [SELECT_PET_BUTTON], costumeShop: DEFAULT_COSTUME_SHOP });
       return placed;
       });
-      return res.status(201).json(placed);
+      return res.status(201).json(roomPurpose === "attraction" ? { ...placed, roomPurpose } : placed);
     } catch (error) {
       if (error instanceof BankError) return res.status(error.status).json({message: error.message});
       console.error("[world-editor] placement create failed", error);
@@ -430,7 +440,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.patch("/api/admin/world-editor/:worldId/placements/:placementId", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
       const saved = await findPlacement(db, worldId, req.params.placementId);
@@ -625,7 +635,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.delete("/api/admin/world-editor/:worldId/placements/:placementId", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const id = req.params.placementId;
     if (!validSceneId(id)) return res.status(404).json({ message: "Object not found" });
@@ -658,7 +668,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   // Restrict deletion to this world's terrain placements; other scene content,
   // Pet Park and existing player worlds remain untouched.
   app.delete("/api/admin/world-editor/:worldId/terrain", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     try {
       const deleted = await db.delete(worldScenePlacements).where(and(
@@ -674,7 +684,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
 
   // The same centered isometric grid as Pet Park, but no Pet Park table writes.
   app.post("/api/admin/world-editor/:worldId/terrain-strokes", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const { type, size, points } = req.body ?? {};
     if (!isWorldTerrainType(type) || !WORLD_TERRAIN_BRUSH_SIZES.includes(size) ||
@@ -712,7 +722,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   // One direct erase stroke; only tiles of the chosen material in this world.
   // No confirmation dialog, and never touches Pet Park or another realm.
   app.post("/api/admin/world-editor/:worldId/terrain-erase", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const { type, size, points } = req.body ?? {};
     if (!isWorldTerrainType(type) || !WORLD_TERRAIN_BRUSH_SIZES.includes(size) ||
@@ -743,7 +753,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.post("/api/admin/world-editor/:worldId/interior-items", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const body = req.body ?? {};
     const roomDoor = body.roomDoor === true;
@@ -791,7 +801,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.patch("/api/admin/world-editor/:worldId/interior-items/:itemId", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const id = req.params.itemId;
     if (!validSceneId(id)) return res.status(404).json({ message: "Interior item not found" });
@@ -840,7 +850,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
   });
 
   app.delete("/api/admin/world-editor/:worldId/interior-items/:itemId", isAdmin, async (req, res) => {
-    const worldId = worldFrom(req);
+    const worldId = await worldFrom(req, db);
     if (!worldId) return res.status(404).json({ message: "Unknown world" });
     const id = req.params.itemId;
     if (!validSceneId(id)) return res.status(404).json({ message: "Interior item not found" });

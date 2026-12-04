@@ -1,3 +1,4 @@
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import type { Express, RequestHandler } from "express";
 import { randomUUID } from "node:crypto";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -57,6 +58,8 @@ export function registerWorldEnemyPlacementRoutes(app: Express, { db, isAdmin }:
       if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId)) return res.status(404).json({ message: "Unknown world" });
       const key = worldEnemyKey(worldId);
       try {
+        const denial = await attractionSceneDenial(db, worldId, undefined, true);
+        if (denial) return res.status(denial.status).json({ message: denial.message });
         const result = await db.transaction(async tx => {
           await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
           const [saved] = await tx.select({ value: gameSettings.value }).from(gameSettings).where(eq(gameSettings.key, key)).limit(1);

@@ -1,7 +1,8 @@
 import type { WorldEntryPoint } from "./worldEntryPoint";
 import { isParkGroundLevel } from "../petParkGround";
 import { isWorldGroundTheme, type WorldGroundTheme } from "./worldGroundTheme";
-import { isKnownWorldId, type WorldId } from "./worldRegistry";
+import type { WorldId } from "./worldRegistry";
+import { isWorldSceneId, sceneRootWorldId, type WorldSceneId } from "./worldAttractions";
 
 /**
  * The World Editor is a private authoring system, distinct from Pet Park.
@@ -13,7 +14,7 @@ export type WorldSceneDraftSettings = {
 };
 
 export type WorldSceneDraft = WorldSceneDraftSettings & {
-  worldId: WorldId;
+  worldId: WorldSceneId;
   entryPoint?: WorldEntryPoint;
   hasSavedDraft: boolean;
   updatedAt: string | null;
@@ -26,11 +27,11 @@ const THEMES_BY_WORLD: Partial<Record<WorldId, WorldGroundTheme>> = {
   volcanic: "volcanic",
 };
 
-export function defaultWorldSceneDraft(worldId: WorldId): WorldSceneDraft {
+export function defaultWorldSceneDraft(worldId: WorldSceneId): WorldSceneDraft {
   return {
     worldId,
     groundLevel: 1,
-    groundTheme: THEMES_BY_WORLD[worldId] ?? "grass",
+    groundTheme: THEMES_BY_WORLD[sceneRootWorldId(worldId)!] ?? "grass",
     hasSavedDraft: false,
     updatedAt: null,
   };
@@ -44,6 +45,6 @@ export function parseWorldSceneDraftSettings(value: unknown): WorldSceneDraftSet
   return { groundLevel: input.groundLevel, groundTheme: input.groundTheme };
 }
 
-export function isEditableWorldSceneId(worldId: string): worldId is WorldId {
-  return isKnownWorldId(worldId);
+export function isEditableWorldSceneId(worldId: string): worldId is WorldSceneId {
+  return isWorldSceneId(worldId);
 }

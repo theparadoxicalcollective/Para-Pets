@@ -1,3 +1,4 @@
+import { attractionRoamSceneId } from "./worlds/worldAttractions";
 import { containsSwimAreaPoint, swimAreaCorners, validSwimCorners, type SwimCorners } from "./worlds/worldSwimAreas";
 import { birdDisplayParts, hasBirdFlightArtwork, hasBirdFrontFlightArtwork, hasInsectSideArtwork, insectLayerView, insectVariant, type AnimatedScenery, type BirdView, type InsectView } from "./animatedInsects";
 import { plantId } from "./animatedPlants";
@@ -215,7 +216,7 @@ export function roamInsectFlightMotion(id: string, speed: number, startX?: numbe
 export const EMPTY_ROAM_SCENE:RoamScene={revision:0,areas:[]};
 const finite=(n:unknown,min:number,max:number):n is number=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 export const roamScope=(s:unknown):s is RoamScope=>s==="tranquil"||s==="world"||s==="park"||s==="home-bundle"||s==="decor-world"||s==="decor-park"||s==="decor-home"||s==="decor-tranquil";
-export const roamScopeId=(id:unknown):id is string=>typeof id==="string"&&/^[a-zA-Z0-9_-]{1,80}$/.test(id);
+export const roamScopeId=(id:unknown):id is string=>typeof id==="string"&&(/^[a-zA-Z0-9_-]{1,80}$/.test(id)||!!attractionRoamSceneId(id));
 export const roamKey=(scope:RoamScope,id:string)=>"scene-roam:"+scope+":"+id;
 export function parseRoamAreas(value:unknown,scope:RoamScope="world"):RoamArea[]|null{
   const {min,max}=roamSceneExtent(scope),span=max-min;

@@ -1,3 +1,5 @@
+import { attractionRoamSceneId } from "@shared/worlds/worldAttractions";
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import type {Express,RequestHandler} from "express";
 import {and,eq,like} from "drizzle-orm";
 import {gameSettings} from "@shared/schema";
@@ -37,8 +39,18 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
     if(decorId){const scene=JSON.parse(source.value) as {items?:{id:string;kind:string}[]};return !!scene.items?.some(item=>item.kind==="decor"&&item.id===decorId);}
     return true;
   };
+  const attractionAccess = async(req:import("express").Request,res:import("express").Response,adminEditor:boolean) => {
+    const id=String(req.params.id);
+    if(req.params.scope!=="world"||!id.startsWith("attraction--"))return true;
+    const sceneId=attractionRoamSceneId(id);
+    if(!sceneId){res.sendStatus(404);return false;}
+    const denial=await attractionSceneDenial(db,sceneId,req.user as {isAdmin?:boolean},adminEditor);
+    if(denial){res.status(denial.status).json({message:denial.message});return false;}
+    return true;
+  };
   const readHandler:RequestHandler=safe(async(req,res)=>{
     const key=keyFor(req.params.scope,req.params.id);if(!key)return res.status(404).end();
+    if(!await attractionAccess(req,res,req.path.startsWith("/api/admin/")))return;
     if((req.params.scope==="tranquil"||req.params.scope==="decor-tranquil")&&!req.path.startsWith("/api/admin/"))return res.status(404).end();
     if(!await ownedTranquil(req,String(req.params.scope),String(req.params.id)))return res.status(404).end();
     const existing=await find(key);
@@ -49,6 +61,7 @@ export function registerSceneRoamRoutes(app:Express,{db,isAdmin,isAuthenticated}
   app.get("/api/scene-roam/:scope/:id",isAuthenticated,nocache,readHandler);
   app.put("/api/admin/scene-roam/:scope/:id",isAdmin,nocache,safe(async(req,res)=>{
     const key=keyFor(req.params.scope,req.params.id);if(!key)return res.status(404).end();
+    if(!await attractionAccess(req,res,req.path.startsWith("/api/admin/")))return;
     if(!await ownedTranquil(req,String(req.params.scope),String(req.params.id)))return res.status(404).end();
     const scope=req.params.scope;
     if(!roamScope(scope))return res.status(404).end();

@@ -1,3 +1,5 @@
+import { worldSceneMaxGroundLevel } from "@shared/worlds/worldAttractions";
+import { attractionSceneDenial } from "../attractionSceneAccess";
 import { ATTACHED_WORLD_DOOR_PREFIX } from "@shared/worlds/worldDoors";
 import type { Express, RequestHandler } from "express";
 import { eq, sql } from "drizzle-orm";
@@ -21,6 +23,8 @@ export function registerWorldSceneDraftRoutes(
       return res.status(404).json({ message: "Unknown world" });
     }
     try {
+      const denial = await attractionSceneDenial(db, worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({ message: denial.message });
       const [saved] = await db.select().from(worldSceneDrafts)
         .where(eq(worldSceneDrafts.worldId, worldId)).limit(1);
       const [entry] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1);
@@ -49,6 +53,8 @@ export function registerWorldSceneDraftRoutes(
     const point = parseWorldEntryPoint(req.body);
     if (!point) return res.status(400).json({ message: "Invalid entry point" });
     try {
+      const denial = await attractionSceneDenial(db, worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({ message: denial.message });
       const [draft] = await db.select().from(worldSceneDrafts).where(eq(worldSceneDrafts.worldId, worldId)).limit(1);
       const groundLevel = draft?.groundLevel ?? 1;
       if (req.body.groundLevel !== groundLevel)
@@ -70,10 +76,12 @@ export function registerWorldSceneDraftRoutes(
       return res.status(404).json({ message: "Unknown world" });
     }
     const settings = parseWorldSceneDraftSettings(req.body);
-    if (!settings) {
+    if (!settings || settings.groundLevel > worldSceneMaxGroundLevel(worldId)) {
       return res.status(400).json({ message: "Invalid ground settings" });
     }
     try {
+      const denial = await attractionSceneDenial(db, worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({ message: denial.message });
       // Keep authored world-space positions fixed when expanding the scene.
       // This transaction never touches Pet Park or the original world.
       const saved = await db.transaction(async (tx) => {
