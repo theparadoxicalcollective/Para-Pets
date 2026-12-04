@@ -87,7 +87,18 @@ try{
   const tile=page.locator('[data-testid="pet-park-brush-mode"] > div.opacity-80').first();
   await tile.waitFor({state:'visible'});const box=await tile.boundingBox();
   assert.ok(Math.abs(box.width-2*box.height)<1);
-  assert.match(await tile.locator('[aria-hidden="true"]').evaluate(el=>el.style.clipPath),/polygon/);
+  const preview=tile.locator('svg[aria-hidden="true"]');
+  const clip=preview.locator('defs clipPath');
+  const clipId=await clip.getAttribute('id');
+  assert.ok(clipId,name+': terrain preview defines a rounded clip mask');
+  assert.equal(await preview.locator('g').getAttribute('clip-path'),`url(#${clipId})`);
+  assert.match(await clip.locator('path').getAttribute('d'),/Q/,name+': preview corners use curves');
+  const shape=await clip.locator('path').evaluate(path=>[
+    path.isPointInFill(new DOMPoint(120,60)),
+    path.isPointInFill(new DOMPoint(0,0)),
+    path.isPointInFill(new DOMPoint(120,1)),
+  ]);
+  assert.deepEqual(shape,[true,false,false],name+': preview fills the diamond center but not its corner or pointed tip');
   if(cdp)await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});else await page.mouse.up();
   await page.waitForFunction(()=>!document.body.textContent.includes('Saving terrain…'));
   assert.equal(strokes.length,1);assert.ok(strokes[0].points.length>1);

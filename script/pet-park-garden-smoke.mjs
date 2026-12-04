@@ -308,8 +308,17 @@ try{
         name+": future tools are visibly disabled");
     await apply("Hoe","tilled");
     await page.getByTestId("pet-park-tilled-soil").waitFor({state:"visible"});
-    assert.equal(await page.getByTestId("pet-park-tilled-soil").locator("path").count(),2,
-      name+": tilled soil has only its two diamond borders; no curved interior furrows");
+    const soil=page.getByTestId("pet-park-tilled-soil");
+    // The non-rendered clip definition rounds the tile; it is not an
+    // additional visible furrow. Still require exactly two rendered borders.
+    const borders=soil.locator("path:not(defs path)");
+    assert.equal(await borders.count(),2,
+      name+": tilled soil has only its two rounded diamond borders; no curved interior furrows");
+    for(const border of await borders.all()){
+      assert.equal(await border.getAttribute("fill"),"none");
+      assert.ok(await border.getAttribute("stroke"));
+      assert.match(await border.getAttribute("d"),/Q/);
+    }
     await apply("Plant","planted");
     assert.equal(await menu.getByText("Market Seeds").count(),0,"listed seeds cannot be selected");
     await page.getByTestId("pet-park-garden-crop").waitFor({state:"attached"});
