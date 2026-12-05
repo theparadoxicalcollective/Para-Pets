@@ -133,9 +133,10 @@ try {
     await egg.waitFor({state:"visible"});
     assert.equal(await item("egg").getByTestId("world-interior-sparkle").count(),0,"eggs use the shared rarity grains instead of an extra sparkle animation");
     const rarity=egg.locator('[data-egg-rarity="4"]');
-    assert.equal(await rarity.locator("svg path").count(),4);
+    assert.equal(await rarity.locator("svg .egg-rarity-star image").count(),4);
+    for(const star of await rarity.locator("svg .egg-rarity-star image").all())assert.match(await star.getAttribute("href"),/CardStar\.png/,"egg stars use the uploaded game rarity artwork");
     assert.equal(await rarity.locator("svg circle").count(),7);
-    assert.equal(await rarity.locator("svg").evaluate(el=>getComputedStyle(el).animationName),"none","world shop eggs must stay static apart from the existing wiggle");
+    assert.equal(await rarity.locator(".egg-rarity-star").first().evaluate(el=>getComputedStyle(el).animationName),"none","world shop eggs must stay static apart from the existing wiggle");
     if(mode==="world")assert.equal(await item("potion").getByTestId("world-interior-sparkle").evaluate(el=>getComputedStyle(el).pointerEvents),"none");
     assert.equal(await egg.locator("img").first().getAttribute("src"),stock[0].eggImageUrl);
     assert.equal(await artwork("egg").evaluate(el=>el.style.transform),"rotate(16deg) scaleX(-1)");

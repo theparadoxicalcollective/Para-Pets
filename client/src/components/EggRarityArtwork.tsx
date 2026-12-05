@@ -1,9 +1,10 @@
 import { memo, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import "./EggRarityArtwork.css";
+import cardStarImg from "@assets/uploads/CardStar.png";
 
 import { eggRarityPresentation } from "@/lib/eggRarityPresentation";
 
-const STAR = "M10 0 12.9 6.5 20 7.4 14.7 12.3 16.2 19.4 10 15.8 3.8 19.4 5.3 12.3 0 7.4 7.1 6.5Z";
+const ORBIT_SECONDS = 12;
 const GRAINS = [[19,23],[82,32],[27,69],[74,67],[10,51],[90,48],[39,15],[62,19],[13,76],[87,76]] as const;
 
 /** Static for grids and in-world pickups/stock; opt in only for prominently
@@ -36,13 +37,16 @@ export const EggRarityOverlay = memo(function EggRarityOverlay({ rarity, animate
         {GRAINS.slice(0,grains).map(([x,y], i) =>
           <circle key={i} cx={x} cy={y} r={i%3===0?1.25:.7} opacity={i%2===0?.92:.62}/>)}
       </g>
-      <g fill="#ffdc76" stroke="#62401e" strokeWidth=".85" strokeLinejoin="round">
+      <g>
         {Array.from({length:count},(_,i)=>{
-          const angle=-Math.PI/2+2*Math.PI*i/count;
-          const x=animate?50+40*Math.cos(angle):50+(i-(count-1)/2)*17;
-          const y=animate?50+40*Math.sin(angle):87;
-          const size=animate?13:16;
-          return <path key={i} d={STAR} transform={`translate(${x-size/2} ${y-size/2}) scale(${size/20})`}/>;
+          // The image is centered at the origin of its own group. The SVG
+          // viewBox keeps the orbit square even in a wide egg preview.
+          const x=50+(i-(count-1)/2)*17;
+          const size=animate?15:16;
+          return <g key={i} className="egg-rarity-star" transform={`translate(${x} 87)`}
+            style={animate?{animationDelay:`${-ORBIT_SECONDS*i/count}s`}:undefined}>
+            <image href={cardStarImg} x={-size/2} y={-size/2} width={size} height={size}/>
+          </g>;
         })}
       </g>
     </svg>

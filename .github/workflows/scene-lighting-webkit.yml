@@ -2,32 +2,6 @@ name: Park and World night-light WebKit pixels
 
 on:
   pull_request:
-    paths:
-      - 'client/src/components/HomeOutdoorAtmosphere.tsx'
-      - 'client/src/lib/parkSceneLighting.ts'
-      - 'shared/petParkAtmosphere.ts'
-      - 'script/park-world-scene-lamp-pixels-smoke.mjs'
-      - 'script/world-scene-raster-smoke.mjs'
-      - 'script/world-scene-walk-smoke.mjs'
-      - 'script/world-editor-smoke.mjs'
-      - 'client/src/lib/worldSceneInput.ts'
-      - 'client/src/lib/worldSceneWalk.ts'
-      - 'client/src/lib/worldWalkGait.ts'
-      - 'client/src/hooks/usePetWalkController.ts'
-      - 'client/src/components/world/WorldWalkVisuals.tsx'
-      - 'client/src/components/world-editor/WorldEntryMarker.tsx'
-      - 'script/world-interior-light-pixels-smoke.mjs'
-      - 'client/src/components/HomeInteriorEffect.tsx'
-      - 'client/src/components/world/WorldInteriorNightArtwork.tsx'
-      - 'client/src/lib/worldInteriorLighting.ts'
-      - 'client/src/pages/TranquilPage.tsx'
-      - 'script/tranquil-scene-smoke.mjs'
-      - 'client/src/pages/WorldSceneEditorPage.tsx'
-      - 'client/src/pages/WorldScenePlayerPage.tsx'
-      - 'client/src/components/MiniPetRenderer.tsx'
-      - 'client/src/components/PetParkTerrain.tsx'
-      - 'client/src/lib/petParkTerrain.ts'
-      - '.github/workflows/scene-lighting-webkit.yml'
   workflow_dispatch:
 
 concurrency:
@@ -40,31 +14,29 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select affected browser checks
+        id: selection
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node script/browser-checks.mjs ci webkit-scene
       - uses: actions/setup-node@v4
+        if: steps.selection.outputs.has_checks == 'true'
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - if: steps.selection.outputs.has_checks == 'true'
+        run: npm ci
       - name: Install isolated WebKit browser
+        if: steps.selection.outputs.has_checks == 'true'
         run: |
           npm install --prefix "$RUNNER_TEMP/scene-light-webkit" --no-package-lock --ignore-scripts playwright@1.56.1
           ln -s "$RUNNER_TEMP/scene-light-webkit/node_modules/playwright" node_modules/playwright
           ln -s "$RUNNER_TEMP/scene-light-webkit/node_modules/playwright-core" node_modules/playwright-core
           node node_modules/playwright/cli.js install --with-deps webkit
-      - name: Check real neutral lamp illumination and falloff in WebKit
+      - name: Exercise affected WebKit regressions
+        if: steps.selection.outputs.has_checks == 'true'
         env:
-          SCENE_LIGHT_BROWSER: webkit
-        run: |
-          node script/park-world-scene-lamp-pixels-smoke.mjs
-          node script/world-interior-light-pixels-smoke.mjs
-          node script/world-scene-raster-smoke.mjs
-      - name: Check published-world touch ownership in WebKit
-        env:
-          WORLD_TOUCH_BROWSER: webkit
-        run: |
-          node script/world-scene-walk-smoke.mjs
-          node script/world-editor-smoke.mjs
-      - name: Check private Tranquil design and touch preview in WebKit
-        env:
-          TRANQUIL_BROWSER: webkit
-        run: node script/tranquil-scene-smoke.mjs
+          BROWSER_CHECKS: ${{ steps.selection.outputs.checks }}
+        run: node script/browser-checks.mjs run webkit-scene
