@@ -147,9 +147,9 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
       </button>;
     })}
     {selected&&!reveal&&<ViewportModalPortal><WorldBankPanel title={selectedEgg?(quicker?"Hatch Quicker":selectedEgg.name):"Choose an Egg"} onClose={close} busy={busy} closeLabel="Close hatchery">
-      <div className="space-y-3 pt-3" data-testid="hatchery-egg-panel">
+      <div className={"space-y-3 pt-3"+(tutorialHatching&&quicker?" welcome-hatchery-compact":"")} data-testid="hatchery-egg-panel">
         {tutorialHatching&&<div className="flex items-center gap-2 rounded-lg border border-[#b99a4c]/60 p-2 text-xs">
-          {tutorialPortrait&&<span className="h-14 w-12 shrink-0">{tutorialPortrait}</span>}
+          {tutorialPortrait&&<span className="welcome-hatchery-portrait h-14 w-12 shrink-0">{tutorialPortrait}</span>}
           <p><strong>{tutorialNpc?.name??"Hatchery Keeper"}:</strong> {selectedEgg?(canUseSelected?(quicker?"Drag your hatching potions onto the egg until it is ready.":"Choose Hatch Quicker to speed up your egg."):"Remove this egg to free the spot; it will safely return to your inventory."):"Select your newly chosen starter egg."}</p>
         </div>}
         {!state?<p>{query.isError?"Could not load your eggs.":"Loading eggs…"}</p>:selectedEgg?<>
@@ -161,7 +161,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
             {canUseSelected&&<button className={button} data-testid="hatchery-hatch-quicker" disabled={busy} onClick={()=>setQuicker(true)}>Hatch Quicker</button>}
             {(!tutorialHatching||!canUseSelected)&&<button className={button.replace(" game-message-choice--primary","")} disabled={busy} onClick={()=>void run({action:"remove",spotId:selected,inventoryId:selectedEgg.inventoryId})}>Remove Egg</button>}
           </div>:<>
-            <p className="text-center text-xs">Drag a hatching potion onto your egg.</p>
+            {!tutorialHatching&&<p className="text-center text-xs">Drag a hatching potion onto your egg.</p>}
             <div className="flex gap-2 overflow-x-auto overscroll-x-contain pb-2" data-testid="hatchery-potions">
               {state.potions.map(potion=><button key={potion.inventoryId} type="button" disabled={busy||hatcheryProgress(selectedEgg,now).ready}
                 data-testid={"hatchery-potion-"+potion.inventoryId}

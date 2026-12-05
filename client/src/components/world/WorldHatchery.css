@@ -19,3 +19,15 @@
 .world-hatchery-reveal--tutorial { animation:welcome-hatch-reveal-fade .5s 3s ease-in forwards; }
 @keyframes welcome-hatch-reveal-fade { to { opacity:0; } }
 @media(prefers-reduced-motion:reduce){.world-hatchery-reveal--tutorial{animation:none}}
+
+/* Keep the full potion source and the egg drop target visible together on
+   compact phones; the tutorial NPC hint takes extra room in the same panel. */
+@media(max-height:680px){
+  .welcome-hatchery-compact { padding-top:6px; }
+  .welcome-hatchery-compact > :not([hidden]) ~ :not([hidden]) { margin-top:6px; }
+  .welcome-hatchery-compact .welcome-hatchery-portrait { height:34px;width:32px; }
+  .welcome-hatchery-compact [data-testid="hatchery-egg-drop-zone"] { gap:3px;padding:4px; }
+  .welcome-hatchery-compact [data-testid="hatchery-egg-drop-zone"] > img { height:clamp(70px,19dvh,125px); }
+  .welcome-hatchery-compact [data-testid="hatchery-potions"] button { padding:4px;gap:2px; }
+  .welcome-hatchery-compact [data-testid="hatchery-potions"] button img { width:36px;height:36px; }
+}
