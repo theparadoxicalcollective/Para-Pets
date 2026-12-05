@@ -122,6 +122,7 @@ function StarterChoice(){
     <div className="welcome-quest-starters">
       {view.choices.map(pet=><button key={pet.id} type="button" aria-pressed={selected===pet.id} disabled={busy}
         className="welcome-quest-starter" data-testid={"welcome-starter-"+pet.id} onClick={()=>setSelected(pet.id)}>
+        {selected===pet.id&&<span aria-hidden="true" className="welcome-quest-starter-check">✓</span>}
         <img src={pet.eggImageUrl||pet.imageUrl||""} alt="" draggable={false}/>
         <strong>{pet.name}</strong><span className="text-xs">{"★".repeat(Math.max(0,Math.min(5,pet.rarity??0)))}</span>
       </button>)}

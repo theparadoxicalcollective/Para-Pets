@@ -532,7 +532,11 @@ export default function WorldScenePlayerPage({
   const { data: clockAccount } = useQuery<{ timeZone?: string | null; coins?: number; isAdmin?: boolean; emailVerified?: boolean }>({
     queryKey: ["/api/auth/me"], enabled: !!userId, staleTime: 60_000,
   });
-  const lighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
+  // The account's unfinished Welcome Quest is a player-local daylight override.
+  // Use the existing lighting mode for every scene effect and room artwork;
+  // animals also remain awake. Do not change the saved clock or other players.
+  const scheduledLighting = useHomeOutdoorLighting(welcomeActive ? "day" : "auto", clockAccount?.timeZone);
+  const lighting = welcomeActive ? {...scheduledLighting, animalsSleeping:false} : scheduledLighting;
   const npcsAvailable = !lighting.nightInteriorArtworkActive;
   const sceneContent = scene.data;
   const lonelleQuest=sceneContent?.lonelleQuest;
@@ -793,6 +797,9 @@ export default function WorldScenePlayerPage({
     if(pickup){walk.stopMovement();clearGesture();
       if(pickup.temporary)void moveBagGround({action:"collect",id:pickup.id,position:actorPosition.current});
       else void changePickup("collect",pickup);return;}
+    // Holding/dropping remains available in the tutorial, but an empty
+    // hand must never fall through to the weapon/combat action.
+    if(welcomeActive)return;
     if(!avatar?.equippedArmor?.some(item=>item.slot==="weapon")){
       showWeaponHint();
       return;
@@ -1597,7 +1604,7 @@ export default function WorldScenePlayerPage({
     <button onClick={() => navigate(attractionExit)} className="border border-amber-600 rounded-lg px-4 py-2">{attraction ? "Back to parent world" : "Back to Map"}</button>
   </div>;
 
-  return <div data-testid="player-new-world" data-world-water-style={worldWaterStyle(worldId)} data-has-haunted-spin={hasHauntedSpin ? "true" : undefined} className="relative w-full h-full overflow-hidden bg-[#08140d] pointer-events-auto"
+  return <div data-testid="player-new-world" data-world-lighting-mode={lighting.mode} data-world-water-style={worldWaterStyle(worldId)} data-has-haunted-spin={hasHauntedSpin ? "true" : undefined} className="relative w-full h-full overflow-hidden bg-[#08140d] pointer-events-auto"
     onPointerDownCapture={() => { touchTapPending.current = false; }}
     onKeyDownCapture={() => { touchTapPending.current = false; }}
     onMouseDownCapture={event => {
@@ -1696,7 +1703,7 @@ export default function WorldScenePlayerPage({
       {welcomeHatcheryId?<WelcomeChoice onClick={()=>setWelcomeBayouIntro(true)}>Find the Hatchery</WelcomeChoice>:
         <WelcomeChoice onClick={()=>void welcomeQuest?.refresh()}>Hatchery unavailable — retry</WelcomeChoice>}
     </WelcomeQuestDialogue>}
-    {entryReady && welcomeTravel && !activeBuilding && <button type="button" data-welcome-recovery className="welcome-quest-recovery welcome-quest-home" onClick={()=>navigate("/map")}>Back to Map</button>}
+    {entryReady && welcomeTravel && !activeBuilding && <button type="button" data-welcome-recovery className="welcome-quest-recovery welcome-quest-home welcome-quest-world-back" onClick={()=>navigate("/map")}>Back to Map</button>}
     {entryReady && welcomeActive && welcomeStage==="equip" && !activeBuilding && <WelcomeQuestDialogue title="Your Companion Is Ready!" portrait={<WelcomeWatcherPortrait view={welcomeQuest?.view}/>}
       intro={<p>Your pet is waiting in your inventory. Return to the main page to choose your companion.</p>}>
       <WelcomeChoice onClick={()=>navigate("/")}>Continue Home</WelcomeChoice>
@@ -1708,26 +1715,26 @@ export default function WorldScenePlayerPage({
         className="pointer-events-auto rounded-full border border-[#b99a4c]/70 bg-[#10291d]/95 px-3 py-2 text-xs font-semibold text-[#f5d77b]"
         onClick={() => { walk.stopMovement(); clearGesture(); navigate(`/world-editor/${worldId}`); }}>Admin Controls</button>}
     </div>}
-    {entryReady && !welcomeActive && userId && !activeBuilding && <div data-testid="world-explore-toolbar" className="absolute left-[max(12px,env(safe-area-inset-left))] z-20 flex items-center gap-1"
+    {entryReady && userId && !activeBuilding && <div data-testid="world-explore-toolbar" className="absolute left-[max(12px,env(safe-area-inset-left))] z-20 flex items-center gap-1"
       style={{bottom:REALM_NAV_BOOK_BOTTOM,height:REALM_NAV_BOOK_SIZE}}>
-      <button type="button" aria-label="Open armor" data-testid="world-armor-button" onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
-        className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
+      <button type="button" aria-label="Open armor" data-testid="world-armor-button" disabled={welcomeActive} onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
+        className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed">
         <img src={isElysianBayou ? elysianArmorIcon : armorIcon} alt=""
           className={isElysianBayou ? "world-explore-toolbar-icon world-explore-elysian-armor-icon" : "world-explore-toolbar-icon world-explore-armor-icon"}/>
       </button>
-      <button type="button" aria-label="World bag" onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); void bag.refetch(); }}
-        className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
+      <button type="button" aria-label="World bag" disabled={welcomeActive} onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); void bag.refetch(); }}
+        className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed">
         <img src={isElysianBayou ? elysianBagIcon : worldBagIcon} alt="" className="world-explore-toolbar-icon world-explore-bag-icon"/>
       </button>
     </div>}
-    {entryReady && !welcomeActive && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} title={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
-      disabled={!walkEnabled||pickupPending||placing} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-full border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+    {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget || welcomeActive ? "Pick up item" : "Attack"} title={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : welcomeActive ? "Move closer to an item to pick it up" : "Attack"} onClick={attackMonster}
+      disabled={!walkEnabled||pickupPending||placing||(welcomeActive&&!carriedPickup&&!pickupTarget)} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-full border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
-      {(carriedPickup || pickupTarget) ? <img src={carriedPickup ? closedHandIcon : openHandIcon} alt="" draggable={false}
+      {(carriedPickup || pickupTarget || welcomeActive) ? <img src={carriedPickup ? closedHandIcon : openHandIcon} alt="" draggable={false}
         className="world-explore-toolbar-icon h-11 w-11 pointer-events-none"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
         : <Sword size={26} aria-hidden="true"/>}
     </button>}
-    {entryReady && !welcomeActive && !activeBuilding && carriedPickup && <div data-testid="world-held-pickup-actions"
+    {entryReady && !activeBuilding && carriedPickup && <div data-testid="world-held-pickup-actions"
       className="absolute z-20 right-3 max-w-[calc(100%-24px)] rounded-lg border border-amber-400/60 bg-[#10291d]/95 p-2 text-xs text-amber-100"
       style={{bottom:"max(144px, calc(env(safe-area-inset-bottom, 0px) + 132px))"}}>
       <p className="mb-1 text-center truncate">Holding {carriedPickup.name}</p>
