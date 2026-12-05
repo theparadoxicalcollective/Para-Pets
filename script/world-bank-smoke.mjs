@@ -122,8 +122,24 @@ try {
       if (path === "/api/shop/__npc_catalog__") return route.fulfill({json:[{...banker,type:"npc",worldId:"__npc_catalog__"}]});
       return route.fulfill({json:[]});
     });
-    await page.goto("http://127.0.0.1:4206/world/swamp");
-    await page.getByTestId("player-new-world-object-building").tap();
+    const clock=async iso=>{
+      await page.clock.setFixedTime(new Date(iso));
+      assert.equal(await page.evaluate(()=>Date.now()),Date.parse(iso),"bank fixture must use the intended time");
+      await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+    };
+    const enterPlayerBank=async iso=>{
+      await page.goto("http://127.0.0.1:4206/world/swamp");
+      // Each full navigation creates a fresh document. Reassert the clock on
+      // that document rather than relying on replay of earlier night/day changes.
+      await clock(iso);
+      const entrance=page.getByTestId("player-new-world-object-building");
+      // A physical tap intentionally ignores undecoded world artwork.
+      await entrance.locator('img[data-world-artwork-status="ready"]').waitFor({state:"visible"});
+      await entrance.tap();
+      await page.getByTestId("player-new-world-room-viewport").waitFor({state:"visible"});
+      await page.getByTestId("player-new-world-interior").waitFor({state:"visible"});
+    };
+    await enterPlayerBank("2026-11-27T12:00:00Z");
     const playerBanker=page.getByTestId("world-player-banker-artwork").locator("img");
     await playerBanker.waitFor({state:"visible"});
     assert.equal(await playerBanker.getAttribute("alt"),"Sage");
@@ -145,7 +161,6 @@ try {
     // Non-members who tap either service are directed to the banker,
     // not into the account-opening flow or a service with a wallet balance.
     const dialog=page.getByTestId("player-new-world-room-viewport").getByRole("dialog");
-    const clock=async iso=>{await page.clock.setFixedTime(new Date(iso));await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));};
     await lockBox.tap();await dialog.waitFor();
     await clock("2026-11-27T19:00:00Z");
     await playerBanker.waitFor({state:"detached"});await dialog.waitFor({state:"hidden"});
@@ -377,9 +392,16 @@ try {
     await page.getByTestId("world-banker-placement-editor").waitFor();
     assert.equal(await page.getByRole("slider",{name:"Banker size"}).inputValue(),String(config.bankerPlacement.size));
     await page.getByRole("button",{name:"Cancel",exact:true}).tap();
-    await page.goto("http://127.0.0.1:4206/world/swamp");
-    await page.getByTestId("player-new-world-object-building").tap();
-    await page.getByTestId("world-player-banker-artwork").locator("img").waitFor({state:"visible"});
+    await enterPlayerBank("2026-11-29T06:00:00Z");
+    await page.getByTestId("world-player-banker-artwork").locator("img").waitFor({state:"visible"}).catch(async error=>{
+      // If this still fails, distinguish clock, banker response/artwork, and
+      // rendering without relaxing any of the downstream placement checks.
+      console.error("Banker after editor return",{fixtureBanker:config.bankerNpcId,placement:config.bankerPlacement,errors,
+        ...await page.evaluate(()=>({now:new Date().toISOString(),nightMessage:document.querySelector('[data-testid="world-npc-away-message"]')?.textContent,
+          banker:document.querySelector('[data-testid="world-player-banker-artwork"]')?.outerHTML.slice(0,800),
+          room:document.querySelector('[data-testid="player-new-world-interior"]')?.getAttribute("style")}))});
+      throw error;
+    });
     const savedPosition=await page.getByTestId("world-player-banker-artwork").evaluate(el=>{
       const room=el.closest('[data-testid="player-new-world-interior"]');
       return {x:parseFloat(el.style.left)/room.clientWidth,y:parseFloat(el.style.top)/room.clientHeight,size:parseFloat(el.style.width)/room.clientWidth*850};
