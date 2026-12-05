@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import PetParkTerrain from "@/components/PetParkTerrain";
 import PetParkTerrainBrush from "@/components/PetParkTerrainBrush";
 import { HOME_TERRAIN_HEIGHT, homeTerrainWorldWidth, type HomeTerrainTile } from "@shared/homeBundleTerrain";
-import { isParkDirtPath, isParkStonePath, isParkWaterPath } from "@shared/petParkTerrainDetails";
+import { isParkSoftPath, isParkStonePath, isParkWaterPath } from "@shared/petParkTerrainDetails";
 
 const EMPTY: HomeTerrainTile[] = [];
 
@@ -41,7 +41,7 @@ export default function HomeBundleTerrainLayer({
   }, []);
 
   const terrain = useMemo(() => ({
-    dirt: data.filter(tile => isParkDirtPath(tile.effectType)),
+    dirt: data.filter(tile => isParkSoftPath(tile.effectType)),
     stone: data.filter(tile => isParkStonePath(tile.effectType)),
     water: data.filter(tile => isParkWaterPath(tile.effectType)),
   }), [data]);

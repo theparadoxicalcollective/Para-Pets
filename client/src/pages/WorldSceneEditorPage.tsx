@@ -64,7 +64,7 @@ import { parkImageHitAt } from "@/lib/petParkImageHit";
 import { pickParkAdminArtwork } from "@/lib/petParkAdminSelection";
 import { safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { parkBrushWorldPoint } from "@/lib/petParkTerrainBrush";
-import { isParkDirtPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
+import { isParkSoftPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
 import type { WorldGroundTheme } from "@shared/worlds/worldGroundTheme";
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
 import type { ParkEffectType } from "@shared/petParkEffects";
@@ -732,7 +732,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     setInteriorCenterX(next.center.x);
   };
 
-  const dirtPatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && isParkDirtPath(p.effectType))
+  const dirtPatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && isParkSoftPath(p.effectType))
     .map(p => ({ xPct: p.xPct, yPct: p.yPct, size: p.size, effectType: p.effectType })), [content.placements]);
   const stonePatches = useMemo(() => content.placements.filter(p => p.kind === "terrain" && isParkStonePath(p.effectType))
     .map(p => ({ xPct: p.xPct, yPct: p.yPct, size: p.size, effectType: p.effectType })), [content.placements]);

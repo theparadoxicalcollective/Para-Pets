@@ -84,7 +84,7 @@ import OutdoorAtmosphere from "@/components/WorldOutdoorAtmosphere";
 import { parkOutdoorLightEffects, parkOutdoorFireflyFields } from "@shared/petParkAtmosphere";
 import { parkOutdoorEffectOpacity, parkSceneDarkness } from "@/lib/parkSceneLighting";
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
-import { isParkDirtPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
+import { isParkSoftPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
 import {
   worldEditorCameraGeometry, worldEditorClampCamera, worldEditorMinZoom, worldEditorZoomAnchorPan,
 } from "@/lib/worldEditorCamera";
@@ -609,7 +609,7 @@ export default function WorldScenePlayerPage({
     const paths = { dirt: [] as WorldScenePlacement[], stone: [] as WorldScenePlacement[], water: [] as WorldScenePlacement[] };
     for (const p of sceneContent?.placements ?? []) {
       if (p.kind !== "terrain") continue;
-      if (isParkDirtPath(p.effectType)) paths.dirt.push(p);
+      if (isParkSoftPath(p.effectType)) paths.dirt.push(p);
       if (isParkStonePath(p.effectType)) paths.stone.push(p);
       if (isParkWaterPath(p.effectType)) paths.water.push(p);
     }

@@ -1,15 +1,39 @@
-import type { ParkDirtPathType, ParkStonePathType } from "@shared/petParkTerrainDetails";
+import type { ParkDirtPathType, ParkStonePathType, ParkGrassPathType, ParkLandPathType } from "@shared/petParkTerrainDetails";
 
-/** World-space grain palettes: no extra images or ongoing animation for paths. */
-export const PARK_DIRT_APPEARANCE: Record<ParkDirtPathType, { base: string; light: string; dark: string; spacing: number }> = {
-  dirt_path: { base: "#624832", light: "rgba(171,132,88,.18)", dark: "rgba(37,27,21,.20)", spacing: 29 },
-  dirt_path_sand: { base: "#ad895e", light: "rgba(245,213,154,.33)", dark: "rgba(94,60,34,.25)", spacing: 21 },
-  dirt_path_clay: { base: "#91583d", light: "rgba(220,151,100,.26)", dark: "rgba(67,32,28,.28)", spacing: 27 },
-  dirt_path_dark: { base: "#43362d", light: "rgba(157,125,84,.26)", dark: "rgba(20,16,16,.35)", spacing: 29 },
+type LandAppearance = { base: string; textureUrl: string };
+// Native world units match the original 2:1 ground perspective. Each material
+// is a seamless opaque repeat shared by saved terrain and the brush swatch.
+export const PARK_LAND_TEXTURE_SIZE = { width: 384, height: 256 } as const;
+export const PARK_DIRT_APPEARANCE: Record<ParkDirtPathType, LandAppearance> = {
+  dirt_path: { base: "#624832", textureUrl: "/park-path-earth.webp" },
+  dirt_path_sand: { base: "#ad895e", textureUrl: "/park-path-sand.webp" },
+  dirt_path_clay: { base: "#91583d", textureUrl: "/park-path-clay.webp" },
+  dirt_path_dark: { base: "#43362d", textureUrl: "/park-path-dark-earth.webp" },
 };
-export const PARK_STONE_APPEARANCE: Record<ParkStonePathType, { base: string; light: string; dark: string; grout: string; spacing: number; rounded?: boolean }> = {
-  stone_path: { base: "#747671", light: "rgba(204,203,186,.20)", dark: "rgba(36,47,50,.21)", grout: "rgba(40,50,48,.24)", spacing: 34 },
-  stone_path_cobble: { base: "#777565", light: "rgba(231,221,187,.48)", dark: "rgba(44,47,40,.39)", grout: "rgba(48,43,35,.48)", spacing: 23, rounded: true },
-  stone_path_sandstone: { base: "#a18a65", light: "rgba(249,222,166,.36)", dark: "rgba(90,65,40,.34)", grout: "rgba(90,65,40,.42)", spacing: 40 },
-  stone_path_slate: { base: "#4c575d", light: "rgba(166,194,205,.31)", dark: "rgba(24,36,47,.45)", grout: "rgba(20,30,41,.51)", spacing: 34 },
+export const PARK_STONE_APPEARANCE: Record<ParkStonePathType, LandAppearance> = {
+  stone_path: { base: "#747671", textureUrl: "/park-path-river-stone.webp" },
+  stone_path_cobble: { base: "#777565", textureUrl: "/park-path-cobble.webp" },
+  stone_path_sandstone: { base: "#a18a65", textureUrl: "/park-path-sandstone.webp" },
+  stone_path_slate: { base: "#4c575d", textureUrl: "/park-path-slate.webp" },
 };
+export const PARK_GRASS_APPEARANCE: Record<ParkGrassPathType, LandAppearance> = {
+  grass_path_meadow: { base: "#4d7337", textureUrl: "/park-path-meadow.webp" },
+  grass_path_moss: { base: "#375333", textureUrl: "/park-path-moss.webp" },
+  grass_path_pebbles: { base: "#496634", textureUrl: "/park-path-grassy-pebbles.webp" },
+};
+export const PARK_LAND_APPEARANCE: Record<ParkLandPathType, LandAppearance> = {
+  ...PARK_DIRT_APPEARANCE, ...PARK_STONE_APPEARANCE, ...PARK_GRASS_APPEARANCE,
+};
+
+const images = new Map<ParkLandPathType, HTMLImageElement>();
+/** Load only the painted materials, once each per session; no per-tile image
+ * request, canvas animation, or expensive procedural shading on camera moves. */
+export function parkLandPathImage(type: ParkLandPathType): HTMLImageElement {
+  let image = images.get(type);
+  if (!image) {
+    image = new Image();
+    image.src = PARK_LAND_APPEARANCE[type].textureUrl;
+    images.set(type, image);
+  }
+  return image;
+}

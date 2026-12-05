@@ -19,7 +19,7 @@ test("all new paint types share world and Home grid validation, water classifica
     assert.equal(tiles[0].key, worldTerrainCell(points[0], { width: worldWidth, height: 1000 }, type, size)?.key);
     keys.add(tiles[0].key);
   }
-  assert.equal(keys.size, 12);
+  assert.equal(keys.size, 15);
   assert.equal(PARK_WATER_PATH_TYPES.length, 4);
   assert.equal(isParkWaterPath("water_shimmer"), false);
   assert.equal(parkWaterStyleForType("water_path", "volcanic"), "volcanic");
@@ -31,11 +31,13 @@ test("Home strokes round-trip, deduplicate and erase only the selected material;
   const body = { type: "dirt_path_sand", size: 150, worldWidth: 800, points: [{ xPct: .5, yPct: .5 }] };
   const dirt = homeTerrainStroke(body)!;
   const water = homeTerrainStroke({ ...body, type: "water_path_blue" })!;
-  const saved = applyHomeTerrainStroke(dirt, water, false);
-  assert.equal(saved.length, 2);
+  const grass = homeTerrainStroke({ ...body, type: "grass_path_meadow" })!;
+  const saved = applyHomeTerrainStroke(applyHomeTerrainStroke(dirt, water, false), grass, false);
+  assert.equal(saved.length, 3);
   assert.deepEqual(parseHomeTerrain(JSON.stringify(saved)), saved);
   assert.deepEqual(applyHomeTerrainStroke(saved, dirt, false), saved);
-  assert.deepEqual(applyHomeTerrainStroke(saved, dirt, true), water);
+  assert.deepEqual(applyHomeTerrainStroke(saved, dirt, true), [...water, ...grass]);
+  assert.deepEqual(applyHomeTerrainStroke(saved, grass, true), [...dirt, ...water]);
   for (const invalid of [{ type: "garden_plot" }, { type: "water_shimmer" }, { size: 0 }, { worldWidth: Infinity },
     { points: [{ xPct: 0, yPct: 0 }] }, { points: Array(61).fill(body.points[0]) }]) {
     assert.equal(homeTerrainStroke({ ...body, ...invalid }), null);
