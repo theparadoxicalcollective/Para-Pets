@@ -12,7 +12,9 @@ test("admin can flatten the Home XP curve without changing a saved default", () 
   assert.match(hud, /min=\{HOME_XP_MIN_CURVE\} max=\{HOME_XP_MAX_CURVE\}/);
   assert.match(hud, /data-testid="input-home-xp-curve"/);
   assert.match(hud, /data-testid="button-home-edit-xp-curve"/);
-  assert.doesNotMatch(hud, /button-home-adjust-xp|startXpDrag|moveXpDrag|finishXpDrag/);
+  assert.match(hud, /button-home-adjust-xp/);
+  assert.match(hud, /onPointerDown=\{startXpDrag\}/);
+  assert.match(hud, /curveDepth: effectiveAnchor.curveDepth/);
 });
 
 test("Home-only overlay darkens all four edges, not the center or touch targets", () => {

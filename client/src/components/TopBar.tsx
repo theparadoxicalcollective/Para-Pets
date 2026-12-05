@@ -28,7 +28,7 @@ interface TopBarProps {
   onUserUpdate?: (user: any) => void;
   hideProfile?: boolean;
   hideCoins?: boolean;
-  /** Home-only Watcher launcher, below the player name beside the portrait. */
+  /** Home-only Watcher launcher in the upper-left corner. */
   homeWatcher?: ReactNode;
 }
 
@@ -206,8 +206,7 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
   }, [showAdminMsgsPopup]);
 
   const hasRewards = pendingRewards.length > 0;
-  // Keep the coin shop beside the vertically stacked balances on Home,
-  // with the same centered two-row placement on other pages.
+  // Home has one horizontal resource row; other pages retain their two-row grid.
   const coinBundleShopButton = (
     <button
       data-testid="button-coin-bag"
@@ -216,8 +215,8 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
       onClick={() => navigate("/coins")}
       className="transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffe5a1]"
       style={{
-        gridColumn: 2,
-        gridRow: "1 / span 2",
+        gridColumn: location === "/" ? 3 : 2,
+        gridRow: location === "/" ? 1 : "1 / span 2",
         width: location === "/" ? 44 : 46,
         height: location === "/" ? 44 : 46,
         alignSelf: "center",
@@ -261,16 +260,28 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
           // The extra Home resource row must not create an invisible blocker
           // over Design Character on compact phones. Opt in real controls only.
           pointerEvents: globalHudHidden || location === "/" ? "none" : "auto",
+          gap: location === "/" ? 0 : undefined,
         }}
       >
 
         {/* LEFT: portrait, Home account header, and resource balances */}
-        <div className="flex flex-col items-start gap-0 min-w-0" data-testid="topbar-profile-resources">
+        <div className="flex flex-col items-start gap-0 min-w-0" data-testid="topbar-profile-resources"
+          style={location === "/" ? { width: "100%" } : undefined}>
           <div className="flex items-center gap-2"
-            style={location === "/" ? { flexWrap: "wrap", width: "min(calc(100vw - 24px), 340px)" } : undefined}>
+            style={location === "/" ? {
+              display: "grid", gridTemplateColumns: hideProfile ? "minmax(0, 1fr)" : "44px clamp(56px, 19vw, 74px) minmax(0, 1fr)",
+              gridTemplateRows: "minmax(25px, auto) 44px", columnGap: 4, rowGap: 2,
+              width: "min(100%, 490px)", alignItems: "center",
+            } : undefined}>
+          {location === "/" && !hideProfile && homeWatcher && (
+            <div data-testid="home-header-watcher"
+              style={{ gridColumn: 1, gridRow: "1 / span 2", alignSelf: "start", minHeight: 44, width: "100%", pointerEvents: "none" }}>
+              {homeWatcher}
+            </div>
+          )}
           {/* Profile frame stays in place; only Home rearranges adjacent controls. */}
-          {!hideProfile && <div className="flex flex-col items-center gap-0 flex-shrink-0" style={{ transform: "translateY(14px)" }}>
-            <div className="relative flex-shrink-0" style={{ width: 100 }}>
+          {!hideProfile && <div className="flex flex-col items-center gap-0 flex-shrink-0" style={location === "/" ? { gridColumn: 2, gridRow: "1 / span 2", alignSelf: "start", minWidth: 0, position: "relative" } : { transform: "translateY(14px)" }}>
+            <div className="relative flex-shrink-0" style={{ width: location === "/" ? "clamp(56px, 19vw, 74px)" : 100 }}>
               <button
                 data-testid="button-profile"
                 onClick={onProfileClick}
@@ -336,7 +347,7 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
             </div>
             {/* Admin messages envelope — below profile photo, only when messages exist */}
             {adminMsgs.length > 0 && (
-              <div className="relative" ref={adminMsgRef}>
+              <div className="relative" ref={adminMsgRef} style={location === "/" ? { position: "absolute", top: "100%", left: 0, zIndex: 1 } : undefined}>
                 <button
                   data-testid="button-admin-messages"
                   onClick={() => setShowAdminMsgsPopup(v => !v)}
@@ -407,7 +418,7 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
                               style={{ background: "none", border: "none", cursor: "pointer" }}
                             >
                               <p className="font-fantasy text-[#f0c040] text-[10px] tracking-wider truncate flex-1">{am.subject}</p>
-                              <div className="flex items-center gap-1.5 flex-shrink-0">
+                              <div className="flex items-center gap-1.5 flex-shrink-0" style={location === "/" ? { display: "none" } : undefined}>
                                 <span className="font-fantasy text-[#6a5840] text-[9px]">
                                   {new Date(am.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                                 </span>
@@ -468,10 +479,9 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
             <div data-testid="home-account-header"
               className="flex min-w-0 flex-col items-start self-center"
               style={{
-                // The player name sits above the compact Watcher, to the portrait's right.
-                transform: "translateY(17px)",
-                width: "min(205px, calc(100vw - 190px))",
-                maxWidth: "min(205px, calc(100vw - 190px))",
+                // Name sits above the single resource row, beside the Watcher and portrait.
+                gridColumn: 3, gridRow: 1,
+                width: "100%",
               }}>
               <span data-testid="home-header-player-name" title={user.username}
                 className="block w-full truncate font-fantasy text-[#ffe6ae] font-bold"
@@ -488,12 +498,6 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
                 }}>
                 {user.username}
               </span>
-              {homeWatcher && <div data-testid="home-header-watcher"
-                style={{ display: "flex", width: "100%", minWidth: 0,
-                  alignItems: "center", justifyContent: "flex-start",
-                  minHeight: 42, pointerEvents: "none" }}>
-                {homeWatcher}
-              </div>}
             </div>
           )}
 
@@ -503,13 +507,13 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
               data-testid="topbar-resource-cluster"
               style={{
                 display: "grid",
-                gridTemplateColumns: location === "/" ? "max-content 44px" : "auto 44px",
-                gridTemplateRows: "30px 30px",
-                columnGap: location === "/" ? 8 : 4,
+                gridTemplateColumns: location === "/" ? "minmax(0, 1fr) minmax(0, 1fr) 44px" : "auto 44px",
+                gridTemplateRows: location === "/" ? "44px" : "30px 30px",
+                gridColumn: location === "/" ? (hideProfile ? 1 : 3) : undefined,
+                gridRow: location === "/" ? 2 : undefined,
+                columnGap: 4,
                 rowGap: 2,
-                justifyContent: location === "/" ? "start" : undefined,
-                marginTop: location === "/" ? 17 : 0,
-                flexBasis: location === "/" ? "100%" : undefined,
+                width: location === "/" ? "100%" : undefined,
                 alignItems: "center",
                 flexShrink: 0,
               }}
@@ -517,8 +521,8 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
               <div
                 data-testid="display-coin-balance"
                 style={{
-                  gridColumn: 1,
-                  gridRow: location === "/" ? 2 : 1,
+                  gridColumn: location === "/" ? 2 : 1,
+                  gridRow: 1,
                   // Absorb taps on the balance art itself without opening any route.
                   pointerEvents: "auto",
                   background: "transparent",
@@ -528,9 +532,10 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
                   position: "relative",
                   display: "inline-flex",
                   alignItems: "center",
+                  minWidth: location === "/" ? 0 : undefined,
                 }}
               >
-                <img src={coinBarImg} alt="Coins" style={{ height: 30, width: "auto", objectFit: "contain" }} />
+                <img src={coinBarImg} alt="Coins" style={location === "/" ? { width: "100%", height: "auto" } : { height: 30, width: "auto", objectFit: "contain" }} />
                 <span
                   className="font-fantasy text-[#f5d060] font-semibold"
                   style={{
@@ -538,7 +543,8 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
                     left: "36%",
                     right: "7%",
                     textAlign: "center",
-                    fontSize: "clamp(9px, calc(2.8*var(--vw)), 12px)",
+                    fontSize: location === "/" ? (user.coins.toLocaleString().length > 6 ? "clamp(7px, 1.9vw, 10px)" : "clamp(8px, 2.6vw, 12px)") : "clamp(9px, calc(2.8*var(--vw)), 12px)",
+                    whiteSpace: location === "/" ? "nowrap" : undefined,
                     textShadow: "0 1px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.7)",
                     pointerEvents: "none",
                   }}
@@ -558,9 +564,10 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
                   position: "relative",
                   display: "inline-flex",
                   alignItems: "center",
+                  minWidth: location === "/" ? 0 : undefined,
                 }}
               >
-                <img src={essenceBarImg} alt="Essence" style={{ height: 30, width: "auto", objectFit: "contain" }} />
+                <img src={essenceBarImg} alt="Essence" style={location === "/" ? { width: "100%", height: "auto" } : { height: 30, width: "auto", objectFit: "contain" }} />
                 <span
                   className="font-fantasy text-[#7fff7f] font-semibold"
                   style={{
@@ -568,7 +575,8 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
                     left: "36%",
                     right: "7%",
                     textAlign: "center",
-                    fontSize: "clamp(9px, calc(2.8*var(--vw)), 12px)",
+                    fontSize: location === "/" ? ((user.essence ?? 0).toLocaleString().length > 6 ? "clamp(7px, 1.9vw, 10px)" : "clamp(8px, 2.6vw, 12px)") : "clamp(9px, calc(2.8*var(--vw)), 12px)",
+                    whiteSpace: location === "/" ? "nowrap" : undefined,
                     textShadow: "0 1px 4px rgba(0,0,0,0.95), 0 0 8px rgba(0,80,0,0.7)",
                     pointerEvents: "none",
                   }}
@@ -583,6 +591,10 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
           )}
           </div>
         </div>
+        {location === "/" && <div data-testid="home-header-divider" aria-hidden="true"
+          style={{ position: "absolute", bottom: -3, left: 12, right: 12, height: 1,
+            background: "linear-gradient(90deg, transparent, rgba(221,186,109,.85) 22%, rgba(221,186,109,.85) 78%, transparent)",
+            boxShadow: "0 0 5px rgba(233,197,110,.36)", pointerEvents: "none" }} />}
 
         {/* RIGHT: gifts on non-home pages; the home page uses its own stage-safe floating cue below the upper-right controls. */}
         <div className="flex items-center gap-1.5 flex-shrink-0">

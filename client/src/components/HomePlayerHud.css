@@ -279,17 +279,17 @@
 .home-player-hud--avatar-home .home-player-hud__stars {
   position: absolute;
   left: var(--home-avatar-x, 50%);
-  top: calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) - var(--home-avatar-visual-size, 220px) + 14px);
+  top: calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) + clamp(8px, 3dvh, 26px));
   transform: translateX(-50%);
   width: max-content;
-  height: 44px;
-  gap: 0;
+  height: 49px;
+  gap: clamp(4px, 2.5vw, 12px);
   z-index: 4;
   pointer-events: none;
 }
 .home-player-hud--avatar-home .home-player-hud__stars img {
-  width: clamp(32px, 9vw, 44px);
-  height: clamp(32px, 9vw, 44px);
+  width: clamp(41px, 11vw, 55px);
+  height: clamp(41px, 11vw, 55px);
 }
 .home-player-hud--avatar-home .home-player-hud__stars img:not(.home-player-hud__star--earned) {
   opacity: .42;
@@ -298,10 +298,10 @@
 .home-player-hud--avatar-home .home-player-hud__progress {
   position: absolute;
   left: var(--home-xp-x, var(--home-avatar-x, 50%));
-  top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) - 8px));
+  top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) + 118px));
   transform: translateX(-50%);
   box-sizing: border-box;
-  width: min(calc(100vw - 28px), clamp(185px, var(--home-xp-art-width, 220px), 330px));
+  width: min(calc(100vw - 28px), clamp(160px, var(--home-xp-art-width, 220px), 330px));
   max-width: none;
   margin: 0;
   color: #f4dfa6;
@@ -380,19 +380,10 @@
 }
 
 
-/* Home stage polish: keep these changes scoped to the account-avatar view.
-   Normal compact HUDs on other routes retain their existing layout. */
-.home-player-hud--avatar-home .home-player-hud__stars {
-  top: calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) - var(--home-avatar-visual-size, 220px) - 24px);
-  height: 49px;
-}
-.home-player-hud--avatar-home .home-player-hud__stars img {
-  width: clamp(41px, 11vw, 55px);
-  height: clamp(41px, 11vw, 55px);
-}
+/* The curved XP bar is positioned independently of the avatar and stars. */
 .home-player-hud--avatar-home .home-player-hud__progress {
-  top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) - 8px));
-  width: min(calc(100vw - 28px), clamp(185px, var(--home-xp-art-width, 220px), 330px));
+  top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) + 118px));
+  width: min(calc(100vw - 28px), clamp(160px, var(--home-xp-art-width, 220px), 330px));
 }
 .home-player-hud--avatar-home .home-player-hud__xp-row { height: auto; }
 .home-player-hud--avatar-home .home-player-hud__xp-track {
@@ -442,12 +433,14 @@
 }
 .home-player-hud--avatar-home .home-player-hud__xp-admin-tools {
   position: absolute;
-  right: 0;
-  top: -38px;
+  left: 50%;
+  top: -30px;
+  transform: translateX(-50%);
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: center;
+  width: max-content;
   max-width: calc(100vw - 28px);
   gap: 4px;
   align-items: center;
@@ -458,7 +451,7 @@
   white-space: normal;
 }
 .home-player-hud__xp-admin-tools button {
-  padding: 5px 8px;
+  padding: 5px 7px;
   border: 1px solid rgba(224, 185, 108, .65);
   border-radius: 16px;
   background: rgba(10, 42, 28, .88);
@@ -612,7 +605,11 @@
    The renderer's 58px internal logical size no longer limits visible artwork. */
 .home-player-hud--avatar-home .home-player-hud__slot-portrait {
   position: absolute;
+  /* Scale the whole fitted composition about its feet. The slot, oval,
+     rarity stars and local alpha-fit/costume measurements stay unchanged. */
   inset: -4px -3px 4px;
+  transform: scale(.86);
+  transform-origin: center bottom;
   display: block;
   border: 0;
   border-radius: 0;
@@ -764,7 +761,8 @@
   .home-player-hud--avatar-home .home-player-hud__slot--position-0,
   .home-player-hud--avatar-home .home-player-hud__slot-ground--position-0,
   .home-player-hud--avatar-home .home-player-hud__slot--position-4,
-  .home-player-hud--avatar-home .home-player-hud__slot-ground--position-4 { bottom: 96px; }
+  .home-player-hud--avatar-home .home-player-hud__slot-ground--position-4 { bottom: 76px; }
+  .home-player-hud--avatar-home .home-player-hud__slot-portrait { transform: scale(.80); }
   .home-player-hud--avatar-home .home-player-hud__slot--position-1,
   .home-player-hud--avatar-home .home-player-hud__slot-ground--position-1,
   .home-player-hud--avatar-home .home-player-hud__slot--position-3,
@@ -781,4 +779,38 @@
   .home-player-hud--avatar-home .home-player-hud__slot { transition: none; }
   .home-player-hud--avatar-home .home-player-hud__pet-renderer > [data-testid="pet-animator-with-costumes"] { animation: none; }
   .home-player-hud__xp-arc-fill { transition: none; }
+}
+
+/* Only explicit admin placement mode captures pointers on the level bar. */
+.home-player-hud--avatar-home .home-player-hud__progress--moving { z-index: 12; }
+.home-player-hud__xp-move-handle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding: 4px;
+  border: 1px dashed #edc775;
+  border-radius: 12px;
+  color: #ffe6a5;
+  background: transparent;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.home-player-hud__xp-move-handle span {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 5px 8px; border: 1px solid #d9b46b; border-radius: 14px;
+  background: #173b2aee; font: bold 11px Georgia, serif; pointer-events: none;
+}
+.home-player-hud__xp-move-handle:focus-visible { outline: 2px solid #ffe6a5; outline-offset: 2px; }
+@media (max-height: 690px) {
+  .home-player-hud--avatar-home .home-player-hud__stars {
+    top: calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) + 5px);
+  }
+  .home-player-hud--avatar-home .home-player-hud__progress {
+    top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) + 98px));
+  }
 }
