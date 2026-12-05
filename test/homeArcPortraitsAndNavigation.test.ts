@@ -29,16 +29,17 @@ test("Home XP forms a more semicircular arc with accessible proportional progres
   assert.match(homeHud, /strokeDashoffset=\{100 - xpFillPct\}/);
   assert.match(homeHud, /xpFillPct !== null && xpFillPct > 0/);
   assert.match(homeHud, /className="home-player-hud__xp-arc-rim"/);
-  assert.match(homeCss, /\.home-player-hud__xp-arc-track \{ stroke: #123b27/);
-  assert.match(homeCss, /\.home-player-hud__xp-arc-rim \{\s*stroke: #eed28e/);
+  assert.match(homeCss, /\.home-player-hud__xp-arc-track \{ stroke: #102e20/);
+  assert.match(homeCss, /\.home-player-hud__xp-arc-rim \{\s*stroke: #31573b/);
   assert.match(homeHud, /xpEarnedThisLevel \/ xpNeededThisLevel/);
   assert.match(homeHud, /pathLength=\{100\}/);
   assert.match(homeHud, /role="progressbar"/);
   assert.match(homeHud, /aria-valuenow=\{xpFillPct === null/);
   assert.match(homeHud, /totalXpRequiredForPlayerLevel\(player\.level\)/);
   assert.match(homeHud, /: <span aria-hidden="true" style=\{xpFillPct === null/);
-  assert.match(homeCss, /--home-xp-art-width, 220px/);
-  assert.match(homeCss, /drop-shadow\(0 0 5px rgba\(255, 226, 140, \.75\)\)/);
+  assert.match(homeCss, /--home-xp-art-width, 275px/);
+  assert.match(homeCss, /stroke: url\(#home-player-xp-gold\); stroke-width: 5\.5px/);
+  assert.match(homeHud, /<linearGradient id="home-player-xp-gold"/);
 });
 
 test("pet team keeps five editable hit targets but no circular frames or helper copy", () => {
@@ -76,8 +77,8 @@ test("compact blinking pet thumbnails retain equipped adornments and mini pets",
   assert.match(homeCss, /transform: translateY\(4px\) scale\(1\.10\)/);
 });
 
-test("Home moves the Watcher to the upper-left without changing its tap target or messages", () => {
-  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') <
+test("Home moves the Watcher to the upper-right without changing its tap target or messages", () => {
+  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') >
     topBar.indexOf('data-testid="button-profile"'));
   assert.match(home, /data-testid="button-open-world-chat"/);
   assert.match(home, /data-testid="home-watcher-art"/);

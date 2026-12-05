@@ -56,12 +56,12 @@ test("Home CSS has five intentionally sized/lowered depths, not stale thumbnail 
   assert.match(p(0), /clamp\(96px, 27vw, 132px\)/);
   assert.match(p(1), /left: 25%/);
   assert.match(p(1), /bottom: 46px/);
-  assert.match(p(0), /left: clamp\(64px, 16%, 84px\)/);
-  assert.match(p(0), /bottom: 110px/);
+  assert.match(p(0), /left: 33%/);
+  assert.match(p(0), /bottom: clamp\(124px, 17vw, 144px\)/);
   assert.match(p(3), /left: 75%/);
   assert.match(p(3), /bottom: 46px/);
-  assert.match(p(4), /left: calc\(100% - clamp\(64px, 16%, 84px\)\)/);
-  assert.match(p(4), /bottom: 110px/);
+  assert.match(p(4), /left: 67%/);
+  assert.match(p(4), /bottom: clamp\(124px, 17vw, 144px\)/);
   assert.match(css, /slot--position-0 \{ z-index: 1; \}/);
   assert.match(css, /slot--position-4 \{ z-index: 1; \}/);
   assert.match(css, /slot--position-1 \{ z-index: 3; \}/);
@@ -80,12 +80,12 @@ test("Home CSS has five intentionally sized/lowered depths, not stale thumbnail 
 test("Home carousel remains on-screen on narrow phones, with a quieter but animated idle", () => {
   const css = read("client/src/components/HomePlayerHud.css");
   const hud = read("client/src/components/HomePlayerHud.tsx");
-  // The enlarged outer pet portrait includes a 6px inset and a 1.10
-  // scale, so keep its painted edge visible rather than trusting a
-  // previous thumbnail-width calculation.
+  // Include the existing 6px portrait inset and allow the larger
+  // internal renderer scale even though the final artwork is reduced.
+  // The symmetric rear stations must stay inside the viewport.
   for (const vw of [320, 390, 834]) {
     const panelWidth = Math.min(vw - 8, 540);
-    const outerCenter = Math.min(84, Math.max(64, panelWidth * .16));
+    const outerCenter = panelWidth * .33;
     const outerWidth = Math.max(96, Math.min(vw * .27, 132));
     const outerPaintHalf = (outerWidth + 6) * 1.10 / 2;
     assert.ok(outerCenter >= outerPaintHalf - 1,
@@ -93,7 +93,7 @@ test("Home carousel remains on-screen on narrow phones, with a quieter but anima
     assert.ok(Math.abs((panelWidth - (panelWidth - outerCenter)) - outerCenter) < 1e-9,
       "mirrored outer position tolerates ordinary floating-point rounding");
   }
-  assert.match(css, /slot-ground--position-0,[\s\S]*?slot-ground--position-4 \{ bottom: 76px/);
+  assert.match(css, /slot-ground--position-0,[\s\S]*?slot-ground--position-4 \{ bottom: 98px/);
   assert.match(css, /slot-ground--position-1,[\s\S]*?slot-ground--position-3 \{ bottom: 35px/);
   assert.match(css, /slot-ground--position-2 \{ bottom: 1px/);
   assert.match(css, /bottom: calc\(16px \+ env\(safe-area-inset-bottom, 0px\)\)/);

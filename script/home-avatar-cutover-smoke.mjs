@@ -365,21 +365,25 @@ try {
     assert.ok(homeLayout.progress.top >= homeLayout.actor.bottom-24,
       sc.name+": semicircular XP stays near the avatar's feet");
     assert.ok(homeLayout.xp.height>=52 && homeLayout.xp.height<=210 &&
-      homeLayout.xp.width<=Math.min(350,sc.width-24),
+      homeLayout.xp.width<=Math.min(412,sc.width-48)+1 &&
+      homeLayout.xp.width >= (sc.height<=690 ? 210 : Math.min(330,sc.width-48)-1),
       sc.name+": semicircular XP arc fits the mobile viewport");
     const xpArc=await page.getByTestId("home-player-xp-track").evaluate(el=>({
       paths:el.querySelectorAll("svg path").length,
       curve:el.querySelector(".home-player-hud__xp-arc-rim")?.getAttribute("d"),
       innerTrack: getComputedStyle(el.querySelector(".home-player-hud__xp-arc-track")).stroke,
       rimWidth: parseFloat(getComputedStyle(el.querySelector(".home-player-hud__xp-arc-rim")).strokeWidth),
+      rimColor: getComputedStyle(el.querySelector(".home-player-hud__xp-arc-rim")).stroke,
+      fillColor: el.querySelector(".home-player-hud__xp-arc-fill") && getComputedStyle(el.querySelector(".home-player-hud__xp-arc-fill")).stroke,
+      goldStops: [...el.querySelectorAll("#home-player-xp-gold stop")].map(stop=>stop.getAttribute("stop-color")),
       fillCount:el.querySelectorAll(".home-player-hud__xp-arc-fill").length,
       value:Number(el.getAttribute("aria-valuenow")),
       text:document.querySelector('[data-testid="home-player-total-xp"]')?.textContent,
     }));
     assert.ok(xpArc.paths>=(sc.zeroXp?4:5) && xpArc.curve?.includes(" C "),
       sc.name+": one rounded cubic U curves the glowing XP groove under the avatar");
-    assert.ok(xpArc.innerTrack.includes("18, 59, 39") && xpArc.rimWidth>=9,
-      sc.name+": XP has a thick gold glowing rim and recessed green track: "+JSON.stringify(xpArc));
+    assert.ok(xpArc.innerTrack.includes("16, 46, 32") && xpArc.rimColor.includes("49, 87, 59") && xpArc.rimWidth===8,
+      sc.name+": XP has a thin forest-green rim and recessed darker green track: "+JSON.stringify(xpArc));
     assert.equal(xpArc.fillCount,sc.zeroXp?0:1,
       sc.name+": 0 XP has NO painted fill; earned XP paints the proportional fill");
     if(sc.zeroXp){
@@ -387,6 +391,7 @@ try {
       assert.equal(homeLayout.xpTextCount,0,
         sc.name+": visual XP count is hidden; accessible progressbar label retains it");
     } else {
+      assert.ok(xpArc.fillColor.includes("home-player-xp-gold") && xpArc.goldStops.length===6, sc.name+": earned XP uses a metallic gold gradient");
       assert.ok(xpArc.value>0 && xpArc.value<100,sc.name+": partial XP stays partially filled");
     }
     // The SVG has empty padding beneath its visible curved rim. Check the
@@ -535,10 +540,11 @@ try {
     assert.ok(homeLayout.profile.width <= 80 && homeLayout.profile.width >= 54 && homeLayout.headerName.top < homeLayout.essence.top,
       sc.name+": compact portrait and name above the resource row");
     assert.ok(homeLayout.watcher && homeLayout.watcherDock &&
-      homeLayout.watcher.height === 44 && homeLayout.watcher.left < homeLayout.headerName.left &&
-      homeLayout.watcher.top <= homeLayout.profile.top + 1 && homeLayout.watcher.left <= 16 &&
+      homeLayout.watcher.height === 44 && homeLayout.watcher.left >= homeLayout.headerName.right &&
+      homeLayout.watcher.top <= homeLayout.profile.top + 1 && homeLayout.watcher.right >= sc.width - 16 &&
+      homeLayout.profile.left <= 16 &&
       homeLayout.watcherArt.width <= 37,
-      sc.name+": Watcher is in the upper-left corner with a full touch target");
+      sc.name+": profile is upper-left and Watcher upper-right with a full touch target");
     assert.ok(homeLayout.shopIcon, sc.name+": coin shortcut exists beside the resource bars");
     const coinStyle = await page.getByTestId("button-coin-bag").evaluate(el => ({
       radius: getComputedStyle(el).borderRadius,
@@ -564,8 +570,10 @@ try {
       sc.name+": balance row stays aligned inside viewport");
     assert.ok(homeLayout.divider && homeLayout.divider.top >= homeLayout.profile.bottom &&
       homeLayout.divider.top >= homeLayout.shopIcon.bottom &&
+      homeLayout.divider.top >= homeLayout.essence.bottom && homeLayout.divider.top >= homeLayout.coins.bottom &&
+      homeLayout.divider.top >= homeLayout.watcher.bottom &&
       homeLayout.divider.top <= homeLayout.actor.top + 6,
-      sc.name+": gold divider separates header controls from scene");
+      sc.name+": gold divider separates header controls from scene: "+JSON.stringify(homeLayout));
     const partyChrome = await page.locator(".home-player-hud__party-panel").evaluate(el => ({
       border: getComputedStyle(el).borderStyle,
       background: getComputedStyle(el).backgroundColor,
@@ -613,8 +621,19 @@ try {
       Math.abs(midX(teamSlot) + midX(farRight) - 2 * midX(teamFrame)) <= 3 &&
       Math.abs(midX(nearLeft) + midX(nearRight) - 2 * midX(teamFrame)) <= 3 &&
       midX(nearLeft) < midX(teamFrame) - teamFrame.width * .21 &&
-      midX(nearRight) > midX(teamFrame) + teamFrame.width * .21,
-      sc.name + ": inner companions spread outward and mirrored edges stay balanced");
+      midX(nearRight) > midX(teamFrame) + teamFrame.width * .21 &&
+      midX(teamSlot) > midX(nearLeft) + teamFrame.width * .05 &&
+      midX(farRight) < midX(nearRight) - teamFrame.width * .05,
+      sc.name + ": rear companions sit inward of the nearer pair in a symmetric circle");
+    for (const index of [1, 5]) {
+      const rearTarget = await page.getByTestId("home-player-team-slot-"+index).evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return document.elementFromPoint(r.x+r.width/2,r.y+r.height*.43)
+          ?.closest('[data-testid^="home-player-team-slot-"]')?.getAttribute("data-testid");
+      });
+      assert.equal(rearTarget,"home-player-team-slot-"+index,
+        sc.name+": inward rear pet or empty slot stays reachable in the visible circle");
+    }
     const calmHomeIdle = await page.getByTestId("home-player-team-composite-1")
       .locator('[data-testid="pet-animator-with-costumes"]').evaluate(el => ({
         name: getComputedStyle(el).animationName,
@@ -1030,9 +1049,9 @@ try {
       const r=el.getBoundingClientRect();
       const divider=document.querySelector('[data-testid="home-header-divider"]').getBoundingClientRect();
       const watcher=document.querySelector('[data-testid="button-open-world-chat"]').getBoundingClientRect();
-      return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,dividerBottom:divider.bottom,watcherLeft:watcher.left};
+      return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,dividerBottom:divider.bottom,watcherRight:watcher.right};
     });
-    assert.ok(watcherBubble.left >= watcherBubble.watcherLeft - 1 &&
+    assert.ok(watcherBubble.right <= watcherBubble.watcherRight + 1 && watcherBubble.right >= watcherBubble.watcherRight - 1 &&
       watcherBubble.top >= watcherBubble.dividerBottom - 1 &&
       watcherBubble.right <= sc.width - 2 &&
       watcherBubble.bottom <= sc.height + 0.5,

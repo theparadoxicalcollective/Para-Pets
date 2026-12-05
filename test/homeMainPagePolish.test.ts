@@ -55,8 +55,8 @@ test("Home destinations use the original route delay and only appear inside the 
 test("level follows above the XP rim across flat, default, and deep admin curves", () => {
   for (const depth of [HOME_XP_MIN_CURVE, HOME_XP_DEFAULT_CURVE, 220]) {
     const { levelPath, path } = homeXpArcGeometry(depth);
-    const matched = levelPath.match(/^M 100 ([\d.]+) Q 160 ([\d.]+) 220 ([\d.]+)$/);
-    assert.ok(matched && path.includes(`C 76 ${depth} 244 ${depth}`));
+    const matched = levelPath.match(/^M 140 ([\d.]+) Q 200 ([\d.]+) 260 ([\d.]+)$/);
+    assert.ok(matched && path.includes(`C 95 ${depth} 305 ${depth}`));
     const labelMidpoint = (+matched[1] + +matched[2]) / 2;
     const barMidpoint = (14 + 3 * depth) / 4;
     assert.ok(labelMidpoint < barMidpoint - 5,

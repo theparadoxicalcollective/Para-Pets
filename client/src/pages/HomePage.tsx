@@ -835,7 +835,7 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
   // while the authenticated identity is being synchronized after a switch.
   if (currentUser.id !== user.id) return null;
 
-  // Keep the Watcher in the upper-left header with its existing announcement and mute actions.
+  // Keep the Watcher in the upper-right header with its existing announcement and mute actions.
   const homeWatcherControl = !showProfile && !activePetModal && !showWorldChat && !showSupportModal ? (
           <div
             data-testid="viewport-hud-watcher-dock"
@@ -855,7 +855,7 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
               onClick={() => { setShowWorldChat(true); setWatcherAnnouncement(null); }}
               className="relative transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffe5a1]"
               style={{
-                // Keep a 44px touch target in the upper-left corner.
+                // Keep a 44px touch target in the upper-right corner.
                 width: 44,
                 height: 44,
                 display: "grid",
@@ -898,7 +898,7 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
                 style={{
                   position: "absolute",
                   // Anchor to the entire header, not the 44px Watcher target.
-                  left: 12,
+                  right: 12,
                   top: "calc(100% + 8px)",
                   zIndex: 2,
                   width: "min(250px, calc(100vw - 80px))",
