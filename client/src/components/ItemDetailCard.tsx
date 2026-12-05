@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useState } from "react";
 import { Package } from "lucide-react";
 import { getNextZ } from "@/lib/layerManager";
@@ -6,6 +7,9 @@ export interface ItemDetailCardItem {
   name: string;
   description?: string | null;
   imageUrl?: string | null;
+  type?: string;
+  rarity?: number | null;
+  eggImageUrl?: string | null;
 }
 
 export default function ItemDetailCard({
@@ -53,7 +57,7 @@ export default function ItemDetailCard({
           style={{ background: "rgba(0,0,0,0.28)", border: "1px solid rgba(240,192,64,0.18)" }}
         >
           {item.imageUrl ? (
-            <img src={item.imageUrl} alt={item.name} className="h-full w-full object-contain p-2" />
+            item.type==="pet"&&item.eggImageUrl===item.imageUrl?<EggRarityArtwork src={item.imageUrl} alt={item.name} rarity={item.rarity} className="h-full w-full p-2" animate/>:<img src={item.imageUrl} alt={item.name} className="h-full w-full object-contain p-2" />
           ) : (
             <Package className="h-16 w-16 text-amber-300/50" aria-hidden="true" />
           )}

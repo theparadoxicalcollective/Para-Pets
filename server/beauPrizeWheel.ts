@@ -268,6 +268,7 @@ async function resolveWheel(executor: Executor): Promise<ResolvedWheel> {
       rarity: config.rarity ?? "common",
       label: item.name,
       imageUrl: config.kind === "egg" ? item.egg_image_url : item.image_url,
+      ...(config.kind==="egg"?{eggRarity:item.rarity}:{}),
       amount: 1,
       shopItemId: item.id,
     });
@@ -302,7 +303,7 @@ export async function getBeauPrizeOptions(executor: Executor = db as unknown as 
     name: item.name,
     type: item.type,
     imageUrl: egg ? item.egg_image_url : item.image_url,
-    rarity: Number(item.star_rarity ?? item.rarity ?? 1),
+    rarity: Number(egg ? item.rarity ?? 1 : item.star_rarity ?? item.rarity ?? 1),
   });
   return {
     items: options.items.map(item => mapItem(item, false)),

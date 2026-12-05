@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import SupportMessageModal from "@/components/SupportMessageModal";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -1411,18 +1412,18 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
                         >
                           {activePet.eggImageUrl ? (
                             <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-                              <img
+                              <EggRarityArtwork rarity={activePet.rarity} animate
                                 src={activePet.eggImageUrl}
                                 alt={activePet.name}
                                 className="object-contain"
                                 style={{
                                   width: "75%",
                                   maxWidth: "480px",
+                                  height: "75%",
                                   maxHeight: "75%",
                                   animation: "petImgIdle 3.5s ease-in-out infinite",
                                   transformOrigin: "center bottom",
-                                  filter: "drop-shadow(0 6px 18px rgba(0,0,0,0.55))",
-                                }}
+                                }} imageStyle={{filter:"drop-shadow(0 6px 18px rgba(0,0,0,0.55))"}}
                               />
                             </div>
                           ) : (
@@ -1620,10 +1621,10 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
                 }}
               >
                 {activePet.eggImageUrl ? (
-                  <img
+                  <EggRarityArtwork rarity={activePet.rarity} animate
                     src={activePet.eggImageUrl}
                     alt={activePet.name}
-                    style={{ width: 80, height: 80, objectFit: "contain", filter: "drop-shadow(0 0 10px rgba(240,192,64,0.5))" }}
+                    style={{ width: 80, height: 80 }} imageStyle={{filter:"drop-shadow(0 0 10px rgba(240,192,64,0.5))"}}
                   />
                 ) : (
                   <img src={eggMagicIcon} alt="Egg" style={{ width: 64, height: 64, objectFit: "contain", opacity: 0.7 }} />

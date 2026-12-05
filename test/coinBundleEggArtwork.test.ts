@@ -13,6 +13,7 @@ const paradox = pet(hundred.eggBonus!.shopItemId!, "The Paradox", "/api/media/ne
 
 test("both limited packages show current catalog egg art while preserving paid reward identity and prices", () => {
   const result = coinPackDisplay(fifty, [juggler, paradox]);
+  assert.deepEqual(coinPackDisplay(fifty,[{...juggler,rarity:4}]).eggBonus, {...fifty.eggBonus,catalogItemId:juggler.id,itemImageUrl:juggler.eggImageUrl,rarity:4});
   assert.deepEqual(result, { ...fifty, eggBonus: { ...fifty.eggBonus, catalogItemId: juggler.id, itemImageUrl: juggler.eggImageUrl } });
   assert.deepEqual(coinPackDisplay(hundred, [juggler, paradox]), { ...hundred, eggBonus: { ...hundred.eggBonus, catalogItemId: paradox.id, itemImageUrl: paradox.eggImageUrl } });
   assert.deepEqual(coinPackDisplay(fifty, [{ ...juggler, eggImageUrl: "/api/media/updated" }]).eggBonus?.itemImageUrl, "/api/media/updated");

@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useState } from "react";
 import { getNextZ } from "@/lib/layerManager";
 import ItemDetailCard from "@/components/ItemDetailCard";
@@ -17,6 +18,7 @@ interface RewardItem {
   type: string;
   imageUrl: string | null;
   eggImageUrl: string | null;
+  rarity?: number | null;
 }
 
 interface PendingReward {
@@ -287,7 +289,7 @@ export default function RewardClaimModal({ onClose, onUserUpdate }: RewardClaimM
                                       data-testid={`button-reward-item-details-${item.id}`}
                                     >
                                       {displayImg ? (
-                                        <img src={displayImg} alt={item.name} className="w-full h-full object-contain p-0.5 rounded-md" />
+                                        item.type==="pet"?<EggRarityArtwork src={displayImg} alt={item.name} rarity={item.rarity} className="w-full h-full p-0.5 rounded-md"/>:<img src={displayImg} alt={item.name} className="w-full h-full object-contain p-0.5 rounded-md" />
                                       ) : (
                                         <span className="text-base">{item.type === "pet" ? "🥚" : "📦"}</span>
                                       )}

@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useRef, useState } from "react";
 import { Package, Plus, X } from "lucide-react";
 import { burstGoldenOrbs } from "@/lib/goldenOrbs";
@@ -350,7 +351,7 @@ export default function WorldShopOverlay(props: WorldShopOverlayProps) {
                                   <div className="absolute top-1 left-1 z-10 px-1.5 py-0.5 rounded-full font-fantasy" style={{ fontSize: "7px", background: "rgba(232,168,0,0.25)", border: "1px solid rgba(232,168,0,0.5)", color: "#e8c84a" }}>Owned</div>
                                 )}
                                 <div className="w-full flex items-center justify-center mb-2" style={{ height: "72px" }}>
-                                  {imgSrc ? <img src={imgSrc} alt={item.name} className="max-w-full max-h-full object-contain" style={{ filter: `drop-shadow(0 2px 8px rgba(0,0,0,0.7)) drop-shadow(0 0 6px ${accent}30)` }} /> : <Package className="w-10 h-10" style={{ color: `${accent}60` }} />}
+                                  {imgSrc ? (item.type==="pet"?<EggRarityArtwork src={imgSrc} alt={item.name} rarity={item.rarity} className="w-full h-full" loading="lazy"/>:<img src={imgSrc} alt={item.name} className="max-w-full max-h-full object-contain" style={{ filter: `drop-shadow(0 2px 8px rgba(0,0,0,0.7)) drop-shadow(0 0 6px ${accent}30)` }} />) : <Package className="w-10 h-10" style={{ color: `${accent}60` }} />}
                                 </div>
                                 <p className="font-fantasy text-center text-white leading-tight mb-1.5" style={{ fontSize: "10px", lineHeight: "1.3" }}>{item.name}</p>
                                 {descLines.length > 0 && <p className="font-fantasy text-center leading-tight mb-1.5" style={{ fontSize: "8px", color: `${accent}bb`, lineHeight: "1.2" }}>{descLines[0]}</p>}
@@ -441,7 +442,7 @@ export default function WorldShopOverlay(props: WorldShopOverlayProps) {
                 {/* Item image */}
                 <div className="flex justify-center" style={{ marginBottom: 10 }}>
                   {imgSrc ? (
-                    <img src={imgSrc} alt={item.name} style={{ width: 90, height: 90, objectFit: "contain", filter: `drop-shadow(0 4px 14px rgba(0,0,0,0.8)) drop-shadow(0 0 10px ${shopAccent}55)` }} />
+                    item.type==="pet"?<EggRarityArtwork src={imgSrc} alt={item.name} rarity={item.rarity} animate style={{width:90,height:90}}/>:<img src={imgSrc} alt={item.name} style={{ width: 90, height: 90, objectFit: "contain", filter: `drop-shadow(0 4px 14px rgba(0,0,0,0.8)) drop-shadow(0 0 10px ${shopAccent}55)` }} />
                   ) : (
                     <Package style={{ width: 80, height: 80, color: `${shopAccent}88` }} />
                   )}

@@ -28,6 +28,6 @@ test("inventory portraits stay static, preserve equipped appearance and use the 
   assert.match(portrait, /<MiniPetRenderer petInventoryId=\{petInventoryId\} animated=\{false\}/);
   assert.match(portrait, /<VisibleAssetImage src=\{imageUrl\}/);
   const bag = inventory.slice(inventory.indexOf("function BagView("));
-  assert.match(bag, /portrait \? <img src=\{portrait\}/);
+  assert.match(bag, /portrait \? \(!pet\.isHatched\?<EggRarityArtwork[\s\S]*?:<img src=\{portrait\}/);
   assert.doesNotMatch(bag, /<InventoryPetPortrait/);
 });

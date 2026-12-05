@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,7 +55,7 @@ export const WelcomeChoice=({children,onClick,disabled,testId}:{children:ReactNo
   <button type="button" data-testid={testId} disabled={disabled} onClick={onClick}
     className="game-message-choice game-message-choice--primary w-full disabled:opacity-60">{children}</button>;
 
-type Reward={rewardId:string;bundleMessage:string|null;coinAmount:number;items:{id:string;name:string;imageUrl:string|null;eggImageUrl:string|null;quantity?:number}[]};
+type Reward={rewardId:string;bundleMessage:string|null;coinAmount:number;items:{id:string;name:string;imageUrl:string|null;eggImageUrl:string|null;rarity?:number|null;type?:string;quantity?:number}[]};
 function WelcomeRewards({userId}:{userId:string}){
   const quest=useWelcomeQuestContext()!;
   const view=quest.view!;
@@ -84,10 +85,10 @@ function WelcomeRewards({userId}:{userId:string}){
     }catch(e){setError(e instanceof Error?e.message:"Please retry.");}
     finally{setBusy(false);}
   };
-  const grouped=new Map<string,{name:string;imageUrl:string|null;count:number}>();
+  const grouped=new Map<string,{name:string;imageUrl:string|null;count:number;rarity?:number|null;egg:boolean}>();
   for(const item of gift?.items??[]){
     const previous=grouped.get(item.id);
-    grouped.set(item.id,{name:item.name,imageUrl:item.eggImageUrl||item.imageUrl,count:(previous?.count??0)+(item.quantity??1)});
+    grouped.set(item.id,{name:item.name,imageUrl:item.eggImageUrl||item.imageUrl,rarity:item.rarity,egg:item.type==="pet",count:(previous?.count??0)+(item.quantity??1)});
   }
   return <WelcomeQuestDialogue title="Welcome, Keeper, to Veridia!" portrait={<WelcomeWatcherPortrait view={view}/>}
     intro={<><p>A magical realm awaits, filled with extraordinary creatures, enchanted lands and discoveries. Every great journey begins somewhere.</p>
@@ -97,7 +98,7 @@ function WelcomeRewards({userId}:{userId:string}){
       {gift.bundleMessage&&<p className="text-xs">{gift.bundleMessage}</p>}
       {gift.coinAmount>0&&<p className="font-bold">{gift.coinAmount.toLocaleString()} coins</p>}
       {[...grouped.values()].map((item,i)=><div key={i} className="flex items-center gap-2 text-left">
-        {item.imageUrl&&<img src={item.imageUrl} alt="" className="h-9 w-9 object-contain"/>}
+        {item.imageUrl&&(item.egg?<EggRarityArtwork src={item.imageUrl} alt="" rarity={item.rarity} className="h-9 w-9 shrink-0"/>:<img src={item.imageUrl} alt="" className="h-9 w-9 object-contain"/>)}
         <span>{item.name} × {item.count}</span>
       </div>)}
     </div>:<p role="status">{busy||rewards.isFetching?"Preparing your rewards…":"Welcome rewards aren't ready yet."}</p>)}
@@ -123,7 +124,7 @@ function StarterChoice(){
       {view.choices.map(pet=><button key={pet.id} type="button" aria-pressed={selected===pet.id} disabled={busy}
         className="welcome-quest-starter" data-testid={"welcome-starter-"+pet.id} onClick={()=>setSelected(pet.id)}>
         {selected===pet.id&&<span aria-hidden="true" className="welcome-quest-starter-check">✓</span>}
-        <img src={pet.eggImageUrl||pet.imageUrl||""} alt="" draggable={false}/>
+        <EggRarityArtwork src={pet.eggImageUrl||pet.imageUrl||""} alt="" rarity={pet.rarity} animate={selected===pet.id}/>
         <strong>{pet.name}</strong><span className="text-xs">{"★".repeat(Math.max(0,Math.min(5,pet.rarity??0)))}</span>
       </button>)}
     </div>

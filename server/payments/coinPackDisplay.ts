@@ -9,6 +9,7 @@ export type CoinRewardCatalogItem = {
   type: string;
   eggImageUrl: string | null;
   imageUrl: string | null;
+  rarity?: number|null;
 };
 
 // Match the paid fulfillment lookup: an existing pet ID wins; otherwise
@@ -26,6 +27,7 @@ export function coinPackDisplay(pack: CoinPackage, catalog: readonly CoinRewardC
       ...bonus,
       catalogItemId: item?.id ?? null,
       itemImageUrl: item?.eggImageUrl || item?.imageUrl || null,
+      ...(item?.rarity != null ? { rarity:item.rarity } : {}),
     },
   };
 }
@@ -41,6 +43,7 @@ export async function loadCoinPackDisplays(database: typeof db) {
     type: shopItems.type,
     eggImageUrl: shopItems.eggImageUrl,
     imageUrl: shopItems.imageUrl,
+    rarity: shopItems.rarity,
   }).from(shopItems).where(and(eq(shopItems.type, "pet"), or(inArray(shopItems.id, ids), inArray(shopItems.name, names))));
   return COIN_PACKAGES.map(pack => coinPackDisplay(pack, catalog));
 }

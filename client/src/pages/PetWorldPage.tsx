@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -2714,7 +2715,7 @@ export default function PetWorldPage({ user, onClose }: PetWorldPageProps) {
                         style={{ background: `rgba(20,14,2,0.85)`, border: `1px solid ${glow}25`, boxShadow: rarityColor ? `0 0 8px ${rarityColor}25` : undefined }}>
                         <div className="w-14 h-14 flex items-center justify-center rounded-lg overflow-hidden"
                           style={{ background: "rgba(10,7,1,0.7)" }}>
-                          {img ? <img src={img} alt={item.name} style={{ width: 52, height: 52, objectFit: "contain" }} draggable={false} />
+                          {img ? (item.type==="pet"&&img===item.eggImageUrl?<EggRarityArtwork src={img} alt={item.name} rarity={item.rarity} style={{width:52,height:52}}/>:<img src={img} alt={item.name} style={{ width: 52, height: 52, objectFit: "contain" }} draggable={false} />)
                             : <Store style={{ width: 28, height: 28, color: `${glow}60` }} />}
                         </div>
                         <span className="font-fantasy text-[9px] tracking-wide text-center leading-tight line-clamp-2"
@@ -3059,7 +3060,7 @@ export default function PetWorldPage({ user, onClose }: PetWorldPageProps) {
                               )}
                               <div className="w-full flex items-center justify-center mb-2" style={{ height: 72 }}>
                                 {img
-                                  ? <img src={img} alt={item.name} className="max-w-full max-h-full object-contain" style={{ filter: "drop-shadow(0 2px 8px rgba(0,0,0,0.7)) drop-shadow(0 0 6px rgba(212,160,23,0.3))" }} />
+                                  ? (item.type==="pet"&&img===item.eggImageUrl?<EggRarityArtwork src={img} alt={item.name} rarity={item.rarity} className="w-full h-full"/>:<img src={img} alt={item.name} className="max-w-full max-h-full object-contain" style={{ filter: "drop-shadow(0 2px 8px rgba(0,0,0,0.7)) drop-shadow(0 0 6px rgba(212,160,23,0.3))" }} />)
                                   : <Package style={{ width: 40, height: 40, color: "rgba(212,160,23,0.5)" }} />}
                               </div>
                               <p className="font-fantasy text-center text-white leading-tight mb-1.5" style={{ fontSize: 10, lineHeight: 1.3 }}>{item.name}</p>
@@ -3233,7 +3234,7 @@ export default function PetWorldPage({ user, onClose }: PetWorldPageProps) {
                 {/* Item image */}
                 {doorBuyStep === 1 && (
                   <div style={{ position: "absolute", left: "50%", top: "63%", transform: "translate(-50%, -50%)", zIndex: 25, width: 96, height: 96, pointerEvents: "none" }}>
-                    {img ? <img src={img} alt={item.name} className="w-full h-full object-contain" style={{ filter: "drop-shadow(0 4px 14px rgba(0,0,0,0.75))" }} /> : <Package style={{ width: 80, height: 80, color: "rgba(80,40,10,0.75)" }} />}
+                    {img ? (item.type==="pet"&&img===item.eggImageUrl?<EggRarityArtwork src={img} alt={item.name} rarity={item.rarity} animate className="w-full h-full"/>:<img src={img} alt={item.name} className="w-full h-full object-contain" style={{ filter: "drop-shadow(0 4px 14px rgba(0,0,0,0.75))" }} />) : <Package style={{ width: 80, height: 80, color: "rgba(80,40,10,0.75)" }} />}
                   </div>
                 )}
                 {/* Step 1: name + description + price */}

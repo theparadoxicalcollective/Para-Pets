@@ -18,7 +18,7 @@ const miniPet = {
   })),
 };
 const stock = [
-  stockItem("egg", "Mystery Egg", "pet", { eggImageUrl: art("gold"), hatchedImageUrl: art("red") }),
+  stockItem("egg", "Mystery Egg", "pet", { eggImageUrl: art("gold"), hatchedImageUrl: art("red"), rarity:4 }),
   stockItem("mini", "Tiny Wisp", "mini_pet", { miniPet }),
   stockItem("flat", "Vintage Mini", "mini_pet"),
   stockItem("potion", "Potion", "potion"),
@@ -131,8 +131,12 @@ try {
     const artwork = id => item(id).getByTestId(mode==="admin"?"world-shop-artwork":"pet-park-shop-artwork");
     const egg=artwork("egg").locator(".shop-egg-wiggle");
     await egg.waitFor({state:"visible"});
-    assert.equal(await item("egg").getByTestId("world-interior-sparkle").count(),mode==="world"?1:0,"only player world merchandise gets the new sparkle");
-    if(mode==="world")assert.equal(await item("egg").getByTestId("world-interior-sparkle").evaluate(el=>getComputedStyle(el).pointerEvents),"none");
+    assert.equal(await item("egg").getByTestId("world-interior-sparkle").count(),0,"eggs use the shared rarity grains instead of an extra sparkle animation");
+    const rarity=egg.locator('[data-egg-rarity="4"]');
+    assert.equal(await rarity.locator("svg path").count(),4);
+    assert.equal(await rarity.locator("svg circle").count(),7);
+    assert.equal(await rarity.locator("svg").evaluate(el=>getComputedStyle(el).animationName),"none","world shop eggs must stay static apart from the existing wiggle");
+    if(mode==="world")assert.equal(await item("potion").getByTestId("world-interior-sparkle").evaluate(el=>getComputedStyle(el).pointerEvents),"none");
     assert.equal(await egg.locator("img").first().getAttribute("src"),stock[0].eggImageUrl);
     assert.equal(await artwork("egg").evaluate(el=>el.style.transform),"rotate(16deg) scaleX(-1)");
     const itemBox=await item("egg").boundingBox();

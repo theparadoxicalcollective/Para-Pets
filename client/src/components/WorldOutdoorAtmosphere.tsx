@@ -33,9 +33,14 @@ export default function WorldOutdoorAtmosphere({
   const mask = useRef<HTMLCanvasElement>(null), orbs = useRef<HTMLCanvasElement>(null);
   const box = useMemo(()=>worldOutdoorRasterBox(imgWidth,sceneHeight,sceneWindow),[imgWidth,sceneHeight,sceneWindow]);
   const safeNight=clamp01(nightStrength), safeLamp=clamp01(lampStrength), safeFire=clamp01(fireflyStrength);
+  // Fully transparent masks require neither backing stores nor lamp raster
+  // redraws when the camera crosses a culling cell. Keep the DOM anchors
+  // for camera alignment and restore full rasters on the first lit frame.
+  const rasterActive=darkness>0||safeFire>0;
   // All world windows share a clock: crossing an overscan boundary doesn't
   // restart the firefly trails. No timer or drawing during full daylight.
   useLayoutEffect(()=>{
+    if(!rasterActive)return;
     const output=mask.current?.getContext("2d"), glow=orbs.current?.getContext("2d");
     if(!output||!glow)return;
     const {x,y,width,height,pixelWidth,pixelHeight}=box;
@@ -139,16 +144,16 @@ export default function WorldOutdoorAtmosphere({
       base.width=base.height=0;
       for(const {hole,orb} of stamps){hole.width=hole.height=orb.width=orb.height=0;}
     };
-  },[box,effects,fireflies,safeFire,safeLamp,safeNight,imgWidth,sceneHeight,readMovingLamps]);
+  },[rasterActive,box,effects,fireflies,safeFire,safeLamp,safeNight,imgWidth,sceneHeight,readMovingLamps]);
   return <>
     <div data-testid="home-outdoor-night-tint" aria-hidden="true" className="absolute inset-0 pointer-events-none"
       style={{zIndex:zIndex-1,opacity:safeNight*.30,background:"radial-gradient(circle at 52% 12%, rgba(43,69,120,.38), transparent 42%), linear-gradient(180deg, rgba(7,18,45,.5), rgba(1,5,15,.78))",transition:`opacity ${transitionMs}ms linear`,contain:"paint"}}/>
     <div ref={sceneMaskRef} data-testid="home-outdoor-darkness-layer" data-mask-x={box.x} data-mask-y={box.y}
-      data-world-light-raster aria-hidden="true" style={{position:"absolute",left:0,top:0,width:box.width,height:box.height,
+      data-world-light-raster data-raster-active={rasterActive} aria-hidden="true" style={{position:"absolute",left:0,top:0,width:box.width,height:box.height,
         transform:`translate3d(${panX+box.x}px,${panY+box.y}px,0)`,zIndex,pointerEvents:"none",contain:"paint"}}>
-      <canvas ref={mask} width={box.pixelWidth} height={box.pixelHeight} className="absolute inset-0 w-full h-full"
+      <canvas ref={mask} width={rasterActive?box.pixelWidth:1} height={rasterActive?box.pixelHeight:1} className="absolute inset-0 w-full h-full"
         style={{opacity:clamp01(darkness/100),transition:`opacity ${transitionMs}ms linear`}}/>
-      <canvas ref={orbs} width={box.pixelWidth} height={box.pixelHeight} className="absolute inset-0 w-full h-full"
+      <canvas ref={orbs} width={rasterActive?box.pixelWidth:1} height={rasterActive?box.pixelHeight:1} className="absolute inset-0 w-full h-full"
         style={{opacity:safeFire,transition:`opacity ${transitionMs}ms linear`}}/>
     </div>
   </>;

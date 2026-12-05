@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -44,6 +45,7 @@ interface Listing {
   description?: string | null;
   rarity?: number | null;
   speciesName?: string | null;
+  isEggArtwork?: boolean;
 }
 
 interface InventoryItem {
@@ -56,6 +58,7 @@ interface InventoryItem {
   hatchedImageUrl?: string | null;
   isListed: boolean;
   isHatched: boolean;
+  rarity?: number | null;
   petNickname?: string | null;
   petLevel?: number;
   petHealth?: number;
@@ -233,7 +236,7 @@ function MarketCard({ listing, isMine, user, onDetail, onCollect, onCancel }: {
               {stars(listing.rarity)}
             </div>
             <div style={{ position: "absolute", top: "24%", left: "18%", right: "18%", height: "36%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-              {listing.itemImageUrl ? <img src={listing.itemImageUrl} alt={listing.itemName} style={{ maxWidth: "82%", maxHeight: "92%", objectFit: "contain", filter: "brightness(1.08) saturate(1.08) drop-shadow(0 5px 11px rgba(193,93,255,.58))" }} /> : <img src={eggMagicIcon} alt="" style={{ width: "58%", opacity: .7 }} />}
+              {listing.itemImageUrl ? (listing.isEggArtwork?<EggRarityArtwork src={listing.itemImageUrl} alt={listing.itemName} rarity={listing.rarity} style={{width:"82%",height:"92%"}} loading="lazy"/>:<img src={listing.itemImageUrl} alt={listing.itemName} style={{ maxWidth: "82%", maxHeight: "92%", objectFit: "contain", filter: "brightness(1.08) saturate(1.08) drop-shadow(0 5px 11px rgba(193,93,255,.58))" }} />) : <img src={eggMagicIcon} alt="" style={{ width: "58%", opacity: .7 }} />}
             </div>
             <div data-market-card-field="pet-name" style={{ position: "absolute", top: "65%", left: "13%", right: "13%", height: "10%", display: "flex", alignItems: "center", justifyContent: "center", color: cream, fontFamily: "Georgia, serif", fontWeight: 700, fontSize: "clamp(9px, 2.4vw, 13px)", lineHeight: 1.05, textAlign: "center", textShadow: cardTitleShadow, background: "linear-gradient(90deg,transparent,rgba(14,1,24,.34) 18%,rgba(14,1,24,.34) 82%,transparent)" }}>
               {listing.speciesName || listing.itemName}
@@ -286,7 +289,7 @@ function PetListingConfirmModal({ pet, onConfirm, onCancel, isPending }: { pet: 
   return (
     <div onClick={onCancel} style={{ position: "absolute", inset: 0, zIndex: 400, background: "rgba(0,0,0,.82)", backdropFilter: "blur(5px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 18 }}>
       <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 330, padding: "25px 22px", borderRadius: 20, border: "2px solid rgba(211,151,255,.55)", background: "linear-gradient(165deg,#180522,#2d0b49)", boxShadow: "0 0 45px rgba(180,50,255,.25)", textAlign: "center" }}>
-        {petImage ? <img src={petImage} alt={petName} style={{ width: 72, height: 72, objectFit: "contain" }} /> : <img src={eggMagicIcon} alt="" style={{ width: 62, height: 62, objectFit: "contain" }} />}
+        {petImage ? (!isHatched?<EggRarityArtwork src={petImage} alt={petName} rarity={pet.rarity} style={{width:72,height:72}}/>:<img src={petImage} alt={petName} style={{ width: 72, height: 72, objectFit: "contain" }} />) : <img src={eggMagicIcon} alt="" style={{ width: 62, height: 62, objectFit: "contain" }} />}
         <h2 style={{ color: purple, fontFamily: "Georgia, serif", fontSize: 18, margin: "8px 0" }}>{isHatched ? "List Hatched Pet" : "List Pet Egg"}</h2>
         <p style={{ color: "rgba(239,220,255,.75)", fontFamily: "Georgia, serif", fontSize: 12, lineHeight: 1.5 }}>
           {isHatched
@@ -312,7 +315,7 @@ function PetEggDetailModal({ listing, onClose, onBuy, isBuyPending, userCoins }:
         <button onClick={onClose} style={{ position: "absolute", top: 24, right: 28, border: 0, background: "rgba(20,0,28,.72)", color: purple, borderRadius: 12, width: 27, height: 27, cursor: "pointer" }}>×</button>
         {detailsQuery.isLoading ? <p style={{ color: purple, marginTop: 130, fontFamily: "Georgia, serif" }}>Loading…</p> : d ? <>
           <div style={{ color: gold, fontSize: 16, letterSpacing: 1 }}>{stars(d.rarity ?? listing.rarity)}</div>
-          <div style={{ height: 150, display: "flex", alignItems: "center", justifyContent: "center" }}>{d.eggImageUrl ? <img src={d.eggImageUrl} alt={d.speciesName} style={{ maxWidth: 120, maxHeight: 130, objectFit: "contain", filter: "drop-shadow(0 6px 15px rgba(180,80,255,.45))" }} /> : <img src={eggMagicIcon} alt="" style={{ width: 90 }} />}</div>
+          <div style={{ height: 150, display: "flex", alignItems: "center", justifyContent: "center" }}>{d.eggImageUrl ? <EggRarityArtwork src={d.eggImageUrl} alt={d.speciesName} rarity={d.rarity??listing.rarity} animate style={{width:120,height:130}}/> : <img src={eggMagicIcon} alt="" style={{ width: 90 }} />}</div>
           <div style={{ color: cream, fontFamily: "Georgia, serif", fontSize: 17, fontWeight: 700 }}>{d.speciesName}</div>
           {d.petNickname && <div style={{ color: purple, fontFamily: "Georgia, serif", fontSize: 12, marginTop: 3 }}>“{d.petNickname}”</div>}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 4, margin: "12px 0", color: "#e6d9ee", fontSize: 9 }}><span>Lv {d.level}</span><span>HP {d.health}</span><span>ATK {d.atk}</span><span>DEF {d.def}</span></div>
@@ -526,7 +529,7 @@ function SellItemModal({
                 >
                   <div style={{ height: 54, display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {asset.imageUrl
-                      ? <img src={asset.imageUrl} alt="" style={{ maxWidth: 56, maxHeight: 54, objectFit: "contain" }} />
+                      ? (asset.inventory?.type==="pet"&&!asset.inventory.isHatched?<EggRarityArtwork src={asset.imageUrl} alt="" rarity={asset.inventory.rarity} style={{width:56,height:54}}/>:<img src={asset.imageUrl} alt="" style={{ maxWidth: 56, maxHeight: 54, objectFit: "contain" }} />)
                       : <img src={powerupBagIcon} alt="" style={{ width: 38, opacity: .6 }} />}
                   </div>
                   <span style={{ fontFamily: "Georgia, serif", fontSize: 9, textAlign: "center" }}>{asset.name}</span>

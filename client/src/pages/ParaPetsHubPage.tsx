@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { PURCHASE_REFRESH_OPTIONS } from "@/lib/purchaseRecovery";
 import { Link, useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -633,7 +634,7 @@ const BANNER_GAP  = 8;
 const BANNER_STEP = BANNER_TILE + BANNER_GAP;
 
 function EggShowcase() {
-  const { data: eggs = [] } = useQuery<{ id: string; eggImageUrl: string }[]>({
+  const { data: eggs = [] } = useQuery<{ id: string; eggImageUrl: string; rarity?: number|null }[]>({
     queryKey: ["/api/public/eggs"],
     staleTime: 300_000,
     retry: false,
@@ -724,10 +725,10 @@ function EggShowcase() {
                   cursor: active ? "default" : "pointer",
                 }}
               >
-                <img
+                <EggRarityArtwork rarity={egg.rarity} animate={active}
                   src={egg.eggImageUrl}
                   alt="Mystery Egg"
-                  style={{ width: 120, height: 185, objectFit: "contain",
+                  style={{ width: 120, height: 185 }} imageStyle={{
                     filter: active ? "drop-shadow(0 0 10px rgba(127,191,176,0.5))" : "none",
                     transition: "filter 0.4s" }}
                 />

@@ -144,6 +144,12 @@ try {
     assert.equal(await second.getAttribute("aria-pressed"),"true");
     assert.equal(await first.getAttribute("aria-pressed"),"false");
     assert.equal(await second.locator(".welcome-quest-starter-check").count(),1);
+    const rarity=second.locator('[data-egg-rarity="3"]');
+    assert.equal(await rarity.locator("svg path").count(),3);
+    assert.equal(await rarity.locator("svg circle").count(),4);
+    assert.equal(await rarity.getAttribute("data-egg-motion"),"orbit");
+    assert.equal(await first.locator("[data-egg-motion]").count(),0);
+    assert.equal(await rarity.locator("svg").evaluate(el=>getComputedStyle(el).animationName),"none","reduced motion must disable the orbit");
     assert.equal(await page.locator(".welcome-quest-starter-check").count(),1);
     assert.ok(await second.evaluate(el=>getComputedStyle(el).boxShadow.includes("3px")&&getComputedStyle(el).boxShadow.includes("inset")),"selected egg must have a strong inner outline");
     await page.getByTestId("welcome-starter-confirm").tap();
@@ -176,6 +182,9 @@ try {
     await page.getByTestId("welcome-hatchery-marker").waitFor();
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"day");
     assert.equal(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)),0);
+    const lightRaster=page.getByTestId("home-outdoor-darkness-layer");
+    assert.equal(await lightRaster.getAttribute("data-raster-active"),"false");
+    assert.ok(await lightRaster.locator("canvas").evaluateAll(nodes=>nodes.every(c=>c.width===1&&c.height===1)),"daylight must not allocate full-size darkness rasters");
     const bag=page.getByRole("button",{name:"World bag",exact:true}),armor=page.getByTestId("world-armor-button");
     assert.ok(await bag.isVisible()&&await bag.isDisabled());
     assert.ok(await armor.isVisible()&&await armor.isDisabled());
@@ -230,6 +239,8 @@ try {
     await page.getByTestId("world-armor-button").waitFor();
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"auto");
     assert.ok(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)>0),"normal nighttime lighting resumes after completion");
+    assert.equal(await lightRaster.getAttribute("data-raster-active"),"true");
+    assert.ok(await lightRaster.locator("canvas").first().evaluate(c=>c.width>1&&c.height>1));
     assert.ok(await page.getByRole("button",{name:"World bag",exact:true}).isEnabled());
     assert.ok(await page.getByTestId("world-armor-button").isEnabled());
     assert.deepEqual(errors,[]);

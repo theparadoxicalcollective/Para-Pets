@@ -230,6 +230,11 @@ export function registerMarketplaceRoutes(
               : shopItem?.description ?? null,
           speciesName: listing.itemType === "pet_egg" ? (shopItem?.name ?? listing.itemName) : null,
           rarity: listing.itemType === "pet_egg" ? normalizeRarity(shopItem) : null,
+          // Hatched pets share the historical pet_egg listing type. Only
+          // decorate an image known to be an egg, not adult pet artwork.
+          isEggArtwork: listing.itemType === "pet_egg" && !!listing.itemImageUrl &&
+            (listing.itemImageUrl === shopItem?.eggImageUrl ||
+              (!shopItem?.eggImageUrl && listing.itemImageUrl === shopItem?.imageUrl && listing.itemImageUrl !== shopItem?.hatchedImageUrl)),
         };
         delete base.sellerName;
         delete base.assetData;

@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { memo, useEffect, useRef, type ReactNode } from "react";
 import { MiniPetArtwork } from "@/components/MiniPetRenderer";
 import { sceneShopArtworkMotion, sceneShopItemArt, type SceneShopStockArtwork } from "@shared/sceneShopCatalog";
@@ -48,7 +49,7 @@ export default memo(function ShopMerchandiseArtwork({ item, placement, priceTag,
       className="pointer-events-none relative block h-full w-full select-none" style={style}>
       {motion === "egg" && art ? <span className="shop-egg-wiggle relative block h-full w-full"
         style={{ animationDelay: phase }}>
-        <img src={art} alt="" draggable={false} loading="lazy" className={imageClass} />
+        <EggRarityArtwork src={art} alt="" rarity={item.rarity} loading="lazy" className="h-full w-full" imageClassName={imageClass}/>
         {/* The tag is authored in placement coordinates and has its own
             rotation/size. Cancel only the static artwork transform (inverse
             order) so the neutral tag stays put even on a mirrored/rotated

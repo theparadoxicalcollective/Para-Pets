@@ -27,7 +27,7 @@
   .welcome-hatchery-compact > :not([hidden]) ~ :not([hidden]) { margin-top:6px; }
   .welcome-hatchery-compact .welcome-hatchery-portrait { height:34px;width:32px; }
   .welcome-hatchery-compact [data-testid="hatchery-egg-drop-zone"] { gap:3px;padding:4px; }
-  .welcome-hatchery-compact [data-testid="hatchery-egg-drop-zone"] > img { height:clamp(70px,19dvh,125px); }
+  .welcome-hatchery-compact [data-testid="hatchery-egg-drop-zone"] > .egg-rarity-artwork { height:clamp(70px,19dvh,125px); }
   .welcome-hatchery-compact [data-testid="hatchery-potions"] button { padding:4px;gap:2px; }
   .welcome-hatchery-compact [data-testid="hatchery-potions"] button img { width:36px;height:36px; }
 }

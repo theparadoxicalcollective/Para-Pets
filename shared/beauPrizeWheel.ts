@@ -126,6 +126,7 @@ export interface BeauPrizeView {
   configured: boolean;
   rarity?: BeauPrizeRarity;
   chance?: number;
+  eggRarity?: number | null;
   kind: BeauPrizeKind | "loss" | null;
   label: string;
   imageUrl: string | null;

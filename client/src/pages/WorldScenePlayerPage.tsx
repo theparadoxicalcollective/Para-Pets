@@ -127,6 +127,7 @@ type Point = { x: number; y: number };
 const WalkingCharacter = memo(WorldWalkRig);
 const PetParkTerrain = memo(PetParkTerrainComponent);
 const WorldOutdoorAtmosphereLayer = memo(OutdoorAtmosphere);
+const WorldRoamLayer = memo(SceneRoamArtwork);
 
 /** Player runtime, separate from admin editing. Garden actions use private player state.
  * All coordinates and terrain painting use the SAME ground/camera system as
@@ -199,7 +200,7 @@ export default function WorldScenePlayerPage({
     }
   };
   const bag = useQuery<WorldBagItem[]>({
-    queryKey: ["world-exploration-bag", userId, worldId, visitId], enabled: !!userId, refetchInterval: query=>query.state.data?.length?8_000:false,
+    queryKey: ["world-exploration-bag", userId, worldId, visitId], enabled: !!userId, refetchInterval: query=>!welcomeActive&&query.state.data?.length?8_000:false,
     queryFn: async ({ signal }) => {
       const response = await fetch("/api/worlds/" + encodeURIComponent(worldId) + "/exploration-bag?visit="+encodeURIComponent(visitId),
         { credentials: "include", signal, cache: "no-store" });
@@ -235,7 +236,7 @@ export default function WorldScenePlayerPage({
   const groundBusy=useRef(false);
   const orderedBag = useMemo(()=>orderWorldBag(bag.data??[],bagOrder),[bag.data,bagOrder]);
   const {selectedPetIds}=usePlayerPetTeam(userId);
-  const teamInventory=useQuery<CostumeDisplayPet[]>({queryKey:["/api/inventory"],enabled:!!userId&&selectedPetIds.length>0,staleTime:0});
+  const teamInventory=useQuery<CostumeDisplayPet[]>({queryKey:["/api/inventory"],enabled:!!userId&&!welcomeActive&&selectedPetIds.length>0,staleTime:0});
   const partyPets=useMemo(()=>{
     const inventory=Array.isArray(teamInventory.data)?teamInventory.data:[];
     const eligible=new Set(eligiblePetIds(inventory));
@@ -433,7 +434,7 @@ export default function WorldScenePlayerPage({
     if (!node) return;
     const geometry = renderedCamera.current.geometry;
     node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, calc(-1 * var(--world-foot-anchor, 94%)))`;
-    const nearEnemies=worldPartyNearEnemies(position,combatPlacements,worldSize,partyNearbyRef.current);
+    const nearEnemies=!welcomeActive&&partyPets.length>0&&worldPartyNearEnemies(position,combatPlacements,worldSize,partyNearbyRef.current);
     if(nearEnemies!==partyNearbyRef.current){partyNearbyRef.current=nearEnemies;setPartyNearby(nearEnemies);}
     const followers = trailNodes.current?.children;
     const followerPositions = sampleWorldFollowerTrail(trail.current, position, worldSize, nearEnemies?followers?.length??0:0,WORLD_PARTY_TRAIL_SPACING);
@@ -572,7 +573,7 @@ export default function WorldScenePlayerPage({
     ...(ground.data??[]).map(p=>worldQuestItemPlacementView(p,worldId,groundLevel)),
   ], [sceneContent?.placements, retiredNpcIds, npcsAvailable, sceneContent?.enemyPlacements, sceneContent?.questItems, ground.data, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
-  const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent);
+  const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent,!welcomeActive);
   const combatView = combat.view;
   const combatPlacements = useMemo(()=>placements.filter(p=>p.kind==="enemy"&&p.enemyId&&enemiesById.has(p.enemyId)),[placements,enemiesById]);
   const renderPlacements = useMemo(() => placements.filter(p =>
@@ -710,16 +711,16 @@ export default function WorldScenePlayerPage({
   // Loot checks consume resolved actor feet, never joystick or screen
   // coordinates. No React state update or network request per walking frame.
   useEffect(()=>{
-    if(!walkEnabled||!combatView.chests.length)return;
+    if(welcomeActive||!walkEnabled||!combatView.chests.length)return;
     const collect=()=>{
       const command=nearbyWorldLoot(combatView.chests,actorPosition.current,worldSize,Date.now());
       if(command)void combat.execute(command).catch(()=>{});
     };
     const timer=window.setInterval(collect,180);
     return()=>window.clearInterval(timer);
-  },[walkEnabled,combatView.chests,worldSize,combat.execute]);
+  },[welcomeActive,walkEnabled,combatView.chests,worldSize,combat.execute]);
   const openLootChest=(chest:WorldCombatChest)=>{
-    if(!walkEnabled||chest.openedAt!==null)return;
+    if(welcomeActive||!walkEnabled||chest.openedAt!==null)return;
     if(worldDistance(actorPosition.current,chest.position,worldSize)>WORLD_CHEST_OPEN_RADIUS){
       toast({title:"Walk closer to the chest"});return;
     }
@@ -1092,12 +1093,12 @@ export default function WorldScenePlayerPage({
   }), [camera.sceneWidth, camera.sceneHeight, camera.scale]);
   // Lamps must cover the overscanned mask, so their list is stable within a
   // camera cell. Fireflies retain the existing cap, sampled at the cell center.
-  const lights = useMemo(() => parkOutdoorLightEffects(atmospherePlacements, atmosphereShape,
-    { x: -sceneWindow.x, y: -sceneWindow.y }, sceneWindow),
-    [atmospherePlacements, atmosphereShape, sceneWindow]);
-  const fireflies = useMemo(() => parkOutdoorFireflyFields(atmospherePlacements, atmosphereShape,
-    { x: cullX + PLAYER_WORLD_CULL_CELL / 2, y: cullY + PLAYER_WORLD_CULL_CELL / 2 }, viewport),
-    [atmospherePlacements, atmosphereShape, cullX, cullY, viewport]);
+  const lights = useMemo(() => lighting.nightStrength>0 ? parkOutdoorLightEffects(atmospherePlacements, atmosphereShape,
+    { x: -sceneWindow.x, y: -sceneWindow.y }, sceneWindow) : [],
+    [atmospherePlacements, atmosphereShape, sceneWindow, lighting.nightStrength>0]);
+  const fireflies = useMemo(() => lighting.fireflyStrength>0 ? parkOutdoorFireflyFields(atmospherePlacements, atmosphereShape,
+    { x: cullX + PLAYER_WORLD_CULL_CELL / 2, y: cullY + PLAYER_WORLD_CULL_CELL / 2 }, viewport) : [],
+    [atmospherePlacements, atmosphereShape, cullX, cullY, viewport, lighting.fireflyStrength>0]);
 
   function queueCamera(nextPan: Point, nextZoom: number) {
     const previous = latestCamera.current;
@@ -1654,7 +1655,7 @@ export default function WorldScenePlayerPage({
           width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
           panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
-        <SceneRoamArtwork scope="world" sceneId={worldId} worldWindow={roamWindow} sleeping={lighting.animalsSleeping} />
+        <WorldRoamLayer scope="world" sceneId={worldId} worldWindow={roamWindow} sleeping={lighting.animalsSleeping} />
         {placementArtwork}
         <WorldExplorationLoot onOpen={openLootChest} chests={visibleChests} width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
           depthAt={point=>playerWorldStableActorDepth(parkDepthIndex({yPct:point.y,worldHeight:camera.worldHeight,kind:"pet",size:0}),sceneDepths)}/>

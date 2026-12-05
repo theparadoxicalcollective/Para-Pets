@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { WelcomeChoice, WelcomeQuestDialogue } from "@/components/WelcomeQuestGuide";
 import QuestGuideSpotlight from "@/components/QuestGuideSpotlight";
@@ -143,7 +144,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
         onClick={()=>select(spot)} className={"absolute z-20 touch-none rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200 "+(!egg?"border border-dashed border-[#e8c578]/75 bg-[#123c28]/35":"")+(tutorialHatching&&egg?.inventoryId===tutorialStarterId&&starterReady?" welcome-egg-ready":"")}
         style={{left:spot.x*100+"%",top:spot.y*100+"%",width:spot.width*100+"%",height:spot.height*100+"%"}}>
         {tutorialHatching&&egg?.inventoryId===tutorialStarterId&&starterReady&&<span aria-hidden="true" className="welcome-egg-ready-sparkle">✦</span>}
-        {egg?<img src={art(egg)} alt={egg.name} draggable={false} className="pointer-events-none h-full w-full object-contain drop-shadow-lg"/>:<span className="pointer-events-none text-xs font-semibold text-[#ffe2a0] drop-shadow-md">+</span>}
+        {egg?<EggRarityArtwork src={art(egg)} alt={egg.name} rarity={egg.rarity} className="pointer-events-none h-full w-full" imageClassName="drop-shadow-lg"/>:<span className="pointer-events-none text-xs font-semibold text-[#ffe2a0] drop-shadow-md">+</span>}
       </button>;
     })}
     {selected&&!reveal&&<ViewportModalPortal><WorldBankPanel title={selectedEgg?(quicker?"Hatch Quicker":selectedEgg.name):"Choose an Egg"} onClose={close} busy={busy} closeLabel="Close hatchery">
@@ -154,7 +155,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
         </div>}
         {!state?<p>{query.isError?"Could not load your eggs.":"Loading eggs…"}</p>:selectedEgg?<>
           <div ref={eggTarget} data-testid="hatchery-egg-drop-zone" className={"flex flex-col items-center gap-2 rounded-xl p-2 "+(quicker?"border border-dashed border-[#b99a4c]":"")}>
-            <img src={art(selectedEgg)} alt={selectedEgg.name} draggable={false} className={"mx-auto w-full object-contain "+(quicker?"h-[clamp(100px,29vh,220px)]":"h-[clamp(90px,22vh,160px)]")}/>
+            <EggRarityArtwork src={art(selectedEgg)} alt={selectedEgg.name} rarity={selectedEgg.rarity} animate className={"mx-auto w-full "+(quicker?"h-[clamp(100px,29vh,220px)]":"h-[clamp(90px,22vh,160px)]")}/>
             <Stars rarity={selectedEgg.rarity}/><Progress egg={selectedEgg} now={now}/>
           </div>
           {!quicker?<div className="grid grid-cols-2 gap-2">
@@ -180,7 +181,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
           {state.eggs.filter(egg=>!tutorialHatching||egg.inventoryId===tutorialStarterId).map(egg=><button key={egg.inventoryId} type="button" disabled={busy} data-testid={"hatchery-choose-egg-"+egg.inventoryId}
             className="game-message-choice flex flex-col items-center rounded-lg p-2 text-sm disabled:opacity-50"
             onClick={()=>void run({action:"place",spotId:selected,inventoryId:egg.inventoryId})}>
-            <img src={art(egg)} alt="" className="h-20 w-20 object-contain" draggable={false}/><Stars rarity={egg.rarity}/><span>{egg.name}</span>
+            <EggRarityArtwork src={art(egg)} alt="" rarity={egg.rarity} className="h-20 w-20"/><Stars rarity={egg.rarity}/><span>{egg.name}</span>
           </button>)}
           {!state.eggs.length&&<p className="col-span-2 text-center text-sm">No available eggs in your inventory.</p>}
         </div>}
@@ -198,7 +199,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
     {reveal&&<ViewportModalPortal><div className={"world-hatchery-reveal pointer-events-auto absolute inset-0 z-[100] grid place-items-center bg-[#12281a]/95"+(tutorialFlow?" world-hatchery-reveal--tutorial":"")} role="status" aria-live="polite" data-testid="hatchery-hatch-reveal">
       <div className="absolute inset-0" style={{animation:"hatchFlashBg 3.5s ease-out forwards"}}/>
       <div className="relative grid h-[min(60vw,260px)] w-[min(60vw,260px)] place-items-center">
-        <img className="world-hatchery-reveal-egg absolute h-full w-full object-contain" src={art(reveal)} alt=""/>
+        <EggRarityArtwork className="world-hatchery-reveal-egg h-full w-full" style={{position:"absolute"}} src={art(reveal)} alt="" rarity={reveal.rarity}/>
         {Array.from({length:14},(_,i)=><span key={i} className="world-hatchery-orb absolute h-3 w-3 rounded-full" style={{"--endX":Math.cos(i*Math.PI/7)*120+"px","--endY":Math.sin(i*Math.PI/7)*120+"px",animationDelay:(i*.035+.5)+"s"} as React.CSSProperties}/>)}
         <img className="world-hatchery-reveal-pet absolute h-full w-full object-contain" src={reveal.hatchedImageUrl||reveal.imageUrl||""} alt={reveal.name}/>
         <div className="absolute -bottom-16 text-center font-fantasy text-xl font-bold text-[#ffe09c]">Hatched!<p className="text-base">{reveal.name}</p></div>

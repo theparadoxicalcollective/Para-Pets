@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useState, useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { burstGoldenOrbs } from "@/lib/goldenOrbs";
@@ -46,6 +47,7 @@ interface CoinPack {
     itemName: string;
     itemImageUrl?: string | null;
     catalogItemId?: string | null;
+    rarity?: number | null;
   };
 }
 
@@ -101,25 +103,7 @@ function styleForCoins(coins: number): PackStyle {
 }
 
 
-const limitedEggStyles = `
-  @keyframes coinShopEggTwinkle {
-    0%, 100% { opacity: .18; transform: scale(.65) rotate(0deg); }
-    45% { opacity: 1; transform: scale(1.18) rotate(25deg); }
-    70% { opacity: .4; transform: scale(.85) rotate(40deg); }
-  }
-  .coin-shop-limited-egg { isolation: isolate; }
-  .coin-shop-egg-sparkle {
-    position: absolute; color: #fff4c6; font-size: 19px; line-height: 1;
-    text-shadow: 0 0 6px #fff, 0 0 12px #e2a7ff;
-    animation: coinShopEggTwinkle 2.8s ease-in-out infinite;
-  }
-  .coin-shop-egg-sparkle-one { left: 8%; top: 10%; }
-  .coin-shop-egg-sparkle-two { right: 0; top: 30%; animation-delay: .85s; font-size: 15px; }
-  .coin-shop-egg-sparkle-three { left: 30%; bottom: 2%; animation-delay: 1.6s; font-size: 12px; }
-  @media (prefers-reduced-motion: reduce) {
-    .coin-shop-egg-sparkle { animation: none; opacity: .65; }
-  }
-`;
+const limitedEggStyles = `.coin-shop-limited-egg { isolation: isolate; }`;
 
 const fireflies = [
   { left: "15%", bottom: "60%", animation: "fireflyDrift1 6s ease-in-out infinite", color: "rgba(180,255,200,0.9)", size: 4 },
@@ -933,6 +917,7 @@ export default function CoinShopPage({ user }: CoinShopProps) {
                 ? {
                     name: pack.eggBonus.itemName,
                     eggUrl: pack.eggBonus.itemImageUrl,
+                    rarity: pack.eggBonus.rarity,
                   }
                 : null;
               const canEditEgg = !!currentUser?.isAdmin && !!bonus;
@@ -1030,20 +1015,17 @@ export default function CoinShopPage({ user }: CoinShopProps) {
                           zIndex: 4,
                         }}
                       >
-                        {bonus.eggUrl ? <img
+                        {bonus.eggUrl ? <EggRarityArtwork rarity={bonus.rarity}
                           src={bonus.eggUrl}
                           alt={bonus.name}
                           className="object-contain coin-shop-limited-egg-art"
                           style={{
                             width: "100%", height: "100%",
                             transform: "rotate(10deg)",
-                            filter: "drop-shadow(0 0 12px rgba(200,80,255,0.9)) drop-shadow(0 0 22px rgba(160,40,220,0.7)) drop-shadow(0 3px 8px rgba(0,0,0,0.65))",
+                          }} imageStyle={{filter: "drop-shadow(0 0 12px rgba(200,80,255,0.9)) drop-shadow(0 0 22px rgba(160,40,220,0.7)) drop-shadow(0 3px 8px rgba(0,0,0,0.65))",
                           }}
                         />
                         : <div className="w-full h-full flex items-center justify-center rounded-lg border border-amber-300/30 text-amber-200 text-xs">Egg artwork unavailable</div>}
-                        <span className="coin-shop-egg-sparkle coin-shop-egg-sparkle-one" aria-hidden="true">✦</span>
-                        <span className="coin-shop-egg-sparkle coin-shop-egg-sparkle-two" aria-hidden="true">✧</span>
-                        <span className="coin-shop-egg-sparkle coin-shop-egg-sparkle-three" aria-hidden="true">✦</span>
                       </div>
                       <span
                         className="font-fantasy text-[8px] tracking-wide text-center w-full"

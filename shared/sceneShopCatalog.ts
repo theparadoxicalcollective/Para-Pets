@@ -45,13 +45,13 @@ export type GameCatalogPurpose = "shop" | "drop" | "quest" | "pickup";
 export type SceneShopCatalogItem = {
   source?: GameCatalogSource;
   id: string; name: string; type: string; price: number;
-  fishingType: string | null;
+  fishingType: string | null; rarity?: number | null;
   imageUrl: string | null; eggImageUrl: string | null; hatchedImageUrl: string | null;
 };
 /** Only placed merchandise needs layered Mini Pet artwork; paged search
  * results continue to use their single catalog thumbnail. */
 export type SceneShopStockArtwork = Pick<SceneShopCatalogItem,
-  "id" | "name" | "type" | "imageUrl" | "eggImageUrl" | "hatchedImageUrl"> & {
+  "id" | "name" | "type" | "imageUrl" | "eggImageUrl" | "hatchedImageUrl" | "rarity"> & {
   miniPet?: SceneMiniPet;
 };
 
