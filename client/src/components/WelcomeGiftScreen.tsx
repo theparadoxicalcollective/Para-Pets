@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -13,6 +14,7 @@ interface RewardItem {
   type: string;
   imageUrl: string | null;
   eggImageUrl: string | null;
+  rarity?: number | null;
 }
 
 interface PendingReward {
@@ -255,7 +257,7 @@ export default function WelcomeGiftScreen({ user, onComplete }: WelcomeGiftScree
                       <div style={{ position: "relative", flexShrink: 0 }}>
                         <div style={{ width: 32, height: 32, borderRadius: 8, background: "rgba(192,132,252,0.1)", border: "1px solid rgba(192,132,252,0.25)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
                           {displayImg
-                            ? <img src={displayImg} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                            ? (item.type==="pet"?<EggRarityArtwork src={displayImg} alt="" rarity={item.rarity} className="w-full h-full"/>:<img src={displayImg} alt="" style={{ width: "100%", height: "100%", objectFit: "contain" }} />)
                             : item.type === "pet"
                               ? <img src={eggMagicIcon} alt="" style={{ width: 22, height: 22, objectFit: "contain" }} />
                               : <img src={powerupBagIconWG} alt="" style={{ width: 22, height: 22, objectFit: "contain" }} />

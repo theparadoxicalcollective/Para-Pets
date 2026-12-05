@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import casinoBackground from "@assets/uploads/HauntedCasinoMainBG.png";
 import slaughterSlotsLogo from "@assets/uploads/SlaughterSlotsLogo.png";
@@ -37,7 +38,7 @@ interface SpinResult {
     coins: number;
     essence: number;
     pvpTickets: number;
-    itemGranted: { id: string; name: string; imageUrl: string | null } | null;
+    itemGranted: { id: string; name: string; imageUrl: string | null; eggRarity?:number|null } | null;
     usedFallbackEssence: boolean;
   };
   balances: { coins: number; essence: number };
@@ -544,7 +545,7 @@ export default function SlaughterSlotsOverlay({
               {result.reward.pvpTickets > 0 && <span>+{result.reward.pvpTickets} PvP ticket{result.reward.pvpTickets === 1 ? "" : "s"}</span>}
               {result.reward.itemGranted && (
                 <span className="inline-flex items-center gap-1">
-                  {result.reward.itemGranted.imageUrl && <img src={result.reward.itemGranted.imageUrl} alt="" className="h-6 w-6 object-contain" />}
+                  {result.reward.itemGranted.imageUrl && (result.reward.itemGranted.eggRarity!=null?<EggRarityArtwork src={result.reward.itemGranted.imageUrl} alt="" rarity={result.reward.itemGranted.eggRarity} className="h-6 w-6"/>:<img src={result.reward.itemGranted.imageUrl} alt="" className="h-6 w-6 object-contain" />)}
                   +1 {result.reward.itemGranted.name}
                 </span>
               )}

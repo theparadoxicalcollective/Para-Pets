@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { VisibleAssetImage } from "@/components/VisibleAssetImage";
 import { fishBagItems, type FishBagRecord } from "@/lib/fishBagInventory";
 import { compareInventoryByRarityThenName } from "@/lib/inventorySort";
@@ -664,10 +665,10 @@ export default function PetInventory({ user, onClose, onUserUpdate, defaultTab, 
                 }}
               >
                 {speedUpTargetPet.eggImageUrl ? (
-                  <img
+                  <EggRarityArtwork rarity={speedUpTargetPet.rarity} animate
                     src={speedUpTargetPet.eggImageUrl}
                     alt={speedUpTargetPet.name}
-                    style={{ width: 80, height: 80, objectFit: "contain", filter: "drop-shadow(0 0 10px rgba(240,192,64,0.5))" }}
+                    style={{ width: 80, height: 80 }} imageStyle={{filter:"drop-shadow(0 0 10px rgba(240,192,64,0.5))"}}
                   />
                 ) : (
                   <img src={eggMagicIcon} alt="Egg" style={{ width: 64, height: 64, objectFit: "contain", opacity: 0.7 }} />
@@ -960,8 +961,7 @@ function PetView({
             <div className="pet-spotlight__halo" aria-hidden="true" />
             <div className="pet-spotlight__portrait" data-testid="inventory-featured-pet-art">
               {flippedPetId === selectedPet.inventoryId && selectedPet.eggImageUrl
-                ? <VisibleAssetImage src={selectedPet.eggImageUrl} alt="Original egg"
-                    className="w-full h-full object-contain" />
+                ? <EggRarityArtwork rarity={selectedPet.rarity} animate alt="Original egg" className="w-full h-full"><VisibleAssetImage src={selectedPet.eggImageUrl} alt="Original egg" className="w-full h-full object-contain"/></EggRarityArtwork>
                 : <HatchedPetArtwork pet={selectedPet} />}
               {selectedPet.eggImageUrl && (
                 <button
@@ -1116,7 +1116,7 @@ function PetView({
                   onClick={() => handleEggClick(pet)}
                 >
                   <span className="pet-collection__egg-art">
-                    <img src={pet.eggImageUrl || eggMagicIcon} alt="" draggable={false} />
+                    <EggRarityArtwork src={pet.eggImageUrl || eggMagicIcon} alt="" rarity={pet.rarity} className="h-full w-full" loading="lazy"/>
                     {hatchingId === pet.inventoryId && (
                       <span className="pet-collection__hatch-burst" aria-live="polite">HATCHED!</span>
                     )}
@@ -1482,7 +1482,7 @@ function BagView({
                   {/* Match the player-detail card's fitVisible portrait, but reserve
                       breathing room for tall ears, horns, wings and adornments. */}
                   <div className="absolute inset-[12%] flex items-center justify-center" style={{ minWidth: 0, minHeight: 0 }}>
-                    {portrait ? <img src={portrait} alt={petName} className="w-full h-full object-contain" loading="lazy" decoding="async" draggable={false} /> : <img src={petPawIcon} alt="" className="w-12 h-12 object-contain" />}
+                    {portrait ? (!pet.isHatched?<EggRarityArtwork src={portrait} alt={petName} rarity={pet.rarity} className="w-full h-full" loading="lazy"/>:<img src={portrait} alt={petName} className="w-full h-full object-contain" loading="lazy" decoding="async" draggable={false} />) : <img src={petPawIcon} alt="" className="w-12 h-12 object-contain" />}
                   </div>
                 </div>
                 <span className="font-fantasy text-[#f0c040] text-xs font-semibold truncate w-full">{petName}</span>
@@ -1631,7 +1631,7 @@ function BagView({
               >✕</button>
               <div className="w-28 h-28 rounded-lg flex items-center justify-center"
                 style={{ background: "rgba(0,0,0,.3)", border: "1px solid rgba(212,160,23,.2)" }}>
-                <img src={selectedBagPet.isHatched ? (selectedBagPet.hatchedImageUrl || selectedBagPet.imageUrl || petPawIcon) : (selectedBagPet.eggImageUrl || selectedBagPet.imageUrl || eggMagicIcon)} alt={selectedBagPet.petNickname || selectedBagPet.name} className="w-full h-full object-contain" />
+                {selectedBagPet.isHatched?<img src={selectedBagPet.hatchedImageUrl || selectedBagPet.imageUrl || petPawIcon} alt={selectedBagPet.petNickname || selectedBagPet.name} className="w-full h-full object-contain" />:<EggRarityArtwork src={selectedBagPet.eggImageUrl || selectedBagPet.imageUrl || eggMagicIcon} alt={selectedBagPet.petNickname || selectedBagPet.name} rarity={selectedBagPet.rarity} animate className="w-full h-full"/>}
               </div>
               <h3 className="font-fantasy text-[#f0c040] text-lg">{selectedBagPet.petNickname || selectedBagPet.name}</h3>
               <div aria-label={`${selectedBagPet.rarity ?? 1} of 5 rarity stars`}>

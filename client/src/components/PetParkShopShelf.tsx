@@ -1,5 +1,5 @@
 import WorldInteriorSparkle from "@/components/world/WorldInteriorSparkle";
-import { SCENE_SHOP_FILTERS, sceneShopItemLabel, sceneShopItemArt as itemArt, type SceneShopCatalogPage, type SceneShopFilter, type SceneShopStockArtwork } from "@shared/sceneShopCatalog";
+import { SCENE_SHOP_FILTERS, sceneShopItemLabel, sceneShopItemArt as itemArt, sceneShopArtworkMotion, type SceneShopCatalogPage, type SceneShopFilter, type SceneShopStockArtwork } from "@shared/sceneShopCatalog";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FlipHorizontal, RotateCcw, RotateCw, Search } from "lucide-react";
@@ -347,7 +347,7 @@ export default function PetParkShopShelf({
               style={priceTagAnchorStyle(placement)}>
               <ShopPriceTag itemBoxSize={dimension} placement={placement} />
             </span>} />
-          {worldShop && !canEditPark && <WorldInteriorSparkle id={item.id} small edge/>}
+          {worldShop && !canEditPark && sceneShopArtworkMotion(item)!=="egg" && <WorldInteriorSparkle id={item.id} small edge/>}
           {/* No floating item names or numeric prices. The coin-only wooden tag
               marks a purchasable item; names and prices appear at checkout. */}
         </button>;

@@ -10,12 +10,12 @@ function parseView(value: unknown): WorldCombatView {
 
 /** UI commands carry only an intended target and the current world-space
  * feet position. The server decides damage, loot, and ownership. */
-export function useWorldExplorationCombat(worldId:string,userId:string|undefined,visitId:string,enabled:boolean) {
+export function useWorldExplorationCombat(worldId:string,userId:string|undefined,visitId:string,enabled:boolean,polling=true) {
   const client=useQueryClient();
   const key=["world-exploration-combat",userId,worldId] as const;
   const endpoint="/api/worlds/"+encodeURIComponent(worldId)+"/exploration-combat";
   const state=useQuery<WorldCombatView>({
-    queryKey:key,enabled:!!userId&&enabled,refetchInterval:query=>query.state.data&&Object.keys(query.state.data.enemies).length?10_000:false,
+    queryKey:key,enabled:!!userId&&enabled,refetchInterval:query=>polling&&query.state.data&&Object.keys(query.state.data.enemies).length?10_000:false,
     queryFn:async({signal})=>{
       const response=await fetch(endpoint,{credentials:"include",cache:"no-store",signal});
       if(!response.ok)throw new Error("Could not load exploration combat");

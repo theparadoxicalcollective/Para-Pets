@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
@@ -12,7 +13,7 @@ interface PendingReward {
   rewardId: string;
   bundleName: string;
   coinAmount: number;
-  items: Array<{ id: string; name: string; imageUrl: string | null; eggImageUrl: string | null; quantity?: number }>;
+  items: Array<{ id: string; name: string; imageUrl: string | null; eggImageUrl: string | null; type?: string; rarity?: number|null; quantity?: number }>;
 }
 
 interface RedeemCodeCardProps {
@@ -166,11 +167,11 @@ export default function RedeemCodeCard({ user, onSignIn }: RedeemCodeCardProps) 
               <div className="redeem-reward-name">{revealedReward.bundleName}</div>
               <div className="redeem-reward-bubbles">
                 {[
-                  ...(revealedReward.coinAmount > 0 ? [{ id: "coins", name: `${revealedReward.coinAmount.toLocaleString()} coins`, imageUrl: coin }] : []),
-                  ...revealedReward.items.map((item, index) => ({ id: `${item.id}-${index}`, name: `${item.quantity && item.quantity > 1 ? `${item.quantity} × ` : ""}${item.name}`, imageUrl: item.imageUrl || item.eggImageUrl })),
+                  ...(revealedReward.coinAmount > 0 ? [{ id: "coins", name: `${revealedReward.coinAmount.toLocaleString()} coins`, imageUrl: coin, egg:false, rarity:null }] : []),
+                  ...revealedReward.items.map((item, index) => ({ id: `${item.id}-${index}`, name: `${item.quantity && item.quantity > 1 ? `${item.quantity} × ` : ""}${item.name}`, imageUrl: item.type==="pet" ? item.eggImageUrl||item.imageUrl : item.imageUrl||item.eggImageUrl, egg:item.type==="pet", rarity:item.rarity })),
                 ].slice(0, 6).map((reward, index) => (
                   <div className="redeem-reward-bubble" key={reward.id} style={{ animationDelay: `${index * 110}ms` }}>
-                    {reward.imageUrl && <img src={reward.imageUrl} alt="" />}
+                    {reward.imageUrl && (reward.egg?<EggRarityArtwork src={reward.imageUrl} alt="" rarity={reward.rarity} style={{width:21,height:21}}/>:<img src={reward.imageUrl} alt="" />)}
                     <span>{reward.name}</span>
                   </div>
                 ))}

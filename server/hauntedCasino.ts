@@ -350,7 +350,7 @@ export async function spinHauntedSlots(userId: string, requestedBet: unknown, us
         message: `Ginny's lucky visit! She surprised you with a ${multiplier}× coin prize.`,
       };
     }
-    let itemGranted: { id: string; name: string; imageUrl: string | null } | null = null;
+    let itemGranted: { id: string; name: string; imageUrl: string | null; eggRarity?:number|null } | null = null;
     let fallbackEssence = 0;
 
     if (reward.itemCategory) {
@@ -358,7 +358,7 @@ export async function spinHauntedSlots(userId: string, requestedBet: unknown, us
       if (prize) {
         if (reward.itemCategory === "egg") await grantSlotEgg(tx, userId, prize);
         else await grantPrizeItem(tx, userId, prize);
-        itemGranted = { id: prize.id, name: prize.name, imageUrl: (reward.itemCategory === "egg" ? prize.egg_image_url : prize.image_url) ?? null };
+        itemGranted = { id: prize.id, name: prize.name, imageUrl: (reward.itemCategory === "egg" ? prize.egg_image_url : prize.image_url) ?? null, ...(reward.itemCategory==="egg"?{eggRarity:prize.rarity}:{}) };
       } else {
         // A paid spin must complete safely even when an admin temporarily has
         // no eligible item in one category. Currency is the deterministic

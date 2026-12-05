@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useState, useRef, useEffect } from "react";
 import { Sparkles, Wind, Pencil, RotateCcw } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -369,7 +370,7 @@ export default function PetDetailPage({ pet, onClose, onUpdate, userCoins, onUse
                     background: "rgba(8,4,0,0.22)",
                   }}>
                     {pet.eggImageUrl ? (
-                      <img
+                      <EggRarityArtwork rarity={pet.rarity} animate
                         src={pet.eggImageUrl}
                         alt="Egg"
                         className="w-full h-full object-contain"

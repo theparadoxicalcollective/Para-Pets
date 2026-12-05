@@ -1,3 +1,4 @@
+import EggRarityArtwork from "@/components/EggRarityArtwork";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Check, Coins, Gem, HelpCircle, Minus, Pencil, Plus, Search, Sparkles, X } from "lucide-react";
 import { queryClient } from "@/lib/queryClient";
@@ -163,7 +164,7 @@ function PrizeToken({ slot, admin, spinning, onEdit }: { slot: BeauPrizeView; ad
             className="relative grid h-[76%] w-[76%] place-items-center rounded-full border border-amber-100/50 bg-black/45"
             style={{ boxShadow: "0 0 9px rgba(255,217,124,.33), inset 0 0 8px rgba(0,0,0,.58)" }}
           >
-            {icon ? (
+            {icon ? (slot.kind==="egg"?<EggRarityArtwork src={icon} alt="" rarity={slot.eggRarity} className="h-[72%] w-[72%]"/>:
               <img
                 src={icon}
                 alt=""
@@ -399,7 +400,7 @@ function PrizeEditor({
                     }}
                   >
                     <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-black/35">
-                      {item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" className="h-10 w-10 object-contain" /> : <span className="text-amber-100/35">?</span>}
+                      {item.imageUrl ? (kind==="egg"?<EggRarityArtwork src={item.imageUrl} alt="" rarity={item.rarity} className="h-10 w-10" loading="lazy"/>:<img src={item.imageUrl} alt="" loading="lazy" className="h-10 w-10 object-contain" />) : <span className="text-amber-100/35">?</span>}
                     </div>
                     <div className="min-w-0">
                       <div className="truncate text-[10px] font-semibold text-amber-50">{item.name}</div>
@@ -1025,7 +1026,7 @@ export default function BeauPrizeWheelOverlay({ initialState, onClose, onStateCh
       {result && !spinning && !showHelp && (
         <div className="pointer-events-none absolute inset-0 z-[60] flex items-center justify-center px-5" data-testid="beau-prize-result-overlay">
           <div role="status" aria-live="polite" className="flex max-w-sm items-center gap-3 rounded-2xl border border-amber-300/70 bg-[#160e1d]/95 px-5 py-4 text-center font-fantasy text-base text-amber-100 shadow-[0_15px_50px_rgba(0,0,0,.8),0_0_24px_rgba(220,158,62,.25)]">
-            {prizeGlyph(result.reward) ? <img src={prizeGlyph(result.reward)!} alt="" className="h-12 w-12 shrink-0 object-contain" /> : result.reward.kind === "exp" ? <Sparkles className="h-10 w-10 shrink-0 text-cyan-200" /> : null}
+            {prizeGlyph(result.reward) ? (result.reward.kind==="egg"?<EggRarityArtwork src={prizeGlyph(result.reward)!} alt="" rarity={result.reward.eggRarity} className="h-12 w-12 shrink-0"/>:<img src={prizeGlyph(result.reward)!} alt="" className="h-12 w-12 shrink-0 object-contain" />) : result.reward.kind === "exp" ? <Sparkles className="h-10 w-10 shrink-0 text-cyan-200" /> : null}
             <span>{result.reward.message}</span>
           </div>
         </div>

@@ -3562,7 +3562,7 @@ export async function registerRoutes(
         const items = bundle ? await storage.getRewardBundleItems(bundle.id) : [];
         const itemDetails = await Promise.all(items.map(async (bi) => {
           const shopItem = await storage.getShopItem(bi.shopItemId);
-          return shopItem ? { id: shopItem.id, name: shopItem.name, description: shopItem.description || null, type: shopItem.type, imageUrl: shopItem.imageUrl, eggImageUrl: shopItem.eggImageUrl } : null;
+          return shopItem ? { id: shopItem.id, name: shopItem.name, description: shopItem.description || null, type: shopItem.type, imageUrl: shopItem.imageUrl, eggImageUrl: shopItem.eggImageUrl, rarity: shopItem.rarity } : null;
         }));
         const cards = bundle ? (await db.execute(sql`SELECT c.id, c.name, c.artwork_url, b.quantity
           FROM reward_bundle_cards b JOIN card_definitions c ON c.id = b.card_id WHERE b.bundle_id = ${bundle.id}`)).rows : [];
@@ -4385,7 +4385,7 @@ export async function registerRoutes(
       const allItems = await storage.getAllShopItems();
       const eggs = allItems
         .filter((i: any) => i.type === "pet" && i.eggImageUrl)
-        .map((i: any) => ({ id: i.id, eggImageUrl: i.eggImageUrl }));
+        .map((i: any) => ({ id: i.id, eggImageUrl: i.eggImageUrl, rarity: i.rarity }));
       return res.json(eggs);
     } catch (err) {
       return res.status(500).json({ message: "Failed to load eggs" });

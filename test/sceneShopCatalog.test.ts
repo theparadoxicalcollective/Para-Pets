@@ -68,7 +68,7 @@ export async function exerciseSceneShopCatalog(database: typeof db,
     CREATE TABLE shop_items (
       id varchar PRIMARY KEY, name text NOT NULL, type text NOT NULL, price int NOT NULL,
       world_id text NOT NULL DEFAULT 'all', fishing_type text, image_url text,
-      egg_image_url text, hatched_image_url text, description text, special_type text, star_rarity int, clearing_slot text, atk_boost int, def_boost int, health_boost int
+      egg_image_url text, hatched_image_url text, rarity int, description text, special_type text, star_rarity int, clearing_slot text, atk_boost int, def_boost int, health_boost int
     );
     CREATE TABLE home_decor_items (id varchar PRIMARY KEY, name text NOT NULL, price int NOT NULL, image_url text);
     CREATE TABLE house_bundles (id varchar PRIMARY KEY, name text NOT NULL, price int NOT NULL, shop_image_url text, bg_image_url text);
@@ -109,9 +109,11 @@ export async function exerciseSceneShopCatalog(database: typeof db,
         JSON.stringify(id === "empty" ? [] : [{ slot: "part_1", imageUrl: "/sleeve.png" }]),
         id === "missing-art" ? " " : "/full-shirt.png", id === "deleted" ? "2026-11-28" : null]);
   }
+  await execute("UPDATE shop_items SET rarity=4 WHERE id='pet'");
   await execute("INSERT INTO home_decor_items VALUES ('live-decor','Z Uploaded Decor',75,'/decor.png')");
   await execute("INSERT INTO house_bundles VALUES ('live-home','Z Uploaded Home',200,'/home.png','/background.png')");
   const get = (type: string, page = 0, q = "") => readSceneShopCatalog(database, { type, page: String(page), q });
+  assert.equal((await get("pet")).items.find(item=>item.id==="pet")?.rarity,4);
   const ids = (rows: Awaited<ReturnType<typeof get>>) => rows.items.map(item => item.id);
   const all = [];
   for (let page = 0; page < 20; page++) {
