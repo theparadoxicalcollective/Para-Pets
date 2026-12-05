@@ -116,7 +116,7 @@ try {
     page.on("pageerror",e=>errors.push(e.message));
     page.setDefaultTimeout(18000);
     const user={id:"home-avatar-fixture",username:"QA",email:"qa@example.invalid",
-      coins:1200,isAdmin:true,isModerator:true,emailVerified:true,profileImage:null,
+      coins:2309,essence:13685,isAdmin:true,isModerator:true,emailVerified:true,profileImage:null,
       activePetId:"pet-owned"};
     let avatar={created:sc.created,revision:sc.created?1:null,base,
       skinTone:sc.created?"#855238":null,
@@ -140,6 +140,7 @@ try {
       if(path==="/api/settings/home-xp-anchor" && method==="GET")
         return fulfill(route,{anchor:savedXpAnchor});
       if(path==="/api/admin/settings/home-xp-anchor" && method==="PUT"){
+        assert.equal(user.isAdmin,true,"Only admins may save XP layout");
         const anchor=route.request().postDataJSON().anchor;
         if(anchor!==null)
           assert.ok(anchor.xPct>=0 && anchor.xPct<=1 && anchor.yPct>=0 && anchor.yPct<=1,
@@ -275,6 +276,10 @@ try {
         watcher: rect('[data-testid="button-open-world-chat"]'),
         watcherArt: rect('[data-testid="home-watcher-art"]'),
         watcherDock: rect('[data-testid="viewport-hud-watcher-dock"]'),
+        divider: rect('[data-testid="home-header-divider"]'),
+        starItems: [...document.querySelectorAll('[data-testid="home-player-empty-stars"] img')].map(el=>{
+          const r=el.getBoundingClientRect(); return { centerX:r.x+r.width/2, centerY:r.y+r.height/2, left:r.left,right:r.right };
+        }),
         xpTextCount: document.querySelectorAll('svg [data-testid="home-player-total-xp"]').length,
         playerLevel: rect('[data-testid="home-player-level"]'),
         levelCurve: rect('.home-player-hud__level-curved'),
@@ -331,8 +336,8 @@ try {
       sc.name+": compact companion uses layered body and blinking eye art");
     const animBounds=await composite.locator('[data-testid="pet-animator"]').first().boundingBox();
     const slotBounds=await page.getByTestId("home-player-team-slot-1").boundingBox();
-    assert.ok(animBounds && slotBounds && animBounds.width<=slotBounds.width*1.5,
-      sc.name+": enlarged pet art is allowed to extend beyond its shadow oval: "+
+    assert.ok(animBounds && slotBounds && animBounds.width<=slotBounds.width*1.08,
+      sc.name+": pet artwork is smaller while keeping its standing point: "+
         JSON.stringify({animBounds,slotBounds}));
     assert.equal(await page.getByTestId("equipped-mini-pet").getAttribute("data-mini-pet-motion"),"animated",
       sc.name+": equipped Mini Pet uses its current looping idle animation");
@@ -344,12 +349,17 @@ try {
     assert.ok(homeLayout.actor && homeLayout.stars && homeLayout.progress && homeLayout.party && homeLayout.xp,
       sc.name+": avatar, player progress and party surfaces all render");
     assert.ok(Math.abs(homeLayout.stars.centerX-homeLayout.actor.centerX)<6,
-      sc.name+": player stars centered above actor");
-    // The avatar's rendered ring begins inside its layout square. Keep the
-    // enlarged star arc close to its top rather than floating far above it.
-    assert.ok(homeLayout.stars.top >= homeLayout.actor.top - 25 &&
-      homeLayout.stars.top < homeLayout.actor.top + 30,
-      sc.name+": player stars arc frames the avatar top");
+      sc.name+": player stars centered beneath actor");
+    assert.ok(homeLayout.stars.top >= homeLayout.actor.bottom &&
+      homeLayout.stars.top <= homeLayout.actor.bottom + 30,
+      sc.name+": player stars frame the avatar platform from below");
+    const [star0,star1,star2,star3,star4]=homeLayout.starItems;
+    assert.ok(star2.centerY > star1.centerY && star1.centerY > star0.centerY &&
+      star2.centerY > star3.centerY && star3.centerY > star4.centerY &&
+      star2.centerY-star0.centerY <= 16 && star0.left>=0 && star4.right<=sc.width,
+      sc.name+": five stars use a shallow, spread-out U below the actor");
+    assert.ok(star2.centerX-star1.centerX >= 44 && star3.centerX-star2.centerX >= 44,
+      sc.name+": player stars have breathing room");
     assert.ok(Math.abs(homeLayout.progress.centerX-homeLayout.actor.centerX)<6,
       sc.name+": player XP centered below actor");
     assert.ok(homeLayout.progress.top >= homeLayout.actor.bottom-24,
@@ -379,11 +389,14 @@ try {
     } else {
       assert.ok(xpArc.value>0 && xpArc.value<100,sc.name+": partial XP stays partially filled");
     }
-    assert.ok(homeLayout.party.top >= homeLayout.progress.bottom-42,
-      sc.name+": the deeper curved rim stays near the pet row without covering its controls");
+    // The SVG has empty padding beneath its visible curved rim. Check the
+    // default bar's actual placement rather than its padded layout box.
+    assert.ok(homeLayout.progress.top >= homeLayout.stars.top + 36 &&
+      homeLayout.playerLevel.bottom <= homeLayout.party.top + 65,
+      sc.name+": default XP sits below the stars and near the pet row: "+JSON.stringify(homeLayout));
     if(sc.name==="saved character phone"){
-      assert.equal(await page.getByTestId("button-home-adjust-xp").count(), 0,
-        sc.name+": XP cannot be moved by dragging after anchoring to the artwork");
+      const moveXp=page.getByTestId("button-home-adjust-xp");
+      await moveXp.waitFor({state:"visible"});
       const bar=page.locator(".home-player-hud__progress");
       const before=await bar.boundingBox();
       assert.ok(before);
@@ -416,10 +429,48 @@ try {
       assert.equal(xpAnchorWrites.length,2,sc.name+": only explicit curve changes save XP settings");
       await page.getByTestId("button-home-edit-xp-curve").click();
       const actor=page.getByTestId("home-avatar-stage"), stars=page.getByTestId("home-player-empty-stars");
+      const initialActor=await actor.boundingBox(), initialStars=await stars.boundingBox();
+      const initialTeam=await page.getByTestId("home-player-team-slots").boundingBox();
+      const xpHandle=page.getByTestId("home-xp-placement-handle");
+      await moveXp.tap();
+      await xpHandle.waitFor({state:"visible"});
+      const xpDragBox=await xpHandle.boundingBox();
+      assert.ok(xpDragBox);
+      const xpCdp=await context.newCDPSession(page);
+      const xpX=xpDragBox.x+xpDragBox.width/2, xpY=xpDragBox.y+xpDragBox.height/2;
+      await xpCdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:xpX,y:xpY}]});
+      await xpCdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:xpX+16,y:xpY-20}]});
+      await xpCdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await page.waitForFunction(({x,y})=>{
+        const r=document.querySelector(".home-player-hud__progress").getBoundingClientRect();
+        return Math.abs(r.x-x-16)<2&&Math.abs(r.y-y+20)<2;
+      },after);
+      assert.equal(xpAnchorWrites.length,2,"Dragging XP is preview only");
+      assert.deepEqual(await actor.boundingBox(),initialActor,"XP drag does not move the character");
+      assert.deepEqual(await stars.boundingBox(),initialStars,"XP drag does not move player stars");
+      assert.deepEqual(await page.getByTestId("home-player-team-slots").boundingBox(),initialTeam,"XP drag does not move pets");
+      // A new tap follows the completed CDP touch, not its synthesized click.
+      await page.waitForTimeout(150);
+      await page.getByTestId("button-home-cancel-xp-position").tap();
+      await page.waitForFunction(({x,y})=>{
+        const r=document.querySelector(".home-player-hud__progress").getBoundingClientRect();
+        return Math.abs(r.x-x)<2&&Math.abs(r.y-y)<2;
+      },after);
+      assert.equal(xpAnchorWrites.length,2,"Cancel restores XP position without saving");
+      await moveXp.tap();
+      await xpHandle.focus(); await xpHandle.press("ArrowLeft"); await xpHandle.press("ArrowDown");
+      const movedXp=await bar.boundingBox();
+      const xpMoved=page.waitForResponse(r=>r.url().endsWith("/api/admin/settings/home-xp-anchor")&&r.request().method()==="PUT");
+      await page.getByTestId("button-home-save-xp-position").tap();
+      await xpMoved; await moveXp.waitFor();
+      assert.ok(movedXp&&Math.abs(movedXp.x-after.x+8)<2&&Math.abs(movedXp.y-after.y-8)<2,"Keyboard nudge previews XP position");
+      assert.equal(xpAnchorWrites.length,3);
+      assert.equal(savedXpAnchor.curveDepth,20,"Position save preserves curvature");
       const a=await actor.boundingBox(), st=await stars.boundingBox(), xp=await bar.boundingBox();
       const team=await page.getByTestId("home-player-team-slots").boundingBox();
       const move=page.getByTestId("button-home-move-character"), handle=page.getByTestId("home-character-placement-handle");
       await move.tap();
+      await handle.waitFor({state:"visible"});
       const drag=await handle.boundingBox();
       assert.ok(a&&st&&xp&&team&&drag);
       const cdp=await context.newCDPSession(page);
@@ -462,6 +513,12 @@ try {
       },moved);
       assert.equal(await move.count(),0,"Players see the saved position, not the admin control");
       assert.equal(await handle.count(),0,"Players cannot drag the character");
+      assert.equal(await moveXp.count(),0,"Players cannot edit the XP bar");
+      assert.equal(await xpHandle.count(),0,"Players have no XP drag handle");
+      await page.waitForFunction(({x,y})=>{
+        const r=document.querySelector(".home-player-hud__progress").getBoundingClientRect();
+        return Math.abs(r.x-x)<2&&Math.abs(r.y-y)<2;
+      },movedXp);
       // Restore the baseline for the rest of the pre-existing avatar & team tests.
       user.isAdmin=true; savedAvatarAnchor=null;
       await page.reload({waitUntil:"domcontentloaded"});
@@ -475,13 +532,14 @@ try {
       sc.name+": top profile/resources and level labels all render");
     assert.ok(homeLayout.headerName.left >= homeLayout.profile.right - 5,
       sc.name+": player name is to the right of the profile");
-    // Player name precedes the smaller Watcher below it beside the portrait.
-    assert.ok(homeLayout.accountHeader && homeLayout.headerName &&
-      homeLayout.headerName.top > homeLayout.profile.top + 10 &&
-      homeLayout.headerName.top < homeLayout.profile.bottom + 36,
-      sc.name+": player name is lowered beside the portrait: "+
-        JSON.stringify({name:homeLayout.headerName,header:homeLayout.accountHeader,profile:homeLayout.profile}));
-    assert.ok(homeLayout.shopIcon, sc.name+": a compact coin shortcut exists beside the resource bars");
+    assert.ok(homeLayout.profile.width <= 80 && homeLayout.profile.width >= 54 && homeLayout.headerName.top < homeLayout.essence.top,
+      sc.name+": compact portrait and name above the resource row");
+    assert.ok(homeLayout.watcher && homeLayout.watcherDock &&
+      homeLayout.watcher.height === 44 && homeLayout.watcher.left < homeLayout.headerName.left &&
+      homeLayout.watcher.top <= homeLayout.profile.top + 1 && homeLayout.watcher.left <= 16 &&
+      homeLayout.watcherArt.width <= 37,
+      sc.name+": Watcher is in the upper-left corner with a full touch target");
+    assert.ok(homeLayout.shopIcon, sc.name+": coin shortcut exists beside the resource bars");
     const coinStyle = await page.getByTestId("button-coin-bag").evaluate(el => ({
       radius: getComputedStyle(el).borderRadius,
       border: getComputedStyle(el).borderStyle,
@@ -494,22 +552,20 @@ try {
       sc.name+": no enclosing circle around coin-bundle artwork");
     assert.ok(coinStyle.outline.includes("drop-shadow("),
       sc.name+": coin artwork itself receives the gold silhouette outline");
-    assert.ok(homeLayout.essence.top >= homeLayout.profile.bottom - 6,
-      sc.name+": resource bars sit under the portrait: "+JSON.stringify(homeLayout));
-    assert.ok(homeLayout.coins.top > homeLayout.essence.top,
-      sc.name+": Coins are beneath Essence");
-    assert.ok(homeLayout.shopIcon.left >= Math.max(homeLayout.coins.right, homeLayout.essence.right) + 7,
-      sc.name+": Coin Bundles shortcut sits immediately beside both balances");
-    assert.ok(Math.abs((homeLayout.shopIcon.top + homeLayout.shopIcon.bottom)/2 -
-      (homeLayout.essence.top + homeLayout.coins.bottom)/2) < 1 &&
-      homeLayout.shopIcon.width === 44,
-      sc.name+": small Coin Bundles shortcut is vertically centered: "+JSON.stringify(homeLayout));
-    assert.ok(homeLayout.watcher && homeLayout.watcherDock &&
-      homeLayout.watcher.height >= 40 && homeLayout.watcher.height <= 44 &&
-      homeLayout.watcher.left >= homeLayout.profile.right - 5 &&
-      homeLayout.watcher.top >= homeLayout.headerName.bottom - 5 &&
-      homeLayout.watcherArt && homeLayout.watcherArt.width <= 37,
-      sc.name+": smaller Watcher is below the player name with a full touch target: "+JSON.stringify(homeLayout));
+    assert.ok(homeLayout.essence.left >= homeLayout.profile.right + 3 &&
+      homeLayout.coins.left >= homeLayout.essence.right &&
+      homeLayout.shopIcon.left >= homeLayout.coins.right,
+      sc.name+": essence, coins and bundles form one row to the right of the portrait");
+    assert.ok(Math.abs(homeLayout.essence.top + homeLayout.essence.height/2 -
+      (homeLayout.coins.top + homeLayout.coins.height/2)) < 2 &&
+      Math.abs(homeLayout.shopIcon.top + homeLayout.shopIcon.height/2 -
+      (homeLayout.coins.top + homeLayout.coins.height/2)) < 2 &&
+      homeLayout.shopIcon.width === 44 && homeLayout.shopIcon.right <= sc.width,
+      sc.name+": balance row stays aligned inside viewport");
+    assert.ok(homeLayout.divider && homeLayout.divider.top >= homeLayout.profile.bottom &&
+      homeLayout.divider.top >= homeLayout.shopIcon.bottom &&
+      homeLayout.divider.top <= homeLayout.actor.top + 6,
+      sc.name+": gold divider separates header controls from scene");
     const partyChrome = await page.locator(".home-player-hud__party-panel").evaluate(el => ({
       border: getComputedStyle(el).borderStyle,
       background: getComputedStyle(el).backgroundColor,
@@ -538,6 +594,10 @@ try {
         const box = el.getBoundingClientRect();
         return { x: box.x, y: box.y, width: box.width, height: box.height };
       }));
+    const measuredRaritySize=await page.getByTestId("home-player-team-stars-1").locator("img").first().evaluate(el=>({width:el.clientWidth,height:el.clientHeight}));
+    const expectedRaritySize=Math.max(12,Math.min(sc.width*.032,16));
+    assert.ok(Math.abs(measuredRaritySize.width-expectedRaritySize)<=1&&Math.abs(measuredRaritySize.height-expectedRaritySize)<=1,
+      sc.name+": pet stars keep their original size despite smaller artwork");
     const leftStars = await page.getByTestId("home-player-team-stars-1").boundingBox();
     const firstGround = await page.getByTestId("home-player-team-ground-0").boundingBox();
     assert.ok(leftStars && firstGround &&
@@ -709,7 +769,7 @@ try {
     assert.equal((await page.getByTestId("home-player-team-slot-4").textContent()).trim(),"+",
       sc.name+": empty slot only shows a plus");
     assert.ok(homeLayout.avatarStarSize >= 41,
-      sc.name+": player stars have grown slightly without leaving their upper arc");
+      sc.name+": player stars retain their size along the lower arc");
     const raritySize = await page.getByTestId("home-player-team-stars-1").locator("img").first()
       .evaluate(img => img.getBoundingClientRect().height);
     assert.ok(raritySize >= 12, sc.name+": rarity stars are larger along the same oval lip");
@@ -968,12 +1028,15 @@ try {
     await page.getByTestId("watcher-announcement-bubble").waitFor({state:"visible"});
     const watcherBubble=await page.getByTestId("watcher-announcement-bubble").evaluate(el=>{
       const r=el.getBoundingClientRect();
-      return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};
+      const divider=document.querySelector('[data-testid="home-header-divider"]').getBoundingClientRect();
+      const watcher=document.querySelector('[data-testid="button-open-world-chat"]').getBoundingClientRect();
+      return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,dividerBottom:divider.bottom,watcherLeft:watcher.left};
     });
-    assert.ok(watcherBubble.left >= homeLayout.watcher.right - 1 &&
+    assert.ok(watcherBubble.left >= watcherBubble.watcherLeft - 1 &&
+      watcherBubble.top >= watcherBubble.dividerBottom - 1 &&
       watcherBubble.right <= sc.width - 2 &&
       watcherBubble.bottom <= sc.height + 0.5,
-      sc.name+": speech oval is right of Watcher and on-screen: "+JSON.stringify(watcherBubble));
+      sc.name+": speech oval floats below the header without shifting balances or portrait: "+JSON.stringify(watcherBubble));
     await page.getByTestId("button-silence-watcher-announcements").tap();
     assert.equal(await page.getByTestId("watcher-announcement-bubble").count(),0,
       sc.name+": silence hides the speech oval");

@@ -28,6 +28,7 @@ import { fireLevelUp } from "@/lib/levelUpEvents";
 import { useToast } from "@/hooks/use-toast";
 import TopBar from "@/components/TopBar";
 import HomePlayerHud from "@/components/HomePlayerHud";
+import { HomePlacementButton } from "@/components/HomePlayerHud";
 import HomeAvatarStage from "@/components/HomeAvatarStage";
 import ViewportHudPortal from "@/components/ViewportHudPortal";
 import ViewportBackdropPortal from "@/components/ViewportBackdropPortal";
@@ -834,8 +835,7 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
   // while the authenticated identity is being synchronized after a switch.
   if (currentUser.id !== user.id) return null;
 
-  // Keep the Watcher anchored to the profile header instead of a separate
-  // screen-bottom dock. Preserve the announcement bubble and mute actions.
+  // Keep the Watcher in the upper-left header with its existing announcement and mute actions.
   const homeWatcherControl = !showProfile && !activePetModal && !showWorldChat && !showSupportModal ? (
           <div
             data-testid="viewport-hud-watcher-dock"
@@ -855,8 +855,7 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
               onClick={() => { setShowWorldChat(true); setWatcherAnnouncement(null); }}
               className="relative transition-transform active:scale-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ffe5a1]"
               style={{
-                // Keep a 44px touch target while the visible Watcher artwork
-                // becomes smaller and sits below the player's name.
+                // Keep a 44px touch target in the upper-left corner.
                 width: 44,
                 height: 44,
                 display: "grid",
@@ -897,9 +896,13 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
             {watcherAnnouncement && !watcherAnnouncementMuted && (
               <div data-testid="watcher-announcement-bubble" role="status" aria-live="polite"
                 style={{
-                  position: "relative",
+                  position: "absolute",
+                  // Anchor to the entire header, not the 44px Watcher target.
+                  left: 12,
+                  top: "calc(100% + 8px)",
+                  zIndex: 2,
+                  width: "min(250px, calc(100vw - 80px))",
                   display: "flex",
-                  flex: 1,
                   minWidth: 0,
                   alignItems: "center",
                   gap: 5,
@@ -1002,7 +1005,7 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
             data-testid="viewport-hud-topbar"
             style={{
               position: "absolute",
-              top: 18,
+              top: "max(18px, env(safe-area-inset-top, 0px))",
               left: 0,
               right: 0,
               zIndex: 40,
@@ -1034,19 +1037,19 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
             avatarLandmark={activePetGroundViewport}
             avatarXpLandmark={defaultAvatarLandmark}
             avatarPlacementControls={currentUser.isAdmin === true ? (editingAvatarPlacement ? <>
-              <button type="button" data-testid="button-home-save-character-position" disabled={placementSave.isPending}
-                onClick={() => { if (avatarPlacementDraft) placementSave.mutate(avatarPlacementDraft); }}>
+              <HomePlacementButton data-testid="button-home-save-character-position" disabled={placementSave.isPending}
+                onAction={() => { if (avatarPlacementDraft) placementSave.mutate(avatarPlacementDraft); }}>
                 {placementSave.isPending ? "Saving…" : "Save Position"}
-              </button>
-              <button type="button" data-testid="button-home-cancel-character-position" disabled={placementSave.isPending}
-                onClick={() => { setAvatarPlacementDraft(null); setAvatarPlacementError(false); }}>Cancel</button>
+              </HomePlacementButton>
+              <HomePlacementButton data-testid="button-home-cancel-character-position" disabled={placementSave.isPending}
+                onAction={() => { setAvatarPlacementDraft(null); setAvatarPlacementError(false); }}>Cancel</HomePlacementButton>
               {avatarPlacementError && <span role="alert">Position not saved. Try again.</span>}
-            </> : <button type="button" data-testid="button-home-move-character" disabled={!activePetGroundViewport || homeAvatarAnchorQuery.isPending}
-              onClick={() => {
+            </> : <HomePlacementButton data-testid="button-home-move-character" disabled={!activePetGroundViewport || homeAvatarAnchorQuery.isPending}
+              onAction={() => {
                 if (homeAvatarAnchorQuery.isError) { void homeAvatarAnchorQuery.refetch(); return; }
                 setAvatarPlacementDraft(savedAvatarAnchor);
                 setAvatarPlacementError(false);
-              }}>{homeAvatarAnchorQuery.isError ? "Retry Position" : "Move Character"}</button>) : null}
+              }}>{homeAvatarAnchorQuery.isError ? "Retry Position" : "Move Character"}</HomePlacementButton>) : null}
             editingAvatarPlacement={editingAvatarPlacement}
             avatarBackdrop={activePetBackdropRect}
             avatarArtworkSize={activePetArtworkSize}

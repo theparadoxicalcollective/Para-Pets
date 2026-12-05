@@ -93,7 +93,7 @@ test("Home carousel remains on-screen on narrow phones, with a quieter but anima
     assert.ok(Math.abs((panelWidth - (panelWidth - outerCenter)) - outerCenter) < 1e-9,
       "mirrored outer position tolerates ordinary floating-point rounding");
   }
-  assert.match(css, /slot-ground--position-0,[\s\S]*?slot-ground--position-4 \{ bottom: 96px/);
+  assert.match(css, /slot-ground--position-0,[\s\S]*?slot-ground--position-4 \{ bottom: 76px/);
   assert.match(css, /slot-ground--position-1,[\s\S]*?slot-ground--position-3 \{ bottom: 35px/);
   assert.match(css, /slot-ground--position-2 \{ bottom: 1px/);
   assert.match(css, /bottom: calc\(16px \+ env\(safe-area-inset-bottom, 0px\)\)/);
@@ -156,14 +156,18 @@ test("Home navigation book is compact and all icons expand from its origin", () 
   assert.doesNotMatch(css, /home-realm-shortcuts/);
 });
 
-test("XP retains its saved cover-art coordinates but no longer offers position dragging", () => {
+test("XP retains its saved cover-art coordinates and offers independent admin-only drag previews", () => {
   const hud = read("client/src/components/HomePlayerHud.tsx");
   assert.match(hud, /coverArtworkPoint\(avatarArtworkSize, avatarBackdrop/);
-  assert.match(hud, /"--home-xp-x": \x60\$\{projectedAnchor\.x - avatarBackdrop\.left\}px\x60/);
-  assert.match(hud, /"--home-xp-y": \x60\$\{projectedAnchor\.y - avatarBackdrop\.top\}px\x60/);
-  assert.match(hud, /const effectiveAnchor = anchorQuery\.data\?\.anchor \?\? null/);
+  assert.match(hud, /"--home-xp-x": \x60\$\{displayAnchor\.x - avatarBackdrop\.left\}px\x60/);
+  assert.match(hud, /"--home-xp-y": \x60\$\{displayAnchor\.y - avatarBackdrop\.top\}px\x60/);
+  assert.match(hud, /const savedAnchor = anchorQuery\.data\?\.anchor \?\? null/);
   assert.match(hud, /data-testid="input-home-xp-curve"/);
-  assert.doesNotMatch(hud, /startXpDrag|moveXpDrag|finishXpDrag|movingXp|button-home-adjust-xp|button-home-reset-xp/);
+  assert.match(hud, /const movingXp = avatarHome && isAdmin && xpPlacementDraft !== null/);
+  assert.match(hud, /onPointerDown=\{startXpDrag\}/);
+  assert.match(hud, /data-testid="button-home-save-xp-position"/);
+  assert.match(hud, /data-testid="button-home-cancel-xp-position"/);
+  assert.match(read("client/src/components/HomePlayerHud.css"), /transform: scale\(\.86\);\s*transform-origin: center bottom/);
 });
 
 test("Home first paint waits for every transparent part, then reveals the whole pet and Mini Pet only once", () => {

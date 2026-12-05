@@ -8,7 +8,7 @@ const nav = read("client/src/components/FloatingNav.tsx");
 const hud = read("client/src/components/HomePlayerHud.tsx");
 const hudCss = read("client/src/components/HomePlayerHud.css");
 
-test("Home name is lower and more legible; small coin shortcut sits beside the reordered balances", () => {
+test("Home retains name and puts the compact Watcher beside the smaller profile, with a horizontal resource row", () => {
   assert.match(topBar, /data-testid="home-account-header"/);
   assert.match(topBar, /data-testid="home-header-player-name"/);
   assert.match(topBar, /data-testid="button-profile"/);
@@ -17,13 +17,13 @@ test("Home name is lower and more legible; small coin shortcut sits beside the r
   assert.match(topBar, /\{coinBundleShopButton\}/);
   assert.match(topBar, /data-testid="home-account-header"/);
   assert.match(topBar, /self-center/);
-  assert.match(topBar, /transform: "translateY\(17px\)"/);
+  assert.match(topBar, /width: location === "\/" \? "clamp\(56px, 19vw, 74px\)" : 100/);
   assert.match(topBar, /fontSize: "clamp\(11px, 3\.1vw, 15px\)"/);
   assert.match(topBar, /data-testid="home-header-watcher"/);
-  assert.ok(topBar.indexOf('data-testid="home-header-player-name"') < topBar.indexOf('data-testid="home-header-watcher"'),
-    "the player name precedes the smaller Watcher on Home");
+  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') < topBar.indexOf('data-testid="button-profile"'),
+    "Watcher precedes the profile in the upper-left corner");
   assert.match(topBar, /borderRadius: 0/);
-  assert.match(topBar, /gridRow: "1 \/ span 2"/);
+  assert.match(topBar, /gridRow: location === "\/" \? 1 : "1 \/ span 2"/);
   assert.match(topBar, /borderLeft: "2px solid rgba\(245, 205, 118/);
   assert.match(nav, /\{ id: "support", label: "Support", icon: supportIcon \}/);
   assert.match(nav, /testId=\{`nav-item-\$\{item.id\}`\}/);
@@ -32,7 +32,7 @@ test("Home name is lower and more legible; small coin shortcut sits beside the r
   assert.match(nav, /@assets\/uploads\/ClosedNavigationBook\.png/);
   assert.match(nav, /@assets\/uploads\/OpenedNavigationBook\.png/);
   assert.doesNotMatch(nav, /NewMainNavButton/);
-  assert.match(topBar, /marginTop: location === "\/" \? 17 : 0/);
+  assert.match(topBar, /data-testid="home-header-divider"/);
   assert.match(topBar, /\{location !== "\/" && \(/); // Non-Home nameplates survive.
 });
 

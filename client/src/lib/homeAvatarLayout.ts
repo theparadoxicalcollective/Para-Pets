@@ -11,11 +11,11 @@ export function homeAvatarLandmark(anchor: HomeAvatarAnchor, artwork: ArtworkSiz
 export function homeAvatarPosition(landmark: ArtworkPoint | null, backdrop: BackdropRect) {
   if (!landmark || backdrop.width <= 0 || backdrop.height <= 0) return { x: null, standingY: null };
   const short = backdrop.height <= 600;
-  const size = Math.max(168, Math.min(backdrop.width * (short ? .58 : .62), backdrop.height * (short ? .34 : .4), short ? 280 : 350));
-  const starWidth = 5 * Math.max(41, Math.min(backdrop.width * .11, 55)) + 12;
+  const size = Math.max(short ? 150 : 168, Math.min(backdrop.width * (short ? .47 : .62), backdrop.height * (short ? .32 : .4), short ? 280 : 350));
+  const starWidth = 5 * Math.max(41, Math.min(backdrop.width * .11, 55)) + 4 * Math.max(4, Math.min(backdrop.width * .025, 12));
   const halfWidth = Math.min(backdrop.width / 2, Math.max(size, starWidth) / 2);
   const bottomLimit = Math.max(0, backdrop.height - 228);
-  const topLimit = Math.min(bottomLimit, Math.max(195, size + 60));
+  const topLimit = Math.min(bottomLimit, Math.max(195, size + (short ? 112 : 60)));
   return {
     x: Math.max(halfWidth, Math.min(landmark.x - backdrop.left, backdrop.width - halfWidth)),
     standingY: Math.max(topLimit, Math.min(landmark.y - backdrop.top, bottomLimit)),

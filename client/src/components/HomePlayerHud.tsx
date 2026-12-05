@@ -1,6 +1,6 @@
 import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
-import { X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
+import { Move, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { totalXpRequiredForPlayerLevel, type PlayerProgressionResponse } from "@shared/playerProgression";
@@ -13,10 +13,53 @@ import PetAnimator from "@/components/PetAnimator";
 import MiniPetRenderer from "@/components/MiniPetRenderer";
 import cardStarImg from "@assets/uploads/CardStar.png";
 import { coverArtworkPoint, viewportPointToCoverArtwork, type ArtworkPoint, type BackdropRect, type ArtworkSize } from "@/lib/artworkCoverGeometry";
-import { HOME_XP_DEFAULT_CURVE, HOME_XP_MIN_CURVE, HOME_XP_MAX_CURVE, homeXpArcGeometry, type HomeXpAnchor } from "@shared/homeXpAnchor";
+import { HOME_XP_DEFAULT_CURVE, HOME_XP_MIN_CURVE, HOME_XP_MAX_CURVE, homeXpArcGeometry, isHomeXpAnchor, type HomeXpAnchor } from "@shared/homeXpAnchor";
 import { homeAvatarPosition } from "@/lib/homeAvatarLayout";
 import { homeTeamOffset, homeTeamSwipeStep, homeTeamVisualPosition } from "@/lib/homeTeamCarousel";
 import "./HomePlayerHud.css";
+
+/** Placement controls must also work immediately after a captured touch drag.
+ * Some mobile browsers suppress the following synthetic click. Handle a
+ * stationary touch release once, while retaining native keyboard/mouse clicks.
+ */
+export function HomePlacementButton({ onAction, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
+  onAction: () => void;
+}) {
+  const touch = useRef<{ id: number; x: number; y: number } | null>(null);
+  const handledTouch = useRef(false);
+  return <button {...props} type="button"
+    onPointerDown={event => { if (event.pointerType !== "touch") handledTouch.current = false; }}
+    onTouchStart={event => {
+      handledTouch.current = false;
+      const start = event.touches.length === 1 ? event.touches[0] : null;
+      touch.current = start ? { id: start.identifier, x: start.clientX, y: start.clientY } : null;
+    }}
+    onTouchMove={event => {
+      const start = touch.current;
+      const current = event.touches.length === 1 ? event.touches[0] : null;
+      if (!start || !current || start.id !== current.identifier ||
+          Math.hypot(current.clientX - start.x, current.clientY - start.y) > 10) touch.current = null;
+    }}
+    onTouchCancel={() => { touch.current = null; handledTouch.current = true; }}
+    onTouchEnd={event => {
+      handledTouch.current = true;
+      const start = touch.current;
+      touch.current = null;
+      const end = start && Array.from(event.changedTouches).find(item => item.identifier === start.id);
+      if (!start || !end || props.disabled ||
+          Math.hypot(end.clientX - start.x, end.clientY - start.y) > 10) return;
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (end.clientX < rect.left || end.clientX > rect.right ||
+          end.clientY < rect.top || end.clientY > rect.bottom) return;
+      // Cancel the compatibility click before changing the toolbar's buttons.
+      event.preventDefault();
+      onAction();
+    }}
+    onClick={event => {
+      if (event.detail !== 0 && handledTouch.current) return;
+      onAction();
+    }} />;
+}
 
 export interface HomeHudPet {
   inventoryId: string;
@@ -84,6 +127,8 @@ export default function HomePlayerHud({
   const [anchorError, setAnchorError] = useState<string | null>(null);
   const [curvePreview, setCurvePreview] = useState<number | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  const [xpPlacementDraft, setXpPlacementDraft] = useState<HomeXpAnchor | null>(null);
+  const xpDrag = useRef<{ pointerId: number; startX: number; startY: number; point: ArtworkPoint } | null>(null);
   // Carousel rotation changes only presentation. Actual team slot IDs are
   // unchanged, so roster editing and PvP/Raid persistence remain intact.
   const [teamOffset, setTeamOffset] = useState(0);
@@ -93,10 +138,12 @@ export default function HomePlayerHud({
   const anchorQuery = useQuery<{ anchor: HomeXpAnchor | null }>({
     queryKey: ["/api/settings/home-xp-anchor"],
     enabled: avatarHome,
-    queryFn: async () => {
-      const response = await fetch("/api/settings/home-xp-anchor", { credentials: "include" });
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/settings/home-xp-anchor", { credentials: "include", signal });
       if (!response.ok) throw new Error("Could not load Home XP layout");
-      return response.json();
+      const data = await response.json();
+      if (data?.anchor !== null && !isHomeXpAnchor(data?.anchor)) throw new Error("Invalid Home XP position");
+      return { anchor: data.anchor };
     },
     staleTime: 60_000,
   });
@@ -124,11 +171,21 @@ export default function HomePlayerHud({
     setCurveControlsOpen(false);
     setAnchorError(null);
     setCurvePreview(null);
+    setXpPlacementDraft(null);
+    xpDrag.current = null;
     setTeamOffset(0);
     teamSwipe.current = null;
     suppressTeamClick.current = false;
   }, [userId]);
   useEffect(() => { if (!inventoryReady) setPickerSlot(null); }, [inventoryReady]);
+  useEffect(() => {
+    if (!visible || !isAdmin) {
+      setXpPlacementDraft(null);
+      setCurveControlsOpen(false);
+      setCurvePreview(null);
+      xpDrag.current = null;
+    }
+  }, [visible, isAdmin]);
   useEffect(() => {
     const dismiss = () => setPickerSlot(null);
     window.addEventListener("para-pets:main-nav-open", dismiss);
@@ -141,9 +198,10 @@ export default function HomePlayerHud({
     ? homeAvatarPosition(avatarLandmark, avatarBackdrop) : null;
   const defaultXpPosition = avatarHome && avatarBackdrop
     ? homeAvatarPosition(avatarXpLandmark, avatarBackdrop) : null;
-  // Read the existing saved artwork-relative position as-is. Home never
-  // rewrites its x/y coordinates through touch movement again.
-  const effectiveAnchor = anchorQuery.data?.anchor ?? null;
+  // Use the saved artwork point unless the admin is previewing an explicit move.
+  const savedAnchor = anchorQuery.data?.anchor ?? null;
+  const movingXp = avatarHome && isAdmin && xpPlacementDraft !== null && !editingAvatarPlacement;
+  const effectiveAnchor = movingXp ? xpPlacementDraft : savedAnchor;
   const curveDepth = curvePreview ?? effectiveAnchor?.curveDepth ?? HOME_XP_DEFAULT_CURVE;
   const xpArc = homeXpArcGeometry(curveDepth);
   // Project a saved admin position from the background's intrinsic image,
@@ -156,53 +214,125 @@ export default function HomePlayerHud({
   const artworkScale = avatarBackdrop && avatarArtworkSize?.width && avatarArtworkSize.height
     ? Math.max(avatarBackdrop.width / avatarArtworkSize.width,
       avatarBackdrop.height / avatarArtworkSize.height) : null;
+  const xpWidth = avatarBackdrop && artworkScale
+    ? Math.min(avatarBackdrop.width - 28, avatarBackdrop.height <= 690 ? 176 : 330,
+        Math.max(185, Math.round(560 * artworkScale)))
+    : null;
+  const xpHeight = xpWidth ? xpWidth * xpArc.viewHeight / 320 : 0;
+  // Keep the saved bar on screen when the background is cropped on a different device.
+  const clampXpPoint = (point: ArtworkPoint): ArtworkPoint => {
+    if (!avatarBackdrop || !xpWidth) return point;
+    const { left, top, width, height } = avatarBackdrop;
+    const halfWidth = Math.min(width / 2, Math.max(xpWidth / 2 + 4, 112));
+    const maxY = Math.max(0, height - xpHeight - 8);
+    // Leave the safe-area header and the toolbar above the bar reachable.
+    const minY = Math.min(165, maxY);
+    return {
+      x: left + Math.max(halfWidth, Math.min(width - halfWidth, point.x - left)),
+      y: top + Math.max(minY, Math.min(maxY, point.y - top)),
+    };
+  };
+  const displayAnchor = projectedAnchor ? clampXpPoint(projectedAnchor) : null;
+  const defaultXpOffset = avatarBackdrop && avatarBackdrop.height <= 690 ? 98 : 118;
   const avatarLayoutStyle = avatarPosition ? {
     "--home-avatar-x": avatarPosition.x !== null ? `${avatarPosition.x}px` : "50%",
     "--home-avatar-standing-y": avatarPosition.standingY !== null
       ? `${avatarPosition.standingY}px` : "min(47.5dvh, calc(100dvh - 228px))",
-    "--home-xp-art-width": artworkScale ? `${Math.round(560 * artworkScale)}px` : "220px",
-    ...(projectedAnchor && avatarBackdrop ? {
-      "--home-xp-x": `${projectedAnchor.x - avatarBackdrop.left}px`,
-      "--home-xp-y": `${projectedAnchor.y - avatarBackdrop.top}px`,
-    } : defaultXpPosition?.x != null && defaultXpPosition.standingY != null ? {
+    "--home-xp-art-width": xpWidth ? `${xpWidth}px` : "220px",
+    ...(displayAnchor && avatarBackdrop ? {
+      "--home-xp-x": `${displayAnchor.x - avatarBackdrop.left}px`,
+      "--home-xp-y": `${displayAnchor.y - avatarBackdrop.top}px`,
+    } : defaultXpPosition?.x != null && defaultXpPosition.standingY != null && avatarBackdrop ? {
       "--home-xp-x": `${defaultXpPosition.x}px`,
-      "--home-xp-y": `${defaultXpPosition.standingY - 8}px`,
+      "--home-xp-y": `${Math.min(defaultXpPosition.standingY + defaultXpOffset, avatarBackdrop.height - xpHeight - 8)}px`,
     } : {}),
   } as CSSProperties : undefined;
 
-  // Admin-only direct manipulation; a tap never writes and non-admin players
-  // cannot drag the bar. Releasing a real drag saves one artwork-relative anchor.
+  // Admin-only preview. The same existing setting stores both position and
+  // curvature; dragging never writes until Save is explicitly selected.
   const saveXpAnchor = async (next: HomeXpAnchor | null) => {
     if (!isAdmin || anchorSaving) return;
     setAnchorSaving(true);
     setAnchorError(null);
     try {
+      await cache.cancelQueries({ queryKey: ["/api/settings/home-xp-anchor"] });
       const response = await apiRequest("PUT", "/api/admin/settings/home-xp-anchor", { anchor: next });
       const saved = await response.json() as { anchor: HomeXpAnchor | null };
+      if (saved.anchor !== null && !isHomeXpAnchor(saved.anchor)) throw new Error("Invalid saved XP position");
       cache.setQueryData(["/api/settings/home-xp-anchor"], saved);
       setCurvePreview(null);
+      setXpPlacementDraft(null);
     } catch {
       setCurvePreview(null);
-      setAnchorError("Curve not saved. Try again.");
+      setAnchorError("XP layout not saved. Try again.");
     } finally {
       setAnchorSaving(false);
     }
   };
+  const xpAnchorAt = (point: ArtworkPoint): HomeXpAnchor | null => {
+    if (!avatarArtworkSize || !avatarBackdrop) return null;
+    const intrinsic = viewportPointToCoverArtwork(avatarArtworkSize, avatarBackdrop, clampXpPoint(point));
+    if (!intrinsic) return null;
+    return {
+      xPct: Math.max(0, Math.min(1, intrinsic.x / avatarArtworkSize.width)),
+      yPct: Math.max(0, Math.min(1, intrinsic.y / avatarArtworkSize.height)),
+      ...(effectiveAnchor?.curveDepth !== undefined ? { curveDepth: effectiveAnchor.curveDepth } : {}),
+    };
+  };
+  const currentXpPoint = (): ArtworkPoint | null => {
+    const rect = progressRef.current?.getBoundingClientRect();
+    return rect ? { x: rect.left + rect.width / 2, y: rect.top } : null;
+  };
+  const beginXpPlacement = () => {
+    if (!isAdmin || anchorSaving || editingAvatarPlacement || anchorQuery.isPending) return;
+    if (anchorQuery.isError) { void anchorQuery.refetch(); return; }
+    const point = currentXpPoint();
+    const next = point && xpAnchorAt(point);
+    if (!next) return;
+    setCurveControlsOpen(false);
+    setCurvePreview(null);
+    setAnchorError(null);
+    setXpPlacementDraft(next);
+  };
+  const cancelXpPlacement = () => {
+    xpDrag.current = null;
+    setXpPlacementDraft(null);
+    setAnchorError(null);
+  };
+  const previewXpPoint = (point: ArtworkPoint) => {
+    if (!movingXp || anchorSaving) return;
+    const next = xpAnchorAt(point);
+    if (next) setXpPlacementDraft(next);
+  };
+  const startXpDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!movingXp || anchorSaving || !event.isPrimary ||
+      (event.pointerType === "mouse" && event.button !== 0)) return;
+    const point = currentXpPoint();
+    if (!point) return;
+    xpDrag.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, point };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveXpDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = xpDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    previewXpPoint({ x: drag.point.x + event.clientX - drag.startX, y: drag.point.y + event.clientY - drag.startY });
+  };
+  const finishXpDrag = (event: ReactPointerEvent<HTMLButtonElement>, cancelled = false) => {
+    if (xpDrag.current?.pointerId !== event.pointerId) return;
+    if (!cancelled) moveXpDrag(event);
+    xpDrag.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+  };
   const saveXpCurve = (depth: number) => {
-    if (!isAdmin || !avatarBackdrop || !avatarArtworkSize || anchorSaving) return;
+    if (!isAdmin || !avatarBackdrop || !avatarArtworkSize || anchorSaving || movingXp || anchorQuery.isPending || anchorQuery.isError) return;
     // A first curve adjustment uses the exact on-screen bar position, then
     // saves it using the same artwork-relative model as Move XP.
     let base = effectiveAnchor;
     if (!base) {
-      const rect = progressRef.current?.getBoundingClientRect();
-      const point = rect ? viewportPointToCoverArtwork(avatarArtworkSize, avatarBackdrop, {
-        x: rect.left + rect.width / 2, y: rect.top,
-      }) : null;
-      if (!point) return;
-      base = {
-        xPct: Math.max(0, Math.min(1, point.x / avatarArtworkSize.width)),
-        yPct: Math.max(0, Math.min(1, point.y / avatarArtworkSize.height)),
-      };
+      const point = currentXpPoint();
+      base = point && xpAnchorAt(point);
+      if (!base) return;
     }
     void saveXpAnchor({ ...base, curveDepth: depth });
   };
@@ -290,20 +420,30 @@ export default function HomePlayerHud({
         {Array.from({ length: 5 }, (_, i) => (
           <img key={i} src={cardStarImg} alt="" draggable={false}
             className={i < (player?.stars ?? 1) ? "home-player-hud__star--earned" : undefined}
-            style={{ transform: `translateY(${-(1 - Math.pow((i - 2) / 2, 2)) * (avatarHome ? 31 : 14)}px) rotate(${(i - 2) * 9}deg)` }} />
+            style={{ transform: `translateY(${(1 - Math.pow((i - 2) / 2, 2)) * (avatarHome ? 14 : -14)}px) rotate(${(i - 2) * (avatarHome ? -6 : 9)}deg)` }} />
         ))}
       </div>
-      <div className="home-player-hud__progress"
+      <div className={`home-player-hud__progress${movingXp ? " home-player-hud__progress--moving" : ""}`}
         aria-label="Player level and experience" ref={progressRef}>
         {avatarHome && isAdmin && (
           <div className="home-player-hud__xp-admin-tools" data-testid="home-xp-admin-tools">
-            {avatarPlacementControls}
-            {!editingAvatarPlacement && <>
-            <button type="button" data-testid="button-home-edit-xp-curve"
-              aria-expanded={curveControlsOpen} disabled={anchorSaving}
-              onClick={() => { setCurveControlsOpen(open => !open); setAnchorError(null); }}>
+            {!movingXp && avatarPlacementControls}
+            {movingXp ? <>
+              <HomePlacementButton data-testid="button-home-save-xp-position" disabled={anchorSaving}
+                onAction={() => { if (xpPlacementDraft) void saveXpAnchor(xpPlacementDraft); }}>
+                {anchorSaving ? "Saving…" : "Save XP Position"}
+              </HomePlacementButton>
+              <HomePlacementButton data-testid="button-home-cancel-xp-position" disabled={anchorSaving}
+                onAction={cancelXpPlacement}>Cancel</HomePlacementButton>
+            </> : !editingAvatarPlacement && <>
+            <HomePlacementButton data-testid="button-home-adjust-xp"
+              disabled={anchorSaving || anchorQuery.isPending || !avatarArtworkSize?.width || !avatarBackdrop?.width}
+              onAction={beginXpPlacement}>{anchorQuery.isError ? "Retry XP" : "Move XP"}</HomePlacementButton>
+            <HomePlacementButton data-testid="button-home-edit-xp-curve"
+              aria-expanded={curveControlsOpen} disabled={anchorSaving || anchorQuery.isPending || anchorQuery.isError}
+              onAction={() => { setCurveControlsOpen(open => !open); setAnchorError(null); }}>
               {curveControlsOpen ? "Done" : "XP Curve"}
-            </button>
+            </HomePlacementButton>
             {curveControlsOpen && <label className="home-player-hud__xp-curve-control" htmlFor="home-xp-curve">
               Curve (flat to deep)
               <input id="home-xp-curve" data-testid="input-home-xp-curve" type="range"
@@ -316,8 +456,8 @@ export default function HomePlayerHud({
                     saveXpCurve(Number(event.currentTarget.value));
                 }} />
             </label>}
-            {curveControlsOpen && (anchorSaving || anchorError) && <span role="status">{anchorSaving ? "Saving…" : anchorError}</span>}
             </>}
+            {(anchorSaving || anchorError) && <span role="status">{anchorSaving ? "Saving…" : anchorError}</span>}
           </div>
         )}
         {!avatarHome && (
@@ -364,6 +504,20 @@ export default function HomePlayerHud({
               : progression.isError ? "XP unavailable" : "Loading XP"}
           </span>}
         </div>
+        {movingXp && <button type="button" className="home-player-hud__xp-move-handle"
+          data-testid="home-xp-placement-handle" aria-label="Drag level bar, or use arrow keys"
+          disabled={anchorSaving} onPointerDown={startXpDrag} onPointerMove={moveXpDrag}
+          onPointerUp={event => finishXpDrag(event)} onPointerCancel={event => finishXpDrag(event, true)}
+          onLostPointerCapture={event => finishXpDrag(event, true)}
+          onKeyDown={event => {
+            const offset = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[event.key];
+            const point = currentXpPoint();
+            if (!offset || !point) return;
+            event.preventDefault();
+            previewXpPoint({ x: point.x + offset[0], y: point.y + offset[1] });
+          }}>
+          <span><Move size={15} aria-hidden="true" /> Drag level bar</span>
+        </button>}
       </div>
 
       <div className="home-player-hud__party-panel">

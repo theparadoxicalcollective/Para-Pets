@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("Watcher stays below the account name with a smaller image and accessible target", () => {
+test("Watcher moves to the upper-left corner with a smaller image and accessible target", () => {
   const home = read("client/src/pages/HomePage.tsx");
   assert.match(home, /<ViewportHudPortal>/);
   assert.match(home, /data-testid="viewport-hud-watcher-dock"/);
@@ -14,9 +14,9 @@ test("Watcher stays below the account name with a smaller image and accessible t
   assert.match(topBar, /data-testid="home-header-watcher"/);
   assert.match(topBar, /\{homeWatcher\}/);
   assert.match(home, /data-testid="button-open-world-chat"/);
-  assert.ok(topBar.indexOf('data-testid="home-header-player-name"') <
-    topBar.indexOf('data-testid="home-header-watcher"'),
-    "name comes before the compact Watcher");
+  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') <
+    topBar.indexOf('data-testid="button-profile"'),
+    "Watcher comes first in the upper-left header");
   assert.match(home, /width: 44,\s*height: 44/);
   assert.match(home, /data-testid="home-watcher-art"/);
   assert.match(home, /width: "clamp\(32px, 4\.3vh, 36px\)"/);
@@ -53,15 +53,13 @@ test("coin and essence balances share a compact coordinated resource cluster", (
   const topBar = read("client/src/components/TopBar.tsx");
 
   assert.match(topBar, /data-testid="topbar-resource-cluster"/);
-  // Home stacks readable resource bars under the photo; other pages retain
-  // their original coin/essence + bundle-button grid.
-  assert.match(topBar, /gridTemplateColumns: location === "\/" \? "max-content 44px" : "auto 44px"/);
-  assert.match(topBar, /flexBasis: location === "\/" \? "100%" : undefined/);
-  assert.match(topBar, /gridTemplateRows: "30px 30px"/);
+  // Home uses a horizontal row; other pages retain the two-row grid.
+  assert.match(topBar, /gridTemplateColumns: location === "\/" \? "minmax\(0, 1fr\) minmax\(0, 1fr\) 44px" : "auto 44px"/);
+  assert.match(topBar, /gridTemplateRows: location === "\/" \? "44px" : "30px 30px"/);
   assert.match(topBar, /data-testid="display-coin-balance"/);
   assert.doesNotMatch(topBar, /data-testid="button-coin-shop"/);
   assert.match(topBar, /gridColumn: 1/);
-  assert.match(topBar, /gridRow: location === "\/" \? 2 : 1/);
+  assert.match(topBar, /gridColumn: location === "\/" \? 2 : 1/);
   assert.match(topBar, /data-testid="display-essence"/);
   assert.match(topBar, /gridRow: location === "\/" \? 1 : 2/);
 });
@@ -76,7 +74,7 @@ test("coin-bundle control is more visible without changing the coin shop destina
   assert.match(block, /aria-label="Open coin bundles"/);
   assert.match(block, /title="Coin Bundles"/);
   assert.match(block, /navigate\("\/coins"\)/);
-  assert.match(block, /gridRow: "1 \/ span 2"/);
+  assert.match(block, /gridRow: location === "\/" \? 1 : "1 \/ span 2"/);
   assert.match(block, /width: location === "\/" \? 44 : 46/);
   assert.match(block, /height: location === "\/" \? 44 : 46/);
   assert.match(block, /background: "transparent"/);

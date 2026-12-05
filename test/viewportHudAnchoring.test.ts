@@ -78,7 +78,7 @@ test("Active Pet top bar uses the viewport HUD without changing the underlying p
 
   assert.match(home, /ViewportHudPortal/);
   assert.match(home, /data-testid="viewport-hud-topbar"/);
-  assert.match(home, /top: 18/);
+  assert.match(home, /top: "max\(18px, env\(safe-area-inset-top, 0px\)\)"/);
   assert.match(home, /left: 0/);
   assert.match(home, /right: 0/);
   assert.match(home, /<TopBar user=\{currentUser\}/);

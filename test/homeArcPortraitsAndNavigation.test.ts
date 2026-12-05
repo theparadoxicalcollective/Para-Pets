@@ -10,10 +10,10 @@ const navCss = read("client/src/components/FloatingNavHome.css");
 const topBar = read("client/src/components/TopBar.tsx");
 const home = read("client/src/pages/HomePage.tsx");
 
-test("Home enlarges both player and companion stars while keeping their positions", () => {
+test("Home keeps star sizes while moving the player stars beneath the actor", () => {
   assert.match(homeCss, /width: clamp\(41px, 11vw, 55px\)/);
-  assert.match(homeCss, /home-avatar-visual-size, 220px\) - 24px/);
-  assert.match(homeHud, /avatarHome \? 31 : 14/);
+  assert.match(homeCss, /top: calc\(var\(--home-avatar-standing-y[^;]+\+ clamp\(8px, 3dvh, 26px\)\)/);
+  assert.match(homeHud, /avatarHome \? 14 : -14/);
   assert.match(homeHud, /i < \(player\?\.stars \?\? 1\)/);
   assert.match(homeHud, /data-testid=\{\`home-player-team-stars-\$\{index \+ 1\}\`\}/);
 });
@@ -76,9 +76,9 @@ test("compact blinking pet thumbnails retain equipped adornments and mini pets",
   assert.match(homeCss, /transform: translateY\(4px\) scale\(1\.10\)/);
 });
 
-test("Home keeps username above smaller Watcher without changing its tap target or messages", () => {
-  assert.ok(topBar.indexOf('data-testid="home-header-player-name"') <
-    topBar.indexOf('data-testid="home-header-watcher"'));
+test("Home moves the Watcher to the upper-left without changing its tap target or messages", () => {
+  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') <
+    topBar.indexOf('data-testid="button-profile"'));
   assert.match(home, /data-testid="button-open-world-chat"/);
   assert.match(home, /data-testid="home-watcher-art"/);
   assert.match(home, /width: 44,\s*height: 44/);
