@@ -1,3 +1,4 @@
+import { registerHolidayEventRoutes } from "./routes/holidayEvent.routes";
 import { registerWelcomeQuestRoutes } from "./routes/welcomeQuest.routes";
 import { registerLonelleLostScarfRoutes } from "./routes/lonelleLostScarf.routes";
 import { registerWorldQuestItemRoutes } from "./routes/worldQuestItems.routes";
@@ -1615,6 +1616,7 @@ export async function registerRoutes(
   registerWorldSceneContentRoutes(app, { db, isAdmin, processWorldImage });
   registerWorldBankRoutes(app, { db, isAdmin, isAuthenticated });
   registerWorldScenePublicationRoutes(app, { db, isAdmin, isAuthenticated });
+  registerHolidayEventRoutes(app, { db, isAdmin, isAuthenticated, processWorldImage });
   registerWelcomeQuestRoutes(app, { db, isAuthenticated, isAdmin, getWelcomeBundleConfig });
   registerWorldHatcheryRoutes(app, { db, isAuthenticated });
   registerWorldQuestItemRoutes(app, { db, isAdmin, isAuthenticated });

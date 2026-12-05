@@ -75,7 +75,7 @@ export async function saveButtons(tx: Tx, worldId: string, buildingId: string, s
   const key = roomButtonKey(worldId, buildingId), value = JSON.stringify(scene);
   await tx.insert(gameSettings).values({ key, value }).onConflictDoUpdate({ target: gameSettings.key, set: { value } });
 }
-export async function catalogBanker(db: Store | Tx, npcId: string): Promise<Banker | null> {
+export async function catalogBanker(db: Pick<Store, "select">, npcId: string): Promise<Banker | null> {
   const [npc] = await db.select({ id: shopItems.id, name: shopItems.name, imageUrl: shopItems.imageUrl })
     .from(shopItems).where(and(eq(shopItems.id, npcId), eq(shopItems.type, "npc"), eq(shopItems.worldId, "__npc_catalog__")));
   if (!npc?.imageUrl || isRetiredWorldNpc(npc.name)) return null;

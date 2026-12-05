@@ -48,6 +48,7 @@ test("signup, profile and private editors share a saved zone without changing re
   assert.match(account, /timeZone: timeZone \?\? null/);
   assert.match(boot, /ALTER TABLE users ADD COLUMN IF NOT EXISTS time_zone TEXT/);
   assert.match(park, /useHomeOutdoorLighting\("auto", clockAccount\?\.timeZone\)/);
-  assert.match(world, /useHomeOutdoorLighting\("auto", clockAccount\?\.timeZone\)/);
+  assert.match(world, /previewManual=!!attraction&&\(fixedLighting\|\|dimmerOpen\)/);
+  assert.match(world, /useHomeOutdoorLighting\(previewManual\?"day":"auto",clockAccount\?\.timeZone\)/);
   assert.doesNotMatch(routes.split('app.patch("/api/user/time-zone"')[1].split('app.patch("/api/user/username"')[0], /coins|essence|reward|cooldown/);
 });

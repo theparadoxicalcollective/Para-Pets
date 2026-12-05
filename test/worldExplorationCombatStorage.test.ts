@@ -1,3 +1,11 @@
+import { registerWorldSceneDraftRoutes } from "../server/routes/worldSceneDraft.routes";
+import { readAttractionDimmer } from "../server/attractionSceneAccess";
+import { registerHolidayEventRoutes } from "../server/routes/holidayEvent.routes";
+import { readHolidayBalance, readHolidayEvent } from "../server/holidayEvent";
+import { defaultHolidayEvent, holidayEventKey, HOLIDAY_DAY_MS } from "../shared/worlds/holidayEvent";
+import { attractionSceneId } from "../shared/worlds/worldAttractions";
+import { roomButtonKey } from "../shared/worlds/worldRoomButtons";
+import { worldLockKey } from "../shared/worlds/worldAccess";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -385,4 +393,108 @@ test("Lost Scarf held and stored return are atomic, private and reward once (Pos
   const pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema}`});
   try{await pool.query(lonelleFixtureDDL);await exerciseLonelleLostScarf(drizzle(pool) as unknown as typeof database);}
   finally{await pool.end();await setup.query(`DROP SCHEMA "${schema}" CASCADE`);await setup.end();}
+});
+
+test("holiday event admin lifecycle, combat currency and concurrent reward purchases use the live catalog and isolated runs (Postgres)",{
+  skip:!process.env.PURCHASE_TEST_DATABASE_URL,
+},async()=>{
+  const schema="holiday_"+randomUUID().replaceAll("-","");
+  const url=process.env.PURCHASE_TEST_DATABASE_URL!;
+  const setup=new pg.Pool({connectionString:url});
+  await setup.query(`CREATE SCHEMA "${schema}"`);
+  const pool=new pg.Pool({connectionString:url,options:`-c search_path=${schema}`});
+  const db=drizzle(pool) as unknown as typeof database;
+  try {
+    await pool.query(combatFixtureDDL);
+    await pool.query(`CREATE TABLE world_scene_placements(id varchar PRIMARY KEY,world_id varchar,kind varchar,is_shop boolean,legacy_location_id varchar);
+      CREATE TABLE npc_phases(npc_id varchar,phase varchar,image_url text);`);
+    const buildingId=randomUUID(),scene=attractionSceneId("swamp",buildingId)!;
+    const owner={id:"holiday-player"},other={id:"other-player"},admin={id:"event-admin",isAdmin:true};
+    const npc=randomUUID(),reward=randomUUID(),enemy=randomUUID(),placementId=randomUUID(),sword=randomUUID(),ownedSword=randomUUID(),visitId=randomUUID();
+    await db.execute(sql`INSERT INTO users(id) VALUES(${owner.id}),(${other.id}),(${admin.id})`);
+    await db.execute(sql`INSERT INTO world_scene_placements VALUES(${buildingId},'swamp','building',false,null)`);
+    await db.execute(sql`INSERT INTO world_scene_drafts VALUES(${scene},1)`);
+    await db.execute(sql`INSERT INTO shop_items(id,name,type,price,world_id,image_url,clearing_slot,star_rarity,atk_boost) VALUES
+      (${npc},'Event guide','npc',0,'__npc_catalog__','/npc.png',null,null,null),
+      (${reward},'Event prize','item',0,'swamp','/reward.png',null,null,null),
+      (${sword},'Sword','clearing_equipment',0,'swamp','/sword.png','weapon',1,0)`);
+    await db.execute(sql`INSERT INTO user_inventory(id,user_id,shop_item_id,quantity) VALUES(${ownedSword},${owner.id},${sword},1)`);
+    await db.execute(sql`INSERT INTO user_clearing_loadouts(user_id,weapon_inventory_id) VALUES(${owner.id},${ownedSword})`);
+    await db.execute(sql`INSERT INTO enemies VALUES(${enemy},10,false)`);
+    await db.execute(sql`INSERT INTO game_settings(key,value) VALUES
+      (${roomButtonKey("swamp",buildingId)},${JSON.stringify({revision:1,roomPurpose:"attraction",buttons:[]})}),
+      (${worldLockKey("swamp")},'false'),
+      (${worldEnemyKey(scene)},${JSON.stringify([{id:placementId,enemyId:enemy,xPct:.5,yPct:.49,size:108,flipped:false,groundLevel:1}])})`);
+    const handlers=new Map<string,any>();
+    const app=Object.fromEntries(["get","put","post"].map(method=>[method,(path:string,_auth:unknown,handler:unknown)=>handlers.set(method+" "+path,handler)]));
+    registerWorldSceneDraftRoutes(app as any,{db,isAdmin:((_r:any,_s:any,n:any)=>n())});
+    registerHolidayEventRoutes(app as any,{db,isAuthenticated:((_r:any,_s:any,n:any)=>n()),isAdmin:((_r:any,_s:any,n:any)=>n()),processWorldImage:async(_data,size)=>"/event-"+size+".png"});
+    async function call(method:string,suffix:string,body:any,user=owner){
+      let status=200,payload:any;
+      await handlers.get(method+" /api/worlds/:worldId/holiday-event"+suffix)({params:{worldId:scene},body,user},{
+        status(code:number){status=code;return this;},json(value:unknown){payload=value;return this;},set(){return this;}
+      });
+      return {status,payload};
+    }
+    const configured={enabled:true,days:2,npcId:npc,rewards:defaultHolidayEvent().rewards.map((_,i)=>i===0?{itemId:reward,source:"shop",price:1}:null)};
+    assert.equal((await call("put","/admin",{action:"save",revision:0,draft:configured},admin)).status,200);
+    assert.equal((await call("get","",undefined)).status,403);
+    const attack={action:"attack" as const,placementId,position:{x:.5,y:.5},visitId};
+    await assert.rejects(applyWorldCombatCommand(db,owner,scene,attack),/not open/);
+    for(const [field,revision] of [["currencyImage",1],["shopImage",2]] as const){
+      assert.equal((await call("put","/admin",{action:"image",revision,field,image:"data:image/png;base64,AA=="},admin)).status,200);
+    }
+    const unlocked=await call("put","/admin",{action:"unlock",revision:3},admin);
+    assert.equal(unlocked.status,200);
+    // Lighting has a separate admin-only setting and is editable even while
+    // the live event's reward configuration is frozen.
+    const saveLighting=async(dimmer:unknown,worldId=scene)=>{
+      let status=200,payload:any;
+      await handlers.get("put /api/admin/world-editor/:worldId/lighting")({params:{worldId},body:{dimmer},user:admin},{
+        status(code:number){status=code;return this;},json(value:unknown){payload=value;return this;}
+      });
+      return {status,payload};
+    };
+    assert.equal((await saveLighting(-1)).status,400);
+    assert.equal((await saveLighting(50,"swamp" as any)).status,404);
+    assert.equal((await saveLighting(65)).status,200);
+    assert.equal(await readAttractionDimmer(db,scene),65);
+    assert.equal(await readAttractionDimmer(db,"swamp"),undefined);
+    const run=unlocked.payload.event.run;
+    assert.equal(run.endsAt-run.startedAt,2*HOLIDAY_DAY_MS);
+    assert.equal((await call("put","/admin",{action:"save",revision:4,draft:{...configured,days:1}},admin)).status,409);
+    assert.equal((await call("get","",undefined)).payload.balance,0);
+    const now=Date.now();
+    const defeated=await applyWorldCombatCommand(db,owner,scene,attack,now);
+    const chest=defeated.chests[0];
+    const open=await applyWorldCombatCommand(db,owner,scene,{action:"open",chestId:chest.id,position:attack.position,visitId},now+10);
+    const currency=open.chests[0].drops.find(d=>d.kind==="eventCurrency")!;
+    assert.ok(currency);assert.equal(currency.imageUrl,"/event-128.png");
+    assert.equal(open.chests[0].drops.some(d=>d.kind==="coin"),false);
+    const pickup={action:"pickup" as const,chestId:chest.id,dropId:currency.id,position:currency.position,visitId};
+    await Promise.all([applyWorldCombatCommand(db,owner,scene,pickup,now+10+WORLD_LOOT_JUMP_MS),applyWorldCombatCommand(db,owner,scene,pickup,now+11+WORLD_LOOT_JUMP_MS)]);
+    assert.equal(await readHolidayBalance(db,scene,run.id,owner.id),currency.quantity);
+    assert.equal(await readHolidayBalance(db,scene,run.id,other.id),0);
+    assert.equal((await db.execute(sql`SELECT coins FROM users WHERE id=${owner.id}`)).rows[0].coins,0);
+    assert.equal((await call("post","/purchase",{runId:run.id,slot:0},other)).status,409);
+    // Spend the balance concurrently; exactly one succeeds if the price is the full balance.
+    const current=await readHolidayEvent(db,scene);
+    const priced={...current,rewards:current.rewards.map((r,i)=>r&&i===0?{...r,price:currency.quantity}:r)};
+    await db.execute(sql`UPDATE game_settings SET value=${JSON.stringify(priced)} WHERE key=${holidayEventKey(scene)}`);
+    const results=await Promise.all([call("post","/purchase",{runId:run.id,slot:0}),call("post","/purchase",{runId:run.id,slot:0})]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+    assert.equal(await readHolidayBalance(db,scene,run.id,owner.id),0);
+    assert.equal((await db.execute(sql`SELECT id FROM user_inventory WHERE user_id=${owner.id} AND shop_item_id=${reward}`)).rows.length,1);
+    const ended={...priced,run:{...run,endsAt:Date.now()-1}};
+    await db.execute(sql`UPDATE game_settings SET value=${JSON.stringify(ended)} WHERE key=${holidayEventKey(scene)}`);
+    assert.equal((await call("get","",undefined)).payload.message,"This event has ended");
+    assert.equal((await call("post","/purchase",{runId:run.id,slot:0})).status,403);
+    await assert.rejects(applyWorldCombatCommand(db,owner,scene,attack),/This event has ended/);
+    const restarted=await call("put","/admin",{action:"unlock",revision:current.revision},admin);
+    assert.equal(restarted.status,200);
+    assert.notEqual(restarted.payload.event.run.id,run.id);
+    assert.deepEqual((await readWorldCombat(db,owner,scene)).chests,[]);
+    assert.equal((await call("get","",undefined)).payload.balance,0);
+    assert.equal((await call("post","/purchase",{runId:run.id,slot:0})).status,409);
+  }finally{await pool.end();await setup.query(`DROP SCHEMA "${schema}" CASCADE`);await setup.end();}
 });

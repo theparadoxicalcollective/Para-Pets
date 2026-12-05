@@ -107,3 +107,19 @@ export function getHomeOutdoorDarkness(mode: HomeOutdoorLightingMode, date: Date
   // continuously between the 30-second automatic lighting updates.
   return getHomeOutdoorNightStrength(mode, date, timeZone) * HOME_OUTDOOR_NIGHT_DARKNESS;
 }
+
+/** Regular attractions retain the clock and add a minimum authored shade;
+ * holiday events use the dimmer alone, including artwork effects. Event
+ * residents remain awake/available even in a permanently dark scene. */
+export function applyAttractionDimmer<T extends {
+  nightStrength:number; daylightStrength:number; darkness:number; fireflyStrength:number;
+  lampStrength:number; nightInteriorArtworkActive:boolean; animalsSleeping:boolean; transitionMs:number;
+}>(scheduled:T, percent:number, fixed:boolean):T {
+  const level=Number.isFinite(percent)?Math.max(0,Math.min(1,percent/100)):0;
+  if(!fixed&&level===0)return scheduled;
+  const night=fixed?level:level+(1-level)*scheduled.nightStrength;
+  return {...scheduled,nightStrength:night,daylightStrength:1-night,darkness:night*HOME_OUTDOOR_NIGHT_DARKNESS,
+    fireflyStrength:fixed?level:Math.max(level,scheduled.fireflyStrength),
+    lampStrength:fixed?level:Math.max(level,scheduled.lampStrength),
+    ...(fixed?{nightInteriorArtworkActive:false,animalsSleeping:false,transitionMs:HOME_OUTDOOR_OVERRIDE_TRANSITION_MS}:{})};
+}

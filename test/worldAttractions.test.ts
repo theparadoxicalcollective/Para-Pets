@@ -1,3 +1,4 @@
+import { defaultHolidayEvent, holidayEventKey, type HolidayEvent } from "../shared/worlds/holidayEvent";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -45,7 +46,7 @@ test("attraction ID belongs to one placed building, not its asset or map registr
   assert.equal(worldLockedForPlayer(sceneId,[{worldId:"swamp",locked:false}]),false);
 });
 
-function fixture(options: {building?: typeof parent | null; settings?: string; locked?: boolean} = {}) {
+function fixture(options: {building?: typeof parent | null; settings?: string; locked?: boolean; event?: HolidayEvent} = {}) {
   const building = options.building === undefined ? parent : options.building;
   const settings = options.settings === undefined ? saved : options.settings;
   const reads: {table: unknown; params: unknown[]}[] = [];
@@ -64,7 +65,8 @@ function fixture(options: {building?: typeof parent | null; settings?: string; l
           const rows = table === worldScenePlacements
             ? building && params.includes(building.id) && params.includes(building.worldId) && params.includes(building.kind) ? [building] : []
             : table === gameSettings && params.includes(roomKey) ? [{key:roomKey,value:settings}]
-            : table === gameSettings && params.includes(worldLockKey("swamp")) ? [{value:String(!!options.locked)}] : [];
+            : table === gameSettings && params.includes(worldLockKey("swamp")) ? [{value:String(!!options.locked)}]
+            : table === gameSettings && params.includes(holidayEventKey(sceneId)) && options.event ? [{key:holidayEventKey(sceneId),value:JSON.stringify(options.event)}] : [];
           return Promise.resolve(rows).then(resolve);
         }
       };
@@ -79,7 +81,7 @@ test("attraction access checks live parent placement and type, then the parent's
   assert.equal(await attractionSceneDenial(db,"swamp",{}),null);
   assert.equal(reads.length,0,"registered world needs no additional parent queries");
   assert.equal(await attractionSceneDenial(db,sceneId,{}),null);
-  assert.deepEqual(reads.map(r=>r.table),[worldScenePlacements,gameSettings,gameSettings]);
+  assert.deepEqual(reads.map(r=>r.table),[worldScenePlacements,gameSettings,gameSettings,gameSettings]);
   assert.deepEqual(await attractionSceneDenial(db,attractionSceneId("haunted_woods",buildingId)!,{}),{status:404,message:"Attraction not found"});
   for (const options of [{building:null},{building:{...parent,isShop:true}},{settings:"{}"},{settings:JSON.stringify({roomPurpose:"mini_game",buttons:[]})},{settings:JSON.stringify({roomPurpose:"attraction",buttons:null})}]) {
     assert.deepEqual(await attractionSceneDenial(fixture(options).db,sceneId,{isAdmin:true}),{status:404,message:"Attraction not found"});
@@ -146,4 +148,18 @@ test("pickup mutations refuse missing attractions and nested attractions are rej
     assert.equal(await call(method,"/api/admin/world-editor/:worldId/quest-items"+(method==="post"?"":"/:placementId"),{}),404);
   }
   assert.ok(reads.every(r=>r.table===worldScenePlacements),"denied before touching any pickup record");
+});
+
+test("holiday attraction gates unstarted and expired events but keeps the admin editor available", async () => {
+  const locked = {...defaultHolidayEvent(),enabled:true};
+  const now=Date.now();
+  const run={id:"ab123456-1234-4321-aaaa-abcdef123459",startedAt:now-1000,endsAt:now+60000};
+  for(const [event,message] of [[locked,"This event is not open yet"],[{...locked,run:{...run,endsAt:now-1}},"This event has ended"]] as const){
+    const {db}=fixture({event});
+    assert.deepEqual(await attractionSceneDenial(db,sceneId,{isModerator:true}),{status:403,message});
+    assert.equal(await attractionSceneDenial(db,sceneId,{isAdmin:true}),null);
+    assert.equal(await attractionSceneDenial(db,sceneId,undefined,true),null);
+  }
+  const live=fixture({event:{...locked,run}});
+  assert.equal(await attractionSceneDenial(live.db,sceneId,{}),null);
 });

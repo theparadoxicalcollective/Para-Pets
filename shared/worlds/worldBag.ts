@@ -1,4 +1,4 @@
-export const WORLD_DROP_KINDS = ["coin", "essence", "potion", "egg", "miniPet", "adornment", "clothing", "item"] as const;
+export const WORLD_DROP_KINDS = ["coin", "eventCurrency", "essence", "potion", "egg", "miniPet", "adornment", "clothing", "item"] as const;
 export type WorldDropKind = typeof WORLD_DROP_KINDS[number];
 export type WorldDrop = {
   kind: WorldDropKind;
@@ -13,7 +13,7 @@ export type WorldBagItem = WorldDrop & { key: string; canDrop?: boolean };
 
 export function canDropWorldPickup(pickup: WorldPickup) {
   return !!pickup.owned && pickup.owned.table !== "bundle" &&
-    !["coin","essence","egg","miniPet"].includes(pickup.drops[0]?.kind);
+    !["coin","eventCurrency","essence","egg","miniPet"].includes(pickup.drops[0]?.kind);
 }
 
 // A trusted pickup can contain many currency units, but individual rewards
@@ -22,7 +22,7 @@ export function canDropWorldPickup(pickup: WorldPickup) {
 const MAX_INDIVIDUAL_DROP_QUANTITY = 1000;
 
 function stacks(kind: WorldDropKind) {
-  return kind === "coin" || kind === "essence" || kind === "potion";
+  return kind === "coin" || kind === "eventCurrency" || kind === "essence" || kind === "potion";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

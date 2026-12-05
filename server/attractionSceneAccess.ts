@@ -1,6 +1,8 @@
+import { readHolidayEvent } from "./holidayEvent";
+import { holidayEventStatus, HOLIDAY_ENDED_MESSAGE } from "@shared/worlds/holidayEvent";
 import { and, eq, inArray } from "drizzle-orm";
 import { gameSettings, worldScenePlacements } from "@shared/schema";
-import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
+import { parseAttractionSceneId, attractionLightingKey, parseAttractionDimmer } from "@shared/worlds/worldAttractions";
 import { roomButtonKey, parseRoomButtons } from "@shared/worlds/worldRoomButtons";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import type { db as database } from "./db";
@@ -37,6 +39,11 @@ export async function attractionSceneDenial(db: ReadDb, sceneId: string, viewer?
       .where(eq(gameSettings.key, worldLockKey(parentWorldId))).limit(1);
     if (effectiveWorldLocked(parentWorldId, lock?.value)) return { status: 403, message: "Coming Soon" };
   }
+  if (!adminEditor && !viewer?.isAdmin) {
+    const status = holidayEventStatus(await readHolidayEvent(db, sceneId));
+    if (status === "locked") return { status: 403, message: "This event is not open yet" };
+    if (status === "ended") return { status: 403, message: HOLIDAY_ENDED_MESSAGE };
+  }
   return null;
 }
 
@@ -49,4 +56,12 @@ export async function loadAttractionBuildingIds(db: ReadDb, worldId: string, pla
   const settings = await db.select({ key: gameSettings.key, value: gameSettings.value }).from(gameSettings)
     .where(inArray(gameSettings.key, [...keys.keys()]));
   return new Set(settings.flatMap(row => savedAttraction(row.value) && keys.has(row.key) ? [keys.get(row.key)!] : []));
+}
+
+/** Only attractions carry authored ambient darkness; ordinary worlds need no extra query. */
+export async function readAttractionDimmer(db: ReadDb, sceneId: string): Promise<number | undefined> {
+  if (!parseAttractionSceneId(sceneId)) return undefined;
+  const [row] = await db.select({value:gameSettings.value}).from(gameSettings)
+    .where(eq(gameSettings.key, attractionLightingKey(sceneId))).limit(1);
+  return row ? parseAttractionDimmer(Number(row.value)) ?? 0 : 0;
 }

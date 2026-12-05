@@ -33,6 +33,7 @@ export type WorldScenePlacement = {
   interiorNightDarkness: number | null;
   xPct: number; yPct: number; size: number; flipped: boolean; rotation?: number; layer: number;
   decorEffects: ParkDecorEffect[]; isWaterSource: boolean; decorSurface: WorldDecorSurface;
+  holidayEntrance?: import("./holidayEvent").HolidayEntrance;
   isShop: boolean; isBank?: boolean; roomPurpose?: import("./worldHatchery").RoomPurpose; hatchingSpots?: import("./worldRoomButtons").RoomButton[]; hatcheryNpc?: import("./worldHatchery").HatcheryNpcView; costumeShop?: import("./worldCostumeShop").CostumeShopView; costumeShopLocked?: boolean; lonelleQuestShop?: boolean; legacyLocationId: string | null;
   shopItemIds: string[]; shopItemPlacements: ParkShopPlacement[];
 };

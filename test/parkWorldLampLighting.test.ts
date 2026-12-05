@@ -24,7 +24,9 @@ test("Pet Park and World Editor darken more at night without changing home light
   assert.match(park, /darkness=\{parkSceneDarkness\(parkLighting\.nightStrength\)\}/);
   assert.match(world, /darkness=\{parkSceneDarkness\(worldLighting\.nightStrength\)\}/);
   assert.match(park, /useHomeOutdoorLighting\("auto", clockAccount\?\.timeZone\)/);
-  assert.match(world, /useHomeOutdoorLighting\("auto", clockAccount\?\.timeZone\)/);
+  assert.match(world, /previewManual=!!attraction&&\(fixedLighting\|\|dimmerOpen\)/);
+  assert.match(world, /useHomeOutdoorLighting\(previewManual\?"day":"auto",clockAccount\?\.timeZone\)/);
+  assert.match(world, /attraction\?applyAttractionDimmer\(scheduledLighting,dimmer,previewManual\):scheduledLighting/);
 });
 
 test("outdoor lamps follow nightfall, sunlight follows daytime, fires remain independent", () => {

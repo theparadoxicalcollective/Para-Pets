@@ -1,5 +1,6 @@
-import { worldSceneMaxGroundLevel } from "@shared/worlds/worldAttractions";
-import { attractionSceneDenial } from "../attractionSceneAccess";
+import { readHolidayEvent } from "../holidayEvent";
+import { worldSceneMaxGroundLevel, parseAttractionSceneId, attractionLightingKey, parseAttractionDimmer } from "@shared/worlds/worldAttractions";
+import { attractionSceneDenial, readAttractionDimmer } from "../attractionSceneAccess";
 import { ATTACHED_WORLD_DOOR_PREFIX } from "@shared/worlds/worldDoors";
 import type { Express, RequestHandler } from "express";
 import { eq, sql } from "drizzle-orm";
@@ -29,19 +30,41 @@ export function registerWorldSceneDraftRoutes(
         .where(eq(worldSceneDrafts.worldId, worldId)).limit(1);
       const [entry] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1);
       const entryPoint = savedWorldEntryPoint(entry?.value, saved?.groundLevel ?? 1);
+      const attractionSettings = parseAttractionSceneId(worldId) ? {
+        attractionDimmer: await readAttractionDimmer(db,worldId),
+        holidayEventEnabled: (await readHolidayEvent(db,worldId)).enabled,
+      } : {};
       return res.json(saved
         ? {
-          entryPoint,
+          entryPoint, ...attractionSettings,
           worldId,
           groundLevel: saved.groundLevel,
           groundTheme: saved.groundTheme,
           updatedAt: saved.updatedAt.toISOString(),
           hasSavedDraft: true,
         }
-        : { ...defaultWorldSceneDraft(worldId), entryPoint });
+        : { ...defaultWorldSceneDraft(worldId), entryPoint, ...attractionSettings });
     } catch (error) {
       console.error("[world-editor] draft read failed", error);
       return res.status(500).json({ message: "Unable to load world draft" });
+    }
+  });
+
+  // The dimmer is a small independent write: no scene assets, ground geometry,
+  // or holiday reward config are rewritten, and it can be adjusted while live.
+  app.put("/api/admin/world-editor/:worldId/lighting", isAdmin, async (req,res)=>{
+    const worldId=String(req.params.worldId), dimmer=parseAttractionDimmer(req.body?.dimmer);
+    if(!parseAttractionSceneId(worldId))return res.status(404).json({message:"Attraction not found"});
+    if(dimmer===null)return res.status(400).json({message:"Invalid scene dimmer"});
+    try {
+      const denial=await attractionSceneDenial(db,worldId,undefined,true);
+      if(denial)return res.status(denial.status).json({message:denial.message});
+      const key=attractionLightingKey(worldId),value=String(dimmer);
+      await db.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
+      return res.json({attractionDimmer:dimmer});
+    } catch(error) {
+      console.error("[world-editor] attraction lighting save failed",error);
+      return res.status(500).json({message:"Could not save scene lighting"});
     }
   });
 
@@ -123,6 +146,10 @@ export function registerWorldSceneDraftRoutes(
       const [entry] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1);
       return res.json({
         entryPoint: savedWorldEntryPoint(entry?.value, saved.groundLevel),
+        ...(parseAttractionSceneId(worldId) ? {
+          attractionDimmer: await readAttractionDimmer(db,worldId),
+          holidayEventEnabled: (await readHolidayEvent(db,worldId)).enabled,
+        } : {}),
         worldId, groundLevel: saved.groundLevel, groundTheme: saved.groundTheme,
         updatedAt: saved.updatedAt.toISOString(), hasSavedDraft: true,
       });
