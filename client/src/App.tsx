@@ -1,3 +1,5 @@
+import WelcomeQuestGuide, { welcomeBayouPath } from "@/components/WelcomeQuestGuide";
+import { useWelcomeQuest, WelcomeQuestProvider } from "@/hooks/useWelcomeQuest";
 import { isWorldSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import EmailGateScreen from "@/components/EmailGateScreen";
 import { Switch, Route, Redirect, useLocation, useSearch } from "wouter";
@@ -315,6 +317,21 @@ function AppRouter() {
     },
   });
 
+  const welcomeQuest = useWelcomeQuest(user?.id, !!user?.emailVerified && !user?.isAdmin);
+  useEffect(() => { if (welcomeQuest.active) void welcomeQuest.refresh(); }, [location, user?.id]);
+  useEffect(() => {
+    const stage=welcomeQuest.view?.progress?.stage;
+    if(!user?.id || !stage || stage==="welcome")return;
+    // The account state is authoritative. Retire only the old local gift
+    // marker for this account so browser switches never replay onboarding.
+    try{
+      if(localStorage.getItem("para_pets_just_registered_user_id")===user.id){
+        localStorage.removeItem("para_pets_just_registered");
+        localStorage.removeItem("para_pets_just_registered_user_id");
+      }
+    }catch{}
+  },[user?.id,welcomeQuest.view?.progress?.stage]);
+
   const { data: maintenanceData } = useQuery<{ maintenance: boolean }>({
     queryKey: ["/api/maintenance-status"],
     retry: false,
@@ -496,18 +513,34 @@ function AppRouter() {
     return <EmailGateScreen email={user.email} />;
   }
 
-  if (showDevNotice && user) {
+  if (showDevNotice && user && (user.isAdmin || welcomeQuest.query.isSuccess) && (!welcomeQuest.view?.progress || (welcomeQuest.view.progress.stage === "welcome" && !welcomeQuest.view.rewardClaimed))) {
     return <DevelopmentNoticeScreen onContinue={() => setShowDevNotice(false)} />;
   }
 
-  if (showWelcome && user) {
+  if (showWelcome && user && welcomeQuest.query.isSuccess && !welcomeQuest.view?.progress) {
     return <WelcomeGiftScreen user={user} onComplete={handleWelcomeComplete} />;
+  }
+
+  if (user?.emailVerified && !user.isAdmin && !shouldHideFloatingNav(location) && welcomeQuest.query.isPending) {
+    return <LoadingScreen label="Checking your journey…" />;
   }
 
   // Isolated pages intentionally replace the gameplay stage instead of keeping
   // Home mounted behind them. The route policy is centralized so new screens
   // cannot silently invent a different device-presentation rule.
   const isFullScreenPath = isIsolatedPlayerRoute(location);
+
+  // Restrict only gameplay routes during this account's Welcome Quest.
+  // Account/support/verification routes keep their existing access policy.
+  const welcomeStage = welcomeQuest.view?.progress?.stage;
+  if (user && welcomeQuest.active && !isFullScreenPath) {
+    const traveling = welcomeStage === "travel" || welcomeStage === "hatchery";
+    const allowed = location === "/" ||
+      (welcomeStage === "avatar" && location === "/player-avatar") ||
+      (traveling && (location === "/map" || location === welcomeBayouPath)) ||
+      (welcomeStage === "equip" && location === welcomeBayouPath);
+    if (!allowed) return <Redirect to="/" replace />;
+  }
 
   // An installed app launches at the manifest root. Keep unauthenticated
   // players on that root URL while presenting the same sign-in experience,
@@ -555,7 +588,7 @@ function AppRouter() {
   // pet and item transitions. Suspense already provides an opaque loading
   // screen, so Home can safely unmount until the player returns.
   return (
-    <>
+    <WelcomeQuestProvider value={welcomeQuest}>
       {location === "/" && (
         <StagePageSurface layout="viewport">
           <HomePage user={user} isOverlayActive={false} />
@@ -690,14 +723,14 @@ function AppRouter() {
 
       {/* FloatingNav stays above normal page content, but the shared
           navVisibility contract removes it while a blocking modal owns input. */}
-      {!shouldHideFloatingNav(location) && !petStatsOpen && !navOverlayOpen && (
+      {!shouldHideFloatingNav(location) && !petStatsOpen && !navOverlayOpen && (!welcomeQuest.active || ((welcomeStage === "travel" || welcomeStage === "hatchery") && location === "/")) && (
         <FloatingNav
           user={user}
           onUserUpdate={(u) => queryClient.setQueryData(["/api/auth/me"], u)}
         />
       )}
-
-    </>
+      <WelcomeQuestGuide userId={user.id}/>
+    </WelcomeQuestProvider>
   );
 }
 

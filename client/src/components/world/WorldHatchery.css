@@ -12,3 +12,10 @@
   .world-hatchery-reveal-pet { animation:none; opacity:1; }
   .world-hatchery-reveal > div:first-child { display:none; }
 }
+.welcome-egg-ready { filter:drop-shadow(0 0 10px #ffe098) drop-shadow(0 0 14px #f3b840); }
+.welcome-egg-ready-sparkle { position:absolute;top:-14%;left:45%;font-size:1.35rem;color:#fff2a0;text-shadow:0 0 12px #ffd35a;animation:welcome-egg-glow 1.5s ease-in-out infinite;pointer-events:none;z-index:2; }
+@keyframes welcome-egg-glow { 0%,100% { transform:scale(.8);opacity:.75;} 50% { transform:scale(1.2);opacity:1;} }
+@media(prefers-reduced-motion:reduce){.welcome-egg-ready-sparkle{animation:none}}
+.world-hatchery-reveal--tutorial { animation:welcome-hatch-reveal-fade .5s 3s ease-in forwards; }
+@keyframes welcome-hatch-reveal-fade { to { opacity:0; } }
+@media(prefers-reduced-motion:reduce){.world-hatchery-reveal--tutorial{animation:none}}

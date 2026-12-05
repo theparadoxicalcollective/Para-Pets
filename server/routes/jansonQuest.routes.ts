@@ -1,3 +1,4 @@
+import { welcomeQuestBlocks } from "./welcomeQuest.routes";
 import { worldNpcQuestAvailableAt, WORLD_NPC_AWAY_MESSAGE } from "@shared/worlds/worldNpcAvailability";
 import type { Express, Request, Response } from "express";
 import { sql } from "drizzle-orm";
@@ -89,6 +90,7 @@ export function registerJansonQuestRoutes(app: Express): void {
     try {
       await db.transaction(async tx => {
         await tx.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`);
+        if(await welcomeQuestBlocks(tx,userId))throw Object.assign(new Error("Complete the Welcome Quest first."),{status:409});
         if (repeatable) {
           const unlocked = await tx.execute(sql`SELECT COUNT(*)::int AS claimed
             FROM user_janson_quests WHERE user_id = ${userId}

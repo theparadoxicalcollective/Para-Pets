@@ -1,0 +1,13 @@
+.welcome-quest-shade{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#07170ee0;pointer-events:auto;padding:max(12px,env(safe-area-inset-top)) 12px max(50px,env(safe-area-inset-bottom));}
+.welcome-quest-panel{width:min(94%,420px);max-height:100%;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:12px;padding:18px;text-align:center;font-size:14px;line-height:1.5;}
+.welcome-quest-portrait{height:clamp(70px,19dvh,150px);display:grid;place-items:center;flex-shrink:0}
+.welcome-quest-speaker{font-weight:700;font-size:.84rem;letter-spacing:.075em;text-transform:uppercase}
+.welcome-quest-reward-list{border:1px solid #8d763a;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;}
+.welcome-quest-starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
+.welcome-quest-starter{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;padding:6px;border:1px solid #a58b50;border-radius:12px;background:#203e29;color:#ffe4a3;font-size:12px;overflow-wrap:anywhere;}
+.welcome-quest-starter img{width:100%;height:clamp(60px,15dvh,120px);object-fit:contain}
+.welcome-quest-starter[aria-pressed=true]{border-color:#fff0a8;box-shadow:0 0 12px #e8c66a}
+.welcome-quest-recovery{position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);right:10px;z-index:2147481510;padding:6px 10px;border:1px solid #bda35e;border-radius:12px;background:#183522;color:#ffe4a3;font-size:11px;pointer-events:auto}
+.welcome-quest-home{right:auto;left:10px;}
+
+.welcome-quest-dialog-signout{align-self:center;padding:4px 10px;color:#ffe4a3;font-size:11px;text-decoration:underline;}
