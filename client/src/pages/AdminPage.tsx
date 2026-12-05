@@ -1,3 +1,4 @@
+import StartingPetsAdmin from "@/components/StartingPetsAdmin";
 import { PURCHASE_REFRESH_OPTIONS } from "@/lib/purchaseRecovery";
 import { useLocation } from "wouter";
 import { useState, useRef, useEffect } from "react";
@@ -102,7 +103,7 @@ export default function AdminPage({ user }: AdminPageProps) {
   const [orphanResult, setOrphanResult] = useState<{ summary: string; cleaned: number } | null>(null);
   const [characterTab, setCharacterTab] = useState<"pet" | "mini_pet" | "enemy" | "npc" | "fish" | "avatar" | "animated_plant" | "insect" | "bird">("pet");
   const [itemsTab, setItemsTab] = useState<"items" | "fishing">("items");
-  const [rewardsTab, setRewardsTab] = useState<"rewards" | "daily" | "welcome" | "code">("rewards");
+  const [rewardsTab, setRewardsTab] = useState<"rewards" | "daily" | "welcome" | "code" | "starting">("rewards");
   const [watcherTab, setWatcherTab] = useState<"watcher" | "chat_filter">("watcher");
   const [purchasesTab, setPurchasesTab] = useState<"history" | "milestones">("history");
   const [partsOverlayTemplateId, setPartsOverlayTemplateId] = useState<string | null>(null);
@@ -624,6 +625,7 @@ export default function AdminPage({ user }: AdminPageProps) {
                       { key: "rewards", label: "Rewards" },
                       { key: "daily", label: "Daily Rewards" },
                       { key: "welcome", label: "Welcome Bundle" },
+                      { key: "starting", label: "Starting Pets" },
                       { key: "code", label: "Code" },
                     ] as const).map(t => {
                       const active = rewardsTab === t.key;
@@ -659,6 +661,7 @@ export default function AdminPage({ user }: AdminPageProps) {
                   )}
                   {rewardsTab === "daily" && <DailyRewardsAdminPanel />}
                   {rewardsTab === "welcome" && <WelcomeBundleSection />}
+                  {rewardsTab === "starting" && <StartingPetsAdmin />}
                   {rewardsTab === "code" && <RedeemCodeAdminPanel />}
                 </div>
               )}

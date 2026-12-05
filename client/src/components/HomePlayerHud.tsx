@@ -1,3 +1,4 @@
+import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -69,6 +70,9 @@ export default function HomePlayerHud({
   isAdmin?: boolean;
   visible?: boolean;
 }) {
+  const welcomeQuest=useWelcomeQuestContext();
+  const welcomeStarter=welcomeQuest?.active&&welcomeQuest.view?.progress?.stage==="equip"
+    ? welcomeQuest.view.progress.starterInventoryId : null;
   const [pickerSlot, setPickerSlot] = useState<number | null>(null);
   const cache = useQueryClient();
   const [curveControlsOpen, setCurveControlsOpen] = useState(false);
@@ -197,6 +201,7 @@ export default function HomePlayerHud({
   // a 38px drag before capturing let Safari cancel or redirect the gesture,
   // making the five-pet carousel seem unresponsive to hold-and-swipe.
   const beginTeamSwipe = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (welcomeStarter) return;
     if (!avatarHome || pickerSlot !== null || !event.isPrimary ||
         (event.pointerType === "mouse" && event.button !== 0)) return;
     suppressTeamClick.current = false;
@@ -231,6 +236,7 @@ export default function HomePlayerHud({
   };
 
   const changePet = (inventoryId: string | null) => {
+    if (welcomeStarter && inventoryId !== welcomeStarter) return;
     if (pickerSlot === null || !isReady || isSaving || inventoryLoading || !inventoryReady) return;
     if (inventoryId && !eligibleIds.includes(inventoryId)) return;
     const current = [...selectedPetIds];
@@ -246,7 +252,15 @@ export default function HomePlayerHud({
     // Purge unavailable pets only as part of an explicit player-requested edit;
     // never silently rewrite the persisted PvP/Raid roster on initial load.
     const next = cleanPetTeam(current, eligibleIds);
-    if (saveTeam(next)) setPickerSlot(null);
+    if (welcomeStarter) {
+      // Keep the chosen pet visually centered even when the roster is compact
+      // (the first owned companion is saved at index zero, not index two).
+      if (saveTeam(next)) {
+        const index=next.indexOf(welcomeStarter);
+        if(index>=0)setTeamOffset(homeTeamOffset(index-2));
+        setPickerSlot(null);
+      }
+    } else if (saveTeam(next)) setPickerSlot(null);
   };
 
   const player = progression.data;
@@ -344,7 +358,7 @@ export default function HomePlayerHud({
       <div className="home-player-hud__team" aria-label="Your five companion team slots. Hold and swipe a pet left or right to rotate."
         data-testid="home-player-team-slots" tabIndex={avatarHome ? 0 : undefined}
         onKeyDown={event => {
-          if (!avatarHome || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+          if (welcomeStarter || !avatarHome || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
           event.preventDefault();
           setTeamOffset(previous => homeTeamOffset(previous + (event.key === "ArrowLeft" ? -1 : 1)));
         }}>
@@ -368,7 +382,7 @@ export default function HomePlayerHud({
               data-testid={`home-player-team-slot-${index + 1}`}
               className={`home-player-hud__slot ${pet ? "home-player-hud__slot--occupied" : "home-player-hud__slot--vacant"}${pet?.petTemplateId && avatarHome ? " home-player-hud__slot--templated" : ""}${avatarHome ? " home-player-hud__slot--position-" + visualPosition : ""}`}
               data-visual-position={visualPosition}
-              disabled={!isReady || isSaving || inventoryLoading || !inventoryReady}
+              disabled={!isReady || isSaving || inventoryLoading || !inventoryReady || (!!welcomeStarter && visualPosition!==2)}
               aria-label={`Team slot ${index + 1}: ${name}. Open pet inventory`}
               title={name}
               onPointerDown={beginTeamSwipe}
@@ -456,7 +470,7 @@ export default function HomePlayerHud({
                   {inventoryLoading ? "Loading your companions…" : "No available hatched pets. Hatch a pet in your inventory first."}
                 </p>
               )}
-              {petsToChoose.map(pet => {
+              {petsToChoose.filter(pet=>!welcomeStarter||pet.inventoryId===welcomeStarter).map(pet => {
                 const alreadyInOtherSlot = selectedPetIds.some((id, i) =>
                   id === pet.inventoryId && i !== pickerSlot);
                 const selected = selectedPetIds[pickerSlot] === pet.inventoryId;
@@ -484,7 +498,7 @@ export default function HomePlayerHud({
                 );
               })}
             </div>
-            {pickerSlot < selectedPetIds.length && (
+            {!welcomeStarter && pickerSlot < selectedPetIds.length && (
               <button type="button" data-testid="home-player-team-remove"
                 className="home-player-hud__remove" disabled={!isReady || isSaving}
                 onClick={() => changePet(null)}>Remove from team</button>

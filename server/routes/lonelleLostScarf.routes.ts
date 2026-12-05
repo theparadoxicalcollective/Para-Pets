@@ -1,3 +1,4 @@
+import { welcomeQuestBlocks } from "./welcomeQuest.routes";
 import { worldNpcQuestAvailableAt, WORLD_NPC_AWAY_MESSAGE } from "@shared/worlds/worldNpcAvailability";
 import type {Express,RequestHandler} from "express";
 import type {db as database} from "../db";
@@ -13,7 +14,9 @@ export function registerLonelleLostScarfRoutes(app:Express,{db,isAuthenticated}:
       return res.status(409).json({message:WORLD_NPC_AWAY_MESSAGE});
     const action=String(req.params.action) as LonelleAction;
     if(!["start","give","continue","equip","finish"].includes(action))return res.status(404).json({message:"Unknown quest action"});
-    try{return res.json(await advanceLonelleQuest(db,req.user as {id:string;isAdmin?:boolean;isModerator?:boolean},action,
+    try{
+      if(action==="start" && await welcomeQuestBlocks(db,(req.user as {id:string}).id))return res.status(409).json({message:"Complete the Welcome Quest first."});
+      return res.json(await advanceLonelleQuest(db,req.user as {id:string;isAdmin?:boolean;isModerator?:boolean},action,
       typeof req.body?.petInventoryId==="string"?req.body.petInventoryId:undefined));}
     catch(error){
       const status=Number((error as {status?:number})?.status)||500;

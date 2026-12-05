@@ -93,7 +93,7 @@ test("viewport UI supports small phones, long usernames, tablets, and error/load
   assert.match(hud, /progression\.isError \? "XP unavailable"/);
   assert.match(hud, /isLoading \|\| inventoryLoading \|\| !inventoryReady \? "Loading your team/);
   assert.match(hud, /inventoryLoading \|\| !inventoryReady\) return/);
-  assert.match(hud, /disabled=\{!isReady \|\| isSaving \|\| inventoryLoading \|\| !inventoryReady\}/);
+  assert.match(hud, /disabled=\{!isReady \|\| isSaving \|\| inventoryLoading \|\| !inventoryReady \|\| \(!!welcomeStarter && visualPosition!==2\)\}/);
   assert.match(hud, /inventoryError \? <span role="alert">Pet inventory could not load/);
   assert.match(hud, /saveError \? <span role="alert">/);
   assert.match(hud, /data-testid="home-player-team-picker"/);

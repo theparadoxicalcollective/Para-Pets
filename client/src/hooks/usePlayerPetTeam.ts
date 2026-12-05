@@ -51,6 +51,7 @@ export function usePlayerPetTeam(userId: string | null | undefined) {
       const confirmed = await response.json() as PlayerPetTeam;
       // Update the account-scoped cache even if this screen has since unmounted.
       queryClient.setQueryData(playerPetTeamQueryKey(savedUserId), confirmed);
+      void queryClient.invalidateQueries({queryKey:["/api/welcome-quest",savedUserId]});
       // PvP's legacy server route still reads the same underlying database row.
       queryClient.invalidateQueries({ queryKey: ["/api/pvp/battle-group"] });
       return confirmed;

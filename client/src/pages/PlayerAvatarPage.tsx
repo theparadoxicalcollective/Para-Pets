@@ -137,6 +137,7 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
       }),
     onSuccess: (saved, input) => {
       cacheSavedAvatar(saved, input.accountId);
+      void qc.invalidateQueries({queryKey:["/api/welcome-quest",input.accountId]});
       if (input.accountId !== userId) return;
       setPreviewSelections({});
       setColorPreview(null);
@@ -173,6 +174,7 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
     }),
     onSuccess: (saved, input) => {
       cacheSavedAvatar(saved, input.accountId);
+      void qc.invalidateQueries({queryKey:["/api/welcome-quest",input.accountId]});
       if (input.accountId !== userId) return;
       setPreviewSelections({});
       setColorPreview(null);

@@ -1,3 +1,4 @@
+import { welcomeQuestBlocks } from "./welcomeQuest.routes";
 import { worldNpcQuestAvailableAt, WORLD_NPC_AWAY_MESSAGE } from "@shared/worlds/worldNpcAvailability";
 import type { Express, Request, Response } from "express";
 import { sql } from "drizzle-orm";
@@ -167,6 +168,7 @@ export function registerGinnyQuestRoutes(app: Express): void {
       await db.transaction(async tx => {
         const executor = tx as unknown as SqlExecutor;
         await executor.execute(sql`SELECT id FROM users WHERE id = ${user.id} FOR UPDATE`);
+        if(await welcomeQuestBlocks(tx,user.id))throw Object.assign(new Error("Complete the Welcome Quest first."),{status:409});
 
         const existingResult = await executor.execute(sql`
           SELECT choice FROM user_ginny_mini_pet_quests WHERE user_id = ${user.id} LIMIT 1

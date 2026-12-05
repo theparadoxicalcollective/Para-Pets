@@ -1,3 +1,5 @@
+import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
+import { WelcomeQuestDialogue, WelcomeChoice, WelcomeWatcherPortrait } from "@/components/WelcomeQuestGuide";
 import { attractionSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import WorldHatchery from "@/components/world/WorldHatchery";
 import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
@@ -134,6 +136,13 @@ export default function WorldScenePlayerPage({
   worldId, userId, focusJanson = false, onContentReady,
 }: { worldId: string; userId?: string; focusJanson?: boolean; onContentReady?: () => void }) {
   const isElysianBayou = worldId === ELYSIAN_BAYOU_WORLD_ID;
+  const welcomeQuest = useWelcomeQuestContext();
+  const welcomeActive = !!welcomeQuest?.active && isElysianBayou;
+  const welcomeStage = welcomeQuest?.view?.progress?.stage;
+  const welcomeHatcheryId = welcomeQuest?.view?.hatcheryId;
+  const welcomeTravel = welcomeActive && (welcomeStage === "travel" || welcomeStage === "hatchery");
+  const [welcomeBayouIntro,setWelcomeBayouIntro] = useState(false);
+  const welcomeEntering = useRef(false);
   const attraction = parseAttractionSceneId(worldId);
   const attractionExit = attraction ? `/world/${attraction.parentWorldId}?returnAttraction=${attraction.buildingId}` : "/map";
   const [, navigate] = useLocation();
@@ -647,10 +656,10 @@ export default function WorldScenePlayerPage({
   const resolveWorldStep = useMemo(() => createWorldWalkResolver(worldSize, blocked, () => collisionRevision.current,
     doors.length ? (from, to) => {
       const door = worldDoorEntered(doors, from, to);
-      if (!door) return false;
+      if (!door || (welcomeActive && (!welcomeTravel || door.buildingId!==welcomeHatcheryId))) return false;
       doorArrival.current = door.buildingId;
       return true;
-    } : undefined), [worldId, userId, worldSize, blocked, collisionRevision, doors]);
+    } : undefined), [worldId, userId, worldSize, blocked, collisionRevision, doors, welcomeActive, welcomeTravel, welcomeHatcheryId]);
   const entryReady = useWorldEntryReady(viewportRef, JSON.stringify([worldId, userId]),
     !!(sceneContent && viewportReady && (!userId || !avatarQuery.isPending)), root => {
       const canvas = root.querySelector<HTMLCanvasElement>('canvas[data-testid="pet-park-painterly-terrain"]');
@@ -834,7 +843,7 @@ export default function WorldScenePlayerPage({
         walk.stopMovement();
         clearGesture();
         const building = placementsById.get(destination);
-        if(building?.costumeShopLocked)setLonelleLocked(true);
+        if(building?.costumeShopLocked && !welcomeActive)setLonelleLocked(true);
         else if (building) enterBuilding(building);
       }
       const current = latestCamera.current;
@@ -1317,6 +1326,17 @@ export default function WorldScenePlayerPage({
     return terrain ? { placement: terrain, empty: false } : { empty: true };
   }
   function enterBuilding(building: WorldScenePlacement) {
+    if (welcomeActive) {
+      if (!welcomeTravel || building.id !== welcomeHatcheryId || welcomeEntering.current) return;
+      if (welcomeStage === "travel") {
+        welcomeEntering.current=true;
+        walk.stopMovement();clearGesture();
+        void welcomeQuest!.advance("enter",{buildingId:building.id}).then(()=>setInside(building.id))
+          .catch(e=>toast({title:"Could not enter the hatchery",description:e instanceof Error?e.message:"Try again.",variant:"destructive"}))
+          .finally(()=>{welcomeEntering.current=false;});
+        return;
+      }
+    }
     const miniWorld = building.roomPurpose === "attraction" ? attractionSceneId(worldId, building.id) : null;
     if (miniWorld) {
       walk.stopMovement(); clearGesture();
@@ -1324,6 +1344,10 @@ export default function WorldScenePlayerPage({
     } else setInside(building.id);
   }
   function activate(item: WorldScenePlacement) {
+    if (welcomeActive) {
+      if (welcomeTravel && item.kind==="building" && item.id===welcomeHatcheryId) enterBuilding(item);
+      return;
+    }
     // Pickups use the contextual hand action, not a remote artwork tap.
     if (item.questItem) {
       if(item.questItem.collectible) toast({title:pickupReachable(actorPosition.current,item.questItem,worldSize)
@@ -1461,6 +1485,7 @@ export default function WorldScenePlayerPage({
         }}>
         <Surface type={isInteractive ? "button" : undefined}
           data-testid={`player-new-world-object-${p.id}`}
+          disabled={isInteractive && welcomeActive && (!welcomeTravel || p.id!==welcomeHatcheryId) ? true : undefined}
           data-player-world-placement={isInteractive ? p.id : undefined}
           data-no-click-sound={isInteractive ? "" : undefined}
           data-no-click-sparkle={isInteractive ? "" : undefined}
@@ -1511,7 +1536,9 @@ export default function WorldScenePlayerPage({
             <PetParkTerrainDetail type={p.effectType} tilled={isGardenPlot && !!savedPlot && gardenPlotIsTilled(savedPlot)} />}
         </span>
       </Surface>
-      {nearby && p.kind==="npc" && isLonelleNpc(npc?.name) && lonelleQuest?.stage==="available" && <span
+      {nearby && welcomeTravel && p.id===welcomeHatcheryId && <span
+        className="beau-free-spin-indicator" data-testid="welcome-hatchery-marker" aria-label="Elysian Hatchery — Welcome Quest"><span aria-hidden="true">!</span></span>}
+      {nearby && !welcomeActive && p.kind==="npc" && isLonelleNpc(npc?.name) && lonelleQuest?.stage==="available" && <span
         className="beau-free-spin-indicator" data-testid="lonelle-quest-marker" aria-label="Lost Scarf available"><span aria-hidden="true">!</span></span>}
       {nearby && enemy && combatView.enemies[p.id] && <div aria-label={enemy.name+" health"} role="progressbar"
         aria-valuemin={0} aria-valuemax={enemy.health} aria-valuenow={combatView.enemies[p.id].health}
@@ -1526,7 +1553,7 @@ export default function WorldScenePlayerPage({
   }, [placementIndex, artworkQueue, placementDepths, assetsById, npcsById, miniPetsById, enemiesById, sleepingMiniPets, sceneActions, legacyMounts, savedPlots,
     cullX, cullY, viewport.width, viewport.height, camera.sceneWidth, camera.sceneHeight,
     camera.worldHeight, camera.worldWidth, camera.scale, !!avatar, lighting.daylightStrength, lighting.nightStrength,
-    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies, lonelleQuest?.stage]);
+    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies, lonelleQuest?.stage, welcomeActive, welcomeTravel, welcomeHatcheryId]);
 
   useEffect(() => {
     // Drop masks only when the artwork is no longer used by any placement in
@@ -1664,6 +1691,16 @@ export default function WorldScenePlayerPage({
         </>}
       </>}
     </div>
+    {entryReady && welcomeTravel && !activeBuilding && !welcomeBayouIntro && <WelcomeQuestDialogue title="Find the Elysian Hatchery" portrait={<WelcomeWatcherPortrait view={welcomeQuest?.view}/>}>
+      <p>Welcome to Elysian Bayou, Keeper! Look for the golden exclamation mark over the hatchery. That is where your egg will begin its transformation.</p>
+      {welcomeHatcheryId?<WelcomeChoice onClick={()=>setWelcomeBayouIntro(true)}>Find the Hatchery</WelcomeChoice>:
+        <WelcomeChoice onClick={()=>void welcomeQuest?.refresh()}>Hatchery unavailable — retry</WelcomeChoice>}
+    </WelcomeQuestDialogue>}
+    {entryReady && welcomeTravel && !activeBuilding && <button type="button" data-welcome-recovery className="welcome-quest-recovery welcome-quest-home" onClick={()=>navigate("/map")}>Back to Map</button>}
+    {entryReady && welcomeActive && welcomeStage==="equip" && !activeBuilding && <WelcomeQuestDialogue title="Your Companion Is Ready!" portrait={<WelcomeWatcherPortrait view={welcomeQuest?.view}/>}>
+      <p>Your pet is waiting in your inventory. Return to the main page to choose your companion.</p>
+      <WelcomeChoice onClick={()=>navigate("/")}>Continue Home</WelcomeChoice>
+    </WelcomeQuestDialogue>}
     {entryReady && attraction && !activeBuilding && <div data-testid="attraction-navigation" className="pointer-events-none absolute inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-30 flex items-center justify-between gap-2">
       <button type="button" className="pointer-events-auto rounded-full border border-[#b99a4c]/70 bg-[#10291d]/95 px-3 py-2 text-xs font-semibold text-[#f5d77b]"
         onClick={() => { walk.stopMovement(); clearGesture(); navigate(attractionExit); }}>← Exit Attraction</button>
@@ -1671,7 +1708,7 @@ export default function WorldScenePlayerPage({
         className="pointer-events-auto rounded-full border border-[#b99a4c]/70 bg-[#10291d]/95 px-3 py-2 text-xs font-semibold text-[#f5d77b]"
         onClick={() => { walk.stopMovement(); clearGesture(); navigate(`/world-editor/${worldId}`); }}>Admin Controls</button>}
     </div>}
-    {entryReady && userId && !activeBuilding && <div data-testid="world-explore-toolbar" className="absolute left-[max(12px,env(safe-area-inset-left))] z-20 flex items-center gap-1"
+    {entryReady && !welcomeActive && userId && !activeBuilding && <div data-testid="world-explore-toolbar" className="absolute left-[max(12px,env(safe-area-inset-left))] z-20 flex items-center gap-1"
       style={{bottom:REALM_NAV_BOOK_BOTTOM,height:REALM_NAV_BOOK_SIZE}}>
       <button type="button" aria-label="Open armor" data-testid="world-armor-button" onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
         className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300">
@@ -1683,14 +1720,14 @@ export default function WorldScenePlayerPage({
         <img src={isElysianBayou ? elysianBagIcon : worldBagIcon} alt="" className="world-explore-toolbar-icon world-explore-bag-icon"/>
       </button>
     </div>}
-    {entryReady && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} title={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
+    {entryReady && !welcomeActive && userId && !activeBuilding && <button type="button" data-testid="world-attack-button" aria-label={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} title={carriedPickup ? "Drop "+carriedPickup.name : pickupTarget ? "Pick up item" : "Attack"} onClick={attackMonster}
       disabled={!walkEnabled||pickupPending||placing} className="absolute z-20 flex h-12 w-12 items-center justify-center rounded-full border border-amber-400/60 bg-[#10291d]/90 text-amber-100 shadow-md touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       style={{right:"max(17px, env(safe-area-inset-right))",bottom:"max(88px, calc(env(safe-area-inset-bottom, 0px) + 76px))"}}>
       {(carriedPickup || pickupTarget) ? <img src={carriedPickup ? closedHandIcon : openHandIcon} alt="" draggable={false}
         className="world-explore-toolbar-icon h-11 w-11 pointer-events-none"/> : isElysianBayou ? <img src={elysianAttackIcon} alt="" className="world-explore-toolbar-icon h-11 w-11"/>
         : <Sword size={26} aria-hidden="true"/>}
     </button>}
-    {entryReady && !activeBuilding && carriedPickup && <div data-testid="world-held-pickup-actions"
+    {entryReady && !welcomeActive && !activeBuilding && carriedPickup && <div data-testid="world-held-pickup-actions"
       className="absolute z-20 right-3 max-w-[calc(100%-24px)] rounded-lg border border-amber-400/60 bg-[#10291d]/95 p-2 text-xs text-amber-100"
       style={{bottom:"max(144px, calc(env(safe-area-inset-bottom, 0px) + 132px))"}}>
       <p className="mb-1 text-center truncate">Holding {carriedPickup.name}</p>
@@ -1857,11 +1894,16 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
   const lonellePaused = !npcsAvailable && !!lonelleQuest && lonelleQuest.stage !== "complete";
   const costumeShop = lonellePaused ? undefined : building.costumeShop;
   const hatcheryNpc = !subRoom && building.roomPurpose === "hatchery" ? building.hatcheryNpc : undefined;
+  const welcomeQuest=useWelcomeQuestContext();
+  const welcomeRoom=!!welcomeQuest?.active && welcomeQuest.view?.hatcheryId===building.id &&
+    ["hatchery","equip"].includes(welcomeQuest.view?.progress?.stage??"");
+  const hatcheryNpcAvailable=npcsAvailable||welcomeRoom;
+  const [welcomeRoomIntro,setWelcomeRoomIntro]=useState(false);
   const [hatcheryDialogue,setHatcheryDialogue] = useState<string|null>(null);
   const previousHatcheryMessage = useRef<string|null>(null);
   useEffect(()=>{setHatcheryDialogue(null);previousHatcheryMessage.current=null;},[building.id,hatcheryNpc?.npc.id]);
   const talkToHatcheryNpc = () => {
-    if (!hatcheryNpc || !npcsAvailable) return;
+    if (!hatcheryNpc || !hatcheryNpcAvailable || welcomeRoom) return;
     const message = chooseNpcMessage(parseNpcMetadata(hatcheryNpc.specialSkill).messages, previousHatcheryMessage.current)
       ?? "Welcome to the hatchery! Choose a hatching spot to place an egg, then check its progress while it grows.";
     previousHatcheryMessage.current=message;
@@ -2049,7 +2091,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
         className="absolute inset-0 pointer-events-none" style={{ zIndex: kind === "decor" ? 1 : 3 }}>
         {kind === "decor" && npcsAvailable && building.isBank && bank.data?.banker && <WorldBankerArtwork banker={bank.data.banker}
           position={bank.data.bankerPlacement ?? DEFAULT_BANKER_PLACEMENT} width={width} height={height}/>}
-        {kind === "decor" && npcsAvailable && hatcheryNpc && <WorldBankerArtwork banker={hatcheryNpc.npc} position={hatcheryNpc.position}
+        {kind === "decor" && hatcheryNpcAvailable && hatcheryNpc && <WorldBankerArtwork banker={hatcheryNpc.npc} position={hatcheryNpc.position}
           width={width} height={height} onTalk={talkToHatcheryNpc}/>}
         {kind === "decor" && npcsAvailable && costumeShop?.owner && <WorldBankerArtwork banker={costumeShop.owner} position={costumeShop.ownerPosition} width={width} height={height}/>}
         {items.filter(item => !isRoomDoor(item) && (kind === "decor" ? item.kind === "decor" || item.kind === "mini_pet" : item.kind === "effect" && item.effectType !== "sleep")).map(item => {
@@ -2069,7 +2111,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
               ref={soulStoneId === item.id ? soulStoneRef : undefined}
               data-testid="world-soul-exchange-stone" data-world-interior-action="soul-exchange" aria-label="The Soul Exchange Stone"
               className="pointer-events-auto absolute inset-0 h-full w-full touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300"
-              onClick={() => { if (!soulStone) setSoulStoneId(item.id); }}>
+              disabled={welcomeRoom} onClick={() => { if (!soulStone) setSoulStoneId(item.id); }}>
               <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="pointer-events-none h-full w-full select-none object-contain" />
               <WorldInteriorSparkle id={item.id} edge/>
             </button> : <WorldSceneArtwork imageUrl={asset.imageUrl} cssSize={size} alt="" draggable={false} className="h-full w-full object-contain" />)}
@@ -2087,7 +2129,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
         type="button" aria-label="Enter room" data-testid={`player-room-door-${item.id}`} data-world-interior-action="room"
         className="pointer-events-auto absolute z-20 touch-none border-0 bg-transparent p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200"
         style={{left: item.xPct*width, top: item.yPct*height, width: item.size*width/850, height: item.size*width/850, transform:"translate(-50%, -50%)"}}
-        onClick={() => onOpenRoom(item.id)}/>)}
+        disabled={welcomeRoom} onClick={() => onOpenRoom(item.id)}/>)}
       {ready && !subRoom && bank.data?.buttons.map(button => {
         const action = bankButtonAction(button.id);
         if (action === "lockBoxes" && lockBoxes.data) {
@@ -2125,7 +2167,7 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
             hatchedImageUrl={displayPet.hatchedImageUrl} size={Math.max(1, costumeShop.button.width * width)} mode="idle" grounded showMiniPet={false}/>
         </div>}
       </button>}
-      {ready && !subRoom && building.roomPurpose === "hatchery" && <WorldHatchery key={building.id+":"+userId} worldId={worldId} buildingId={building.id} userId={userId} spots={building.hatchingSpots??[]}/>}
+      {ready && !subRoom && building.roomPurpose === "hatchery" && <WorldHatchery key={building.id+":"+userId} worldId={worldId} buildingId={building.id} userId={userId} spots={building.hatchingSpots??[]} tutorialNpc={welcomeRoom ? hatcheryNpc?.npc : undefined} tutorialIntroOpen={welcomeRoom&&!welcomeRoomIntro}/>}
       {ready && building.isShop && <PetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}
         itemIds={building.shopItemIds} placements={building.shopItemPlacements}
@@ -2140,6 +2182,11 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
         {bank.isFetching ? "Opening bank services…" : bank.isError ? "Bank unavailable · retry" : "Bank services unavailable · retry"}
       </button>
     </div>}
+    {ready && welcomeRoom && welcomeQuest?.view?.progress?.stage==="hatchery" && !welcomeRoomIntro && <WelcomeQuestDialogue title="Welcome to the Hatchery" name={hatcheryNpc?.npc.name??"Hatchery Keeper"}
+      portrait={hatcheryNpc ? <BankerGuideFigure banker={hatcheryNpc.npc} phase="talking_casual" testId="welcome-hatchery-guide-figure"/> : undefined}>
+      <p>Choose an empty hatching spot and place your new egg. Use the hatching potions from your Welcome Rewards to help it grow, then tap the ready egg to meet your companion!</p>
+      <WelcomeChoice onClick={()=>setWelcomeRoomIntro(true)}>Choose a Hatching Spot</WelcomeChoice>
+    </WelcomeQuestDialogue>}
     {npcsAvailable && hatcheryDialogue && hatcheryNpc && <ViewportModalPortal>
       <WorldBankPanel title={hatcheryNpc.npc.name} dialogue closeLabel="Close hatchery dialogue"
         floatingPortrait={<BankerGuideFigure banker={hatcheryNpc.npc} phase="talking_casual" testId="hatchery-guide-figure"/>}
