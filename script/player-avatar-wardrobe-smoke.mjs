@@ -237,6 +237,11 @@ try {
     assert.equal(await page.getByTestId("avatar-clothing-category-panel").count(), 0,
       name + ": clothing categories start closed");
     await page.getByTestId("avatar-category-back").tap();
+    // Compare the actual stage before and after opening, before toggling the
+    // reduced-motion preference (which restarts the stage entrance animation).
+    const openRing = await page.locator(".player-avatar-page__showcase").boundingBox();
+    assert.ok(Math.abs(openRing.y-opening.ringTop)<2,
+      name + ": opening a panel never moves the stage: " + JSON.stringify({before:opening.ringTop,after:openRing.y}));
     const fx = await page.getByTestId("avatar-sparkle-burst").evaluate(el => ({
       count:el.children.length,
       pointerEvents:getComputedStyle(el).pointerEvents,
@@ -257,8 +262,7 @@ try {
     assert.equal(await page.getByTestId("avatar-category-back").getAttribute("data-equipped"), "false");
     assert.match(await page.getByTestId("avatar-category-back").locator("img").evaluate(el=>getComputedStyle(el).filter),/grayscale/);
     assert.equal(await page.getByTestId("avatar-category-back").getAttribute("aria-pressed"),"true");
-    assert.ok(Math.abs((await page.locator(".player-avatar-page__showcase").boundingBox()).y-opening.ringTop)<2,
-      name + ": opening a panel never moves the stage");
+
     assert.equal(await page.getByTestId("avatar-none-option").getAttribute("aria-pressed"),"true");
     assert.equal(await page.getByTestId("avatar-clothing-free-back").count(), 1,
       name + ": universally free back clothing is available before creation");
