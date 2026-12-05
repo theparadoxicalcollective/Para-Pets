@@ -87,15 +87,15 @@ test("one saved outfit retains its separate head and leg layers", () => {
 });
 
 test("character stands at the existing artwork landmark with short-screen HUD clearance", () => {
-  const point = coverArtworkPoint({width:1620,height:2160},
-    {left:0,top:0,width:390,height:844}, {x:810,y:1475});
+  const point = coverArtworkPoint({width:1024,height:1536},
+    {left:0,top:0,width:390,height:844}, {x:512,y:1536 * .475});
   assert.ok(point);
   assert.ok(point.y > 0 && point.y < 844);
   const layout = read("client/src/lib/homeAvatarLayout.ts");
   assert.match(layout, /landmark\.y - backdrop\.top/);
   assert.match(layout, /backdrop\.height - 228/);
   assert.match(scene, /homeAvatarPosition\(landmark, backdrop\)/);
-  assert.match(css, /top: min\(68dvh, calc\(100dvh - 228px\)\)/);
+  assert.match(css, /top: min\(47\.5dvh, calc\(100dvh - 228px\)\)/);
   assert.match(css, /touch-action: manipulation/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /home-avatar-gold-turn/);

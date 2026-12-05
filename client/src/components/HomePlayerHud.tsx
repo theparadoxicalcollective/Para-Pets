@@ -1,5 +1,5 @@
 import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -52,7 +52,7 @@ export async function fetchHomePlayerProgression(signal?: AbortSignal): Promise<
  * This component never changes pet progress; the server owns the player XP curve.
  */
 export default function HomePlayerHud({
-  userId, username, inventory, inventoryLoading, inventoryReady, inventoryError, avatarHome = false, avatarLandmark = null, avatarBackdrop, avatarArtworkSize, isAdmin = false, visible = true,
+  userId, username, inventory, inventoryLoading, inventoryReady, inventoryError, avatarHome = false, avatarLandmark = null, avatarXpLandmark = avatarLandmark, avatarBackdrop, avatarArtworkSize, isAdmin = false, visible = true, avatarPlacementControls, editingAvatarPlacement = false,
 }: {
   userId: string;
   username: string;
@@ -65,6 +65,10 @@ export default function HomePlayerHud({
   avatarHome?: boolean;
   /** Same world-artwork point and backdrop as HomeAvatarStage. */
   avatarLandmark?: ArtworkPoint | null;
+  /** The bar retains its own saved/default position while the actor is moved. */
+  avatarXpLandmark?: ArtworkPoint | null;
+  avatarPlacementControls?: ReactNode;
+  editingAvatarPlacement?: boolean;
   avatarBackdrop?: BackdropRect;
   avatarArtworkSize?: ArtworkSize;
   isAdmin?: boolean;
@@ -135,6 +139,8 @@ export default function HomePlayerHud({
 
   const avatarPosition = avatarHome && avatarBackdrop
     ? homeAvatarPosition(avatarLandmark, avatarBackdrop) : null;
+  const defaultXpPosition = avatarHome && avatarBackdrop
+    ? homeAvatarPosition(avatarXpLandmark, avatarBackdrop) : null;
   // Read the existing saved artwork-relative position as-is. Home never
   // rewrites its x/y coordinates through touch movement again.
   const effectiveAnchor = anchorQuery.data?.anchor ?? null;
@@ -153,11 +159,14 @@ export default function HomePlayerHud({
   const avatarLayoutStyle = avatarPosition ? {
     "--home-avatar-x": avatarPosition.x !== null ? `${avatarPosition.x}px` : "50%",
     "--home-avatar-standing-y": avatarPosition.standingY !== null
-      ? `${avatarPosition.standingY}px` : "min(68dvh, calc(100dvh - 228px))",
+      ? `${avatarPosition.standingY}px` : "min(47.5dvh, calc(100dvh - 228px))",
     "--home-xp-art-width": artworkScale ? `${Math.round(560 * artworkScale)}px` : "220px",
     ...(projectedAnchor && avatarBackdrop ? {
       "--home-xp-x": `${projectedAnchor.x - avatarBackdrop.left}px`,
       "--home-xp-y": `${projectedAnchor.y - avatarBackdrop.top}px`,
+    } : defaultXpPosition?.x != null && defaultXpPosition.standingY != null ? {
+      "--home-xp-x": `${defaultXpPosition.x}px`,
+      "--home-xp-y": `${defaultXpPosition.standingY - 8}px`,
     } : {}),
   } as CSSProperties : undefined;
 
@@ -288,6 +297,8 @@ export default function HomePlayerHud({
         aria-label="Player level and experience" ref={progressRef}>
         {avatarHome && isAdmin && (
           <div className="home-player-hud__xp-admin-tools" data-testid="home-xp-admin-tools">
+            {avatarPlacementControls}
+            {!editingAvatarPlacement && <>
             <button type="button" data-testid="button-home-edit-xp-curve"
               aria-expanded={curveControlsOpen} disabled={anchorSaving}
               onClick={() => { setCurveControlsOpen(open => !open); setAnchorError(null); }}>
@@ -306,6 +317,7 @@ export default function HomePlayerHud({
                 }} />
             </label>}
             {curveControlsOpen && (anchorSaving || anchorError) && <span role="status">{anchorSaving ? "Saving…" : anchorError}</span>}
+            </>}
           </div>
         )}
         {!avatarHome && (

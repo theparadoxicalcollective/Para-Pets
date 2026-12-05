@@ -279,7 +279,7 @@
 .home-player-hud--avatar-home .home-player-hud__stars {
   position: absolute;
   left: var(--home-avatar-x, 50%);
-  top: calc(var(--home-avatar-standing-y, min(68dvh, calc(100dvh - 228px))) - var(--home-avatar-visual-size, 220px) + 14px);
+  top: calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) - var(--home-avatar-visual-size, 220px) + 14px);
   transform: translateX(-50%);
   width: max-content;
   height: 44px;
@@ -298,7 +298,7 @@
 .home-player-hud--avatar-home .home-player-hud__progress {
   position: absolute;
   left: var(--home-xp-x, var(--home-avatar-x, 50%));
-  top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(68dvh, calc(100dvh - 228px))) - 8px));
+  top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) - 8px));
   transform: translateX(-50%);
   box-sizing: border-box;
   width: min(calc(100vw - 28px), clamp(185px, var(--home-xp-art-width, 220px), 330px));
@@ -383,7 +383,7 @@
 /* Home stage polish: keep these changes scoped to the account-avatar view.
    Normal compact HUDs on other routes retain their existing layout. */
 .home-player-hud--avatar-home .home-player-hud__stars {
-  top: calc(var(--home-avatar-standing-y, min(68dvh, calc(100dvh - 228px))) - var(--home-avatar-visual-size, 220px) - 24px);
+  top: calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) - var(--home-avatar-visual-size, 220px) - 24px);
   height: 49px;
 }
 .home-player-hud--avatar-home .home-player-hud__stars img {
@@ -391,7 +391,7 @@
   height: clamp(41px, 11vw, 55px);
 }
 .home-player-hud--avatar-home .home-player-hud__progress {
-  top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(68dvh, calc(100dvh - 228px))) - 8px));
+  top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) - 8px));
   width: min(calc(100vw - 28px), clamp(185px, var(--home-xp-art-width, 220px), 330px));
 }
 .home-player-hud--avatar-home .home-player-hud__xp-row { height: auto; }
