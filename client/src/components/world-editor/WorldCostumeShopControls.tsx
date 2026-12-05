@@ -1,3 +1,4 @@
+import { worldMiniGameActivities, parseWorldMiniGameActivity, type WorldSceneAction } from "@shared/worlds/worldSceneActions";
 import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import { ROOM_PURPOSES, type RoomPurpose } from "@shared/worlds/worldHatchery";
 import WorldCostumeBarArtwork from "@/components/world/WorldCostumeBarArtwork";
@@ -69,6 +70,23 @@ export function WorldBuildingTypes({ worldId, building, busy: outerBusy, onShopC
     } catch(err) { setPurposeError(err instanceof Error?err.message:"Could not save building type.");void query.refetch(); }
     finally {setPurposeBusy(false);}
   };
+  const activities = worldMiniGameActivities(worldId);
+  const saveActivity = async (miniGameActivity: WorldSceneAction | null) => {
+    if (!query.data || purposeBusy) return;
+    setPurposeBusy(true); setPurposeError("");
+    try {
+      const url = roomButtonsUrl(worldId, building.id);
+      const next = await (await apiRequest("PUT", url, {revision: query.data.revision, buttons: query.data.buttons, miniGameActivity})).json();
+      cache.setQueryData([url], next);
+      // Update the selected facade immediately, then reconcile the saved scene.
+      cache.setQueryData<import("@shared/worlds/worldSceneContent").WorldSceneContent>(["/api/admin/world-editor", worldId, "scene"], current =>
+        current ? {...current, placements: current.placements.map(p => p.id === building.id
+          ? {...p, roomPurpose: next.roomPurpose, miniGameActivity: next.miniGameActivity} : p)} : current);
+      void cache.invalidateQueries({queryKey:["/api/admin/world-editor", worldId, "scene"]});
+      void cache.invalidateQueries({queryKey:["/api/worlds", worldId, "player-scene"]});
+    } catch (err) { setPurposeError(err instanceof Error ? err.message : "Could not save activity."); void query.refetch(); }
+    finally { setPurposeBusy(false); }
+  };
   const loading = query.data === undefined || bank.data === undefined;
   return <div className="space-y-2">
     <WorldBuildingTypeCheckbox label="Shop" ariaLabel="Is Shop building" checked={building.isShop}
@@ -80,6 +98,17 @@ export function WorldBuildingTypes({ worldId, building, busy: outerBusy, onShopC
     {ROOM_PURPOSES.filter(type=>type!=="attraction"||!parseAttractionSceneId(worldId)).map(type=><WorldBuildingTypeCheckbox key={type} label={type==="hatchery"?"Hatchery":type==="mini_game"?"Mini Game":"Attraction"} checked={purpose===type}
       disabled={outerBusy||busy||purposeBusy||loading||(!purpose&&(!!costume||!!bank.data||building.isShop||!!building.legacyLocationId))|| (!!purpose&&purpose!==type)}
       onChange={checked=>void savePurpose(checked?type:null)}/>)}
+    {purpose==="mini_game" && <div className="space-y-1 rounded-md border border-amber-500/40 p-2">
+      <label className="block text-xs font-semibold" htmlFor={"activity-"+building.id}>Door activity</label>
+      <select id={"activity-"+building.id} data-testid="world-mini-game-activity"
+        className="min-h-11 w-full rounded-md border border-[#b99a4c]/65 bg-[#132a20] px-2 text-base text-amber-100"
+        value={query.data?.miniGameActivity ?? ""} disabled={outerBusy || busy || purposeBusy || loading || !activities.length}
+        onChange={event=>void saveActivity(parseWorldMiniGameActivity(worldId,event.target.value))}>
+        <option value="">Use interior room (no activity linked)</option>
+        {activities.map(activity=><option key={activity.id} value={activity.id}>{activity.label}</option>)}
+      </select>
+      <p className="text-xs text-amber-100/70">{activities.length ? "Choose an activity, then add and position an exterior building door. Linked activities do not need interior artwork." : "No existing activities are available in this world."}</p>
+    </div>}
     {purpose==="attraction"&&<p className="text-xs text-amber-100/70">Enter Building to edit its own mini-world. Interior background artwork is not required.</p>}
     {purpose==="hatchery"&&<p className="text-xs text-amber-100/70">Enter the room to add and resize Hatching Spots.</p>}
     {purposeError&&<p role="alert" className="text-xs text-amber-200">{purposeError}</p>}

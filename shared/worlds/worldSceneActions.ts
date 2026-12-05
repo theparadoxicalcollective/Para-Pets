@@ -1,11 +1,43 @@
 import { BEAU_PRIZE_WHEEL_WORLD_ID, HAUNTED_SPIN_DECOR_ART } from "../beauPrizeWheel";
+import { VOLCANIC_WORLD_ID } from "./volcanic";
 import { HAUNTED_WOODS_WORLD_ID } from "./hauntedWoods";
 import { ELYSIAN_BAYOU_LOCATION_IDS, ELYSIAN_BAYOU_WORLD_ID } from "./elysianBayou";
 
 /** Code-owned gameplay connections for authored world objects. No arbitrary
  * route names or gameplay configuration come from artwork or player input. */
 export type WorldSceneFishingAction = "fishing-leaderboard" | "fishing-spot";
-export type WorldSceneAction = "beau-prize-wheel" | "mixing-tree" | WorldSceneFishingAction;
+export type WorldSceneAction = "beau-prize-wheel" | "mixing-tree" | WorldSceneFishingAction | "molten-blocks" | "lava-crawl";
+
+// Only existing, world-owned gameplay connections are selectable. In
+// particular, an activity link cannot bypass another world's access gate.
+export function worldMiniGameActivities(worldId: string): readonly { id: WorldSceneAction; label: string }[] {
+  if (worldId === ELYSIAN_BAYOU_WORLD_ID) return [
+    { id: "mixing-tree", label: "Mixing Tree" },
+    { id: "fishing-spot", label: "Fishing" },
+    { id: "fishing-leaderboard", label: "Fishing Leaderboard" },
+  ];
+  if (worldId === HAUNTED_WOODS_WORLD_ID) return [
+    { id: "beau-prize-wheel", label: "Haunted Spin" },
+    { id: "fishing-spot", label: "Fishing" },
+    { id: "fishing-leaderboard", label: "Fishing Leaderboard" },
+  ];
+  if (worldId === VOLCANIC_WORLD_ID) return [
+    { id: "molten-blocks", label: "Molten Blocks" },
+    { id: "lava-crawl", label: "Lava Crawl" },
+  ];
+  return [];
+}
+
+export function parseWorldMiniGameActivity(worldId: string, value: unknown): WorldSceneAction | null {
+  return worldMiniGameActivities(worldId).find(activity => activity.id === value)?.id ?? null;
+}
+
+export function buildingMiniGameActivity(worldId: string, building: {
+  kind: string; roomPurpose?: string | null; miniGameActivity?: unknown;
+}): WorldSceneAction | null {
+  return building.kind === "building" && building.roomPurpose === "mini_game"
+    ? parseWorldMiniGameActivity(worldId, building.miniGameActivity) : null;
+}
 export const HAUNTED_SPIN_DECOR_NAME = "Haunted Spin";
 export const HAUNTED_FISH_LEADERBOARD_DECOR_NAME = "Fish Leaderboard";
 // The asset can be renamed by an admin; recognize the original name and

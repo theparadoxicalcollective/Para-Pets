@@ -43,6 +43,7 @@ try {
     const base={worldId:"swamp",assetId:null,npcId:null,effectType:null,kind:"effect",effectColor:null,terrainKey:null,xPct:.5,yPct:.5,size:100,flipped:false,rotation:0,layer:0,decorEffects:[],isWaterSource:false,decorSurface:"barrier",isShop:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[],interiorDarkness:0,interiorNightDarkness:null};
     const building={...base,id:id(1),kind:"building",assetId:id(2),yPct:.44,size:240};
     const scene={groundLevel:1,groundTheme:"swamp",entryPoint:{xPct:.5,yPct:.5},assets:[{id:id(2),worldId:"swamp",kind:"building",name:"Willow Cabin",imageUrl:cabin,interiorImageUrl:room}],placements:[building],interiorItems:[],npcs:[],linkedPages:[]};
+    let roomSettings={revision:0,buttons:[]};
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     await page.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
@@ -50,10 +51,18 @@ try {
       if(path.endsWith("/draft"))return route.fulfill({json:{worldId:"swamp",groundLevel:1,groundTheme:"swamp",hasSavedDraft:true,updatedAt:null}});
       if(path.endsWith("/scene")||path.endsWith("/player-scene"))return route.fulfill({json:scene});
       if(path==="/api/player-avatar")return route.fulfill({json:avatar});
+      if(path==="/api/world/swamp/locations")return route.fulfill({json:[{id:"fixture-pond",worldId:"swamp",type:"fishing",isShop:false,name:"Bayou Fishing",bgUrl:room}]});
       if(path==="/api/auth/me")return route.fulfill({json:{id:"fixture-player",coins:100,timeZone:"UTC"}});
       if(path.endsWith("/exploration-combat"))return route.fulfill({json:{enemies:{},chests:[]}});
       if(path.endsWith("/bank"))return route.fulfill({json:null});
-      if(path.endsWith("/buttons"))return route.fulfill({json:{revision:0,buttons:[]}});
+      if(path.endsWith("/buttons")){
+        if(method==="PUT"){
+          const data=req.postDataJSON();assert.equal(data.revision,roomSettings.revision);
+          roomSettings={...roomSettings,...data,revision:roomSettings.revision+1};
+          Object.assign(building,{roomPurpose:roomSettings.roomPurpose,miniGameActivity:roomSettings.miniGameActivity});
+        }
+        return route.fulfill({json:roomSettings});
+      }
       if(path.endsWith("/placements")&&method==="POST"){
         const data=req.postDataJSON();assert.equal(data.doorBuildingId,building.id);assert.equal(data.attachedDoor,true);
         const row={...base,...data,id:id(3),effectType:"scene_attached_door:"+data.doorBuildingId};scene.placements.push(row);
@@ -176,6 +185,49 @@ try {
     await startWalk(42);await page.waitForTimeout(420);await page.mouse.up();
     assert.equal(await page.getByTestId("player-new-world-building").count(),0,"walking away does not reopen the room");
     await startWalk(-42);await page.getByTestId("player-new-world-building").waitFor();await page.mouse.up();
+    // The same facade can instead link an activity without interior art.
+    if(width===390){
+      scene.assets[0].interiorImageUrl=null;
+      scene.interiorItems=[];
+      scene.placements=[building];
+      await goto("?admin");
+      await facade.press("Enter");
+      await page.getByRole("button",{name:"Edit selected object details"}).click();
+      await page.getByTestId("world-edit-building-doors").locator("summary").click();
+      const add=page.getByRole("button",{name:"+ Add door",exact:true});
+      assert.equal(await add.isEnabled(),false);
+      await page.getByRole("checkbox",{name:"Mini Game",exact:true}).click();
+      await page.getByTestId("world-mini-game-activity").selectOption("mixing-tree");
+      await page.waitForFunction(()=>!document.querySelector('[data-testid="world-building-door-editor"] button')?.disabled);
+      await add.click();
+      await page.getByTestId("world-building-door-"+id(3)).waitFor();
+      assert.equal(scene.placements.length,2);
+      assert.equal(building.miniGameActivity,"mixing-tree");
+      const fit=scene.placements[1];
+      scene.entryPoint={xPct:building.xPct+(fit.xPct-.5)*building.size/1800,yPct:building.yPct+(fit.yPct-.5)*building.size/2700+(fit.size*building.size/2000+50)/2700};
+      await goto("?player");
+      await actor.waitFor({state:"visible"});
+      await page.getByTestId("new-world-loading-swamp").waitFor({state:"hidden"});
+      await startWalk(-42);
+      await page.waitForURL(url=>url.pathname==="/world/swamp"&&url.searchParams.has("legacyLocationId"));
+      await page.mouse.up();
+      assert.equal(await page.getByTestId("player-new-world-building").count(),0);
+      await goto("?admin");
+      await facade.press("Enter");
+      await page.getByRole("button",{name:"Edit selected object details"}).click();
+      await page.getByTestId("world-mini-game-activity").selectOption("fishing-spot");
+      await page.waitForFunction(()=>document.querySelector('[data-testid="world-mini-game-activity"]')?.value==="fishing-spot");
+      assert.equal(building.miniGameActivity,"fishing-spot");
+      assert.equal(scene.placements.length,2,"changing an activity keeps the same door");
+      await goto("?player");
+      await actor.waitFor({state:"visible"});
+      await page.getByTestId("new-world-loading-swamp").waitFor({state:"hidden"});
+      await startWalk(-42);
+      await page.getByRole("dialog",{name:"Elysian Bayou fishing",exact:true}).waitFor();
+      await page.mouse.up();
+      assert.equal(await page.getByTestId("player-new-world-building").count(),0);
+      console.log("PASS Mini Game settings, no-artwork door fitting, and walking into Mixing Tree and Fishing activities");
+    }
     assert.deepEqual(errors,[]);
     console.log("PASS collapsible toolbar, attached door fitting, inherited transform, invisible entrance, room upload, exit and re-entry",width,height);
     await page.close();

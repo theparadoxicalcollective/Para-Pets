@@ -92,3 +92,14 @@ test("no valid Bayou fishing location or request failure does not invent a pond"
     assert.fail("Unsupported worlds must not make a fishing request");
   }));
 });
+
+test("Mini Game buildings only link code-owned activities in their own world", async () => {
+  const {buildingMiniGameActivity,worldMiniGameActivities,parseWorldMiniGameActivity} = await import("../shared/worlds/worldSceneActions");
+  assert.deepEqual(worldMiniGameActivities(world).map(a=>a.id),["mixing-tree","fishing-spot","fishing-leaderboard"]);
+  assert.deepEqual(worldMiniGameActivities("volcanic").map(a=>a.id),["molten-blocks","lava-crawl"]);
+  assert.equal(parseWorldMiniGameActivity("haunted_woods","mixing-tree"),null);
+  assert.equal(parseWorldMiniGameActivity(world,"/admin"),null);
+  assert.equal(buildingMiniGameActivity(world,{kind:"building",roomPurpose:"mini_game",miniGameActivity:"mixing-tree"}),"mixing-tree");
+  for(const kind of ["decor","npc"])assert.equal(buildingMiniGameActivity(world,{kind,roomPurpose:"mini_game",miniGameActivity:"mixing-tree"}),null);
+  for(const roomPurpose of ["hatchery","attraction",undefined])assert.equal(buildingMiniGameActivity(world,{kind:"building",roomPurpose,miniGameActivity:"mixing-tree"}),null);
+});

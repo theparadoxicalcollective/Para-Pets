@@ -1,3 +1,4 @@
+import { worldProximityIndex, worldProximityBounds } from "@/lib/worldProximityIndex";
 import { applyAttractionDimmer } from "@/lib/homeOutdoorLighting";
 import HolidayEventHud, { useHolidayEvent } from "@/components/world/HolidayEventHud";
 import { entranceStatus, HOLIDAY_ENDED_MESSAGE } from "@shared/worlds/holidayEvent";
@@ -29,7 +30,7 @@ import { isLonelleNpc, type LonelleQuestView } from "@shared/worlds/lonelleQuest
 import WorldBankDialog, { BankerGuideFigure, GuideChoice } from "@/components/world/WorldBankDialog";
 import WorldBankLockBoxPanel, { lockBoxLabel } from "@/components/world/WorldBankLockBoxPanel";
 import WorldBankPanel from "@/components/world/WorldBankPanel";
-import { worldQuestItemPlacementView, nearestWorldPickup, pickupReachable, type WorldQuestItemView, type WorldQuestItemScene } from "@shared/worlds/worldQuestItems";
+import { worldQuestItemPlacementView, WORLD_PICKUP_RADIUS, nearestWorldPickup, pickupReachable, type WorldQuestItemView, type WorldQuestItemScene } from "@shared/worlds/worldQuestItems";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import DecorSwimFish from "@/components/DecorSwimFish";
@@ -53,7 +54,7 @@ import openHandIcon from "@assets/uploads/OpenHand.png";
 import closedHandIcon from "@assets/uploads/ClosedHand.png";
 import elysianBagIcon from "@assets/uploads/ElysianInventoryIcon.png";
 import { isWorldBagItems, sampleWorldFollowerTrail, type WorldBagItem } from "@shared/worlds/worldBag";
-import { WORLD_PARTY_PET_SCALE, WORLD_PARTY_TRAIL_SPACING, worldPartyNearEnemies, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
+import { WORLD_PARTY_PET_SCALE, WORLD_PARTY_TRAIL_SPACING, WORLD_PARTY_EXIT_RADIUS, worldEnemyFeet, worldPartyNearEnemies, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
 import { usePlayerPetTeam } from "@/hooks/usePlayerPetTeam";
 import { eligiblePetIds } from "@/lib/playerPetTeam";
 import { useWorldExplorationCombat } from "@/hooks/useWorldExplorationCombat";
@@ -98,7 +99,7 @@ import { worldSceneRotationCss, worldSceneRotatedSquareExtent, worldSleepSpots, 
 import type { SceneMiniPet } from "@shared/miniPet";
 import type { WorldSceneAsset, WorldSceneInteriorItem, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
 import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds/elysianBayou";
-import { resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
+import { buildingMiniGameActivity, resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
 import { playerWorldSceneQuery, playerWorldArtworkVisibility, playerWorldPlacementIndex, playerWorldCullOrigin, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, playerWorldCameraNeedsCommit, playerWorldCameraPreview, playerWorldCameraPreviewCoversViewport, PLAYER_WORLD_ZOOM_SETTLE_MS, playerWorldStableActorDepth, PLAYER_WORLD_INITIAL_ZOOM, playerWorldRoomCamera, type PlayerScene } from "@/lib/playerWorldScene";
@@ -437,7 +438,7 @@ export default function WorldScenePlayerPage({
     if (!node) return;
     const geometry = renderedCamera.current.geometry;
     node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, calc(-1 * var(--world-foot-anchor, 94%)))`;
-    const nearEnemies=!welcomeActive&&partyPets.length>0&&worldPartyNearEnemies(position,combatPlacements,worldSize,partyNearbyRef.current);
+    const nearEnemies=!welcomeActive&&partyPets.length>0&&worldPartyNearEnemies(position,nearbyEnemies(position),worldSize,partyNearbyRef.current);
     if(nearEnemies!==partyNearbyRef.current){partyNearbyRef.current=nearEnemies;setPartyNearby(nearEnemies);}
     const followers = trailNodes.current?.children;
     const followerPositions = sampleWorldFollowerTrail(trail.current, position, worldSize, nearEnemies?followers?.length??0:0,WORLD_PARTY_TRAIL_SPACING);
@@ -604,7 +605,7 @@ export default function WorldScenePlayerPage({
   const sceneActions = useMemo(() => new Map(placements.flatMap(p => {
     const asset = assetsById.get(p.assetId ?? "");
     const action = p.worldId === worldId
-      ? resolveWorldSceneAction(worldId, p.kind, asset?.imageUrl ? asset : null, p.effectType, p.legacyLocationId) : null;
+      ? buildingMiniGameActivity(worldId, p) ?? resolveWorldSceneAction(worldId, p.kind, asset?.imageUrl ? asset : null, p.effectType, p.legacyLocationId) : null;
     return action ? [[p.id, action] as const] : [];
   })), [worldId, placements, assetsById]);
   const hasHauntedSpin = [...sceneActions.values()].includes("beau-prize-wheel");
@@ -652,14 +653,18 @@ export default function WorldScenePlayerPage({
   const worldSize = useMemo(() => ({ width: camera.worldWidth, height: camera.worldHeight }),
     [camera.worldWidth, camera.worldHeight]);
   const bounds = useMemo(() => worldWalkBounds(worldSize), [worldSize]);
+  const nearbyEnemies = useMemo(() => worldProximityIndex(combatPlacements, worldSize, p =>
+    worldProximityBounds(worldEnemyFeet(p, worldSize), WORLD_PARTY_EXIT_RADIUS + Math.min(80, p.size * .25), worldSize)),
+    [combatPlacements, worldSize]);
   const placementsById = useMemo(() => new Map(placements.map(p => [p.id, p])), [placements]);
   const doorPassages = useMemo(() => worldDoorAreas(placements, worldSize,
     new Set(placements.filter(p => p.kind === "building").map(p => p.id))), [placements, worldSize]);
   const doors = useMemo(() => doorPassages.filter(door => {
     const building = placementsById.get(door.buildingId);
-    return building && building.holidayEntrance?.status !== "locked" && (building.roomPurpose === "attraction" || assetsById.get(building.assetId ?? "")?.interiorImageUrl ||
+    return building && building.holidayEntrance?.status !== "locked" && (building.roomPurpose === "attraction" || buildingMiniGameActivity(worldId, building) || assetsById.get(building.assetId ?? "")?.interiorImageUrl ||
       linkedById.get(building.legacyLocationId ?? "")?.bgUrl);
-  }), [doorPassages, placementsById, assetsById, linkedById]);
+  }), [doorPassages, placementsById, assetsById, linkedById, worldId]);
+  const nearbyDoors = useMemo(() => worldProximityIndex(doors, worldSize, door => door), [doors, worldSize]);
   const sleepingMiniPets = useMemo(() => {
     const spots = worldSleepSpots(renderPlacements);
     return new Set(renderPlacements.filter(p => worldMiniPetSleeping(p, spots, worldSize.width, worldSize.height)).map(p => p.id));
@@ -680,11 +685,11 @@ export default function WorldScenePlayerPage({
   }, () => collisionRevision.current, p => obstacleHints.get(p.assetId ?? ""), doorPassages), [placements, worldSize, assetsById, collisionRevision, obstacleHints, doorPassages]);
   const resolveWorldStep = useMemo(() => createWorldWalkResolver(worldSize, blocked, () => collisionRevision.current,
     doors.length ? (from, to) => {
-      const door = worldDoorEntered(doors, from, to);
+      const door = worldDoorEntered(nearbyDoors(to), from, to);
       if (!door || (welcomeActive && (!welcomeTravel || door.buildingId!==welcomeHatcheryId))) return false;
       doorArrival.current = door.buildingId;
       return true;
-    } : undefined), [worldId, userId, worldSize, blocked, collisionRevision, doors, welcomeActive, welcomeTravel, welcomeHatcheryId]);
+    } : undefined), [worldId, userId, worldSize, blocked, collisionRevision, doors, nearbyDoors, welcomeActive, welcomeTravel, welcomeHatcheryId]);
   const entryReady = useWorldEntryReady(viewportRef, JSON.stringify([worldId, userId]),
     !!(sceneContent && viewportReady && (!userId || !avatarQuery.isPending)), root => {
       const canvas = root.querySelector<HTMLCanvasElement>('canvas[data-testid="pet-park-painterly-terrain"]');
@@ -749,8 +754,10 @@ export default function WorldScenePlayerPage({
     });
   };
   const pickups=useMemo(()=>placements.flatMap(p=>p.questItem ? [p.questItem] : []),[placements]);
+  const nearbyPickups = useMemo(() => worldProximityIndex(pickups.filter(p=>p.collectible), worldSize, p =>
+    worldProximityBounds({x:p.xPct,y:p.yPct}, WORLD_PICKUP_RADIUS + Math.min(60,p.size*.25), worldSize)), [pickups,worldSize]);
   const updatePickupTarget=(position:Point)=>{
-    const target=nearestWorldPickup(position,pickups,worldSize)?.id??null;
+    const target=nearestWorldPickup(position,nearbyPickups(position),worldSize)?.id??null;
     if(target!==pickupTargetRef.current){pickupTargetRef.current=target;setPickupTarget(target);}
   };
   useEffect(()=>{updatePickupTarget(actorPosition.current);},[pickups,worldSize]);
@@ -814,7 +821,7 @@ export default function WorldScenePlayerPage({
   const attackMonster=()=>{
     if(!walkEnabled||questCollecting.current.size||groundBusy.current)return;
     if(carriedPickup){releasePickup("drop");return;}
-    const pickup=nearestWorldPickup(actorPosition.current,pickups,worldSize);
+    const pickup=nearestWorldPickup(actorPosition.current,nearbyPickups(actorPosition.current),worldSize);
     if(pickup){walk.stopMovement();clearGesture();
       if(pickup.temporary)void moveBagGround({action:"collect",id:pickup.id,position:actorPosition.current});
       else void changePickup("collect",pickup);return;}
@@ -1370,11 +1377,21 @@ export default function WorldScenePlayerPage({
       if(status==="locked")return;
       if(status==="ended"){walk.stopMovement();clearGesture();setEndedEntrance(true);return;}
     }
+    const activity = buildingMiniGameActivity(worldId, building);
+    if (activity) { openSceneAction(activity); return; }
     const miniWorld = building.roomPurpose === "attraction" ? attractionSceneId(worldId, building.id) : null;
     if (miniWorld) {
       walk.stopMovement(); clearGesture();
       navigate(`/world/${miniWorld}`);
     } else setInside(building.id);
+  }
+  function openSceneAction(action: WorldSceneAction) {
+    walk.stopMovement(); clearGesture();
+    if (action === "mixing-tree") navigate(ELYSIAN_MIXING_TREE_HREF);
+    else if (action === "molten-blocks") navigate("/games/molten-blocks");
+    else if (action === "lava-crawl") navigate("/games/lava-crawl");
+    else if (action === "beau-prize-wheel") void beauWheel.open();
+    else setFishingAction(action);
   }
   function activate(item: WorldScenePlacement) {
     if (welcomeActive) {
@@ -1402,21 +1419,10 @@ export default function WorldScenePlayerPage({
     if(item.kind==="building" && item.costumeShopLocked){
       setLonelleLocked(true);walk.stopMovement();clearGesture();return;
     }
-    // An explicit attraction type takes precedence over inferred legacy actions.
-    if (item.kind === "building" && item.roomPurpose === "attraction") { enterBuilding(item); return; }
+    // Explicit building types take precedence over inferred legacy actions.
+    if (item.kind === "building" && (item.roomPurpose === "attraction" || buildingMiniGameActivity(worldId, item))) { enterBuilding(item); return; }
     const action = sceneActions.get(item.id);
-    if (action === "mixing-tree") {
-      navigate(ELYSIAN_MIXING_TREE_HREF);
-      return;
-    }
-    if (action === "beau-prize-wheel") {
-      void beauWheel.open();
-      return;
-    }
-    if (action === "fishing-leaderboard" || action === "fishing-spot") {
-      setFishingAction(action);
-      return;
-    }
+    if (action) { openSceneAction(action); return; }
     if (item.kind === "building") enterBuilding(item);
     if (item.kind === "npc") {
       if (!npcsAvailable) return;

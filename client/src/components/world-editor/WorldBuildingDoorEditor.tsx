@@ -57,7 +57,7 @@ export default function WorldBuildingDoorEditor(props: Props) {
   };
   return <section className="space-y-3" data-testid="world-building-door-editor" aria-label="Building doors">
     <p className="text-xs text-amber-100/75">Drag a door onto the entrance artwork. It moves, resizes, flips and rotates with this building. Players walk into the invisible doorway to enter.</p>
-    {!props.canAdd && <p className="text-xs text-amber-100/75">Upload an interior background or link an existing room before adding a door.</p>}
+    {!props.canAdd && <p className="text-xs text-amber-100/75">Upload an interior background, link an existing room, or choose a Mini Game door activity before adding a door.</p>}
     <button type="button" className={button} disabled={props.busy || !props.canAdd}
       onClick={async () => {
         const door = await props.onAdd({ xPct: .5, yPct: .8, size: 200 });
