@@ -162,12 +162,44 @@ try {
       await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});await cdp.detach();
       if(i===0)await potion.getByText("−60 min · ×1",{exact:true}).waitFor();
     }
+    await page.getByTestId("hatchery-egg-panel").waitFor({state:"hidden"});
+    await hotspot.getByRole("img",{name:"Moon Egg"}).waitFor();
+    await hotspot.locator(".welcome-egg-ready-sparkle").waitFor();
+    assert.equal(await hotspot.getAttribute("aria-label"),"Hatch Moon Egg");
+    await page.waitForTimeout(750);
+    assert.equal(hatched,false,"potion completion must leave a glowing egg until explicitly tapped");
+    assert.deepEqual(writes.map(w=>w.action),["place","remove","place","potion","potion"]);
+    await hotspot.tap();
     await page.getByTestId("hatchery-hatch-reveal").waitFor();assert.equal(hatched,true);
     await page.getByTestId("hatchery-hatch-reveal").waitFor({state:"hidden"});
     assert.equal(await hotspot.locator("img").count(),0);
     assert.deepEqual(writes.map(w=>w.action),["place","remove","place","potion","potion","hatch"]);
+    // A different inventory egg whose timer finished before placement must
+    // appear in the nest first, preserve its timer, and still wait for a tap.
+    hatched=false; egg={...egg,hatchStartedAt:new Date(Date.now()-7205000).toISOString()};
+    const readyStart=egg.hatchStartedAt;
+    await page.reload();await page.getByTestId("player-new-world-object-building").tap();
+    await hotspot.tap();await page.getByTestId("hatchery-choose-egg-egg").tap();
+    await page.getByTestId("hatchery-egg-panel").waitFor({state:"hidden"});
+    await hotspot.getByRole("img",{name:"Moon Egg"}).waitFor();
+    await hotspot.locator(".welcome-egg-ready-sparkle").waitFor();
+    await page.waitForTimeout(750);
+    assert.equal(hatched,false,"placing a ready egg must not immediately hatch");
+    assert.equal(egg.hatchStartedAt,readyStart);
+    assert.equal(occupied[chosen.id].inventoryId,"egg");
+    assert.equal(writes.at(-1).action,"place");
+    // A reload should still show the ready egg, without any automatic write.
+    await page.reload();await page.getByTestId("player-new-world-object-building").tap();
+    await hotspot.locator(".welcome-egg-ready-sparkle").waitFor();
+    assert.equal(hatched,false);
+    assert.equal(writes.at(-1).action,"place");
+    await hotspot.tap();
+    await page.getByTestId("hatchery-hatch-reveal").waitFor();
+    assert.equal(hatched,true);
+    assert.deepEqual(writes.map(w=>w.action),["place","remove","place","potion","potion","hatch","place","hatch"]);
+    await page.getByTestId("hatchery-hatch-reveal").waitFor({state:"hidden"});
     assert.deepEqual(errors,[]);
-    console.log("PASS hatchery admin types, spot resize, egg removal/reload, touch potion drag and hatch "+width+"x"+height);
+    console.log("PASS hatchery admin types, spot resize, egg removal/reload, touch potion drag, manual hatch and ready egg placement "+width+"x"+height);
     await context.close();
   }
 } finally {await browser?.close();await server.close();}

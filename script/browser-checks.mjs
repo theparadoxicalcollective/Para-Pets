@@ -69,6 +69,8 @@ const homePage = ["home-avatar-cutover", "home-team-initial-layout", "home-playe
 // shared scene/editor surfaces. A PR selects the union across its changed files.
 // Never use a blanket client/, server/, shared/, asset or test-helper exclusion.
 const rules = [
+  [/^client\/src\/(components\/EggRarityArtwork\.|lib\/eggRarityPresentation\.)/, ["pet-inventory-showcase", "coin-bundle-egg-artwork", "world-hatchery", "welcome-hatchery", "shop-merchandise-motion", "onboarding-retirement"]],
+  [/^client\/src\/components\/world\/WorldHatchery\./, ["world-hatchery", "welcome-hatchery"]],
   [/^client\/src\/(pages\/PlayerAvatarPage\.|components\/AvatarColorWheel\.)/, creator],
   [/^client\/src\/lib\/playerAvatarWardrobe\./, [...creator, ...walk, "world-scene-raster", "avatar-clothing-canvas", ...homePage]],
   [/^(shared\/playerAvatarEquipment\.|server\/routes\/playerAvatar\.routes\.)/, creator],

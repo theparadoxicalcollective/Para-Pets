@@ -145,11 +145,28 @@ try {
     assert.equal(await first.getAttribute("aria-pressed"),"false");
     assert.equal(await second.locator(".welcome-quest-starter-check").count(),1);
     const rarity=second.locator('[data-egg-rarity="3"]');
-    assert.equal(await rarity.locator("svg path").count(),3);
+    assert.equal(await rarity.locator("svg .egg-rarity-star image").count(),3);
+    for(const star of await rarity.locator("svg .egg-rarity-star image").all())assert.match(await star.getAttribute("href"),/CardStar\.png/,"egg stars use the uploaded game rarity artwork");
     assert.equal(await rarity.locator("svg circle").count(),4);
     assert.equal(await rarity.getAttribute("data-egg-motion"),"orbit");
     assert.equal(await first.locator("[data-egg-motion]").count(),0);
-    assert.equal(await rarity.locator("svg").evaluate(el=>getComputedStyle(el).animationName),"none","reduced motion must disable the orbit");
+    assert.equal(await rarity.locator(".egg-rarity-star").first().evaluate(el=>getComputedStyle(el).animationName),"none","reduced motion must disable the orbit");
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    const orbit=rarity.locator(".egg-rarity-star").first();
+    await page.waitForFunction(()=>document.querySelector('[data-egg-motion="orbit"] .egg-rarity-star')?.getAnimations().length>0);
+    const points=await orbit.evaluate(el=>{
+      const animation=el.getAnimations()[0];animation.pause();
+      const duration=Number(animation.effect.getTiming().duration);
+      return [0,.25,.5,.75].map(phase=>{
+        animation.currentTime=duration*phase;
+        const matrix=new DOMMatrix(getComputedStyle(el).transform);
+        return {x:matrix.e,y:matrix.f,rotation:Math.abs(matrix.b)+Math.abs(matrix.c)};
+      });
+    });
+    const span=key=>Math.max(...points.map(p=>p[key]))-Math.min(...points.map(p=>p[key]));
+    assert.ok(span("x")>65&&span("y")<22&&span("x")>span("y")*4,"upright stars trace a shallow horizontal ellipse: "+JSON.stringify(points));
+    assert.ok(points.every(p=>p.rotation<.001),"stars do not rotate around the egg outline");
+    await page.emulateMedia({reducedMotion:"reduce"});
     assert.equal(await page.locator(".welcome-quest-starter-check").count(),1);
     assert.ok(await second.evaluate(el=>getComputedStyle(el).boxShadow.includes("3px")&&getComputedStyle(el).boxShadow.includes("inset")),"selected egg must have a strong inner outline");
     await page.getByTestId("welcome-starter-confirm").tap();

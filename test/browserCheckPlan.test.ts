@@ -49,6 +49,16 @@ test("one feature does not trigger unrelated game fixtures; multiple changed fea
   assert.doesNotMatch(readFileSync("script/browser-smoke.mjs", "utf8"), /import\("\.\/coin-bundle-egg-artwork-smoke\.mjs"\)/);
 });
 
+test("egg artwork and hatchery checks stay focused on the existing egg and welcome fixtures", () => {
+  const artwork = plan("client/src/components/EggRarityArtwork.css", "client/src/components/EggRarityArtwork.tsx");
+  assert.equal(artwork.full, false);
+  assert.deepEqual(artwork.groups["home-avatar"], ["pet-inventory-showcase", "coin-bundle-egg-artwork"]);
+  assert.deepEqual(artwork.groups.worlds, ["world-hatchery", "welcome-hatchery"]);
+  assert.deepEqual(artwork.groups["park-story"], ["shop-merchandise-motion", "onboarding-retirement"]);
+  assert.deepEqual(artwork.groups["webkit-scene"], []);
+  assert.deepEqual(names(plan("client/src/components/world/WorldHatchery.tsx")), ["welcome-hatchery", "world-hatchery"]);
+});
+
 test("shared world/editor code includes the real editor, player, tutorial and WebKit fixtures", () => {
   const editor = plan("client/src/components/world-editor/WorldSceneControls.tsx");
   assert.ok(editor.groups.worlds.includes("world-editor"));
