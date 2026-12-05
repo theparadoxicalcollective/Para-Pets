@@ -1691,14 +1691,14 @@ export default function WorldScenePlayerPage({
         </>}
       </>}
     </div>
-    {entryReady && welcomeTravel && !activeBuilding && !welcomeBayouIntro && <WelcomeQuestDialogue title="Find the Elysian Hatchery" portrait={<WelcomeWatcherPortrait view={welcomeQuest?.view}/>}>
-      <p>Welcome to Elysian Bayou, Keeper! Look for the golden exclamation mark over the hatchery. That is where your egg will begin its transformation.</p>
+    {entryReady && welcomeTravel && !activeBuilding && !welcomeBayouIntro && <WelcomeQuestDialogue title="Find the Elysian Hatchery" portrait={<WelcomeWatcherPortrait view={welcomeQuest?.view}/>}
+      intro={<p>Welcome to Elysian Bayou, Keeper! Look for the golden exclamation mark over the hatchery. That is where your egg will begin its transformation.</p>}>
       {welcomeHatcheryId?<WelcomeChoice onClick={()=>setWelcomeBayouIntro(true)}>Find the Hatchery</WelcomeChoice>:
         <WelcomeChoice onClick={()=>void welcomeQuest?.refresh()}>Hatchery unavailable — retry</WelcomeChoice>}
     </WelcomeQuestDialogue>}
     {entryReady && welcomeTravel && !activeBuilding && <button type="button" data-welcome-recovery className="welcome-quest-recovery welcome-quest-home" onClick={()=>navigate("/map")}>Back to Map</button>}
-    {entryReady && welcomeActive && welcomeStage==="equip" && !activeBuilding && <WelcomeQuestDialogue title="Your Companion Is Ready!" portrait={<WelcomeWatcherPortrait view={welcomeQuest?.view}/>}>
-      <p>Your pet is waiting in your inventory. Return to the main page to choose your companion.</p>
+    {entryReady && welcomeActive && welcomeStage==="equip" && !activeBuilding && <WelcomeQuestDialogue title="Your Companion Is Ready!" portrait={<WelcomeWatcherPortrait view={welcomeQuest?.view}/>}
+      intro={<p>Your pet is waiting in your inventory. Return to the main page to choose your companion.</p>}>
       <WelcomeChoice onClick={()=>navigate("/")}>Continue Home</WelcomeChoice>
     </WelcomeQuestDialogue>}
     {entryReady && attraction && !activeBuilding && <div data-testid="attraction-navigation" className="pointer-events-none absolute inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-30 flex items-center justify-between gap-2">
@@ -2183,8 +2183,8 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
       </button>
     </div>}
     {ready && welcomeRoom && welcomeQuest?.view?.progress?.stage==="hatchery" && !welcomeRoomIntro && <WelcomeQuestDialogue title="Welcome to the Hatchery" name={hatcheryNpc?.npc.name??"Hatchery Keeper"}
-      portrait={hatcheryNpc ? <BankerGuideFigure banker={hatcheryNpc.npc} phase="talking_casual" testId="welcome-hatchery-guide-figure"/> : undefined}>
-      <p>Choose an empty hatching spot and place your new egg. Use the hatching potions from your Welcome Rewards to help it grow, then tap the ready egg to meet your companion!</p>
+      portrait={hatcheryNpc ? <BankerGuideFigure banker={hatcheryNpc.npc} phase="talking_casual" testId="welcome-hatchery-guide-figure"/> : undefined}
+      intro={<p>Choose an empty hatching spot and place your new egg. Use the hatching potions from your Welcome Rewards to help it grow, then tap the ready egg to meet your companion!</p>}>
       <WelcomeChoice onClick={()=>setWelcomeRoomIntro(true)}>Choose a Hatching Spot</WelcomeChoice>
     </WelcomeQuestDialogue>}
     {npcsAvailable && hatcheryDialogue && hatcheryNpc && <ViewportModalPortal>

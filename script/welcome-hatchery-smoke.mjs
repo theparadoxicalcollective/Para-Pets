@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "vite";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 
 const moduleId = "/__welcome-hatchery-fixture.tsx";
 const fixture = `
@@ -12,9 +12,31 @@ import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
 import {TooltipProvider} from "@/components/ui/tooltip";
 import "@/index.css";
 import {useWelcomeQuest,WelcomeQuestProvider} from "@/hooks/useWelcomeQuest";
+import WelcomeQuestGuide from "@/components/WelcomeQuestGuide";
+import {useLocation} from "wouter";
+import {useState} from "react";
+function HomeGuideFixture(){
+  const [path,navigate]=useLocation();
+  const [nav,setNav]=useState(false);
+  const [picker,setPicker]=useState(false);
+  const [last,setLast]=useState("");
+  return <>
+    <div style={{position:"absolute",left:20,right:20,bottom:60,display:"grid",gap:12}}>
+      {path==="/map"?<button data-testid="button-location-swamp" onClick={()=>setLast("map")}>Bayou</button>:<>
+        <button data-testid="home-design-character" onClick={()=>setLast("avatar")}>Design character</button>
+        <button data-testid="button-floating-nav" aria-expanded={nav} onClick={()=>setNav(!nav)}>Navigation Book</button>
+        {nav&&<button data-testid="nav-item-map" onClick={()=>navigate("/map")}>Map</button>}
+        <button data-testid="home-player-team-slot-3" data-visual-position="2" onClick={()=>setPicker(true)}>Team slot</button>
+        {picker&&<div data-testid="home-player-team-picker"><button data-testid="home-player-picker-pet-egg" onClick={()=>setLast("equip")}>Choose pet</button></div>}
+      </>}
+    </div>
+    <output data-testid="guide-action">{last}</output>
+    <WelcomeQuestGuide userId="qa"/>
+  </>;
+}
 function TutorialFixture(){
  const quest=useWelcomeQuest("qa",true);
- return quest.view ? <WelcomeQuestProvider value={quest}><WorldScenePlayerPage worldId="swamp" userId="qa"/></WelcomeQuestProvider>:null;
+ return quest.view ? <WelcomeQuestProvider value={quest}>{location.pathname.startsWith("/world/")?<WorldScenePlayerPage worldId="swamp" userId="qa"/>:<HomeGuideFixture/>}</WelcomeQuestProvider>:null;
 }
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={queryClient}><TooltipProvider>
   <TutorialFixture/>
@@ -36,22 +58,59 @@ const worldId="swamp", building={id:"building",worldId,kind:"building",assetId:"
 const scene={worldId,groundLevel:1,groundTheme:"swamp",assets:[{id:"art",worldId,kind:"building",name:"Hatchery",imageUrl:art,interiorImageUrl:room,nightInteriorImageUrl:null}],placements:[building],interiorItems:[],linkedPages:[],npcs:[]};
 const url="http://127.0.0.1:4217";
 await server.listen();
+// A large portrait exercises the same clipping failure as live catalog artwork.
+const oversizedNpc=image(1536,3072,"#203b56");
+const layoutOnly=process.env.WELCOME_LAYOUT_WEBKIT==="1";
+async function assertDialogueLayout(page) {
+  const dialog=page.locator("[data-welcome-popup]");
+  await dialog.waitFor();
+  const portrait=dialog.getByTestId("welcome-dialogue-portrait");
+  await portrait.locator("img").waitFor();
+  const result=await dialog.evaluate(panel=>{
+    const frame=panel.querySelector(".welcome-quest-portrait");
+    const crop=frame.querySelector(".welcome-npc-crop");
+    const img=frame.querySelector("img");
+    const p=panel.querySelector(".welcome-quest-dialogue-copy p");
+    const range=document.createRange();range.selectNodeContents(p);
+    const first=range.getClientRects()[0], f=frame.getBoundingClientRect();
+    const actions=panel.querySelector(".welcome-quest-actions").getBoundingClientRect();
+    return {clipped:getComputedStyle(crop).overflow==="hidden"&&getComputedStyle(img).position==="absolute",
+      cropHeight:f.height,imageHeight:img.getBoundingClientRect().height,
+      wraps:first.left>=f.right-1&&first.top<f.bottom,
+      below:actions.top>=f.bottom-1};
+  });
+  assert.ok(result.clipped&&result.cropHeight<=150&&result.imageHeight>result.cropHeight,"portrait must be clipped to a bounded upper-body frame: "+JSON.stringify(result));
+  assert.ok(result.wraps&&result.below,"text must wrap beside the NPC, with choices below: "+JSON.stringify(result));
+}
+async function assertHintLayout(page,selector){
+  const hint=page.locator(selector);
+  await hint.waitFor();
+  assert.ok(await hint.evaluate(node=>{
+    const img=node.querySelector("img"),f=img?.closest(".welcome-npc-crop");
+    return !!f&&getComputedStyle(f).overflow==="hidden"&&getComputedStyle(img).pointerEvents==="none"&&f.getBoundingClientRect().height<=64;
+  }),"guide portrait should be clipped and noninteractive");
+}
 let browser;
 try {
-  browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
+  browser=await (layoutOnly?webkit:chromium).launch({headless:true,...(!layoutOnly&&process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
   for(const [width,height] of [[320,568],[390,844]]) {
     const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:"reduce",timezoneId:"UTC"});
     const page=await context.newPage();page.setDefaultTimeout(20000);
     await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
     const errors=[];page.on("pageerror",error=>errors.push(error.message));
-    let stage="travel";const saved={revision:0,roomPurpose:"hatchery",hatcheryNpc:{npcId:npc.id,position:{xPct:.49,yPct:.32,sizePct:.2,flipped:false}},buttons:[{id:"a9170000-1234-4123-8123-123456789abc",label:"Hatching Spot",x:.4,y:.6,width:.17,height:.1}]};let occupied={},potions=[{inventoryId:"potion",name:"Hatching Potion",imageUrl:potionArt,quantity:2,specialAmount:60}],hatched=false;
+    let stage="welcome",rewardClaimed=width!==320;const saved={revision:0,roomPurpose:"hatchery",hatcheryNpc:{npcId:npc.id,position:{xPct:.49,yPct:.32,sizePct:.2,flipped:false}},buttons:[{id:"a9170000-1234-4123-8123-123456789abc",label:"Hatching Spot",x:.4,y:.6,width:.17,height:.1}]};let occupied={},potions=[{inventoryId:"potion",name:"Hatching Potion",imageUrl:potionArt,quantity:2,specialAmount:60}],hatched=false;
     const writes=[];
     let egg={inventoryId:"egg",name:"Moon Egg",rarity:3,eggImageUrl:eggArt,hatchedImageUrl:art,imageUrl:eggArt,hatchStartedAt:null,hatchTime:2};
     const state=()=>({serverNow:Date.now(),eggs:!hatched&&!Object.values(occupied).length?[egg]:[],occupied,potions});
     await page.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
+      if(path==="/api/rewards/pending")return route.fulfill({json:rewardClaimed?[]:[{rewardId:"welcome-gift",bundleMessage:"Welcome to Veridia",coinAmount:100,items:[{id:"potion",name:"Hatching Potion",imageUrl:potionArt,quantity:5}]}]});
+      if(path==="/api/rewards/welcome-gift/claim"){rewardClaimed=true;return route.fulfill({json:{}});}
+      if(path==="/api/welcome-quest/welcome"){assert.equal(rewardClaimed,true);stage="choose";}
+      if(path==="/api/welcome-quest/choose"){assert.equal(req.postDataJSON().petId,"starter-2");stage="avatar";}
+      if(path==="/api/welcome-quest/finish"){stage="complete";}
       if(path==="/api/welcome-quest/enter"){assert.equal(req.postDataJSON().buildingId,"building"); stage="hatchery";}
-      if(path.startsWith("/api/welcome-quest"))return route.fulfill({json:{progress:{stage,starterInventoryId:"egg",avatarRevision:1},choices:[],hatcheryId:"building",rewardClaimed:true,watcher:{name:"Veridian Watcher",imageUrl:art}}});
+      if(path.startsWith("/api/welcome-quest"))return route.fulfill({json:{progress:{stage,starterInventoryId:"egg",avatarRevision:1},choices:[1,2,3].map(n=>({id:"starter-"+n,name:"Starter Pet "+n,eggImageUrl:oversizedNpc,rarity:3})),hatcheryId:"building",rewardId:rewardClaimed?null:"welcome-gift",rewardClaimed,watcher:{name:"Veridian Watcher",imageUrl:oversizedNpc}}});
       if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:{...scene,placements:[{...building,roomPurpose:saved.roomPurpose,hatchingSpots:saved.buttons,
         ...(saved.hatcheryNpc?{hatcheryNpc:{npc,position:saved.hatcheryNpc.position,specialSkill:npc.specialSkill}}:{})}]}});
       if(path==="/api/worlds/swamp/buildings/building/hatchery"){
@@ -72,11 +131,43 @@ try {
       if(path==="/api/inventory")return route.fulfill({json:[{...egg,type:"pet",isHatched:hatched}]});
       return route.fulfill({json:[]});
     });
+    // Actual welcome, reward and starter components; hit-test each action.
+    await page.goto(url+"/");
+    await assertDialogueLayout(page);
+    await page.getByTestId("welcome-quest-claim").tap();
+    await page.getByRole("heading",{name:"Choose Your First Companion"}).waitFor();
+    await assertDialogueLayout(page);
+    await page.getByTestId("welcome-starter-starter-2").tap();
+    await page.getByTestId("welcome-starter-confirm").tap();
+    await assertHintLayout(page,'[data-testid="welcome-quest-guide-hint"]');
+    await page.getByTestId("home-design-character").tap();
+    assert.equal(await page.getByTestId("guide-action").textContent(),"avatar");
+    stage="travel";await page.reload();
+    await assertHintLayout(page,'[data-testid="welcome-quest-guide-hint"]');
+    await page.getByTestId("button-floating-nav").tap();
+    await page.getByTestId("nav-item-map").tap();
+    await assertHintLayout(page,'[data-testid="welcome-quest-guide-hint"]');
+    await page.getByTestId("button-location-swamp").tap();
+    assert.equal(await page.getByTestId("guide-action").textContent(),"map");
+    stage="equip";await page.goto(url+"/");
+    await assertHintLayout(page,'[data-testid="welcome-quest-guide-hint"]');
+    await page.getByTestId("home-player-team-slot-3").tap();
+    await page.getByTestId("home-player-picker-pet-egg").tap();
+    assert.equal(await page.getByTestId("guide-action").textContent(),"equip");
+    stage="farewell";await page.reload();
+    await assertDialogueLayout(page);
+    await page.getByTestId("welcome-quest-complete").tap();
+    await page.getByRole("dialog").waitFor({state:"detached"});
+    console.log("PASS welcome/rewards, starter choices, arrows and farewell "+width+"x"+height);
+    if(layoutOnly){assert.deepEqual(errors,[]);await context.close();continue;}
+    stage="travel";
     const chosen=saved.buttons[0];
     await page.goto(url+"/world/swamp");
+    await assertDialogueLayout(page);
     await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
     await page.getByTestId("welcome-hatchery-marker").waitFor();
     await page.getByTestId("player-new-world-object-building").tap();
+    await assertDialogueLayout(page);
     await page.getByRole("button",{name:"Choose a Hatching Spot",exact:true}).tap();
     const hotspot=page.getByTestId("hatchery-spot-"+chosen.id);
     await hotspot.tap();
@@ -89,6 +180,10 @@ try {
     await hotspot.getByRole("img",{name:"Moon Egg"}).waitFor();
     await hotspot.tap();
     await page.getByRole("button",{name:"Hatch Quicker",exact:true}).tap();
+    assert.ok(await page.locator(".welcome-hatchery-portrait").evaluate(node=>{
+      const crop=node.querySelector(".welcome-npc-crop");const img=node.querySelector("img");
+      return getComputedStyle(crop).overflow==="hidden"&&getComputedStyle(img).position==="absolute"&&node.getBoundingClientRect().height<=56;
+    }),"compact hatchery portrait must not overflow into the egg or potion controls");
     const potion=page.getByTestId("hatchery-potion-potion"), target=page.getByTestId("hatchery-egg-drop-zone");
     for(let i=0;i<2;i++){
       await potion.waitFor();const p=await potion.boundingBox(),t=await target.boundingBox();
@@ -110,6 +205,7 @@ try {
     assert.equal(await hotspot.locator("img").count(),0);
     assert.deepEqual(writes.map(w=>w.action),["place","potion","potion","hatch"]);
     await page.getByTestId("welcome-hatchery-continue").waitFor();
+    await assertDialogueLayout(page);
     assert.deepEqual(errors,[]);
     console.log("PASS Welcome Quest hatchery marker, NPC, reload, drag potions and manual hatch "+width+"x"+height);
     await context.close();

@@ -13,15 +13,15 @@ import "./WelcomeQuestGuide.css";
 export const welcomeBayouPath="/world/"+ELYSIAN_BAYOU_WORLD_ID;
 export const WELCOME_RECOVERY_SELECTOR="[data-welcome-recovery]";
 export function WelcomeWatcherPortrait({view}:{view:WelcomeQuestView|undefined}){
-  return <img src={view?.watcher?.imageUrl || watcherFallback} alt="" draggable={false} className="h-full w-full object-contain"/>;
+  return <span className="welcome-npc-crop"><img src={view?.watcher?.imageUrl || watcherFallback} alt="" draggable={false}/></span>;
 }
 function WelcomeSignOut({inDialog=false}:{inDialog?:boolean}){
   const quest=useWelcomeQuestContext();
   return <button type="button" data-welcome-recovery className={inDialog?"welcome-quest-dialog-signout":"welcome-quest-recovery"}
     onClick={async()=>{try{await apiRequest("POST","/api/auth/logout");window.location.assign("/");}catch{void quest?.refresh();}}}>Sign out</button>;
 }
-export function WelcomeQuestDialogue({title,children,portrait,name="Veridian Watcher",testId="welcome-quest-dialog"}:{
-  title:string;children:ReactNode;portrait?:ReactNode;name?:string;testId?:string;
+export function WelcomeQuestDialogue({title,intro,children,portrait,name="Veridian Watcher",testId="welcome-quest-dialog"}:{
+  title:string;intro:ReactNode;children:ReactNode;portrait?:ReactNode;name?:string;testId?:string;
 }){
   const panel=useRef<HTMLElement>(null);
   useEffect(()=>{
@@ -35,11 +35,18 @@ export function WelcomeQuestDialogue({title,children,portrait,name="Veridian Wat
   },[]);
   return <ViewportModalPortal><div className="welcome-quest-shade" data-testid={testId} data-quest-guide-blocker role="presentation">
     <section ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="welcome-quest-panel game-message-box" data-welcome-popup>
-      {portrait&&<div className="welcome-quest-portrait">{portrait}</div>}
-      <p className="welcome-quest-speaker">{name}</p>
-      <h2 className="font-fantasy text-lg font-bold">{title}</h2>
-      {children}
-      <WelcomeSignOut inDialog/>
+      <header className="welcome-quest-heading">
+        <p className="welcome-quest-speaker">{name}</p>
+        <h2 className="font-fantasy text-lg font-bold">{title}</h2>
+      </header>
+      <div className="welcome-quest-dialogue-copy">
+        {portrait&&<div className="welcome-quest-portrait" data-testid="welcome-dialogue-portrait"><span className="welcome-npc-crop">{portrait}</span></div>}
+        {intro}
+      </div>
+      <div className="welcome-quest-actions">
+        {children}
+        <WelcomeSignOut inDialog/>
+      </div>
     </section>
   </div></ViewportModalPortal>;
 }
@@ -82,9 +89,10 @@ function WelcomeRewards({userId}:{userId:string}){
     const previous=grouped.get(item.id);
     grouped.set(item.id,{name:item.name,imageUrl:item.eggImageUrl||item.imageUrl,count:(previous?.count??0)+(item.quantity??1)});
   }
-  return <WelcomeQuestDialogue title="Welcome, Keeper, to Veridia!" portrait={<WelcomeWatcherPortrait view={view}/>}>
-    <p>A magical realm awaits, filled with extraordinary creatures, enchanted lands and discoveries. Every great journey begins somewhere.</p>
-    {view.rewardClaimed?<p>Your Welcome Rewards have already been collected. Let’s discover your first companion!</p>:gift?<div className="welcome-quest-reward-list">
+  return <WelcomeQuestDialogue title="Welcome, Keeper, to Veridia!" portrait={<WelcomeWatcherPortrait view={view}/>}
+    intro={<><p>A magical realm awaits, filled with extraordinary creatures, enchanted lands and discoveries. Every great journey begins somewhere.</p>
+    {view.rewardClaimed&&<p>Your Welcome Rewards have already been collected. Let’s discover your first companion!</p>}</>}>
+    {!view.rewardClaimed&&(gift?<div className="welcome-quest-reward-list">
       <h3 className="font-fantasy font-bold">Welcome Rewards</h3>
       {gift.bundleMessage&&<p className="text-xs">{gift.bundleMessage}</p>}
       {gift.coinAmount>0&&<p className="font-bold">{gift.coinAmount.toLocaleString()} coins</p>}
@@ -92,7 +100,7 @@ function WelcomeRewards({userId}:{userId:string}){
         {item.imageUrl&&<img src={item.imageUrl} alt="" className="h-9 w-9 object-contain"/>}
         <span>{item.name} × {item.count}</span>
       </div>)}
-    </div>:<p role="status">{busy||rewards.isFetching?"Preparing your rewards…":"Welcome rewards aren't ready yet."}</p>}
+    </div>:<p role="status">{busy||rewards.isFetching?"Preparing your rewards…":"Welcome rewards aren't ready yet."}</p>)}
     {error&&<p role="alert">{error}</p>}
     {view.rewardClaimed||gift?<WelcomeChoice onClick={()=>void collect()} disabled={busy} testId="welcome-quest-claim">
       {busy?"Collecting…":view.rewardClaimed?"Continue":"Claim Welcome Rewards"}</WelcomeChoice>:
@@ -109,8 +117,8 @@ function StarterChoice(){
     catch(e){setError(e instanceof Error?e.message:"Could not choose your egg.");await quest.refresh();setSelected(null);}
     finally{setBusy(false);}
   };
-  return <WelcomeQuestDialogue title="Choose Your First Companion" portrait={<WelcomeWatcherPortrait view={view}/>}>
-    <p>Every Keeper needs a companion. Choose the egg you would like to hatch and begin your adventures together.</p>
+  return <WelcomeQuestDialogue title="Choose Your First Companion" portrait={<WelcomeWatcherPortrait view={view}/>}
+    intro={<p>Every Keeper needs a companion. Choose the egg you would like to hatch and begin your adventures together.</p>}>
     <div className="welcome-quest-starters">
       {view.choices.map(pet=><button key={pet.id} type="button" aria-pressed={selected===pet.id} disabled={busy}
         className="welcome-quest-starter" data-testid={"welcome-starter-"+pet.id} onClick={()=>setSelected(pet.id)}>
@@ -125,9 +133,9 @@ function StarterChoice(){
 }
 function Farewell(){
   const quest=useWelcomeQuestContext()!,[busy,setBusy]=useState(false),[error,setError]=useState("");
-  return <WelcomeQuestDialogue title="Your Adventure Begins!" portrait={<WelcomeWatcherPortrait view={quest.view}/>}>
-    <p>Well done, Keeper! You've welcomed your first companion into the realm. Veridia is filled with mysteries, friendly faces and extraordinary discoveries.</p>
-    <p>The path is now yours to choose. You are ready to explore!</p>
+  return <WelcomeQuestDialogue title="Your Adventure Begins!" portrait={<WelcomeWatcherPortrait view={quest.view}/>}
+    intro={<><p>Well done, Keeper! You've welcomed your first companion into the realm. Veridia is filled with mysteries, friendly faces and extraordinary discoveries.</p>
+    <p>The path is now yours to choose. You are ready to explore!</p></>}>
     {error&&<p role="alert">{error}</p>}
     <WelcomeChoice testId="welcome-quest-complete" disabled={busy} onClick={async()=>{
       setBusy(true);setError("");try{await quest.advance("finish");}
