@@ -301,7 +301,7 @@
   top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) + 118px));
   transform: translateX(-50%);
   box-sizing: border-box;
-  width: min(calc(100vw - 28px), clamp(160px, var(--home-xp-art-width, 220px), 330px));
+  width: min(calc(100vw - 48px), var(--home-xp-art-width, 275px), 412px);
   max-width: none;
   margin: 0;
   color: #f4dfa6;
@@ -383,7 +383,7 @@
 /* The curved XP bar is positioned independently of the avatar and stars. */
 .home-player-hud--avatar-home .home-player-hud__progress {
   top: var(--home-xp-y, calc(var(--home-avatar-standing-y, min(47.5dvh, calc(100dvh - 228px))) + 118px));
-  width: min(calc(100vw - 28px), clamp(160px, var(--home-xp-art-width, 220px), 330px));
+  width: min(calc(100vw - 48px), var(--home-xp-art-width, 275px), 412px);
 }
 .home-player-hud--avatar-home .home-player-hud__xp-row { height: auto; }
 .home-player-hud--avatar-home .home-player-hud__xp-track {
@@ -407,19 +407,17 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* A thick glowing outer rim with a recessed forest-green channel.
-   At zero XP, no green earned fill is painted. */
-.home-player-hud__xp-arc-shadow { stroke: rgba(0, 12, 7, .88); stroke-width: 15px; }
+/* A thin dark-green outline and a recessed channel. Only the earned
+   portion receives the metallic gold highlight. */
+.home-player-hud__xp-arc-shadow { stroke: rgba(0, 12, 7, .88); stroke-width: 11px; }
 .home-player-hud__xp-arc-rim {
-  stroke: #eed28e;
-  stroke-width: 10px;
-  filter: drop-shadow(0 0 5px rgba(255, 226, 140, .75))
-    drop-shadow(0 0 9px rgba(228, 181, 79, .4));
+  stroke: #31573b;
+  stroke-width: 8px;
 }
-.home-player-hud__xp-arc-track { stroke: #123b27; stroke-width: 6px; }
+.home-player-hud__xp-arc-track { stroke: #102e20; stroke-width: 6px; }
 .home-player-hud__xp-arc-fill {
-  stroke: #9ad38b; stroke-width: 6px;
-  filter: drop-shadow(0 0 4px rgba(139, 226, 126, .65));
+  stroke: url(#home-player-xp-gold); stroke-width: 5.5px;
+  filter: drop-shadow(0 0 2px rgba(255, 209, 100, .45));
   transition: stroke-dashoffset .3s ease-out;
 }
 .home-player-hud--avatar-home .home-player-hud__level-curved {
@@ -554,14 +552,14 @@
 }
 /* Pet buttons no longer carry their ground oval when swiped in modern Home. */
 .home-player-hud--avatar-home .home-player-hud__slot::before { content: none; }
-/* Grounded five-pet arc, ordered left-to-right by VISUAL position.
-   Outer pets rise above the nearer pair to remain visible behind them, but
+/* Grounded five-pet circle, ordered by visual carousel position.
+   Rear pets sit inward and rise above the nearer pair to remain visible, but
    widths stay close enough to avoid huge cross-slot scale differences.
    All positions remain viewport-relative, with no fixed device stage. */
 .home-player-hud--avatar-home .home-player-hud__slot--position-0,
 .home-player-hud--avatar-home .home-player-hud__slot-ground--position-0 {
-  left: clamp(64px, 16%, 84px);
-  bottom: 110px;
+  left: 33%;
+  bottom: clamp(124px, 17vw, 144px);
   width: clamp(96px, 27vw, 132px);
 }
 .home-player-hud--avatar-home .home-player-hud__slot--position-0 { z-index: 1; }
@@ -588,8 +586,8 @@
 .home-player-hud--avatar-home .home-player-hud__slot--position-3 { z-index: 3; }
 .home-player-hud--avatar-home .home-player-hud__slot--position-4,
 .home-player-hud--avatar-home .home-player-hud__slot-ground--position-4 {
-  left: calc(100% - clamp(64px, 16%, 84px));
-  bottom: 110px;
+  left: 67%;
+  bottom: clamp(124px, 17vw, 144px);
   width: clamp(96px, 27vw, 132px);
 }
 .home-player-hud--avatar-home .home-player-hud__slot--position-4 { z-index: 1; }
@@ -761,7 +759,7 @@
   .home-player-hud--avatar-home .home-player-hud__slot--position-0,
   .home-player-hud--avatar-home .home-player-hud__slot-ground--position-0,
   .home-player-hud--avatar-home .home-player-hud__slot--position-4,
-  .home-player-hud--avatar-home .home-player-hud__slot-ground--position-4 { bottom: 76px; }
+  .home-player-hud--avatar-home .home-player-hud__slot-ground--position-4 { bottom: 98px; }
   .home-player-hud--avatar-home .home-player-hud__slot-portrait { transform: scale(.80); }
   .home-player-hud--avatar-home .home-player-hud__slot--position-1,
   .home-player-hud--avatar-home .home-player-hud__slot-ground--position-1,

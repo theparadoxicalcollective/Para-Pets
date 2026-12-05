@@ -1,5 +1,6 @@
 /** Home XP placement remains relative to intrinsic background artwork.
  * The optional depth upgrades previously saved admin placements in place. */
+export const HOME_XP_ARC_WIDTH = 400;
 export const HOME_XP_DEFAULT_CURVE = 135;
 export const HOME_XP_MIN_CURVE = 20;
 export const HOME_XP_MAX_CURVE = 220;
@@ -27,8 +28,8 @@ export function homeXpArcGeometry(curveDepth = HOME_XP_DEFAULT_CURVE) {
   // Even the flattest admin setting keeps the label inside the SVG view.
   const levelY = Math.max(6, center - 20);
   return {
-    path: `M 12 14 C 76 ${depth} 244 ${depth} 308 14`,
-    levelPath: `M 100 ${levelY} Q 160 ${levelY + 10} 220 ${levelY}`,
+    path: `M 12 14 C 95 ${depth} 305 ${depth} 388 14`,
+    levelPath: `M 140 ${levelY} Q 200 ${levelY + 10} 260 ${levelY}`,
     viewHeight: Math.ceil(center + 58),
   };
 }

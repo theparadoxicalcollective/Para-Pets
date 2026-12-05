@@ -38,10 +38,10 @@ test("rounded U geometry keeps rim and level label aligned while changing curve"
   const shallow=homeXpArcGeometry(HOME_XP_MIN_CURVE);
   const deep=homeXpArcGeometry(HOME_XP_MAX_CURVE);
   assert.equal(HOME_XP_MIN_CURVE, 20);
-  assert.match(shallow.path, /C 76 20 244 20/);
+  assert.match(shallow.path, /C 95 20 305 20/);
   assert.ok(shallow.viewHeight < homeXpArcGeometry(HOME_XP_DEFAULT_CURVE).viewHeight);
-  assert.match(shallow.path,/^M 12 14 C 76 /);
-  assert.match(deep.path,/ 244 220 308 14$/);
+  assert.match(shallow.path,/^M 12 14 C 95 /);
+  assert.match(deep.path,/ 305 220 388 14$/);
   assert.ok(deep.viewHeight>shallow.viewHeight);
   assert.notEqual(deep.levelPath,shallow.levelPath);
 });

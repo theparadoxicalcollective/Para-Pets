@@ -13,7 +13,7 @@ import PetAnimator from "@/components/PetAnimator";
 import MiniPetRenderer from "@/components/MiniPetRenderer";
 import cardStarImg from "@assets/uploads/CardStar.png";
 import { coverArtworkPoint, viewportPointToCoverArtwork, type ArtworkPoint, type BackdropRect, type ArtworkSize } from "@/lib/artworkCoverGeometry";
-import { HOME_XP_DEFAULT_CURVE, HOME_XP_MIN_CURVE, HOME_XP_MAX_CURVE, homeXpArcGeometry, isHomeXpAnchor, type HomeXpAnchor } from "@shared/homeXpAnchor";
+import { HOME_XP_ARC_WIDTH, HOME_XP_DEFAULT_CURVE, HOME_XP_MIN_CURVE, HOME_XP_MAX_CURVE, homeXpArcGeometry, isHomeXpAnchor, type HomeXpAnchor } from "@shared/homeXpAnchor";
 import { homeAvatarPosition } from "@/lib/homeAvatarLayout";
 import { homeTeamOffset, homeTeamSwipeStep, homeTeamVisualPosition } from "@/lib/homeTeamCarousel";
 import "./HomePlayerHud.css";
@@ -215,10 +215,10 @@ export default function HomePlayerHud({
     ? Math.max(avatarBackdrop.width / avatarArtworkSize.width,
       avatarBackdrop.height / avatarArtworkSize.height) : null;
   const xpWidth = avatarBackdrop && artworkScale
-    ? Math.min(avatarBackdrop.width - 28, avatarBackdrop.height <= 690 ? 176 : 330,
-        Math.max(185, Math.round(560 * artworkScale)))
+    ? Math.min(avatarBackdrop.width - 48, avatarBackdrop.height <= 690 ? 220 : 412,
+        Math.max(230, Math.round(700 * artworkScale)))
     : null;
-  const xpHeight = xpWidth ? xpWidth * xpArc.viewHeight / 320 : 0;
+  const xpHeight = xpWidth ? xpWidth * xpArc.viewHeight / HOME_XP_ARC_WIDTH : 0;
   // Keep the saved bar on screen when the background is cropped on a different device.
   const clampXpPoint = (point: ArtworkPoint): ArtworkPoint => {
     if (!avatarBackdrop || !xpWidth) return point;
@@ -238,7 +238,7 @@ export default function HomePlayerHud({
     "--home-avatar-x": avatarPosition.x !== null ? `${avatarPosition.x}px` : "50%",
     "--home-avatar-standing-y": avatarPosition.standingY !== null
       ? `${avatarPosition.standingY}px` : "min(47.5dvh, calc(100dvh - 228px))",
-    "--home-xp-art-width": xpWidth ? `${xpWidth}px` : "220px",
+    "--home-xp-art-width": xpWidth ? `${xpWidth}px` : "275px",
     ...(displayAnchor && avatarBackdrop ? {
       "--home-xp-x": `${displayAnchor.x - avatarBackdrop.left}px`,
       "--home-xp-y": `${displayAnchor.y - avatarBackdrop.top}px`,
@@ -476,9 +476,21 @@ export default function HomePlayerHud({
             title={xpProgressLabel}>
             {avatarHome ? (
               <svg className="home-player-hud__xp-arc"
-                viewBox={`0 0 320 ${xpArc.viewHeight}`}
+                viewBox={`0 0 ${HOME_XP_ARC_WIDTH} ${xpArc.viewHeight}`}
                 preserveAspectRatio="xMidYMin meet" aria-hidden="true">
-                <defs><path id="home-player-level-curve" d={xpArc.levelPath} /></defs>
+                <defs>
+                  <path id="home-player-level-curve" d={xpArc.levelPath} />
+                  {/* Static metallic highlights give the earned portion a shimmer
+                      without a continuously animating effect on mobile. */}
+                  <linearGradient id="home-player-xp-gold" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#d6a348" />
+                    <stop offset="18%" stopColor="#fff2b6" />
+                    <stop offset="40%" stopColor="#dfb14c" />
+                    <stop offset="62%" stopColor="#fff5bf" />
+                    <stop offset="82%" stopColor="#cc9037" />
+                    <stop offset="100%" stopColor="#ffe4a0" />
+                  </linearGradient>
+                </defs>
                 {/* One rounded groove shared by rim, channel and XP fill. */}
                 <path className="home-player-hud__xp-arc-shadow" d={xpArc.path} />
                 <path className="home-player-hud__xp-arc-rim" d={xpArc.path} />

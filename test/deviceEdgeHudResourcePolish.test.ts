@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("Watcher moves to the upper-left corner with a smaller image and accessible target", () => {
+test("Watcher moves to the upper-right corner with a smaller image and accessible target", () => {
   const home = read("client/src/pages/HomePage.tsx");
   assert.match(home, /<ViewportHudPortal>/);
   assert.match(home, /data-testid="viewport-hud-watcher-dock"/);
@@ -14,9 +14,9 @@ test("Watcher moves to the upper-left corner with a smaller image and accessible
   assert.match(topBar, /data-testid="home-header-watcher"/);
   assert.match(topBar, /\{homeWatcher\}/);
   assert.match(home, /data-testid="button-open-world-chat"/);
-  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') <
+  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') >
     topBar.indexOf('data-testid="button-profile"'),
-    "Watcher comes first in the upper-left header");
+    "Watcher follows the left-hand profile");
   assert.match(home, /width: 44,\s*height: 44/);
   assert.match(home, /data-testid="home-watcher-art"/);
   assert.match(home, /width: "clamp\(32px, 4\.3vh, 36px\)"/);

@@ -269,18 +269,12 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
           style={location === "/" ? { width: "100%" } : undefined}>
           <div className="flex items-center gap-2"
             style={location === "/" ? {
-              display: "grid", gridTemplateColumns: hideProfile ? "minmax(0, 1fr)" : "44px clamp(56px, 19vw, 74px) minmax(0, 1fr)",
+              display: "grid", gridTemplateColumns: hideProfile ? "minmax(0, 1fr)" : "clamp(56px, 19vw, 74px) minmax(0, 1fr) 44px",
               gridTemplateRows: "minmax(25px, auto) 44px", columnGap: 4, rowGap: 2,
-              width: "min(100%, 490px)", alignItems: "center",
+              width: "100%", alignItems: "center",
             } : undefined}>
-          {location === "/" && !hideProfile && homeWatcher && (
-            <div data-testid="home-header-watcher"
-              style={{ gridColumn: 1, gridRow: "1 / span 2", alignSelf: "start", minHeight: 44, width: "100%", pointerEvents: "none" }}>
-              {homeWatcher}
-            </div>
-          )}
           {/* Profile frame stays in place; only Home rearranges adjacent controls. */}
-          {!hideProfile && <div className="flex flex-col items-center gap-0 flex-shrink-0" style={location === "/" ? { gridColumn: 2, gridRow: "1 / span 2", alignSelf: "start", minWidth: 0, position: "relative" } : { transform: "translateY(14px)" }}>
+          {!hideProfile && <div className="flex flex-col items-center gap-0 flex-shrink-0" style={location === "/" ? { gridColumn: 1, gridRow: "1 / span 2", alignSelf: "start", minWidth: 0, position: "relative" } : { transform: "translateY(14px)" }}>
             <div className="relative flex-shrink-0" style={{ width: location === "/" ? "clamp(56px, 19vw, 74px)" : 100 }}>
               <button
                 data-testid="button-profile"
@@ -479,9 +473,9 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
             <div data-testid="home-account-header"
               className="flex min-w-0 flex-col items-start self-center"
               style={{
-                // Name sits above the single resource row, beside the Watcher and portrait.
-                gridColumn: 3, gridRow: 1,
-                width: "100%",
+                // Name sits between the portrait and Watcher, above the resource row.
+                gridColumn: 2, gridRow: 1,
+                width: "100%", maxWidth: 490,
               }}>
               <span data-testid="home-header-player-name" title={user.username}
                 className="block w-full truncate font-fantasy text-[#ffe6ae] font-bold"
@@ -501,6 +495,12 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
             </div>
           )}
 
+          {location === "/" && !hideProfile && homeWatcher && (
+            <div data-testid="home-header-watcher"
+              style={{ gridColumn: 3, gridRow: "1 / span 2", alignSelf: "start", minHeight: 44, width: "100%", pointerEvents: "none" }}>
+              {homeWatcher}
+            </div>
+          )}
           {/* Coins and essence remain balances, not shop navigation. */}
           {!hideCoins && (
             <div
@@ -509,11 +509,13 @@ export default function TopBar({ user, onProfileClick, onUserUpdate, hideProfile
                 display: "grid",
                 gridTemplateColumns: location === "/" ? "minmax(0, 1fr) minmax(0, 1fr) 44px" : "auto 44px",
                 gridTemplateRows: location === "/" ? "44px" : "30px 30px",
-                gridColumn: location === "/" ? (hideProfile ? 1 : 3) : undefined,
+                gridColumn: location === "/" ? (hideProfile ? 1 : 2) : undefined,
                 gridRow: location === "/" ? 2 : undefined,
                 columnGap: 4,
                 rowGap: 2,
                 width: location === "/" ? "100%" : undefined,
+                // Keep the original 44px row height even on wide tablets.
+                maxWidth: location === "/" ? 288 : undefined,
                 alignItems: "center",
                 flexShrink: 0,
               }}

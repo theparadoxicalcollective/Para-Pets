@@ -8,7 +8,7 @@ const nav = read("client/src/components/FloatingNav.tsx");
 const hud = read("client/src/components/HomePlayerHud.tsx");
 const hudCss = read("client/src/components/HomePlayerHud.css");
 
-test("Home retains name and puts the compact Watcher beside the smaller profile, with a horizontal resource row", () => {
+test("Home keeps the smaller profile left and the Veridian Watcher right, with a horizontal resource row", () => {
   assert.match(topBar, /data-testid="home-account-header"/);
   assert.match(topBar, /data-testid="home-header-player-name"/);
   assert.match(topBar, /data-testid="button-profile"/);
@@ -20,8 +20,10 @@ test("Home retains name and puts the compact Watcher beside the smaller profile,
   assert.match(topBar, /width: location === "\/" \? "clamp\(56px, 19vw, 74px\)" : 100/);
   assert.match(topBar, /fontSize: "clamp\(11px, 3\.1vw, 15px\)"/);
   assert.match(topBar, /data-testid="home-header-watcher"/);
-  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') < topBar.indexOf('data-testid="button-profile"'),
-    "Watcher precedes the profile in the upper-left corner");
+  assert.ok(topBar.indexOf('data-testid="home-header-watcher"') > topBar.indexOf('data-testid="button-profile"'),
+    "Watcher follows the left-hand profile and name");
+  assert.match(topBar, /gridColumn: 3, gridRow: "1 \/ span 2", alignSelf: "start"/);
+  assert.match(topBar, /gridColumn: 1, gridRow: "1 \/ span 2", alignSelf: "start"/);
   assert.match(topBar, /borderRadius: 0/);
   assert.match(topBar, /gridRow: location === "\/" \? 1 : "1 \/ span 2"/);
   assert.match(topBar, /borderLeft: "2px solid rgba\(245, 205, 118/);
