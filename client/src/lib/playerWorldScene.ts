@@ -3,6 +3,8 @@ import type { WorldSceneContent } from "@shared/worlds/worldSceneContent";
 import type { WorldGroundTheme } from "@shared/worlds/worldGroundTheme";
 
 export interface PlayerScene extends WorldSceneContent {
+  attractionDimmer?: number;
+  holidayEvent?: import("@shared/worlds/holidayEvent").HolidayEventStatus;
   lonelleQuest?: import("@shared/worlds/lonelleQuest").LonelleQuestView;
   entryPoint?: WorldEntryPoint;
   groundLevel: number;
@@ -19,7 +21,10 @@ export function playerWorldSceneQuery(worldId: string, userId?: string) {
       const response = await fetch("/api/worlds/" + encodeURIComponent(worldId) + "/player-scene", {
         credentials: "include", cache: "no-store", signal,
       });
-      if (!response.ok) throw new Error(response.status === 403 ? "Coming Soon" : "Could not load this world.");
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.message === "This event has ended" || body?.message === "This event is not open yet" ? body.message : response.status === 403 ? "Coming Soon" : "Could not load this world.");
+      }
       return response.json();
     },
     staleTime: 10_000,

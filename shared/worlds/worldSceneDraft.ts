@@ -16,6 +16,8 @@ export type WorldSceneDraftSettings = {
 export type WorldSceneDraft = WorldSceneDraftSettings & {
   worldId: WorldSceneId;
   entryPoint?: WorldEntryPoint;
+  attractionDimmer?: number;
+  holidayEventEnabled?: boolean;
   hasSavedDraft: boolean;
   updatedAt: string | null;
 };

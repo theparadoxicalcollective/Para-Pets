@@ -37,3 +37,9 @@ export function attractionRoamSceneId(value: string): AttractionSceneId | null {
   if (value.at(-37) !== "-" || !UUID.test(roomId)) return null;
   return parseAttractionSceneId(value.slice(0, -37))?.sceneId ?? null;
 }
+
+/** Local outdoor dimmer, independent of the scene's ground and room artwork. */
+export const attractionLightingKey = (sceneId: string) => "attraction-lighting:" + sceneId;
+export function parseAttractionDimmer(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;
+}

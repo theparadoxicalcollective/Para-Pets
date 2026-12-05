@@ -10,7 +10,7 @@ function parseView(value: unknown): WorldCombatView {
 
 /** UI commands carry only an intended target and the current world-space
  * feet position. The server decides damage, loot, and ownership. */
-export function useWorldExplorationCombat(worldId:string,userId:string|undefined,visitId:string,enabled:boolean,polling=true) {
+export function useWorldExplorationCombat(worldId:string,userId:string|undefined,visitId:string,enabled:boolean,polling=true,holidayEvent=false) {
   const client=useQueryClient();
   const key=["world-exploration-combat",userId,worldId] as const;
   const endpoint="/api/worlds/"+encodeURIComponent(worldId)+"/exploration-combat";
@@ -40,6 +40,7 @@ export function useWorldExplorationCombat(worldId:string,userId:string|undefined
         void client.invalidateQueries({queryKey:["/api/player/progression",userId]});
       }
       if(command.action==="pickup"){
+        if(holidayEvent)void client.invalidateQueries({queryKey:["holiday-event-balance",worldId,userId]});
         void client.invalidateQueries({queryKey:["world-exploration-bag",userId,worldId]});
         void client.invalidateQueries({queryKey:["/api/inventory"]});
         void client.invalidateQueries({queryKey:["/api/auth/me"]});
@@ -54,6 +55,6 @@ export function useWorldExplorationCombat(worldId:string,userId:string|undefined
       void client.invalidateQueries({queryKey:key});
       throw error;
     }finally{pending.current=false;}
-  },[client,endpoint,userId,worldId,visitId]);
+  },[client,endpoint,userId,worldId,visitId,holidayEvent]);
   return {view:state.data??EMPTY_WORLD_COMBAT,execute,refresh:state.refetch};
 }

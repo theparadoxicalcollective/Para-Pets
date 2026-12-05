@@ -1,3 +1,5 @@
+import { readHolidayEvent, changeHolidayBalance } from "./holidayEvent";
+import { holidayEventStatus, HOLIDAY_ENDED_MESSAGE, type HolidayEvent } from "@shared/worlds/holidayEvent";
 import { attractionSceneDenial } from "./attractionSceneAccess";
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -54,7 +56,7 @@ const encounterSchema = z.object({
 const ownedSchema = z.object({id:z.string().min(1),table:z.enum(["inventory","fish","decor","bundle"])});
 const bagEntrySchema = z.object({id:idSchema,drop:z.custom<WorldDrop>(isWorldDrop),owned:ownedSchema.optional()});
 const stateSchema = z.object({
-  version:z.literal(1), lastAttackAt:z.number().int().nonnegative(),
+  version:z.literal(1), eventRunId:idSchema.nullable().optional(), lastAttackAt:z.number().int().nonnegative(),
   encounters:z.record(encounterSchema), visitId:idSchema.nullable(), bag:z.array(bagEntrySchema),
 });
 type State = z.infer<typeof stateSchema>;
@@ -96,10 +98,13 @@ async function readSetting(db: Pick<Database,"select">,key:string) {
   const [row]=await db.select({value:gameSettings.value}).from(gameSettings).where(eq(gameSettings.key,key)).limit(1);
   return row?.value;
 }
-async function readState(db:ReadDb,userId:string,worldId:string):Promise<State> {
+async function readState(db:ReadDb,userId:string,worldId:string,event?:HolidayEvent):Promise<State> {
   const value=await readSetting(db,worldCombatStateKey(userId,worldId));
   // Never silently reset a damaged state: it could award an already-collected chest again.
-  return value===undefined?freshState():stateSchema.parse(JSON.parse(value));
+  const state=value===undefined?freshState():stateSchema.parse(JSON.parse(value));
+  const config=event??await readHolidayEvent(db,worldId);
+  const run=config.enabled?config.run?.id??null:null;
+  return (state.eventRunId??null)===run ? state : {...freshState(),eventRunId:run};
 }
 export async function assertWorldCombatAccess(db:ReadDb,viewer:Viewer,worldId:WorldSceneId) {
   const denial=await attractionSceneDenial(db,worldId,viewer);
@@ -109,7 +114,9 @@ export async function assertWorldCombatAccess(db:ReadDb,viewer:Viewer,worldId:Wo
 }
 export async function readWorldCombat(db:ReadDb,viewer:Viewer,worldId:WorldSceneId) {
   await assertWorldCombatAccess(db,viewer,worldId);
-  return worldCombatView(await readState(db,viewer.id,worldId),Date.now());
+  const event=await readHolidayEvent(db,worldId);
+  if(event.enabled&&holidayEventStatus(event)!=="live")return worldCombatView(freshState(),Date.now());
+  return worldCombatView(await readState(db,viewer.id,worldId,event),Date.now());
 }
 
 export function catalogKind(item:LiveCatalogItem):WorldDropKind {
@@ -122,12 +129,12 @@ export function catalogKind(item:LiveCatalogItem):WorldDropKind {
 }
 const COIN_ART="/world-assets/uploads/MainGameCoinImage.PNG";
 const ESSENCE_ART="/world-assets/Photoroom_20260709_23958_PM_1783626016795.png";
-async function rollChest(tx:Tx,enemy:{id:string;isBoss:boolean},position:WorldPoint,world:ReturnType<typeof parkGroundSize>,now:number) {
+async function rollChest(tx:Tx,enemy:{id:string;isBoss:boolean},position:WorldPoint,world:ReturnType<typeof parkGroundSize>,now:number,event:HolidayEvent) {
   // Existing Clearing currency scale; only the selected monster's authored
   // catalog drop chances are used for additional exploration merchandise.
   const currency=buildClearingLoot([],enemy.isBoss);
   const rewards:Array<{drop:WorldDrop;source?:Loot["source"]}>=[];
-  if(currency.coins>0) rewards.push({drop:{kind:"coin",assetId:"coin",name:"Coins",imageUrl:COIN_ART,quantity:currency.coins}});
+  if(currency.coins>0) rewards.push({drop:event.enabled&&event.run&&event.currencyImage ? {kind:"eventCurrency",assetId:event.run.id,name:"Event Currency",imageUrl:event.currencyImage,quantity:currency.coins} : {kind:"coin",assetId:"coin",name:"Coins",imageUrl:COIN_ART,quantity:currency.coins}});
   if(currency.essence>0) rewards.push({drop:{kind:"essence",assetId:"essence",name:"Essence",imageUrl:ESSENCE_ART,quantity:currency.essence}});
   const configured=rollEnemyCatalogDrops(readEnemyCatalogDrops(await readSetting(tx,enemyDropKey(enemy.id))));
   const catalog=await readLiveCatalogItems(tx,configured.map(x=>x.itemId),"drop");
@@ -146,8 +153,13 @@ export function ownershipTable(item:LiveCatalogItem):Owned["table"] {
   return item.source==="home_bundle"?"bundle":item.source==="home_decor"?"decor":
     item.type==="fish"||item.fishingType==="fish"?"fish":"inventory";
 }
-async function grantDrop(tx:Tx,userId:string,loot:Loot):Promise<Owned|undefined> {
+async function grantDrop(tx:Tx,userId:string,loot:Loot,worldId:string,event:HolidayEvent):Promise<Owned|undefined> {
   const drop=loot.drop;
+  if(drop.kind==="eventCurrency"){
+    if(!event.run||holidayEventStatus(event)!=="live"||event.run.id!==drop.assetId)throw new WorldCombatError(409,HOLIDAY_ENDED_MESSAGE);
+    if(await changeHolidayBalance(tx,worldId,event.run.id,userId,drop.quantity,event.run.endsAt)===null)throw new WorldCombatError(409,Date.now()>=event.run.endsAt?HOLIDAY_ENDED_MESSAGE:"Event balance limit reached");
+    return undefined;
+  }
   if(drop.kind==="coin"||drop.kind==="essence"){
     // The quantity and currency are fixed by the server's saved chest.
     if(drop.kind==="coin") await tx.execute(sql`UPDATE users SET coins=coins+${drop.quantity},total_coins_earned=total_coins_earned+${drop.quantity} WHERE id=${userId}`);
@@ -205,7 +217,10 @@ export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:
     await assertWorldCombatAccess(tx,viewer,worldId);
     const key=worldCombatStateKey(viewer.id,worldId);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
-    const state=await readState(tx,viewer.id,worldId);
+    const event=await readHolidayEvent(tx,worldId);
+    if(event.enabled&&holidayEventStatus(event)!=="live")throw new WorldCombatError(403,holidayEventStatus(event)==="ended"?HOLIDAY_ENDED_MESSAGE:"This event is not open yet");
+    const state=await readState(tx,viewer.id,worldId,event);
+    state.eventRunId=event.enabled?event.run?.id??null:null;
     prune(state,now);
     const [draft]=await tx.select({groundLevel:worldSceneDrafts.groundLevel}).from(worldSceneDrafts)
       .where(eq(worldSceneDrafts.worldId,worldId)).limit(1);
@@ -232,7 +247,7 @@ export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:
       state.lastAttackAt=now;
       const participants=[...new Set([...(prior?.enemyId===enemy.id?prior.participants??[]:[]),
         ...await selectedWorldPetIds(tx,viewer.id)])];
-      const chest=health===0?await rollChest(tx,enemy,worldEnemyFeet(p,world),world,now):undefined;
+      const chest=health===0?await rollChest(tx,enemy,worldEnemyFeet(p,world),world,now,event):undefined;
       if(chest)await grantWorldDefeatXp(tx,viewer.id,participants,enemy.isBoss,chest.id,now);
       state.encounters[p.id]={enemyId:enemy.id,health,participants,...(chest?{chest}:{})};
     }else{
@@ -251,7 +266,7 @@ export async function applyWorldCombatCommand(db:Database,viewer:Viewer,worldId:
             throw new WorldCombatError(409,"Wait for the treasure to land");
           if(worldDistance(request.position,loot.position,world)>WORLD_LOOT_PICKUP_RADIUS)
             throw new WorldCombatError(409,"Walk over the reward to collect it");
-          const owned=await grantDrop(tx,viewer.id,loot);
+          const owned=await grantDrop(tx,viewer.id,loot,worldId,event);
           loot.claimed=true;
           if(state.visitId!==request.visitId){state.visitId=request.visitId;state.bag=[];}
           state.bag.push({id:loot.id,drop:loot.drop,...(owned?{owned}:{})});

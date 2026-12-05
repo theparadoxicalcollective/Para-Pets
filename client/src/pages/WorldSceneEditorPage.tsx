@@ -1,3 +1,5 @@
+import { applyAttractionDimmer } from "@/lib/homeOutdoorLighting";
+import HolidayEventAdminControls from "@/components/world-editor/HolidayEventAdminControls";
 import { attractionSceneId, parseAttractionSceneId, worldSceneMaxGroundLevel } from "@shared/worlds/worldAttractions";
 import { hatcherySpots } from "@shared/worlds/worldHatchery";
 import { worldDoorTarget, buildingWorldDoorFit, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
@@ -180,7 +182,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const { data: clockAccount } = useQuery<{ timeZone?: string | null }>({
     queryKey: ["/api/auth/me"], staleTime: 60_000,
   });
-  const worldLighting = useHomeOutdoorLighting("auto", clockAccount?.timeZone);
+  const [dimmerOpen,setDimmerOpen]=useState(false);
+  const [dimmerDraft,setDimmerDraft]=useState<number|null>(null);
+  useEffect(()=>{setDimmerOpen(false);setDimmerDraft(null);},[worldId]);
 
   const known = isEditableWorldSceneId(worldId);
   const world = getWorldDefinition(attraction?.parentWorldId ?? worldId);
@@ -198,6 +202,22 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       return response.json();
     },
     refetchOnMount: true,
+  });
+  const savedDimmer=draft.data?.attractionDimmer??0;
+  const dimmer=dimmerDraft??savedDimmer;
+  const fixedLighting=!!attraction&&!!draft.data?.holidayEventEnabled;
+  const previewManual=!!attraction&&(fixedLighting||dimmerOpen);
+  const scheduledLighting=useHomeOutdoorLighting(previewManual?"day":"auto",clockAccount?.timeZone);
+  const worldLighting=attraction?applyAttractionDimmer(scheduledLighting,dimmer,previewManual):scheduledLighting;
+  const saveSceneDimmer=useMutation({
+    mutationFn:async(value:number)=>(await apiRequest("PUT",`/api/admin/world-editor/${worldId}/lighting`,{dimmer:value})).json() as Promise<{attractionDimmer:number}>,
+    onSuccess:result=>{
+      cache.setQueryData<WorldSceneDraft>(queryKey,old=>old?{...old,...result}:old);
+      setDimmerDraft(null);
+      void cache.invalidateQueries({queryKey:["/api/worlds",worldId,"player-scene"]});
+      toast({title:"Scene lighting saved"});
+    },
+    onError:(error:Error)=>toast({title:"Unable to save scene lighting",description:error.message,variant:"destructive"}),
   });
   const scene = useQuery<WorldSceneContent>({
     queryKey: sceneQueryKey,
@@ -980,7 +1000,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             </button>;
           })}
         </div>
-        <div data-testid="world-editor-auto-day-night"
+        <div data-testid="world-editor-auto-day-night" data-world-lighting-mode={fixedLighting?"fixed":previewManual?"preview":"auto"} data-world-night-strength={worldLighting.nightStrength}
           className="pointer-events-none absolute inset-0 z-[14] overflow-hidden">
           <HomeOutdoorAtmosphereLayer parkLampFalloff darkness={parkSceneDarkness(worldLighting.nightStrength)}
             nightStrength={worldLighting.nightStrength} lampStrength={worldLighting.lampStrength} effects={exteriorLights}
@@ -1214,7 +1234,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             {saveDraft.isPending ? "Expanding…" : groundLevel >= maxGroundLevel ? "Full" : "⛶ Expand"}
           </button>}
       </div>
-      {!activeBuilding && !editingAreas && !paintMode && <div className="mt-2 flex justify-start">
+      {!activeBuilding && !editingAreas && !paintMode && <div className="mt-2 flex flex-wrap items-center gap-2 justify-start">
         <button type="button" data-testid="world-entry-point-toggle" aria-pressed={editingEntry}
           disabled={saveEntry.isPending || saveDraft.isPending}
           className="pointer-events-auto rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-xs text-[#f5cf64] disabled:opacity-50"
@@ -1226,6 +1246,21 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                 y: size.height / 2 - entryPoint.yPct * camera.sceneHeight }, camera, size));
             }
           }}>{editingEntry ? "Done moving entry" : "Move player entry"}</button>
+        {attraction && <>
+          <HolidayEventAdminControls key={worldId} worldId={worldId}/>
+          <button type="button" data-testid="attraction-scene-dimmer" aria-expanded={dimmerOpen} disabled={saveSceneDimmer.isPending}
+            className="pointer-events-auto rounded-lg border border-amber-500/40 bg-black/75 px-3 py-2 text-xs text-[#f5cf64]"
+            onClick={()=>{setDimmerOpen(!dimmerOpen);setDimmerDraft(null);}}>Scene Dimmer</button>
+        </>}
+      </div>}
+      {attraction && !activeBuilding && !editingAreas && !paintMode && dimmerOpen && <div className="pointer-events-auto mt-2 max-w-sm space-y-2 rounded-lg border border-amber-500/50 bg-[#10291d]/95 p-3 text-xs text-amber-100">
+        <label htmlFor="attraction-dimmer-range" className="flex justify-between font-semibold">Scene lighting <span>{dimmer}% dim</span></label>
+        <input id="attraction-dimmer-range" aria-label="Scene dimmer" data-testid="attraction-dimmer-range" type="range" min={0} max={100} step={1}
+          value={dimmer} disabled={saveSceneDimmer.isPending} onChange={e=>setDimmerDraft(Number(e.target.value))} className="w-full accent-amber-400"/>
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex-1 leading-snug">{fixedLighting?"Holiday events keep this lighting at all times.":"Preview the base lighting. Regular attractions still follow day and night."}</p>
+          <button type="button" className="rounded-md border border-amber-500/60 px-3 py-2 font-semibold disabled:opacity-40" disabled={saveSceneDimmer.isPending||dimmer===savedDimmer} onClick={()=>saveSceneDimmer.mutate(dimmer)}>Save Scene Lighting</button>
+        </div>
       </div>}
       {/* Tools float over the scene; hide them temporarily to reach the floor
           without ever moving the room up/down or changing its scale. */}

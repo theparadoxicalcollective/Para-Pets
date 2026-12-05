@@ -1,3 +1,6 @@
+import { applyAttractionDimmer } from "@/lib/homeOutdoorLighting";
+import HolidayEventHud, { useHolidayEvent } from "@/components/world/HolidayEventHud";
+import { entranceStatus, HOLIDAY_ENDED_MESSAGE } from "@shared/worlds/holidayEvent";
 import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { WelcomeQuestDialogue, WelcomeChoice, WelcomeWatcherPortrait } from "@/components/WelcomeQuestGuide";
 import { attractionSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
@@ -536,10 +539,27 @@ export default function WorldScenePlayerPage({
   // The account's unfinished Welcome Quest is a player-local daylight override.
   // Use the existing lighting mode for every scene effect and room artwork;
   // animals also remain awake. Do not change the saved clock or other players.
-  const scheduledLighting = useHomeOutdoorLighting(welcomeActive ? "day" : "auto", clockAccount?.timeZone);
-  const lighting = welcomeActive ? {...scheduledLighting, animalsSleeping:false} : scheduledLighting;
-  const npcsAvailable = !lighting.nightInteriorArtworkActive;
   const sceneContent = scene.data;
+  const fixedLighting=!!attraction&&!!sceneContent?.holidayEvent;
+  const scheduledLighting = useHomeOutdoorLighting(welcomeActive || fixedLighting ? "day" : "auto", clockAccount?.timeZone);
+  const baseLighting = welcomeActive ? {...scheduledLighting, animalsSleeping:false} : scheduledLighting;
+  const lighting = attraction ? applyAttractionDimmer(baseLighting,sceneContent?.attractionDimmer??0,fixedLighting) : baseLighting;
+  const npcsAvailable = !lighting.nightInteriorArtworkActive;
+  const eventLive = sceneContent?.holidayEvent === "live";
+  const eventQuery = useHolidayEvent(worldId,userId,eventLive);
+  const event = eventLive ? eventQuery.data : null;
+  const [holidayModal,setHolidayModal]=useState<"welcome"|"shop"|"ended"|null>(null);
+  const [endedEntrance,setEndedEntrance]=useState(false);
+  const welcomedRun=useRef<string|null>(null);
+  useEffect(()=>{
+    welcomedRun.current=null;setHolidayModal(null);setEndedEntrance(false);
+  },[worldId]);
+  useEffect(()=>{
+    if(event&&welcomedRun.current!==event.runId&&!eventQuery.isFetching){
+      welcomedRun.current=event.runId;setHolidayModal("welcome");
+    }
+  },[event?.runId,eventQuery.isFetching]);
+  const eventEnded=useCallback(()=>setHolidayModal("ended"),[]);
   const lonelleQuest=sceneContent?.lonelleQuest;
   const runLonelle:LonelleRun=async(action,petInventoryId)=>{
     if (!worldNpcsAvailableAt(new Date(), clockAccount?.timeZone)) {
@@ -573,7 +593,7 @@ export default function WorldScenePlayerPage({
     ...(ground.data??[]).map(p=>worldQuestItemPlacementView(p,worldId,groundLevel)),
   ], [sceneContent?.placements, retiredNpcIds, npcsAvailable, sceneContent?.enemyPlacements, sceneContent?.questItems, ground.data, worldId, groundLevel]);
   const enemiesById = useMemo(() => new Map((sceneContent?.enemies ?? []).map(enemy => [enemy.id, enemy])), [sceneContent?.enemies]);
-  const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent,!welcomeActive);
+  const combat = useWorldExplorationCombat(worldId,userId,visitId,!!sceneContent&&!scene.isError,!welcomeActive,eventLive);
   const combatView = combat.view;
   const combatPlacements = useMemo(()=>placements.filter(p=>p.kind==="enemy"&&p.enemyId&&enemiesById.has(p.enemyId)),[placements,enemiesById]);
   const renderPlacements = useMemo(() => placements.filter(p =>
@@ -637,7 +657,7 @@ export default function WorldScenePlayerPage({
     new Set(placements.filter(p => p.kind === "building").map(p => p.id))), [placements, worldSize]);
   const doors = useMemo(() => doorPassages.filter(door => {
     const building = placementsById.get(door.buildingId);
-    return building && (building.roomPurpose === "attraction" || assetsById.get(building.assetId ?? "")?.interiorImageUrl ||
+    return building && building.holidayEntrance?.status !== "locked" && (building.roomPurpose === "attraction" || assetsById.get(building.assetId ?? "")?.interiorImageUrl ||
       linkedById.get(building.legacyLocationId ?? "")?.bgUrl);
   }), [doorPassages, placementsById, assetsById, linkedById]);
   const sleepingMiniPets = useMemo(() => {
@@ -705,7 +725,7 @@ export default function WorldScenePlayerPage({
     notified.current = true;
     readyCallback.current?.();
   }, [entryReady, scene.isError, scene.data]);
-  const walkEnabled = !!(entryReady && !bagOpen && !armorOpen && !armorInventoryOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
+  const walkEnabled = !!(entryReady && (!eventLive||!!event&&welcomedRun.current===event.runId&&!holidayModal) && !endedEntrance && !bagOpen && !armorOpen && !armorInventoryOpen && avatar && sceneContent && viewportReady && !activeBuilding &&
     !selectedGardenPlotId && !selectedWaterSourceId && !selectedNpc && !lonelleOpen && !lonelleLocked && !fishingAction && !fishMarketOpen &&
     !beauWheel.state && !beauWheel.isOpening);
   // Loot checks consume resolved actor feet, never joystick or screen
@@ -1345,6 +1365,11 @@ export default function WorldScenePlayerPage({
         return;
       }
     }
+    if(building.holidayEntrance&&!clockAccount?.isAdmin){
+      const status=entranceStatus(building.holidayEntrance);
+      if(status==="locked")return;
+      if(status==="ended"){walk.stopMovement();clearGesture();setEndedEntrance(true);return;}
+    }
     const miniWorld = building.roomPurpose === "attraction" ? attractionSceneId(worldId, building.id) : null;
     if (miniWorld) {
       walk.stopMovement(); clearGesture();
@@ -1463,7 +1488,7 @@ export default function WorldScenePlayerPage({
       const isGardenPlot = p.kind === "terrain" && p.effectType === "garden_plot";
       const savedPlot = isGardenPlot ? savedPlots.get(p.id) : undefined;
       const isWaterSource = p.kind === "decor" && p.isWaterSource;
-      const isInteractive = p.kind === "building" || p.kind === "npc" || !!p.questItem?.collectible || !!action || isGardenPlot || isWaterSource;
+      const isInteractive = (p.holidayEntrance?.status !== "locked" || !!clockAccount?.isAdmin) && (p.kind === "building" || p.kind === "npc" || !!p.questItem?.collectible || !!action || isGardenPlot || isWaterSource);
       const affectsTraversal = worldWalkArtworkAffectsTraversal(p);
       // Walkable grass still has visual depth. Prepare its mask in idle
       // time, without ever adding it to the traversal index.
@@ -1561,7 +1586,7 @@ export default function WorldScenePlayerPage({
   }, [placementIndex, artworkQueue, placementDepths, assetsById, npcsById, miniPetsById, enemiesById, sleepingMiniPets, sceneActions, legacyMounts, savedPlots,
     cullX, cullY, viewport.width, viewport.height, camera.sceneWidth, camera.sceneHeight,
     camera.worldHeight, camera.worldWidth, camera.scale, !!avatar, lighting.daylightStrength, lighting.nightStrength,
-    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies, lonelleQuest?.stage, welcomeActive, welcomeTravel, welcomeHatcheryId]);
+    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies, lonelleQuest?.stage, welcomeActive, welcomeTravel, welcomeHatcheryId, clockAccount?.isAdmin]);
 
   useEffect(() => {
     // Drop masks only when the artwork is no longer used by any placement in
@@ -1599,13 +1624,19 @@ export default function WorldScenePlayerPage({
       showWaterProgress={wateringGardenPlotId === plot.plotItemId} />;
   }), [garden.data?.plots, gardenCrops, plotPlacements, cullX, cullY, sceneWindow, camera.sceneWidth, camera.sceneHeight, camera.scale, camera.worldHeight, wateringGardenPlotId]);
 
+  if(holidayModal==="ended"||(scene.isError&&scene.error instanceof Error&&scene.error.message===HOLIDAY_ENDED_MESSAGE)) return <div className="absolute inset-0 bg-[#101b17]">
+    <ViewportModalPortal><WorldBankPanel title="Holiday Event" onClose={()=>navigate(attractionExit)}>
+      <p className="py-4 text-center font-semibold">{HOLIDAY_ENDED_MESSAGE}</p>
+      <WelcomeChoice onClick={()=>navigate(attractionExit)}>Return to World</WelcomeChoice>
+    </WorldBankPanel></ViewportModalPortal>
+  </div>;
   if (scene.isError && (!scene.data || attraction)) return <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#101b17] text-[#f5d78f] px-6 text-center pointer-events-auto"
     data-testid="player-new-world-error" role="alert">
     <p>{scene.error instanceof Error ? scene.error.message : "Could not load this world."}</p>
     <button onClick={() => navigate(attractionExit)} className="border border-amber-600 rounded-lg px-4 py-2">{attraction ? "Back to parent world" : "Back to Map"}</button>
   </div>;
 
-  return <div data-testid="player-new-world" data-world-lighting-mode={lighting.mode} data-world-water-style={worldWaterStyle(worldId)} data-has-haunted-spin={hasHauntedSpin ? "true" : undefined} className="relative w-full h-full overflow-hidden bg-[#08140d] pointer-events-auto"
+  return <div data-testid="player-new-world" data-world-lighting-mode={fixedLighting?"fixed":lighting.mode} data-world-night-strength={lighting.nightStrength} data-world-water-style={worldWaterStyle(worldId)} data-has-haunted-spin={hasHauntedSpin ? "true" : undefined} className="relative w-full h-full overflow-hidden bg-[#08140d] pointer-events-auto"
     onPointerDownCapture={() => { touchTapPending.current = false; }}
     onKeyDownCapture={() => { touchTapPending.current = false; }}
     onMouseDownCapture={event => {
@@ -1709,21 +1740,32 @@ export default function WorldScenePlayerPage({
       intro={<p>Your pet is waiting in your inventory. Return to the main page to choose your companion.</p>}>
       <WelcomeChoice onClick={()=>navigate("/")}>Continue Home</WelcomeChoice>
     </WelcomeQuestDialogue>}
-    {entryReady && attraction && !activeBuilding && <div data-testid="attraction-navigation" className="pointer-events-none absolute inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-30 flex items-center justify-between gap-2">
+    {entryReady && attraction && !event && !activeBuilding && <div data-testid="attraction-navigation" className="pointer-events-none absolute inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-30 flex items-center justify-between gap-2">
       <button type="button" className="pointer-events-auto rounded-full border border-[#b99a4c]/70 bg-[#10291d]/95 px-3 py-2 text-xs font-semibold text-[#f5d77b]"
         onClick={() => { walk.stopMovement(); clearGesture(); navigate(attractionExit); }}>← Exit Attraction</button>
       {clockAccount?.isAdmin && clockAccount.emailVerified && <button type="button" data-testid="attraction-admin-controls"
         className="pointer-events-auto rounded-full border border-[#b99a4c]/70 bg-[#10291d]/95 px-3 py-2 text-xs font-semibold text-[#f5d77b]"
         onClick={() => { walk.stopMovement(); clearGesture(); navigate(`/world-editor/${worldId}`); }}>Admin Controls</button>}
     </div>}
+    {entryReady && event && userId && <HolidayEventHud key={event.runId} event={event} receivedAt={eventQuery.dataUpdatedAt} worldId={worldId} userId={userId}
+      modal={holidayModal} onModal={setHolidayModal} onEnded={eventEnded} admin={!!clockAccount?.isAdmin&&!!clockAccount.emailVerified}
+      onExit={()=>{walk.stopMovement();clearGesture();navigate(attractionExit);}} onEdit={()=>{walk.stopMovement();clearGesture();navigate(`/world-editor/${worldId}`);}}/>}
+    {entryReady && eventLive && !event && <ViewportModalPortal><WorldBankPanel title="Holiday Event" onClose={()=>navigate(attractionExit)}>
+      <p className="py-3">{eventQuery.isError?"Could not load the holiday event. Please retry.":"Loading holiday event…"}</p>
+      {eventQuery.isError&&<WelcomeChoice onClick={()=>void eventQuery.refetch()}>Retry</WelcomeChoice>}
+      <button className="mt-2 w-full game-message-choice" onClick={()=>navigate(attractionExit)}>Return to World</button>
+    </WorldBankPanel></ViewportModalPortal>}
+    {endedEntrance && <ViewportModalPortal><WorldBankPanel title="Holiday Event" onClose={()=>setEndedEntrance(false)}>
+      <p className="py-4 text-center font-semibold">{HOLIDAY_ENDED_MESSAGE}</p><WelcomeChoice onClick={()=>setEndedEntrance(false)}>OK</WelcomeChoice>
+    </WorldBankPanel></ViewportModalPortal>}
     {entryReady && userId && !activeBuilding && <div data-testid="world-explore-toolbar" className="absolute left-[max(12px,env(safe-area-inset-left))] z-20 flex items-center gap-1"
       style={{bottom:REALM_NAV_BOOK_BOTTOM,height:REALM_NAV_BOOK_SIZE}}>
-      <button type="button" aria-label="Open armor" data-testid="world-armor-button" disabled={welcomeActive} onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
+      <button type="button" aria-label="Open armor" data-testid="world-armor-button" disabled={welcomeActive||!!holidayModal} onClick={() => { walk.stopMovement(); clearGesture(); setArmorOpen(true); }}
         className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed">
         <img src={isElysianBayou ? elysianArmorIcon : armorIcon} alt=""
           className={isElysianBayou ? "world-explore-toolbar-icon world-explore-elysian-armor-icon" : "world-explore-toolbar-icon world-explore-armor-icon"}/>
       </button>
-      <button type="button" aria-label="World bag" disabled={welcomeActive} onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); void bag.refetch(); }}
+      <button type="button" aria-label="World bag" disabled={welcomeActive||!!holidayModal} onClick={() => { walk.stopMovement(); clearGesture(); setBagOpen(true); void bag.refetch(); }}
         className="world-explore-tool-button touch-manipulation focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed">
         <img src={isElysianBayou ? elysianBagIcon : worldBagIcon} alt="" className="world-explore-toolbar-icon world-explore-bag-icon"/>
       </button>

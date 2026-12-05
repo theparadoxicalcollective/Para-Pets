@@ -1,5 +1,7 @@
-import { isWorldSceneId } from "@shared/worlds/worldAttractions";
-import { attractionSceneDenial } from "../attractionSceneAccess";
+import { loadHolidayEntrances, readHolidayEvent } from "../holidayEvent";
+import { holidayEventStatus } from "@shared/worlds/holidayEvent";
+import { isWorldSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
+import { attractionSceneDenial, readAttractionDimmer } from "../attractionSceneAccess";
 import { hatcherySpots, isRoomPurpose, parseHatcheryNpc, type HatcheryNpcView } from "@shared/worlds/worldHatchery";
 import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { parseCostumeShop, isSelectPetButton, type CostumeShopView } from "@shared/worlds/worldCostumeShop";
@@ -279,10 +281,12 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const lonelleQuest=worldId===ELYSIAN_BAYOU_WORLD_ID&&viewer?.id
         ?await loadLonelleQuest(db,viewer.id,guideNpc?await catalogBanker(db,guideNpc.id):null):null;
       const lockedId=questShopId&&!canPreviewLockedWorld(viewer)&&(!lonelleQuest||!lonelleShopAccess(lonelleQuest.stage,lonelleQuest.hasScarf))?questShopId:null;
+      const holidayEntrances = await loadHolidayEntrances(db, worldId, [...specialRooms].filter(([,room])=>room.roomPurpose==="attraction").map(([id])=>id));
+      const ownEvent = await readHolidayEvent(db, worldId);
       const visiblePlacements = placements.filter(p => p.kind !== "npc" || !retiredIds.has(p.npcId ?? ""))
         .map(p => p.kind === "building" && bankIds.has(p.id) ? { ...p, isBank: true }
           : costumeViews.has(p.id) ? {...p,lonelleQuestShop:p.id===questShopId,
-            ...(p.id===lockedId?{costumeShopLocked:true}:{costumeShop:costumeViews.get(p.id)})} : specialRooms.has(p.id) ? {...p,...specialRooms.get(p.id)!} : p);
+            ...(p.id===lockedId?{costumeShopLocked:true}:{costumeShop:costumeViews.get(p.id)})} : specialRooms.has(p.id) ? {...p,...specialRooms.get(p.id)!, ...(holidayEntrances.has(p.id)?{holidayEntrance:holidayEntrances.get(p.id)}:{})} : p);
       const connectedNpcs = npcs.filter(npc => !retiredIds.has(npc.id)).map(npc => ({
         ...npc, legacyLocationId: resolveLegacyNpcLocation(worldId, npc.name, localNpcLocations)?.id ?? null,
       }));
@@ -300,6 +304,8 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         entryPoint: savedWorldEntryPoint(entry[0]?.value, ground.groundLevel),
         assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: visiblePlacements, interiorItems: interiorItems.filter(item=>item.buildingId!==lockedId).map(decodeWorldInteriorItem), linkedPages, npcs: connectedNpcs,
         ...(lonelleQuest?{lonelleQuest}:{}),
+        ...(ownEvent.enabled?{holidayEvent:holidayEventStatus(ownEvent)}:{}),
+        ...(parseAttractionSceneId(worldId)?{attractionDimmer:await readAttractionDimmer(db,worldId)}:{}),
         ...await loadWorldSwimScene(db, worldId, placements),
         miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))),
         ...await loadWorldEnemyScene(db, worldId),

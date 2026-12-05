@@ -54,6 +54,7 @@ try{
       if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",isAdmin:admin,emailVerified:true,timeZone:"UTC",coins:0}});
       if(path==="/api/player-avatar")return route.fulfill({json:{created:false}});
       if(path==="/api/shop/__npc_catalog__")return route.fulfill({json:[npc]});
+      if(path===`/api/worlds/${child}/holiday-event/admin`)return route.fulfill({json:{event:{enabled:false,days:7,npcId:null,rewards:Array(12).fill(null),currencyImage:null,shopImage:null,revision:0,run:null},rewards:[]}});
       const match=path.match(/^\/api\/(?:admin\/world-editor|worlds)\/([^/]+)\/(scene|player-scene|draft|placements)$/);
       if(match){
         const [,,kind]=match,scene=match[1]===child?mini:parent;
@@ -128,4 +129,151 @@ try{
     console.log("PASS "+(admin?"admin":"player")+": attraction entry and return, distinct scenes, role-gated controls"+(admin?", NPC save, single expansion, parent editor return":""));
     await context.close();
   }
+
+  // Reuse the same real editor/player fixture for the holiday extension.
+  const eventRoot=`/api/worlds/${child}/holiday-event`;
+  const runId="ab123456-1234-4321-aaaa-abcdef123459";
+  const item={id:"ab123456-1234-4321-aaaa-abcdef123460",source:"shop",type:"item",name:"Holiday Lantern",imageUrl:art,price:100,fishingType:null};
+  const now=Date.parse("2026-12-04T12:00:00Z");
+  let event={enabled:false,days:7,npcId:null,rewards:Array(12).fill(null),currencyImage:null,shopImage:null,revision:0,run:null};
+  let expired=false,balance=50,purchases=0,dimmer=0;
+  const parent={...empty(),groundLevel:1,groundTheme:"swamp",
+    assets:[{id:"gate-art",worldId:root,kind:"building",name:"Forest Attraction",imageUrl:art,interiorImageUrl:null,nightInteriorImageUrl:null,tapImageUrl:null}],
+    placements:[{...base,id:buildingId,worldId:root,kind:"building",assetId:"gate-art",roomPurpose:"attraction",xPct:.5,yPct:.5,size:200}]};
+  const mini={...empty(),groundLevel:1,groundTheme:"swamp",npcs:[]};
+  const rewardViews=()=>event.rewards.flatMap((r,slot)=>r?[{...r,slot,item}]:[]);
+  const origin="http://127.0.0.1:4198";
+  const openFixture=async admin=>{
+    const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:"UTC"});
+    const page=await context.newPage();page.setDefaultTimeout(20000);
+    const errors=[];page.on("pageerror",e=>errors.push(e.message));
+    await page.clock.install({time:new Date(now)});
+    await page.route("**/api/**",route=>{
+      const req=route.request(),path=new URL(req.url()).pathname,method=req.method();
+      if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",isAdmin:admin,emailVerified:true,timeZone:"UTC",coins:0}});
+      if(path==="/api/player-avatar")return route.fulfill({json:{created:false}});
+      if(path==="/api/shop/__npc_catalog__")return route.fulfill({json:[npc]});
+      if(path==="/api/admin/live-item-catalog")return route.fulfill({json:{items:[item],hasMore:false}});
+      if(path===`/api/admin/world-editor/${child}/lighting`){
+        assert.equal(admin,true);assert.equal(method,"PUT");
+        dimmer=req.postDataJSON().dimmer;assert.ok(Number.isInteger(dimmer)&&dimmer>=0&&dimmer<=100);
+        return route.fulfill({json:{attractionDimmer:dimmer}});
+      }
+      if(path===eventRoot+"/admin"){
+        assert.equal(admin,true);
+        if(method==="PUT"){
+          const body=req.postDataJSON();assert.equal(body.revision,event.revision);
+          if(body.action==="save")event={...event,...body.draft};
+          if(body.action==="image"){assert.match(body.image,/^data:image\/png;base64,/);event[body.field]=art;}
+          if(body.action==="unlock"){
+            assert.ok(event.enabled&&event.currencyImage&&event.shopImage&&event.npcId&&event.rewards[0]);
+            event.run={id:runId,startedAt:now,endsAt:now+event.days*86400000};
+          }
+          event.revision++;
+        }
+        return route.fulfill({json:{event,rewards:rewardViews()}});
+      }
+      if(path===eventRoot)return route.fulfill({json:{runId,expiresAt:now+60000,serverNow:now,balance,currencyImage:art,shopImage:art,npc:{...npc,phases:{}},rewards:rewardViews()}});
+      if(path===eventRoot+"/balance")return route.fulfill({json:{balance}});
+      if(path===eventRoot+"/purchase"){
+        assert.deepEqual(req.postDataJSON(),{runId,slot:0});balance-=event.rewards[0].price;purchases++;
+        return route.fulfill({json:{balance}});
+      }
+      const match=path.match(/^\/api\/(?:admin\/world-editor|worlds)\/([^/]+)\/(scene|player-scene|draft)$/);
+      if(match){
+        const id=match[1],kind=match[2],scene=id===child?mini:parent;
+        if(kind==="draft")return route.fulfill({json:{worldId:id,groundLevel:scene.groundLevel,groundTheme:scene.groundTheme,hasSavedDraft:true,...(id===child?{attractionDimmer:dimmer,holidayEventEnabled:event.enabled}:{})}});
+        if(kind==="player-scene"){
+          if(id===child&&event.enabled&&!admin&&(!event.run||expired))return route.fulfill({status:403,json:{message:expired?"This event has ended":"This event is not open yet"}});
+          const status=expired?"ended":event.run?"live":"locked";
+          if(id===child)return route.fulfill({json:{...mini,attractionDimmer:dimmer,...(event.enabled?{holidayEvent:status}:{})}});
+          return route.fulfill({json:{...parent,placements:parent.placements.map(p=>({...p,...(event.enabled?{holidayEntrance:{status,endsAt:expired?now-1:event.run?.endsAt??null}}:{})}))}});
+        }
+        return route.fulfill({json:scene});
+      }
+      if(path.includes("/scene-roam/"))return route.fulfill({json:{birdTypes:[],insectTypes:[],birds:[],insects:[],areas:[],revision:0}});
+      if(path.endsWith("/exploration-combat"))return route.fulfill({json:{enemies:{},chests:[]}});
+      return route.fulfill({json:[]});
+    });
+    return {context,page,errors};
+  };
+  const adminFixture=await openFixture(true), ap=adminFixture.page;
+  await ap.goto(origin+"/world-editor/"+child+"?fromEditor=1");
+  await ap.getByTestId("attraction-scene-dimmer").tap();
+  const slider=ap.getByTestId("attraction-dimmer-range");
+  await slider.fill("65");
+  await ap.getByRole("button",{name:"Save Scene Lighting"}).tap();
+  await ap.getByRole("button",{name:"Save Scene Lighting"}).waitFor();
+  await ap.waitForFunction(()=>document.querySelector('[data-testid="world-editor-auto-day-night"]')?.getAttribute("data-world-night-strength")==="0.65");
+  assert.equal(dimmer,65);
+  await ap.getByTestId("attraction-scene-dimmer").tap();
+  await ap.getByTestId("make-holiday-event").tap();
+  await ap.getByRole("dialog",{name:"Holiday Event"}).waitFor();
+  assert.equal(event.enabled,true);
+  assert.equal(await ap.getByTestId("world-editor-auto-day-night").getAttribute("data-world-lighting-mode"),"fixed");
+  assert.equal(await ap.getByTestId("unlock-holiday-event").isDisabled(),true);
+  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFe0AAAAASUVORK5CYII=","base64");
+  await ap.getByLabel("Event currency image file").setInputFiles({name:"currency.png",mimeType:"image/png",buffer:png});
+  await ap.waitForFunction(()=>document.querySelector('button')!==null);
+  await ap.getByRole("button",{name:"Event Currency Image"}).locator("img").waitFor();
+  await ap.getByLabel("Event reward shop image file").setInputFiles({name:"shop.png",mimeType:"image/png",buffer:png});
+  await ap.getByRole("button",{name:"Set Reward Shop Image"}).locator("img").waitFor();
+  await ap.getByRole("button",{name:/Set Event Rewards/}).tap();
+  assert.equal(await ap.locator('[data-testid^="holiday-reward-slot-"]').count(),12);
+  await ap.getByTestId("holiday-reward-slot-0").tap();
+  await ap.getByTestId("admin-live-item-"+item.id).tap();
+  await ap.getByLabel("Reward price").fill("25");
+  await ap.getByRole("button",{name:"Save Event Rewards"}).tap();
+  await ap.getByRole("button",{name:/Set Event NPC/}).tap();
+  await ap.getByLabel("Event NPC",{exact:true}).selectOption(npcId);
+  await ap.getByRole("button",{name:"Save Event NPC"}).tap();
+  await ap.getByRole("button",{name:/Set Event Days/}).tap();
+  await ap.getByLabel("Event days",{exact:true}).fill("3");
+  await ap.getByRole("button",{name:"Save Event Days"}).tap();
+  await ap.getByTestId("unlock-holiday-event").waitFor();
+  assert.equal(event.days,3);
+  const player=await openFixture(false), pp=player.page;
+  await pp.goto(origin+"/world/"+root);
+  const gate=pp.getByTestId("player-new-world-object-"+buildingId);
+  await gate.waitFor();
+  assert.equal(await gate.getAttribute("data-world-static-art"),"true");
+  await pp.goto(origin+"/world/"+child);
+  await pp.getByText("This event is not open yet",{exact:true}).waitFor();
+  await ap.getByTestId("unlock-holiday-event").tap();
+  await ap.getByRole("button",{name:"Event Unlocked"}).waitFor();
+  assert.equal(event.run.endsAt-now,3*86400000);
+  await pp.goto(origin+"/world/"+root);
+  await gate.waitFor();await gate.tap();
+  await pp.waitForURL("**/world/"+child);
+  await pp.getByRole("dialog",{name:"Attraction Guide"}).waitFor();
+  await pp.getByTestId("holiday-event-npc").waitFor();
+  await pp.getByRole("button",{name:"Let's Explore!"}).tap();
+  await pp.getByTestId("holiday-event-balance").waitFor();
+  const sceneRoot=pp.getByTestId("player-new-world");
+  assert.equal(await sceneRoot.getAttribute("data-world-lighting-mode"),"fixed");
+  assert.equal(await sceneRoot.getAttribute("data-world-night-strength"),"0.65");
+  await pp.clock.setSystemTime(new Date("2026-12-04T23:00:00Z"));
+  await pp.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  assert.equal(await sceneRoot.getAttribute("data-world-night-strength"),"0.65","event lighting remains fixed at midnight");
+  await pp.clock.setSystemTime(new Date(now));
+  assert.match(await pp.getByTestId("holiday-event-balance").innerText(),/50/);
+  const countdown=await pp.getByTestId("holiday-event-countdown").boundingBox();
+  assert.ok(countdown.y>=50&&countdown.x>190,"countdown is below phone status UI and on right");
+  for(const id of ["world-armor-button","world-attack-button","world-explore-toolbar"])await pp.getByTestId(id).waitFor();
+  await pp.getByTestId("holiday-event-shop").tap();
+  assert.equal(await pp.locator('[data-testid^="holiday-shop-slot-"]').count(),12);
+  await pp.getByTestId("holiday-shop-slot-0").tap();
+  await pp.getByText("Reward collected! Check your inventory.").waitFor();
+  assert.equal(purchases,1);assert.equal(balance,25);
+  await pp.getByRole("button",{name:"Close event message"}).tap();
+  await pp.clock.fastForward(65_000);
+  await pp.getByText("This event has ended",{exact:true}).waitFor();
+  expired=true;
+  await pp.getByRole("button",{name:"Return to World"}).tap();
+  await gate.waitFor();await gate.tap();
+  await pp.getByText("This event has ended",{exact:true}).waitFor();
+  assert.ok(pp.url().includes("/world/"+root));
+  assert.deepEqual(adminFixture.errors,[]);assert.deepEqual(player.errors,[]);
+  console.log("PASS holiday event: all editor controls, locked/expired entry, NPC message, mobile HUD, 12-slot shop, purchase, fixed lighting and expiry");
+  await adminFixture.context.close();await player.context.close();
 }finally{await browser.close();await server.close();}
