@@ -46,7 +46,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
     ["hatchery","equip"].includes(welcomeQuest.view?.progress?.stage??"");
   const tutorialStarterId=tutorialFlow?welcomeQuest?.view?.progress?.starterInventoryId:null;
   const tutorialHatching=tutorialFlow&&welcomeQuest?.view?.progress?.stage==="hatchery";
-  const tutorialPortrait=tutorialNpc?<BankerGuideFigure banker={tutorialNpc} phase="talking_casual" testId="welcome-hatchery-portrait"/>:undefined;
+  const tutorialPortrait=tutorialNpc?<span className="welcome-npc-crop"><BankerGuideFigure banker={tutorialNpc} phase="talking_casual" testId="welcome-hatchery-portrait"/></span>:undefined;
   const cache=useQueryClient();
   const url="/api/worlds/"+worldId+"/buildings/"+buildingId+"/hatchery";
   const key=[url,userId];
@@ -188,8 +188,8 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
         {(error||query.isError)&&<div role="alert" className="text-sm"><p>{error||"Could not load the hatchery."}</p><button className={button} onClick={()=>{failedHatch.current=null;void query.refetch();}}>Retry</button></div>}
       </div>
     </WorldBankPanel></ViewportModalPortal>}
-    {tutorialFlow&&!reveal&&welcomeQuest?.view?.progress?.stage==="equip"&&<WelcomeQuestDialogue title="Your Companion Has Hatched!" name={tutorialNpc?.name??"Hatchery Keeper"} portrait={tutorialPortrait}>
-      <p>Your new pet is safely in your inventory. Return to the main page and equip your companion in your pet group.</p>
+    {tutorialFlow&&!reveal&&welcomeQuest?.view?.progress?.stage==="equip"&&<WelcomeQuestDialogue title="Your Companion Has Hatched!" name={tutorialNpc?.name??"Hatchery Keeper"} portrait={tutorialPortrait}
+      intro={<p>Your new pet is safely in your inventory. Return to the main page and equip your companion in your pet group.</p>}>
       <WelcomeChoice testId="welcome-hatchery-continue" onClick={()=>navigate("/")}>Continue Home</WelcomeChoice>
     </WelcomeQuestDialogue>}
     {drag&&createPortal(<div className="pointer-events-none fixed z-[9999] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#133d2a]/80 p-2" style={{left:drag.x,top:drag.y}}>
