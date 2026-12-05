@@ -14,11 +14,11 @@ test("all body, tone, tuck, and clothing edits stay in preview until one Save Ch
   assert.match(source, /const chooseClothing =/);
   assert.match(source, /onClick=\{\(\) => chooseClothing\(item\)\}/);
   assert.match(source, /const activeId = current\[category\] !== undefined/);
-  assert.match(source, /activeId === item\.inventoryId \? null : item\.inventoryId/);
+  assert.match(source, /canRemoveCategory && activeId === item\.inventoryId \? null : item\.inventoryId/);
   assert.match(source, /const toggleTuck =/);
   assert.match(source, /setTuckChoice\(\{ accountId: userId, value: checked \}\)/);
   assert.match(source, /setBodyChoiceId\(option\.id\)/);
-  assert.match(source, /setSkinChoice\(swatch\.value\)/);
+  assert.match(source, /onChange=\{setSkinChoice\}/);
   assert.doesNotMatch(source, /Save Appearance before changing your outfit/);
   assert.doesNotMatch(source, /data-testid="avatar-save-body-choice"/);
   assert.doesNotMatch(source, /data-testid="avatar-save-color-button"/);
@@ -67,20 +67,20 @@ test("skin tint is applied once to the composited body, not as pale per-part ove
   assert.match(renderer, /style=\{\{ filter: tintFilter\(skinTone\) \}\}/);
   assert.match(renderer, /playerCharacterCssTint\(color\)/);
   assert.doesNotMatch(css, /mix-blend-mode: color|opacity: \.78/);
-  assert.match(source, /data-testid="avatar-custom-skin"/);
+  assert.match(source, /inputTestId="avatar-custom-skin"/);
 });
 
-test("editor centers the entire character stage on entry, then reveals only the option panel", () => {
+test("editor holds the character stage at the top while revealing the option panel", () => {
   const css = read("client/src/pages/PlayerAvatarPage.css");
   assert.match(source, /data-testid="avatar-editor-stage"/);
   assert.match(source, /data-testid="avatar-editor-layout"/);
   assert.match(source, /player-avatar-page__editor-layout--panel-open/);
   assert.match(css, /player-avatar-page__content--editor \{\s*display: grid;\s*grid-template-rows: auto minmax\(0, 1fr\);/);
   assert.match(source, /avatar \? "player-avatar-page__content--editor" : ""/);
-  assert.match(css, /player-avatar-page__editor-stage \{[\s\S]*?justify-content: center/);
+  assert.match(css, /player-avatar-page__editor-stage \{[\s\S]*?justify-content: flex-start/);
   assert.match(css, /player-avatar-page__editor-layout:not\(\.player-avatar-page__editor-layout--panel-open\)/);
   assert.match(css, /player-avatar-page__editor-layout--panel-open > \.player-avatar-page__details/);
-  assert.match(css, /player-avatar-page__editor-layout--panel-open \.player-avatar-page__showcase/);
+  assert.doesNotMatch(css, /player-avatar-page__editor-layout--panel-open \.player-avatar-page__showcase/);
   assert.match(css, /player-avatar-page__save \{/);
   assert.doesNotMatch(css, /player-avatar-page__save-footer/);
 });

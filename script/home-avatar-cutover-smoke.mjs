@@ -945,7 +945,7 @@ try {
       const firstSave = page.waitForResponse(r =>
         r.url().endsWith("/api/player-avatar/create") && r.request().method()==="POST");
       await page.getByTestId("avatar-skin-picker-toggle").tap();
-      await page.getByTestId("avatar-skin-warm").tap();
+      await page.getByTestId("avatar-custom-skin").fill("#d39a71");
       assert.equal(await page.getByTestId("avatar-create-button").isDisabled(),true,
         sc.name+": first save requires the three clothing categories");
       for(const category of ["top","bottom","face"]){

@@ -46,15 +46,28 @@ const art="data:image/svg+xml;base64,"+Buffer.from(
 const parts=["head","top","left_arm","right_arm","left_leg","right_leg","left_foot","right_foot"]
   .map((partType,i)=>({partType,imageUrl:art,xPct:50,yPct:23+i*8,
     widthPct:25,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:i+10}));
-const makeAccount=(id,revision)=>({
-  created:true,revision,
-  base:{id:"published-base",name:"Forest Person",publishedAt:"2026-11-09T00:00:00Z",parts},
-  ownedClothing:[{category:"head",inventoryId:"hat-"+id,shopItemId:"sku-"+id,
-    name:"Hat for "+id,imageUrl:art,quantity:1,isListed:false,compatible:true,
-    segments:[{partType:"head",imageUrl:art,fit:{xPct:50,yPct:50,widthPct:100,
-      pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:3},renderPlane:"with_part"}]}],
-  equipped:[],unavailableEquipmentSlots:[],
-});
+// A saved Fem character has the mandatory face, top and bottoms. Each
+// account owns distinct inventory IDs, so a valid outfit still exercises the
+// same account-switch and in-flight save isolation as an optional hat.
+const requiredSlots=["face","top","bottom"];
+const makeAccount=(id,revision)=>{
+  const item=(category,partType,name)=>({
+    category,inventoryId:(category==="head"?"hat":category)+"-"+id,shopItemId:"sku-"+category+"-"+id,
+    name:name+" for "+id,imageUrl:art,quantity:1,isListed:false,compatible:true,
+    segments:[{partType,imageUrl:art,fit:{xPct:50,yPct:50,widthPct:100,
+      pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:3},renderPlane:"with_part"}],
+  });
+  const ownedClothing=[
+    item("head","head","Hat"),item("face","head","Face"),
+    item("top","top","Top"),item("bottom","left_leg","Bottoms"),
+  ];
+  return {
+    created:true,revision,
+    base:{id:"published-base",name:"Fem",publishedAt:"2026-11-09T00:00:00Z",parts},
+    ownedClothing,equipped:ownedClothing.filter(i=>requiredSlots.includes(i.category)),
+    unavailableEquipmentSlots:[],
+  };
+};
 await server.listen();
 const browser=await chromium.launch({headless:true});
 try{
@@ -89,15 +102,21 @@ try{
           name+": revision stays tied to the authenticated account");
         assert.equal(body.outfit.head?.inventoryId,"hat-"+requestAccount,
           name+": cannot equip another account's clothing");
+        for(const slot of requiredSlots)
+          assert.equal(body.outfit[slot]?.inventoryId,slot+"-"+requestAccount,
+            name+": required layers stay tied to the authenticated account");
         confirmASaveStarted();
         // Complete the old account's save only AFTER B has loaded.
         await aSaveGate;
         writes.push(requestAccount);
-        const owned=accounts[requestAccount].ownedClothing[0];
-        accounts[requestAccount]={...accounts[requestAccount],revision:accounts[requestAccount].revision+1,
-          equipped:[{category:"head",inventoryId:owned.inventoryId,
-            shopItemId:owned.shopItemId,name:owned.name,imageUrl:owned.imageUrl,
-            segments:owned.segments}]};
+        const account=accounts[requestAccount];
+        const equipped=Object.entries(body.outfit).flatMap(([slot,selection])=>{
+          if(!selection)return [];
+          const owned=account.ownedClothing.find(i=>i.category===slot&&i.inventoryId===selection.inventoryId);
+          assert.ok(owned,name+": full save only contains this account's owned garments");
+          return [{...owned,colorTint:selection.colorTint??null}];
+        });
+        accounts[requestAccount]={...account,revision:account.revision+1,equipped};
         return route.fulfill({json:accounts[requestAccount]});
       }
       return route.fulfill({status:404,json:{message:"Unsupported QA fixture route"}});
@@ -108,6 +127,8 @@ try{
     await page.getByTestId("avatar-clothing-hat-account-A").waitFor({state:"visible"});
     await page.getByTestId("avatar-clothing-hat-account-A").tap();
     assert.equal(writes.length,0,name+": choosing clothing does not send an API request");
+    assert.equal(await page.getByTestId("avatar-save-character-button").isEnabled(),true,
+      name+": valid owned required layers allow Save");
     const save=page.waitForResponse(r=>r.request().method()==="PUT"&&r.url().includes("/character"));
     await page.getByTestId("avatar-save-character-button").tap();
     // One complete revisioned character write now begins after Save Character.
@@ -123,7 +144,7 @@ try{
     await page.getByTestId("avatar-clothing-hat-account-B").waitFor({state:"visible"});
     assert.equal(await page.getByTestId("avatar-clothing-hat-account-A").count(),0,
       name+": account A inventory must not leak into B");
-    assert.equal(await page.locator(".player-avatar-page__equipped-check").count(),0,
+    assert.equal(await page.getByTestId("avatar-category-head").locator(".player-avatar-page__equipped-check").count(),0,
       name+": A's equipped hat must not be displayed on B");
 
     releaseASave();
@@ -131,7 +152,7 @@ try{
     await page.waitForFunction(()=>
       window.__avatar12aCache.getQueryData(["/api/player-avatar","account-A"])?.revision===3);
     assert.deepEqual(writes,["account-A"]);
-    assert.equal(await page.locator(".player-avatar-page__equipped-check").count(),0,
+    assert.equal(await page.getByTestId("avatar-category-head").locator(".player-avatar-page__equipped-check").count(),0,
       name+": late A save must not set B's equipped state");
 
     const keys=await page.evaluate(()=>{
@@ -142,8 +163,11 @@ try{
         unscoped:q.getQueryData(["/api/player-avatar"]),
       };
     });
-    assert.equal(keys.a.equipped[0].inventoryId,"hat-account-A");
-    assert.deepEqual(keys.b.equipped,[]);
+    assert.equal(keys.a.equipped.find(i=>i.category==="head")?.inventoryId,"hat-account-A");
+    assert.deepEqual(keys.a.equipped.map(i=>i.inventoryId).sort(),
+      ["hat-account-A",...requiredSlots.map(slot=>slot+"-account-A")].sort());
+    assert.deepEqual(keys.b.equipped.map(i=>i.inventoryId).sort(),
+      requiredSlots.map(slot=>slot+"-account-B").sort());
     assert.equal(keys.unscoped,undefined,name+": no shared account-data cache");
 
     active="account-A";

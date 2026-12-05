@@ -56,11 +56,11 @@ test("first-save validates all selected clothing inside one atomic transaction",
   assert.match(firstSave, /onConflictDoNothing\(\)/);
   assert.match(firstSave, /Retried POST never rewrites/);
   const creator = readFileSync("client/src/pages/PlayerAvatarPage.tsx", "utf8");
-  assert.match(creator, /missingFirstOutfit\.length > 0/);
+  assert.match(creator, /missingRequired\.length > 0/);
   assert.match(creator, /data-testid="avatar-required-clothing-status"/);
   assert.match(creator, /outfit: firstOutfit as AvatarCreationOutfit/);
   assert.match(creator, /requiredAvatarCreationCategoriesForBody\(selectedBody\?\.name\)/);
-  assert.match(creator, /activeId === item\.inventoryId \? null : item\.inventoryId/);
+  assert.match(creator, /canRemoveCategory && activeId === item\.inventoryId \? null : item\.inventoryId/);
   assert.match(creator, /setSavedCelebration\(\{ accountId: input\.accountId \}\)/);
   assert.match(creator, /data-testid="avatar-save-celebration"/);
   assert.match(creator, /Character Saved!/);
