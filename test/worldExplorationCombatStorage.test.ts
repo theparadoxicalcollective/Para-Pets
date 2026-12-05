@@ -28,7 +28,7 @@ CREATE TABLE user_clearing_loadouts(user_id varchar PRIMARY KEY, helmet_inventor
  armor_inventory_id varchar,charm_inventory_id varchar,boots_inventory_id varchar,updated_at timestamp DEFAULT now());
 CREATE TABLE users(id varchar PRIMARY KEY,coins integer DEFAULT 0,essence integer DEFAULT 0,total_coins_earned integer DEFAULT 0);
 CREATE TABLE shop_items(id varchar PRIMARY KEY,name text,type text,price integer,world_id varchar,fishing_type text,
- image_url text,egg_image_url text,hatched_image_url text,description text,special_type text,star_rarity integer,
+ image_url text,egg_image_url text,hatched_image_url text,rarity integer,description text,special_type text,star_rarity integer,
  clearing_slot text,atk_boost integer,def_boost integer,health_boost integer,pole_max_uses integer,is_refillable boolean,clearing_attack_style text,home_effect text,home_effect_x real,home_effect_y real,home_effect_size integer);
 CREATE TABLE player_clothing_drafts(shop_item_id varchar,shop_image_url text,universal boolean,deleted_at timestamp,
  published_at timestamp,published_category text,published_segments jsonb);
