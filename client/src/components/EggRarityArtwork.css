@@ -28,26 +28,36 @@
   max-height: 100%;
   pointer-events: none;
 }
+/* Flat, horizontal ellipse: each star stays upright. The far pass is
+   smaller and dimmer to suggest depth instead of rotating around the outline. */
 @keyframes eggRarityOrbit {
-  to { transform: rotate(360deg); }
+  0%, 100% { transform: translate(50px, 70px) scale(1); opacity: 1; }
+  12.5% { transform: translate(78px, 68px) scale(.97); opacity: 1; }
+  25% { transform: translate(90px, 62px) scale(.9); opacity: .9; }
+  37.5% { transform: translate(78px, 56px) scale(.8); opacity: .35; }
+  50% { transform: translate(50px, 54px) scale(.75); opacity: .22; }
+  62.5% { transform: translate(22px, 56px) scale(.8); opacity: .35; }
+  75% { transform: translate(10px, 62px) scale(.9); opacity: .9; }
+  87.5% { transform: translate(22px, 68px) scale(.97); opacity: 1; }
 }
 @keyframes eggRarityGrain {
   0%, 100% { opacity: .6; }
   50% { opacity: 1; }
 }
-/* Motion uses two bounded CSS properties, only for a featured, visible egg.
-   Lists, room stock and world drops have static SVGs. */
-.egg-rarity-overlay[data-egg-motion="orbit"] .egg-rarity-vector {
-  animation: eggRarityOrbit 20s linear infinite;
+/* Transform and opacity only, on featured, visible eggs; shelf/grid/drop
+   stars remain static. The fine grains never revolve around the egg. */
+.egg-rarity-overlay[data-egg-motion="orbit"] .egg-rarity-star {
+  transform-origin: 0 0;
+  animation: eggRarityOrbit 12s linear infinite;
   animation-play-state: paused;
 }
 .egg-rarity-overlay[data-egg-motion="orbit"] .egg-rarity-grains {
   animation: eggRarityGrain 4s ease-in-out infinite;
   animation-play-state: paused;
 }
-.egg-rarity-overlay[data-egg-motion-active="true"] :is(.egg-rarity-vector,.egg-rarity-grains) {
+.egg-rarity-overlay[data-egg-motion-active="true"] :is(.egg-rarity-star,.egg-rarity-grains) {
   animation-play-state: running;
 }
 @media (prefers-reduced-motion: reduce) {
-  .egg-rarity-overlay :is(.egg-rarity-vector,.egg-rarity-grains) { animation: none !important; }
+  .egg-rarity-overlay :is(.egg-rarity-star,.egg-rarity-grains) { animation: none !important; }
 }

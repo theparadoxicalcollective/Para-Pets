@@ -1,4 +1,5 @@
 import EggRarityArtwork from "@/components/EggRarityArtwork";
+import cardStarImg from "@assets/uploads/CardStar.png";
 import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { WelcomeChoice, WelcomeQuestDialogue } from "@/components/WelcomeQuestGuide";
 import QuestGuideSpotlight from "@/components/QuestGuideSpotlight";
@@ -25,7 +26,10 @@ const timeText = (ms:number) => {
   return hours ? hours+"h "+minutes+"m" : minutes ? minutes+"m "+seconds%60+"s" : seconds+"s";
 };
 function Stars({rarity}:{rarity:number|null}) {
-  return <div aria-label={(rarity??1)+" star rarity"} className="text-center text-lg text-[#b17a21]">{"★".repeat(Math.max(1,Math.min(5,rarity??1)))}</div>;
+  const count=Math.max(1,Math.min(5,rarity??1));
+  return <div role="img" aria-label={count+" star rarity"} className="flex justify-center gap-0.5">
+    {Array.from({length:count},(_,i)=><img key={i} src={cardStarImg} alt="" draggable={false} className="h-5 w-5 object-contain"/>)}
+  </div>;
 }
 function Progress({egg,now}:{egg:HatcheryEgg;now:number}) {
   const progress=hatcheryProgress(egg,now);
@@ -58,7 +62,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
   const [tick,setTick]=useState(Date.now);
   const [drag,setDrag]=useState<{potion:HatcheryPotion;x:number;y:number}|null>(null);
   const gesture=useRef<{id:number;potion:HatcheryPotion;x:number;y:number}|null>(null);
-  const eggTarget=useRef<HTMLDivElement>(null),pending=useRef(false),failedHatch=useRef<string|null>(null);
+  const eggTarget=useRef<HTMLDivElement>(null),pending=useRef(false);
   const state=query.data;
   const now=state?state.serverNow+Math.max(0,tick-query.dataUpdatedAt):tick;
   useEffect(()=>{const timer=window.setInterval(()=>setTick(Date.now()),500);return()=>window.clearInterval(timer);},[]);
@@ -77,23 +81,17 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
       void cache.invalidateQueries({queryKey:["/api/auth/me"]});
       if(result.hatched){setReveal(result.hatched);setSelected(null);setQuicker(false);
         if(tutorialStarterId===result.hatched.inventoryId)void welcomeQuest?.refresh();}
-      else if(tutorialHatching&&action.action==="potion"&&result.occupied[action.spotId]&&hatcheryProgress(result.occupied[action.spotId],result.serverNow).ready){
+      else if((action.action==="potion"||action.action==="place")&&result.occupied[action.spotId]&&hatcheryProgress(result.occupied[action.spotId],result.serverNow).ready){
         setSelected(null);setQuicker(false);
       }
       else if(action.action==="remove"){setSelected(null);setQuicker(false);}
       else if(action.action==="place"){setSelected(tutorialHatching?null:action.spotId);setQuicker(false);}
-      failedHatch.current=null;
     }catch(err){
-      if(action.action==="hatch"){failedHatch.current=action.inventoryId;if(tutorialHatching){setSelected(action.spotId);void welcomeQuest?.refresh();}}
+      if(action.action==="hatch"){setSelected(action.spotId);if(tutorialHatching)void welcomeQuest?.refresh();}
       setError(err instanceof Error?err.message:"Could not update the egg.");
       void query.refetch();
     }finally{pending.current=false;setBusy(false);setDrag(null);gesture.current=null;}
   };
-  useEffect(()=>{
-    if(!state||busy||reveal||pending.current||tutorialFlow)return;
-    const ready=Object.entries(state.occupied).find(([,egg])=>egg.inventoryId!==failedHatch.current&&hatcheryProgress(egg,now).ready);
-    if(ready)void run({action:"hatch",spotId:ready[0],inventoryId:ready[1].inventoryId});
-  },[state,now,busy,reveal,tutorialFlow]);
   const selectedEgg=selected?state?.occupied[selected]:undefined;
   const starterSpot=tutorialStarterId?Object.entries(state?.occupied??{}).find(([,egg])=>egg.inventoryId===tutorialStarterId):undefined;
   const freeSpot=spots.find(spot=>!state?.occupied[spot.id]);
@@ -103,14 +101,18 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
   const canUseSelected=!tutorialHatching||selectedEgg?.inventoryId===tutorialStarterId;
   const starterInOtherSpot=!!starterSpot;
   useEffect(()=>{
-    if(tutorialHatching&&selected&&starterReady&&selected===starterSpot?.[0]&&!busy&&!reveal){setSelected(null);setQuicker(false);}
-  },[tutorialHatching,selected,starterReady,starterSpot?.[0],busy,reveal]);
+    // A timer can also finish while the progress panel is open. Return to
+    // the nest so the player sees the ready effect before choosing to hatch.
+    if(selectedEgg&&canUseSelected&&hatcheryProgress(selectedEgg,now).ready&&!busy&&!reveal&&!error){
+      setSelected(null);setQuicker(false);
+    }
+  },[selectedEgg,canUseSelected,now,busy,reveal,error]);
   const select=(spot:RoomButton)=>{
     const egg=state?.occupied[spot.id];
-    if(tutorialHatching&&egg&&egg.inventoryId===tutorialStarterId&&hatcheryProgress(egg,now).ready){
+    if(egg&&(!tutorialHatching||egg.inventoryId===tutorialStarterId)&&hatcheryProgress(egg,now).ready){
       void run({action:"hatch",spotId:spot.id,inventoryId:egg.inventoryId});return;
     }
-    setSelected(spot.id);setQuicker(false);setError("");failedHatch.current=null;void query.refetch();};
+    setSelected(spot.id);setQuicker(false);setError("");void query.refetch();};
   const usePotion=(potion:HatcheryPotion)=>{
     if(selected&&selectedEgg&&canUseSelected&&!hatcheryProgress(selectedEgg,now).ready)
       void run({action:"potion",spotId:selected,inventoryId:selectedEgg.inventoryId,potionId:potion.inventoryId});
@@ -135,16 +137,17 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
     {tutorialHatching&&!tutorialIntroOpen&&!selected&&!busy&&!reveal&&firstSpot&&state&&<QuestGuideSpotlight
       selector={'[data-testid="hatchery-spot-'+firstSpot+'"]'} label={hatcheryHint} guidePortrait={tutorialPortrait}
       testId="welcome-hatchery-spot-guide" allowWithinModal/>}
-    {tutorialHatching&&!selected&&error&&<div role="alert" className="pointer-events-none absolute inset-x-4 bottom-12 z-30 rounded-lg bg-[#12281a]/95 p-3 text-center text-sm text-amber-100">{error} Tap the egg to retry.</div>}
+    {!selected&&error&&<div role="alert" className="pointer-events-none absolute inset-x-4 bottom-12 z-30 rounded-lg bg-[#12281a]/95 p-3 text-center text-sm text-amber-100">{error} Tap the egg to retry.</div>}
     {spots.map(spot=>{
       const egg=state?.occupied[spot.id];
+      const ready=!!egg&&(!tutorialHatching||egg.inventoryId===tutorialStarterId)&&hatcheryProgress(egg,now).ready;
       return <button key={spot.id} type="button" data-testid={"hatchery-spot-"+spot.id} data-world-interior-action="hatchery"
-        aria-label={egg?(tutorialHatching&&egg.inventoryId===tutorialStarterId&&hatcheryProgress(egg,now).ready?"Hatch "+egg.name:"View "+egg.name+" egg"):"Choose egg for hatching spot"}
+        aria-label={egg?(ready?"Hatch "+egg.name:"View "+egg.name+" egg"):"Choose egg for hatching spot"}
         disabled={busy||!!reveal||tutorialIntroOpen|| (tutorialHatching&&(starterInOtherSpot ? spot.id!==starterSpot?.[0] : !!egg&&!!freeSpot))}
-        onClick={()=>select(spot)} className={"absolute z-20 touch-none rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200 "+(!egg?"border border-dashed border-[#e8c578]/75 bg-[#123c28]/35":"")+(tutorialHatching&&egg?.inventoryId===tutorialStarterId&&starterReady?" welcome-egg-ready":"")}
+        onClick={()=>select(spot)} className={"absolute z-20 touch-none rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-200 "+(!egg?"border border-dashed border-[#e8c578]/75 bg-[#123c28]/35":"")+(ready?" welcome-egg-ready":"")}
         style={{left:spot.x*100+"%",top:spot.y*100+"%",width:spot.width*100+"%",height:spot.height*100+"%"}}>
-        {tutorialHatching&&egg?.inventoryId===tutorialStarterId&&starterReady&&<span aria-hidden="true" className="welcome-egg-ready-sparkle">✦</span>}
-        {egg?<EggRarityArtwork src={art(egg)} alt={egg.name} rarity={egg.rarity} className="pointer-events-none h-full w-full" imageClassName="drop-shadow-lg"/>:<span className="pointer-events-none text-xs font-semibold text-[#ffe2a0] drop-shadow-md">+</span>}
+        {ready&&<span aria-hidden="true" className="welcome-egg-ready-sparkle">✦</span>}
+        {egg?<EggRarityArtwork src={art(egg)} alt={egg.name} rarity={egg.rarity} animate={!selected&&!reveal} className="pointer-events-none h-full w-full" imageClassName="drop-shadow-lg"/>:<span className="pointer-events-none text-xs font-semibold text-[#ffe2a0] drop-shadow-md">+</span>}
       </button>;
     })}
     {selected&&!reveal&&<ViewportModalPortal><WorldBankPanel title={selectedEgg?(quicker?"Hatch Quicker":selectedEgg.name):"Choose an Egg"} onClose={close} busy={busy} closeLabel="Close hatchery">
@@ -185,8 +188,8 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
           </button>)}
           {!state.eggs.length&&<p className="col-span-2 text-center text-sm">No available eggs in your inventory.</p>}
         </div>}
-        {selectedEgg&&hatcheryProgress(selectedEgg,now).ready&&<button className={button+" w-full"} disabled={busy} onClick={()=>void run({action:"hatch",spotId:selected,inventoryId:selectedEgg.inventoryId})}>Hatch Egg</button>}
-        {(error||query.isError)&&<div role="alert" className="text-sm"><p>{error||"Could not load the hatchery."}</p><button className={button} onClick={()=>{failedHatch.current=null;void query.refetch();}}>Retry</button></div>}
+        {selectedEgg&&canUseSelected&&hatcheryProgress(selectedEgg,now).ready&&<button className={button+" w-full"} disabled={busy} onClick={()=>void run({action:"hatch",spotId:selected,inventoryId:selectedEgg.inventoryId})}>Hatch Egg</button>}
+        {(error||query.isError)&&<div role="alert" className="text-sm"><p>{error||"Could not load the hatchery."}</p><button className={button} onClick={()=>{void query.refetch();}}>Retry</button></div>}
       </div>
     </WorldBankPanel></ViewportModalPortal>}
     {tutorialFlow&&!reveal&&welcomeQuest?.view?.progress?.stage==="equip"&&<WelcomeQuestDialogue title="Your Companion Has Hatched!" name={tutorialNpc?.name??"Hatchery Keeper"} portrait={tutorialPortrait}
