@@ -64,7 +64,7 @@ test("disabled tops and bottoms ignore old tints while enabled items persist per
   assert.match(renderer, /colorTint: outfit.colorTint \?\? null/);
   const creator = source("client/src/pages/PlayerAvatarPage.tsx");
   assert.match(creator, /data-testid="avatar-skin-tone-picker"/);
-  assert.match(creator, /data-testid="avatar-custom-skin"/);
+  assert.match(creator, /inputTestId="avatar-custom-skin"/);
   assert.match(creator, /selected.category === "hair" \? "Hair Color" : "Clothing Color"/);
 });
 
@@ -75,7 +75,7 @@ test("creator offers hair and opt-in garment colors through the compact header p
   const render = source("client/src/components/PlayerCharacterRenderer.tsx");
   assert.match(creator, /playerClothingCanRecolor\(selected\.category, selected\.colorPickerEnabled\)/);
   assert.match(creator, /playerClothingCanRecolor\(garment\.category, garment\.colorPickerEnabled\)/);
-  assert.match(creator, /data-testid="avatar-clothing-custom-color"/);
+  assert.match(creator, /inputTestId="avatar-clothing-custom-color"/);
   assert.match(creator, /data-testid="avatar-clothing-reset-color"/);
   assert.match(creator, /data-testid="avatar-clothing-color-controls"/);
   assert.match(creator, /data-testid="avatar-clothing-color-toggle"/);

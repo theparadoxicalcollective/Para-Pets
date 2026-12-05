@@ -181,9 +181,10 @@ test("the player page uses authenticated avatar APIs and previews until Save Cha
   assert.match(page, /avatar.created \? "avatar-save-character-button" : "avatar-create-button"/);
   assert.match(page, /onClick=\{\(\) => chooseClothing\(item\)\}/);
   assert.match(page, /const activeId = current\[category\] !== undefined/);
-  assert.match(page, /activeId === item\.inventoryId \? null : item\.inventoryId/);
+  assert.match(page, /canRemoveCategory && activeId === item\.inventoryId \? null : item\.inventoryId/);
   assert.doesNotMatch(page, /data-testid="avatar-equip-button"/);
-  assert.match(page, /data-testid="avatar-unequip-button"/);
+  assert.doesNotMatch(page, /data-testid="avatar-unequip-button"/);
+  assert.match(page, /data-testid="avatar-none-option"/);
   assert.match(page, /data-testid="avatar-owned-inventory"/);
   assert.match(page, /data-testid="avatar-wardrobe-empty"/);
   assert.doesNotMatch(page, /shop\/purchase|costumeInventoryId/);

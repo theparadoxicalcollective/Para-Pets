@@ -57,7 +57,7 @@ test("admin publication and avatar saves store color metadata without altering c
   assert.match(editor, /data-testid="avatar-clothing-color-picker-enabled"/);
   assert.match(editor, /data-testid="avatar-clothing-color-preview-controls"/);
   assert.match(editor, /colorPickerEnabled: category === "hair"/);
-  assert.match(wardrobe, /data-testid="avatar-clothing-custom-color"/);
+  assert.match(wardrobe, /inputTestId="avatar-clothing-custom-color"/);
   assert.match(wardrobe, /data-testid="avatar-clothing-color-controls"/);
   assert.match(wardrobe, /"avatar-save-character-button"/);
   assert.match(wardrobe, /const draftOutfit = PLAYER_CLOTHING_CATEGORIES\.reduce/);
@@ -81,7 +81,7 @@ test("mobile wardrobe removes duplicate original skin button and uses a compact 
   assert.match(style, /player-avatar-page__create \{ margin-top: auto/);
 });
 
-test("clothing palette is a compact popover beside Tuck, not a row under inventory", () => {
+test("clothing palette opens from the compact header and stays above the inventory", () => {
   const creator = file("client/src/pages/PlayerAvatarPage.tsx");
   const css = file("client/src/pages/PlayerAvatarPage.css");
   assert.match(creator, /data-testid="avatar-clothing-color-toggle"/);
@@ -93,7 +93,7 @@ test("clothing palette is a compact popover beside Tuck, not a row under invento
   assert.match(creator, /playerClothingCanRecolor\(selected\.category, selected\.colorPickerEnabled\)/);
   assert.doesNotMatch(creator, /className="player-avatar-page__clothing-colors"/);
   assert.match(css, /player-avatar-page__wardrobe-tools \{[\s\S]*?display: flex/);
-  assert.match(css, /player-avatar-page__clothing-color-popup \{[\s\S]*?position: absolute/);
+  assert.match(css, /player-avatar-page__clothing-color-popup \{[^}]*display: grid/);
   assert.match(css, /player-avatar-page__inventory \{[\s\S]*?flex-flow: row nowrap;[\s\S]*?overflow-x: auto;[\s\S]*?overflow-y: hidden/);
   assert.match(css, /-webkit-overflow-scrolling: touch/);
 });

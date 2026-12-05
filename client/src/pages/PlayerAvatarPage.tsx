@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Check, RefreshCw } from "lucide-react";
+import { ArrowLeft, Ban, Check, RefreshCw } from "lucide-react";
 import { PLAYER_CLOTHING_CATEGORIES, PLAYER_CLOTHING_CATEGORY_LABELS, clothingSegmentsForBody, playerClothingCanRecolor, type PlayerClothingCategory } from "@shared/playerCharacterClothing";
 import PlayerCharacterRenderer from "@/components/PlayerCharacterRenderer";
-import { PLAYER_SKIN_TONE_SWATCHES } from "@shared/playerSkinTone";
+import AvatarColorWheel from "@/components/AvatarColorWheel";
 import { requiredAvatarCreationCategoriesForBody, type AvatarCreationOutfit,
   type AvatarCharacterOutfit } from "@shared/playerAvatarEquipment";
 import { useToast } from "@/hooks/use-toast";
@@ -59,6 +59,10 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
   // One compact swatch opens the color choices for the currently selected
   // garment; changing category/item never leaves a stale palette behind.
   const [clothingPickerOpen, setClothingPickerOpen] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (detailsRef.current) detailsRef.current.scrollTop = 0;
+  }, [category, wardrobeOpen, skinPickerOpen]);
   // Show the finished character celebration only for the account whose save
   // was confirmed by the server; never show it on a failed/stale mutation.
   const [savedCelebration, setSavedCelebration] = useState<{ accountId: string } | null>(null);
@@ -247,7 +251,6 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
     return choices;
   }, {} as Partial<AvatarCreationOutfit>);
   const requiredFirstOutfit = requiredAvatarCreationCategoriesForBody(selectedBody?.name);
-  const missingFirstOutfit = requiredFirstOutfit.filter(slot => !firstOutfit[slot]);
   // Full draft for one atomic edit save. Existing selections survive body
   // changes only when they still fit that body; nothing is committed yet.
   const draftOutfit = PLAYER_CLOTHING_CATEGORIES.reduce((choices, slot) => {
@@ -264,6 +267,9 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
     choices[slot] = item ? { inventoryId: item.inventoryId, colorTint: tint } : null;
     return choices;
   }, {} as AvatarCharacterOutfit);
+  const currentOutfit = avatar?.created ? draftOutfit : firstOutfit;
+  const missingRequired = requiredFirstOutfit.filter(slot => !currentOutfit[slot]);
+  const canRemoveCategory = !requiredFirstOutfit.some(slot => slot === category);
   const clothingLayers = avatar
     ? wardrobeLayers(
       avatar, previews, resetPending, selectedBody?.name, canWearOnBody,
@@ -291,12 +297,12 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
     setClothingPickerOpen(false);
     setPreviewSelections(current => {
       // Undefined means "unchanged saved garment"; tapping that garment
-      // again must also unequip it. Keep the entire choice local until Save.
+      // again may unequip an optional item, but never a required layer.
       const activeId = current[category] !== undefined ? current[category] :
         avatar?.created && !resetPending
           ? avatar.equipped.find(entry => entry.category === category)?.inventoryId ?? null
           : null;
-      return { ...current, [category]: activeId === item.inventoryId ? null : item.inventoryId };
+      return { ...current, [category]: canRemoveCategory && activeId === item.inventoryId ? null : item.inventoryId };
     });
     showSparkle();
   };
@@ -354,16 +360,16 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
               <button type="button" className="player-avatar-page__save"
                 aria-label="Save Character"
                 data-testid={avatar.created ? "avatar-save-character-button" : "avatar-create-button"}
-                disabled={!selectedBody || busy || (!avatar.created && missingFirstOutfit.length > 0)}
+                disabled={!selectedBody || busy || missingRequired.length > 0}
                 onClick={() => {
-                  if (!selectedBody) return;
+                  if (!selectedBody || busy || missingRequired.length > 0) return;
                   if (avatar.created && avatar.revision !== null) {
                     saveCharacter.mutate({
                       baseId: selectedBody.id, skinTone, topTucked,
                       expectedRevision: avatar.revision, outfit: draftOutfit,
                       accountId: userId,
                     });
-                  } else if (missingFirstOutfit.length === 0) {
+                  } else {
                     creation.mutate({
                       baseId: selectedBody.id, skinTone, topTucked,
                       outfit: firstOutfit as AvatarCreationOutfit, accountId: userId,
@@ -375,7 +381,7 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
           ) : <span aria-hidden="true" />}
           <button type="button" className="player-avatar-page__refresh"
             aria-label="Reset character to empty base"
-            title="Preview empty character, then Save Character"
+            title="Preview empty character, then choose required clothing before saving"
             data-testid="avatar-reset-character"
             disabled={busy} onClick={resetCharacter}>
             <RefreshCw size={19} aria-hidden="true" />
@@ -383,11 +389,11 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
         </header>
 
         {avatarQuery.isLoading && !avatar ? (
-          <section className="player-avatar-page__message" role="status" data-testid="avatar-loading">
+          <section className="player-avatar-page__message game-message-box game-message-box--compact" role="status" data-testid="avatar-loading">
             Preparing your character…
           </section>
         ) : avatarQuery.isError && !avatar ? (
-          <section className="player-avatar-page__message" role="alert" data-testid="avatar-error">
+          <section className="player-avatar-page__message game-message-box game-message-box--compact" role="alert" data-testid="avatar-error">
             <p>We couldn't load your character. Your saved appearance and clothing are safe.</p>
             <button type="button" onClick={() => void avatarQuery.refetch()}>Try Again</button>
           </section>
@@ -427,9 +433,10 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                   key={slot}
                   type="button"
                   className={`player-avatar-page__category player-avatar-page__category--${slot}`}
+                  data-equipped={!!currentOutfit[slot]}
                   data-testid={`avatar-category-${slot}`}
                   aria-label={PLAYER_CLOTHING_CATEGORY_LABELS[slot]}
-                  aria-description={(avatar.created ? draftOutfit[slot] : firstOutfit[slot]) ? "Equipped" : undefined}
+                  aria-description={currentOutfit[slot] ? "Equipped" : "No layer selected"}
                   disabled={busy}
                   aria-pressed={wardrobeOpen && category === slot}
                   aria-expanded={wardrobeOpen && category === slot}
@@ -446,10 +453,10 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                     className="player-avatar-page__category-icon"
                   />
                   <span className="sr-only">{PLAYER_CLOTHING_CATEGORY_LABELS[slot]}</span>
-                  {(avatar.created ? draftOutfit[slot] : firstOutfit[slot]) &&
+                  {currentOutfit[slot] &&
                     <span className="player-avatar-page__equipped-check" aria-hidden="true"><Check size={13} strokeWidth={3.5} /></span>}
-                  {!avatar.created && requiredFirstOutfit.some(required => required === slot) &&
-                    !firstOutfit[slot] && <span className="player-avatar-page__required-dot" aria-hidden="true">!</span>}
+                  {requiredFirstOutfit.some(required => required === slot) &&
+                    !currentOutfit[slot] && <span className="player-avatar-page__required-dot" aria-hidden="true">!</span>}
                 </button>
               ))}
             </div>
@@ -485,43 +492,29 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                 )}
               </div>
             )}
-              {!avatar.created && (
+              {(!avatar.created || missingRequired.length > 0) && (
                 <p className="player-avatar-page__required-hint" role="status"
                   data-testid="avatar-required-clothing-status">
-                  {missingFirstOutfit.length
-                    ? `Choose ${missingFirstOutfit.map(slot => PLAYER_CLOTHING_CATEGORY_LABELS[slot]).join(", ")} before saving.`
+                  {missingRequired.length
+                    ? `Choose ${missingRequired.map(slot => PLAYER_CLOTHING_CATEGORY_LABELS[slot]).join(", ")} before saving.`
                     : `${requiredFirstOutfit.map(slot => PLAYER_CLOTHING_CATEGORY_LABELS[slot]).join(", ")} selected. All other clothing is optional.`}
                 </p>
               )}
             <div className="player-avatar-page__body-divider" aria-hidden="true" />
             </div>
-             <div className="player-avatar-page__details" data-testid="avatar-scrollable-details">
+             <div className="player-avatar-page__details" ref={detailsRef} data-testid="avatar-scrollable-details">
             {skinPickerOpen && (
-            <section className="player-avatar-page__skin-picker" role="group"
+            <section className="player-avatar-page__skin-picker game-message-box game-message-box--compact" role="group"
               id="avatar-skin-tone-picker"
               aria-label="Choose skin color" data-testid="avatar-skin-tone-picker">
               <h2>Skin Color</h2>
-              <div className="player-avatar-page__skin-swatches">
-                {PLAYER_SKIN_TONE_SWATCHES.map(swatch => (
-                  <button type="button" key={swatch.value} disabled={busy}
-                    aria-label={swatch.label + " skin color"}
-                    data-testid={"avatar-skin-" + swatch.label.toLowerCase()}
-                    aria-pressed={skinTone === swatch.value}
-                    style={{ backgroundColor: swatch.value }}
-                    onClick={() => { setSkinChoice(swatch.value); showSparkle(); }} />
-                ))}
-                <label className="player-avatar-page__custom-skin">
-                  Custom
-                  <input type="color" value={skinTone ?? "#d39a71"} disabled={busy}
-                    aria-label="Custom skin color" data-testid="avatar-custom-skin"
-                    onChange={event => setSkinChoice(event.target.value)}
-                    onPointerUp={() => showSparkle()} />
-                </label>
-              </div>
+              <AvatarColorWheel key={userId} value={skinTone ?? "#e0b492"}
+                label="Skin Color" inputTestId="avatar-custom-skin" disabled={busy}
+                onChange={setSkinChoice} onCommit={showSparkle} />
             </section>
             )}
             {wardrobeOpen && (
-              <section className="player-avatar-page__wardrobe" id="player-avatar-clothing-panel"
+              <section className="player-avatar-page__wardrobe game-message-box game-message-box--compact" id="player-avatar-clothing-panel"
                 data-testid="avatar-clothing-category-panel"
                 aria-label={`${PLAYER_CLOTHING_CATEGORY_LABELS[category]} clothing`}>
                 <div className="player-avatar-page__wardrobe-header">
@@ -555,44 +548,55 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                     aria-label={`Close ${PLAYER_CLOTHING_CATEGORY_LABELS[category]} clothing`}
                     data-testid="avatar-close-clothing-category"
                     onClick={() => { setWardrobeOpen(false); setClothingPickerOpen(false); }}>×</button>
-                  {clothingPickerOpen && selected &&
-                    playerClothingCanRecolor(selected.category, selected.colorPickerEnabled) && (
-                    <div className="player-avatar-page__clothing-color-popup" role="group"
-                      id="avatar-clothing-color-popup"
-                      data-testid="avatar-clothing-color-controls"
-                      aria-label={`Change color of ${selected.name}`}
-                      onKeyDown={event => {
-                        if (event.key === "Escape") setClothingPickerOpen(false);
-                      }}>
-                      <label htmlFor="avatar-clothing-color" className="player-avatar-page__color-popup-choice">
-                        <span className="sr-only">
-                          {selected.category === "hair" ? "Hair Color" : "Clothing Color"}
-                        </span>
-                        <input id="avatar-clothing-color" type="color"
-                          aria-label={selected.category === "hair" ? "Hair Color" : "Clothing Color"}
-                          data-testid="avatar-clothing-custom-color"
-                          value={selectedTint ?? "#d39a71"} disabled={busy}
-                          onChange={event => setPreviewTint(selected.inventoryId, event.target.value)}
-                          onPointerUp={() => showSparkle()} />
-                      </label>
-                      <button type="button" disabled={busy || selectedTint === null}
-                        data-testid="avatar-clothing-reset-color"
-                        onClick={() => { setPreviewTint(selected.inventoryId, null); showSparkle(); }}>
-                        Original Color
-                      </button>
-                    </div>
-                  )}
                 </div>
+                {clothingPickerOpen && selected &&
+                  playerClothingCanRecolor(selected.category, selected.colorPickerEnabled) && (
+                  <div className="player-avatar-page__clothing-color-popup game-message-box game-message-box--compact" role="group"
+                    id="avatar-clothing-color-popup"
+                    data-testid="avatar-clothing-color-controls"
+                    aria-label={`Change color of ${selected.name}`}
+                    onKeyDown={event => {
+                      if (event.key === "Escape") setClothingPickerOpen(false);
+                    }}>
+                    <AvatarColorWheel key={userId + ":" + selected.inventoryId}
+                      value={selectedTint ?? "#d39a71"}
+                      label={selected.category === "hair" ? "Hair Color" : "Clothing Color"}
+                      inputTestId="avatar-clothing-custom-color" disabled={busy}
+                      onChange={color => setPreviewTint(selected.inventoryId, color)} onCommit={showSparkle} />
+                    <button type="button" className="game-message-choice" disabled={busy || selectedTint === null}
+                      data-testid="avatar-clothing-reset-color"
+                      onClick={() => { setPreviewTint(selected.inventoryId, null); showSparkle(); }}>
+                      Original Color
+                    </button>
+                  </div>
+                )}
 
                 {unavailableEquipped && (
                   <p className="player-avatar-page__warning" role="status">
-                    Your previously equipped item is no longer available. Choose another or remove it.
+                    Your previously equipped item is no longer available. {canRemoveCategory ? "Choose another or select None." : "Choose another before saving."}
                   </p>
                 )}
 
-                {owned.length ? (
+                {(owned.length > 0 || canRemoveCategory) && (
                   <div className="player-avatar-page__inventory" data-testid="avatar-owned-inventory"
                     role="group" aria-label={`Scroll through ${PLAYER_CLOTHING_CATEGORY_LABELS[category]} clothing`}>
+                    {canRemoveCategory && (
+                      <button type="button" className="player-avatar-page__item"
+                        data-testid="avatar-none-option" aria-label="None — remove this clothing layer"
+                        aria-pressed={!currentOutfit[category]} disabled={busy}
+                        onClick={() => {
+                          setClothingPickerOpen(false);
+                          setPreviewSelections(current => ({
+                            ...current, [category]: null,
+                          }));
+                          showSparkle();
+                        }}>
+                        <span className="player-avatar-page__item-art player-avatar-page__none-art">
+                          <Ban size={30} strokeWidth={2.5} aria-hidden="true" />
+                          <span>None</span>
+                        </span>
+                      </button>
+                    )}
                     {owned.map(item => {
                       const eligible = canWearOnBody(item);
                       const bodyArtwork = clothingSegmentsForBody(
@@ -608,7 +612,7 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                           type="button"
                           className="player-avatar-page__item"
                           data-testid={`avatar-clothing-${item.inventoryId}`}
-                          aria-pressed={activePreviewId === item.inventoryId}
+                          aria-pressed={worn}
                           aria-label={`${item.name}${worn ? ", equipped" : ""}${item.free ? ", free" : ""}${!eligible ? ", unavailable" : ""}`}
                           title={item.name}
                           disabled={busy || !eligible}
@@ -624,26 +628,12 @@ export default function PlayerAvatarPage({ userId }: { userId: string }) {
                       );
                     })}
                   </div>
-                ) : (
+                )}
+                {!owned.length && (
                   <div className="player-avatar-page__empty" data-testid="avatar-wardrobe-empty">
-                    No {PLAYER_CLOTHING_CATEGORY_LABELS[category].toLowerCase()} clothing is available yet.
+                    None collected yet.
                   </div>
                 )}
-                 {avatar.created && (
-                  <div className="player-avatar-page__actions">
-                    <button type="button" data-testid="avatar-unequip-button"
-                      className="player-avatar-page__remove"
-                      disabled={busy || (!draftOutfit[category] && !unavailableEquipped)}
-                      onClick={() => {
-                        setPreviewSelections(current => ({
-                          ...current, [category]: null,
-                        }));
-                        showSparkle();
-                      }}>
-                      Remove
-                    </button>
-                  </div>
-                 )}
               </section>
             )}
             {avatarQuery.isError && <p className="player-avatar-page__warning" role="alert">

@@ -12,13 +12,15 @@ const fixture = [
   'import { useLocation } from "wouter";',
   'import PlayerAvatarPage from "@/pages/PlayerAvatarPage";',
   'import { Toaster } from "@/components/ui/toaster";',
+  'import { useWelcomeQuest } from "@/hooks/useWelcomeQuest";',
   'import "@/index.css";',
   'const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 } } });',
   'function Fixture(){',
   ' const [location,navigate]=useLocation();',
+  ' const welcome=useWelcomeQuest("wardrobe-fixture-user",true);',
   ' return <><div>{location.startsWith("/player-avatar")',
   '   ? <PlayerAvatarPage userId="wardrobe-fixture-user"/>',
-  '   : <button data-testid="return-open-editor" onClick={()=>navigate("/player-avatar?from=home")}>Edit Character</button>}</div><Toaster/></>;',
+  '   : <><button data-testid="return-open-editor" onClick={()=>navigate("/player-avatar?from=home")}>Edit Character</button><span data-testid="welcome-stage">{welcome.view?.progress?.stage}</span></>}</div><Toaster/></>;',
   '}',
   'createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}><Fixture /></QueryClientProvider>);',
 ].join("\n");
@@ -104,6 +106,14 @@ try {
       ],
       ownedClothing: owned, equipped: [], unavailableEquipmentSlots: [],
     };
+    let welcomeReads = 0;
+    await page.route("**/api/welcome-quest", route => {
+      welcomeReads++;
+      return route.fulfill({ json: {
+        progress: {stage: avatar.created ? "travel" : "avatar", starterInventoryId: "starter", avatarRevision: null},
+        choices: [], hatcheryId: null, rewardId: null, rewardClaimed: true, watcher: null,
+      } });
+    });
     await page.route("**/api/player-avatar**", route => {
       const url = new URL(route.request().url());
       const method = route.request().method();
@@ -166,6 +176,7 @@ try {
 
     await page.goto("http://127.0.0.1:4197/player-avatar?from=home", { waitUntil: "commit" });
     await page.getByTestId("avatar-character-viewer").waitFor({ state: "visible" });
+    await page.getByTestId("avatar-editor-stage").evaluate(el => Promise.all(el.getAnimations().map(a => a.finished.catch(() => {}))));
     const opening = await page.evaluate(() => {
       const box = selector => document.querySelector(selector)?.getBoundingClientRect();
       const header = box(".player-avatar-page__header");
@@ -176,22 +187,23 @@ try {
       const content = box(".player-avatar-page__content");
       const details = box(".player-avatar-page__details");
       return header && ring && controls && save && reset && content && details ? {
-        characterMidY: (ring.top + controls.bottom) / 2,
-        availableMidY: (header.bottom + content.bottom) / 2,
+        ringTop: ring.top,
+        headerBottom: header.bottom,
+
         detailsHeight: details.height,
         saveLeftOfReset: save.right <= reset.left,
         saveInHeader: save.top >= header.top && save.bottom <= header.bottom,
         saveWidth: save.width,
       } : null;
     });
-    assert.ok(opening && Math.abs(opening.characterMidY-opening.availableMidY) <= 48,
-      name + ": avatar ring and body controls open vertically centered: "+JSON.stringify(opening));
+    assert.ok(opening && opening.ringTop - opening.headerBottom <= 14 && opening.ringTop >= opening.headerBottom - 1,
+      name + ": avatar ring and body controls open directly beneath the header: "+JSON.stringify(opening));
     assert.ok(opening.detailsHeight <= 4,
-      name + ": the collapsed wardrobe does not push the initial character upward");
+      name + ": collapsed wardrobe has no visible details panel");
     assert.ok(opening.saveLeftOfReset && opening.saveInHeader && opening.saveWidth <= 100,
       name + ": a compact header Save sits immediately left of Reset");
     assert.equal(await page.locator('[data-testid^="avatar-category-"]').count(), 8,
-      name + ": eight circular categories");
+      name + ": eight square artwork categories");
     const categoriesFit = await page.locator('[data-testid^="avatar-category-"]').evaluateAll(elements =>
       elements.every(el => {
         const r = el.getBoundingClientRect();
@@ -207,12 +219,12 @@ try {
       buttons.every(button => {
         const icon = button.querySelector("img");
         if (!icon || !icon.getAttribute("src")?.startsWith("data:image/webp;base64,")) return false;
-        const circle = button.getBoundingClientRect(), art = icon.getBoundingClientRect();
-        return art.width > 30 && art.width <= circle.width
-          && art.height <= circle.height
+        const frame = button.getBoundingClientRect(), art = icon.getBoundingClientRect();
+        return art.width > 30 && art.width <= frame.width
+          && art.height <= frame.height
           && !!button.getAttribute("aria-label");
       }));
-    assert.ok(iconFit, name + ": optimized transparent artwork fits all eight circles");
+    assert.ok(iconFit, name + ": optimized transparent artwork fills all eight buttons");
     assert.equal(await page.locator(".player-avatar-page__header h1").count(), 0,
       name + ": no oversized header text");
 
@@ -241,6 +253,13 @@ try {
       name + ": reduced-motion users see no particle bursts");
     await page.emulateMedia({ reducedMotion:"no-preference" });
     await page.getByTestId("avatar-clothing-category-panel").waitFor({state:"visible"});
+    assert.match(await page.getByTestId("avatar-clothing-category-panel").evaluate(el=>getComputedStyle(el).borderImageSource),/parchment/);
+    assert.equal(await page.getByTestId("avatar-category-back").getAttribute("data-equipped"), "false");
+    assert.match(await page.getByTestId("avatar-category-back").locator("img").evaluate(el=>getComputedStyle(el).filter),/grayscale/);
+    assert.equal(await page.getByTestId("avatar-category-back").getAttribute("aria-pressed"),"true");
+    assert.ok(Math.abs((await page.locator(".player-avatar-page__showcase").boundingBox()).y-opening.ringTop)<2,
+      name + ": opening a panel never moves the stage");
+    assert.equal(await page.getByTestId("avatar-none-option").getAttribute("aria-pressed"),"true");
     assert.equal(await page.getByTestId("avatar-clothing-free-back").count(), 1,
       name + ": universally free back clothing is available before creation");
     await page.getByTestId("avatar-clothing-free-back").tap();
@@ -248,8 +267,9 @@ try {
       name + ": a free piece previews on an unsaved character");
     const backCheck = page.getByTestId("avatar-category-back").locator(".player-avatar-page__equipped-check");
     assert.equal(await backCheck.count(),1, name + ": selecting a garment shows an equipped check");
+    assert.equal(await page.getByTestId("avatar-category-back").getAttribute("data-equipped"), "true");
     assert.equal(await backCheck.locator("svg").count(),1);
-    await page.getByTestId("avatar-clothing-free-back").tap();
+    await page.getByTestId("avatar-none-option").tap();
     assert.equal(await backCheck.count(),0, name + ": unequipping clears its category check");
     await page.getByTestId("avatar-clothing-free-back").tap();
     await page.getByTestId("avatar-choose-fem").tap();
@@ -263,9 +283,20 @@ try {
     await page.getByTestId("avatar-skin-tone-picker").waitFor({ state: "visible" });
     assert.ok(await page.getByTestId("avatar-save-character-button").count() === 0,
       name + ": new character keeps its own single Save Character control");
-    await page.getByTestId("avatar-skin-warm").tap();
+    const wheel = page.getByTestId("avatar-custom-skin-wheel");
+    await wheel.waitFor({state:"visible"});
+    const wheelBounds = await wheel.boundingBox();
+    const originalColor = await page.getByTestId("avatar-custom-skin").inputValue();
+    await wheel.tap({position:{x:Math.round(wheelBounds.width * .8),y:Math.round(wheelBounds.height * .4)}});
+    assert.notEqual(await page.getByTestId("avatar-custom-skin").inputValue(),originalColor,
+      name + ": wheel touch updates its color");
+    await page.getByTestId("avatar-custom-skin").fill("#d39a71");
     assert.equal(await page.locator('[data-testid="avatar-skin-tint"]').count(), 1,
       name + ": color preview tints the assembled eight-part body exactly once");
+    await page.getByTestId("avatar-category-shoes").tap();
+    assert.equal((await page.getByTestId("avatar-wardrobe-empty").textContent()).trim(),"None collected yet.");
+    assert.equal(await page.getByTestId("avatar-none-option").count(),1);
+    assert.equal(await page.getByTestId("avatar-unequip-button").count(),0);
     await page.getByTestId("avatar-category-top").tap();
     assert.equal(await page.getByTestId("avatar-top-tuck").isChecked(), false,
       name + ": untucked is the default");
@@ -319,7 +350,10 @@ try {
     assert.equal(await page.getByTestId("avatar-create-button").isDisabled(), true,
       name + ": Face remains required");
     await page.getByTestId("avatar-category-face").tap();
+    assert.equal(await page.getByTestId("avatar-none-option").count(),0);
     await page.getByTestId("avatar-clothing-face").tap();
+    await page.getByTestId("avatar-clothing-face").tap();
+    assert.equal(await page.getByTestId("avatar-clothing-face").getAttribute("aria-pressed"),"true");
     assert.equal(await page.getByTestId("avatar-create-button").isEnabled(), true,
       name + ": Masc permits first save with Bottoms and Face but no Top");
     await page.getByTestId("avatar-choose-fem").tap();
@@ -327,6 +361,10 @@ try {
       name + ": Fem still requires a Top before saving");
     assert.equal(await page.getByTestId("avatar-category-top").locator(".player-avatar-page__required-dot").count(),1,
       name + ": Fem displays a gold required marker on missing Top");
+    await page.getByTestId("avatar-category-top").tap();
+    assert.equal(await page.getByTestId("avatar-none-option").count(),0,
+      name + ": Fem Top cannot be removed");
+    await page.getByTestId("avatar-category-top").tap();
     await page.getByTestId("avatar-choose-masc").tap();
     assert.equal(await page.getByTestId("avatar-create-button").isEnabled(), true,
       name + ": switching back to Masc removes the Top requirement");
@@ -336,6 +374,8 @@ try {
     await page.getByTestId("avatar-clothing-plain-top").tap();
     assert.equal(await page.getByTestId("avatar-clothing-composite").count(),2,
       name + ": selected Top and Bottom each use an independent single-pass tint");
+    assert.ok(welcomeReads > 0, name + ": opening editor has loaded the Welcome Quest");
+    const firstSaveReads = welcomeReads;
     await page.getByTestId("avatar-create-button").tap();
     const celebration=page.getByTestId("avatar-save-celebration");
     await celebration.waitFor({ state: "visible" });
@@ -349,6 +389,8 @@ try {
       name + ": the confirmation cannot send a duplicate write");
     await page.getByTestId("return-open-editor").waitFor({ state: "visible" });
     assert.equal(new URL(page.url()).pathname, "/",name + ": save effect automatically closes editor to Home");
+    await page.waitForFunction(() => document.querySelector('[data-testid="welcome-stage"]')?.textContent === "travel");
+    assert.ok(welcomeReads > firstSaveReads, name + ": successful first save refetches the account's Welcome Quest and moves on to travel");
     assert.equal(await page.getByTestId("avatar-clothing-category-panel").count(), 0,
       name + ": successful first save unmounts the wardrobe");
     assert.equal(await page.getByTestId("avatar-skin-tone-picker").count(), 0,
@@ -489,9 +531,11 @@ try {
       name + ": neither hair segment has an extra translucent masked copy");
     await page.getByTestId("avatar-category-bottom").tap();
     await page.getByTestId("avatar-clothing-pants").tap();
-    await page.getByTestId("avatar-unequip-button").tap();
-    assert.equal(await page.locator('[data-clothing-part="left_leg"]').count(), 0,
-      name + ": removing pending Bottoms immediately changes the preview");
+    assert.equal(await page.getByTestId("avatar-none-option").count(),0,
+      name + ": Bottoms cannot be removed");
+    await page.getByTestId("avatar-clothing-pants").tap();
+    assert.equal(await page.getByTestId("avatar-clothing-pants").getAttribute("aria-pressed"),"true",
+      name + ": tapping required Bottoms again keeps them selected");
     await page.getByTestId("avatar-clothing-canvas-pants").tap();
     await page.getByTestId("avatar-clothing-color-toggle").tap();
     await page.getByTestId("avatar-clothing-color-controls").waitFor({state:"visible"});
@@ -507,7 +551,7 @@ try {
       name + ": checked Tuck has a visible gold checkmark");
 
     await page.getByTestId("avatar-skin-picker-toggle").tap();
-    await page.getByTestId("avatar-skin-rich").tap();
+    await page.getByTestId("avatar-custom-skin").fill("#42291f");
     const skinBlend = await page.locator('[data-testid="avatar-skin-tint"]').first()
       .evaluate(el => ({mode:getComputedStyle(el).mixBlendMode,
         opacity:getComputedStyle(el).opacity,filter:getComputedStyle(el).filter}));
@@ -557,8 +601,7 @@ try {
     assert.equal(avatar.ownedClothing.length,owned.length,
       name + ": saving never deletes owned inventory");
 
-    // Reset should remain local until Save Character, then clear *only*
-    // equipped links while leaving all owned clothing available.
+    // Reset is still a local bare-base preview; require a valid outfit before committing.
     const wornBeforeReset=avatar.equipped.length;
     assert.ok(wornBeforeReset>0);
     const writesBeforeReset=writes.length;
@@ -567,23 +610,28 @@ try {
     assert.equal(await page.locator('[data-clothing-key]').count(),0,
       name + ": reset previews bare body");
     assert.equal(await page.locator(".player-avatar-page__equipped-check").count(),0);
+    assert.equal(await saveButton.isDisabled(),true,
+      name + ": a reset cannot save a character missing required layers");
+    for (const [slot,id] of [["top","plain-top"],["bottom","canvas-pants"],["face","face"]]) {
+      await page.getByTestId("avatar-category-"+slot).tap();
+      await page.getByTestId("avatar-clothing-"+id).tap();
+    }
+    assert.equal(await saveButton.isEnabled(),true);
     await saveButton.tap();
     await page.getByTestId("avatar-save-celebration").waitFor({state:"visible"});
     await page.getByTestId("return-open-editor").waitFor({state:"visible"});
     await page.getByTestId("return-open-editor").tap();
     await page.getByTestId("avatar-character-viewer").waitFor({state:"visible"});
-    assert.equal(await page.locator('[data-clothing-key]').count(),0,
-      name + ": saved reset stays empty after reopening the character editor");
+    assert.ok(await page.locator('[data-clothing-key]').count()>0,
+      name + ": required outfit is retained after reopening the character editor");
     assert.equal(await page.getByTestId("avatar-clothing-category-panel").count(),0);
     assert.equal(writes.length,writesBeforeReset+1);
-    assert.deepEqual(Object.values(writes.at(-1).body.outfit),Array(8).fill(null),
-      name + ": reset commits all eight empty slots atomically");
-    assert.deepEqual(avatar.equipped,[]);
+    assert.deepEqual(Object.keys(writes.at(-1).body.outfit).filter(slot=>writes.at(-1).body.outfit[slot]).sort(),["bottom","face","top"],
+      name + ": reset commits mandatory items and clears optional slots atomically");
+    assert.equal(avatar.equipped.length,3);
     assert.equal(avatar.ownedClothing.length,owned.length);
     await page.getByTestId("avatar-category-head").tap();
-    // Opening the wardrobe deliberately switches from a centered stage to
-    // a compact stage. Check that *scrolling inside the wardrobe* does not
-    // move the character, not that opening a new panel never resizes it.
+    // Scrolling the wardrobe should not move the top-aligned stage.
     const showcaseRect=await page.getByTestId("avatar-character-viewer").boundingBox();
     const details = page.getByTestId("avatar-scrollable-details");
     await details.evaluate(el => { el.scrollTop = el.scrollHeight; });

@@ -1,0 +1,93 @@
+.avatar-color-wheel {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+  color: var(--message-ink, #422809);
+  font: 600 12px Georgia, serif;
+}
+.avatar-color-wheel__cluster {
+  position: relative;
+  /* Reserve enough space for the separate lower-left dropper. */
+  padding: 3px 22px 14px;
+}
+.avatar-color-wheel__disc {
+  position: relative;
+  box-sizing: border-box;
+  width: clamp(122px, 25dvh, 176px);
+  aspect-ratio: 1;
+  border: 3px solid #bb8b38;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #76501d, 0 2px 6px #57320e55;
+  touch-action: none;
+  cursor: crosshair;
+}
+.avatar-color-wheel__disc[aria-disabled="true"] { opacity: .6; cursor: not-allowed; }
+.avatar-color-wheel__disc:focus-visible, .avatar-color-wheel__dropper:focus-within {
+  outline: 2px solid #674315;
+  outline-offset: 3px;
+}
+.avatar-color-wheel__marker {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  box-shadow: 0 0 0 1px #37210e;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.avatar-color-wheel__dropper {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 2px solid #bf9447;
+  border-radius: 50%;
+  background: #1b452d;
+  color: #f9de9c;
+  box-shadow: 0 2px 5px #57320e55;
+  cursor: pointer;
+}
+.avatar-color-wheel__dropper input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.avatar-color-wheel__brightness {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 240px);
+}
+.game-message-box .avatar-color-wheel__brightness input[type="range"] {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 16px;
+  border-radius: 10px;
+  border: 1px solid #a97d37;
+  background: linear-gradient(to right, #000, var(--wheel-color));
+  touch-action: pan-y;
+}
+.avatar-color-wheel__brightness input::-webkit-slider-thumb {
+  appearance: none;
+  width: 19px;
+  height: 19px;
+  border: 2px solid #8c6327;
+  border-radius: 50%;
+  background: #ffe7af;
+}
+.avatar-color-wheel__brightness input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #8c6327;
+  border-radius: 50%;
+  background: #ffe7af;
+}
