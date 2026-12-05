@@ -2,19 +2,6 @@ name: Decor fish habitat WebKit pixels
 
 on:
   pull_request:
-    paths:
-      - 'client/src/components/DecorSwim*.tsx'
-      - 'client/src/components/WorldSwimFish.tsx'
-      - 'client/src/components/world-editor/WorldFishEditor.tsx'
-      - 'script/world-swim-fish-smoke.mjs'
-      - 'client/src/lib/decorFishHabitat.ts'
-      - 'client/src/lib/worldFishMotion.ts'
-      - 'client/src/lib/fishSwimMotion.ts'
-      - 'client/src/index.css'
-      - 'shared/decorSwimAreas.ts'
-      - 'shared/worlds/worldSwimAreas.ts'
-      - 'script/decor-habitat-pixels-smoke.mjs'
-      - '.github/workflows/decor-habitat-webkit.yml'
   workflow_dispatch:
 
 concurrency:
@@ -27,22 +14,29 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select affected browser checks
+        id: selection
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node script/browser-checks.mjs ci webkit-decor
       - uses: actions/setup-node@v4
+        if: steps.selection.outputs.has_checks == 'true'
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - if: steps.selection.outputs.has_checks == 'true'
+        run: npm ci
       - name: Install isolated WebKit browser
+        if: steps.selection.outputs.has_checks == 'true'
         run: |
           npm install --prefix "$RUNNER_TEMP/decor-habitat-webkit" --no-package-lock --ignore-scripts playwright@1.56.1
           ln -s "$RUNNER_TEMP/decor-habitat-webkit/node_modules/playwright" node_modules/playwright
           ln -s "$RUNNER_TEMP/decor-habitat-webkit/node_modules/playwright-core" node_modules/playwright-core
           node node_modules/playwright/cli.js install --with-deps webkit
-      - name: Check fish pixels behind intervening tank artwork
+      - name: Exercise affected WebKit regressions
+        if: steps.selection.outputs.has_checks == 'true'
         env:
-          DECOR_SWIM_BROWSER: webkit
-        run: node script/decor-habitat-pixels-smoke.mjs
-      - name: Check world fish editor placement in WebKit
-        env:
-          SWIM_EDITOR_BROWSER: webkit
-        run: node script/world-swim-fish-smoke.mjs
+          BROWSER_CHECKS: ${{ steps.selection.outputs.checks }}
+        run: node script/browser-checks.mjs run webkit-decor

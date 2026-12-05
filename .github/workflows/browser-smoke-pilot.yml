@@ -3,72 +3,6 @@ name: Tutorial and viewport browser checks
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - 'client/src/components/QuestGuideSpotlight.tsx'
-      - 'client/src/components/LonelleQuestOverlay.tsx'
-      - 'client/src/components/JansonQuestOverlay.tsx'
-      - 'client/src/components/GinnyQuestOverlay.tsx'
-      - 'client/src/components/PetCostumeEquipmentSection.tsx'
-      - 'client/src/components/PetLevelUpPage.tsx'
-      - 'client/src/pages/PetLevelUpRoute.tsx'
-      - 'client/src/components/PetPark*.tsx'
-      - 'client/src/pages/PetParkPage.tsx'
-      - 'client/src/pages/WorldSceneEditorPage.tsx'
-      - 'client/src/pages/WorldScenePlayerPage.tsx'
-      - 'client/src/components/HomeInteriorEffect.tsx'
-      - 'client/src/components/world/WorldCostumeBarArtwork.tsx'
-      - 'shared/worlds/worldCostumeShop.ts'
-      - 'attached_assets/uploads/*CostumeBar.png'
-      - 'script/world-costume-bar-smoke.mjs'
-      - 'script/world-hatchery-smoke.mjs'
-      - 'script/welcome-hatchery-smoke.mjs'
-      - 'client/src/components/WelcomeQuestGuide*'
-      - 'client/src/hooks/useWelcomeQuest.tsx'
-      - 'shared/welcomeQuest.ts'
-      - 'server/routes/welcomeQuest.routes.ts'
-      - 'client/src/components/world/WorldHatchery*'
-      - 'shared/worlds/worldHatchery.ts'
-      - 'server/routes/worldHatchery.routes.ts'
-      - 'client/src/components/world/WorldInteriorNightArtwork.tsx'
-      - 'client/src/lib/worldInteriorLighting.ts'
-      - 'client/src/components/world-editor/**'
-      - 'shared/worlds/worldScene*.ts'
-      - 'server/routes/worldScene*.routes.ts'
-      - 'server/routes/worldGarden*.routes.ts'
-      - 'client/src/lib/petPark*.ts'
-      - 'shared/petParkTerrainDetails.ts'
-      - 'client/src/components/FloatingNav.tsx'
-      - 'client/src/components/PetInventory.tsx'
-      - 'client/src/components/PlayerCharacterAdminPanel.tsx'
-      - 'client/src/components/PlayerClothingAdminPanel.tsx'
-      - 'client/src/components/PlayerCharacterRenderer.tsx'
-      - 'client/src/components/PlayerCharacterRenderer.css'
-      - 'client/src/lib/playerCharacterCssTint.ts'
-      - 'client/src/components/HomeOutdoorAtmosphere.tsx'
-      - 'client/src/lib/parkSceneLighting.ts'
-      - 'shared/petParkAtmosphere.ts'
-      - 'shared/playerCharacterClothing.ts'
-      - 'shared/playerClothingAdmin.ts'
-      - 'server/routes/playerClothingAdmin.routes.ts'
-      - 'script/avatar-clothing-canvas-smoke.mjs'
-      - 'client/src/components/PlayerCharacterPartsPreview.tsx'
-      - 'shared/playerCharacter.ts'
-      - 'server/routes/playerCharacter.routes.ts'
-      - 'client/src/pages/PlayerAvatarPage.tsx'
-      - 'client/src/pages/PlayerAvatarPage.css'
-      - 'attached_assets/uploads/*Icon.png'
-      - 'vite.config.ts'
-      - 'client/src/pages/HomePage.tsx'
-      - 'client/src/pages/PetInventoryPage.tsx'
-      - 'client/src/pages/SellFishPage.tsx'
-      - 'client/src/lib/queryClient.ts'
-      - 'client/src/lib/questGuide*.ts'
-      - 'client/src/lib/mainNavState.ts'
-      - 'client/src/App.tsx'
-      - 'client/src/index.css'
-      - 'client/src/tabletStageShell.css'
-      - 'script/*smoke.mjs'
-      - '.github/workflows/browser-smoke-pilot.yml'
 
 # Only the newest revision of each PR needs runner time. Reset this
 # concurrency key once to isolate new checks from the previously stuck
@@ -91,12 +25,22 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select affected browser checks
+        id: selection
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node script/browser-checks.mjs ci ${{ matrix.group }}
       - uses: actions/setup-node@v4
+        if: steps.selection.outputs.has_checks == 'true'
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - if: steps.selection.outputs.has_checks == 'true'
+        run: npm ci
       - name: Install isolated browser runner (no lockfile or manifest changes)
+        if: steps.selection.outputs.has_checks == 'true'
         run: |
           npm install --prefix "$RUNNER_TEMP/para-browser" --no-package-lock --ignore-scripts playwright@1.56.1
           ln -s "$RUNNER_TEMP/para-browser/node_modules/playwright" node_modules/playwright
@@ -104,8 +48,10 @@ jobs:
       # ubuntu-22.04 GitHub-hosted runners already provide Chromium's required
       # shared libraries. --with-deps runs apt anyway; slow Ubuntu font mirrors
       # have previously exhausted the job timeout after every smoke test passed.
-      - run: node node_modules/playwright/cli.js install chromium
+      - if: steps.selection.outputs.has_checks == 'true'
+        run: node node_modules/playwright/cli.js install chromium
       - name: Start the isolated Vite fixture server
+        if: steps.selection.outputs.has_checks == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -119,90 +65,12 @@ jobs:
           done
           cat "$RUNNER_TEMP/para-pets-vite.log"
           exit 1
-      # Each group runs on its own runner. No fixtures share a browser or port.
-      - name: Exercise essential home-avatar browser regressions
-        if: ${{ matrix.group == 'home-avatar' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          node script/avatar12a-account-isolation-smoke.mjs
-          node script/home-avatar-cutover-smoke.mjs
-          node script/home-team-initial-layout-smoke.mjs
-          node script/player-time-zone-smoke.mjs
-          node script/pet-inventory-showcase-smoke.mjs
-          node script/avatar11-exploration-walk-smoke.mjs
-          node script/browser-smoke.mjs
-          node script/desktop-coming-soon-smoke.mjs
-          node script/level-up-game-layout-smoke.mjs
-          node script/player-avatar-wardrobe-smoke.mjs
-          node script/avatar-base-editor-smoke.mjs
-          node script/avatar-clothing-canvas-smoke.mjs
-          node script/home-player-hud-smoke.mjs
-      - name: Exercise essential worlds browser regressions
-        if: ${{ matrix.group == 'worlds' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Validate the costume-shop room interaction first; all world regressions still run.
-          node script/world-costume-bar-smoke.mjs
-          node script/world-hatchery-smoke.mjs
-          node script/welcome-hatchery-smoke.mjs
-          node script/tranquil-scene-smoke.mjs
-          node script/world-editor-smoke.mjs
-          node script/world-swim-fish-smoke.mjs
-          node script/decor-habitat-pixels-smoke.mjs
-          node script/aquarium-fish-motion-smoke.mjs
-          node script/world-access-smoke.mjs
-          node script/world-editor-attached-page-smoke.mjs
-          node script/world-attraction-smoke.mjs
-          node script/world-scene-player-smoke.mjs
-          node script/world-scene-walk-smoke.mjs
-          node script/world-exploration-combat-smoke.mjs
-          node script/world-pickup-smoke.mjs
-          node script/world-scene-raster-smoke.mjs
-          node script/world-scene-haunted-spin-smoke.mjs
-          node script/world-scene-haunted-fishing-smoke.mjs
-          node script/world-scene-soul-exchange-smoke.mjs
-          node script/world-bank-smoke.mjs
-          node script/park-world-scene-lamp-pixels-smoke.mjs
-          node script/world-interior-light-pixels-smoke.mjs
-      - name: Exercise essential park-story browser regressions
-        if: ${{ matrix.group == 'park-story' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          node script/pet-park-placement-smoke.mjs
-          node script/pet-park-live-access-smoke.mjs
-          node script/pet-park-indoor-touch-smoke.mjs
-          node script/pet-park-interior-dimming-smoke.mjs
-          node script/pet-park-water-source-smoke.mjs
-          node script/pet-park-garden-smoke.mjs
-          node script/pet-park-shop-rotation-smoke.mjs
-          node script/shop-merchandise-motion-smoke.mjs
-          node script/mini-pet-accessory-layers-smoke.mjs
-          node script/enemy-parts-smoke.mjs
-          node script/scene-shop-catalog-smoke.mjs
-          node script/garden-stage-placement-smoke.mjs
-          node script/pet-park-isometric-smoke.mjs
-          node script/ginny-guide-smoke.mjs
-          node script/onboarding-retirement-smoke.mjs
-          node script/janson-quest-smoke.mjs
-          node script/lonelle-quest-smoke.mjs
-      # Visual checks remain available through Actions > Run workflow, not required on every PR.
-      - name: On-demand visual review
-        if: ${{ matrix.group == 'home-avatar' && github.event_name == 'workflow_dispatch' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          node script/avatar-skin-tone-render-smoke.mjs
-          node script/floating-nav-book-smoke.mjs
-          node script/desktop-portrait-shell-smoke.mjs
-      - name: On-demand visual review
-        if: ${{ matrix.group == 'park-story' && github.event_name == 'workflow_dispatch' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          node script/pet-park-player-profile-smoke.mjs
+      # Keep the same group check names, but only launch selected fixtures.
+      - name: Exercise affected browser regressions
+        if: steps.selection.outputs.has_checks == 'true'
+        env:
+          BROWSER_CHECKS: ${{ steps.selection.outputs.checks }}
+        run: node script/browser-checks.mjs run ${{ matrix.group }}
       - name: Clean up fixture server
         if: always()
         shell: bash
@@ -214,7 +82,7 @@ jobs:
             tail -100 "$RUNNER_TEMP/para-pets-vite.log"
           fi
 
-  # Keep the existing required check name; all essential groups must pass.
+  # Keep the existing required check name; all selected groups must pass.
   public-route-smoke:
     runs-on: ubuntu-22.04
     needs: browser-smoke-group

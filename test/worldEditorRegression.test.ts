@@ -225,8 +225,9 @@ test("world creator keeps Pet Park-style one-step forms without a mandatory asse
 test("browser CI includes an actual world editor phone/tablet fixture", () => {
   const workflow = readFileSync(".github/workflows/browser-smoke-pilot.yml", "utf8");
   const smoke = readFileSync("script/world-editor-smoke.mjs", "utf8");
-  assert.match(workflow, /node script\/world-editor-smoke\.mjs/);
-  assert.match(workflow, /client\/src\/components\/world-editor\/\*\*/);
+  assert.match(workflow, /node script\/browser-checks\.mjs run/);
+  const selector = readFileSync("script/browser-checks.mjs", "utf8");
+  assert.match(selector, /"world-editor"/);
   assert.match(smoke, /\["phone", 390, 844\]/);
   assert.match(smoke, /\["tablet", 834, 1194\]/);
   assert.match(smoke, /petParkRequests/);
