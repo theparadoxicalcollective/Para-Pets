@@ -10,8 +10,8 @@ import {
 import { waterCenterKey, waterFlowDirections, type WaterFlow } from "@/lib/petParkWaterFlow";
 import { PARK_WATER_APPEARANCE, parkWaterImage, parkWaterStyleForType, type ParkWaterStyle } from "@/lib/petParkWaterTexture";
 
-import { isParkDirtPath, isParkStonePath, isParkWaterPath, type ParkConnectedPathType } from "@shared/petParkTerrainDetails";
-import { PARK_DIRT_APPEARANCE, PARK_STONE_APPEARANCE } from "@/lib/petParkPathAppearance";
+import { isParkDirtPath, isParkStonePath, isParkGrassPath, isParkSoftPath, isParkWaterPath, type ParkLandPathType, type ParkConnectedPathType } from "@shared/petParkTerrainDetails";
+import { PARK_DIRT_APPEARANCE, PARK_STONE_APPEARANCE, PARK_GRASS_APPEARANCE, parkLandPathImage } from "@/lib/petParkPathAppearance";
 
 export type ParkDirtPatch = { xPct: number; yPct: number; size: number; effectType?: string | null };
 
@@ -398,10 +398,10 @@ function terrainStampIndex(stamps: readonly ParkDirtPatch[], width: number, heig
 }
 function terrainPathLayers(stamps: readonly ParkDirtPatch[], fallback: "dirt_path" | "stone_path", width: number, height: number) {
   const geometry = waterPathGeometry(stamps, width, height);
-  const groups = new Map<ParkConnectedPathType, ParkDirtPatch[]>();
+  const groups = new Map<ParkLandPathType, ParkDirtPatch[]>();
   for (const patch of stamps) {
-    const kind = (fallback === "dirt_path" ? isParkDirtPath(patch.effectType) : isParkStonePath(patch.effectType))
-      ? patch.effectType as ParkConnectedPathType : fallback;
+    const kind = (fallback === "dirt_path" ? isParkSoftPath(patch.effectType) : isParkStonePath(patch.effectType))
+      ? patch.effectType as ParkLandPathType : fallback;
     const group = groups.get(kind);
     if (group) group.push(patch); else groups.set(kind, [patch]);
   }
@@ -466,6 +466,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     }
     return () => cleanup.forEach(fn => fn());
   }, [waterStyles]);
+  const [landTexture, setLandTexture] = useState<Partial<Record<ParkLandPathType, HTMLImageElement | null>>>({});
   const waterReady = [...waterGroups.keys()].every(style => waterTexture[style] !== undefined);
   const rasterCache = useRef({ scale: 0, ratio: 0, tiles: new Map<string, HTMLCanvasElement>(), speculative: new Set<string>() });
   const clearRasterCache = () => {
@@ -484,7 +485,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     view: ParkTerrainViewport & { groundTheme?: ParkGroundTheme; groundPalette?: ParkGroundPalette;
       dirtPatches?: readonly ParkDirtPatch[]; stonePatches?: readonly ParkDirtPatch[];
       waterPatches?: readonly ParkDirtPatch[]; waterStyle?: ParkWaterStyle; transparentGround?: boolean; cacheRasterTiles?: boolean; rasterPixelRatioCap?: number };
-    marginX: number; marginY: number; waterTexture: typeof waterTexture;
+    marginX: number; marginY: number; waterTexture: typeof waterTexture; landTexture: typeof landTexture;
   }>(null);
   // The exposed path edges depend only on saved stamps and world geometry.
   // Reuse them when the camera outruns its raster overscan; rebuilding the
@@ -495,6 +496,21 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     [view.dirtPatches, view.worldWidth, view.worldHeight]);
   const stoneLayers = useMemo(() => terrainPathLayers(view.stonePatches ?? [], "stone_path", view.worldWidth, view.worldHeight),
     [view.stonePatches, view.worldWidth, view.worldHeight]);
+  const landKinds = [...new Set([...dirtLayers, ...stoneLayers].map(layer => layer.kind))].sort().join(",");
+  useEffect(() => {
+    const cleanup: (() => void)[] = [];
+    for (const kind of landKinds ? landKinds.split(",") as ParkLandPathType[] : []) {
+      const image = parkLandPathImage(kind);
+      const save = (value: HTMLImageElement | null) => setLandTexture(old => old[kind] === value ? old : { ...old, [kind]: value });
+      const ready = () => save(image);
+      const failed = () => save(null);
+      if (image.complete) { if (image.naturalWidth) ready(); else failed(); continue; }
+      image.addEventListener("load", ready);
+      image.addEventListener("error", failed);
+      cleanup.push(() => { image.removeEventListener("load", ready); image.removeEventListener("error", failed); });
+    }
+    return () => cleanup.forEach(fn => fn());
+  }, [landKinds]);
   const waterGeometry = useMemo(() => waterPathGeometry(waterPatches, view.worldWidth, view.worldHeight),
     [waterPatches, view.worldWidth, view.worldHeight]);
   const waterLayers = useMemo(() => {
@@ -537,7 +553,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       const bounds = parkVisibleTerrainBounds(rasterView);
       for (const layer of [...dirtLayers, ...stoneLayers]) {
         paintConnectedPaths(ctx, rasterView, layer.stamps(bounds), layer.kind, theme, view.groundPalette,
-          layer.edges(bounds), undefined, waterStyle, layer.geometry, view.transparentGround);
+          layer.edges(bounds), undefined, waterStyle, layer.geometry, view.transparentGround, landTexture[layer.kind] ?? undefined);
       }
       for (const layer of waterLayers) {
         paintConnectedPaths(ctx, rasterView, layer.stamps(bounds), "water_path", theme, view.groundPalette,
@@ -608,6 +624,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       canvas.style.transform = "";
       canvas.dataset.parkCameraPreview = "false";
       canvas.dataset.parkWaterTexture = [...waterGroups.keys()].some(style => !!waterTexture[style]) ? "ready" : "fallback";
+      canvas.dataset.parkLandTexturesReady = String([...dirtLayers, ...stoneLayers].every(layer => !!landTexture[layer.kind]));
       const cache = rasterCache.current;
       if (staticChanged || cache.scale !== view.scale || cache.ratio !== ratio || !view.cacheRasterTiles) {
         clearRasterCache();
@@ -625,7 +642,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       if (!useTiles) {
         clearRasterCache();
         drawRaster(ctx, expanded, ratio);
-        painted.current = { view, marginX, marginY, waterTexture };
+        painted.current = { view, marginX, marginY, waterTexture, landTexture };
         delete canvas.dataset.parkTerrainTileHits;
         delete canvas.dataset.parkTerrainTileMisses;
         return;
@@ -652,7 +669,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
             delete canvas.dataset.parkTerrainTileHits;
             delete canvas.dataset.parkTerrainTileMisses;
             drawRaster(ctx, expanded, ratio);
-            painted.current = { view, marginX, marginY, waterTexture };
+            painted.current = { view, marginX, marginY, waterTexture, landTexture };
             return;
           }
         }
@@ -678,12 +695,13 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       canvas.style.transform = `translate(${view.panX - rasterView.panX}px, ${view.panY - rasterView.panY}px)`;
       canvas.dataset.parkTerrainTileHits = String(hits);
       canvas.dataset.parkTerrainTileMisses = String(misses);
-      painted.current = { view: rasterView, marginX, marginY, waterTexture };
+      painted.current = { view: rasterView, marginX, marginY, waterTexture, landTexture };
       warmAdjacent();
     };
     const previous = painted.current;
     const staticChanged = !previous ||
       previous.waterTexture !== waterTexture ||
+      previous.landTexture !== landTexture ||
       previous.view.viewportWidth !== view.viewportWidth ||
       previous.view.viewportHeight !== view.viewportHeight ||
       previous.view.worldWidth !== view.worldWidth ||
@@ -737,7 +755,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     };
   }, [view.viewportWidth, view.viewportHeight, view.worldWidth, view.worldHeight,
       view.scale, view.panX, view.panY, view.suspended, view.dirtPatches, view.stonePatches,
-      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, view.rasterPixelRatioCap, dirtLayers, stoneLayers, waterLayers, waterGeometry, waterTexture, waterStyle, view.transparentGround]);
+      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, view.rasterPixelRatioCap, dirtLayers, stoneLayers, waterLayers, waterGeometry, waterTexture, landTexture, waterStyle, view.transparentGround]);
 
   return <><canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
     data-entry-water-ready={waterReady}
@@ -866,10 +884,11 @@ export type ParkConnectedPathKind = ParkConnectedPathType;
 export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTerrainViewport,
   stamps: readonly ParkDirtPatch[], kind: ParkConnectedPathKind, groundTheme: ParkGroundTheme = "grass", groundPalette?: ParkGroundPalette,
   cachedEdges?: readonly DirtExposedEdge[], waterTexture?: HTMLImageElement,
-  waterStyle: ParkWaterStyle = "teal", cachedWaterGeometry?: RoundedPathGeometry, transparentGround = false) {
+  waterStyle: ParkWaterStyle = "teal", cachedWaterGeometry?: RoundedPathGeometry, transparentGround = false, landTexture?: HTMLImageElement) {
   const waterGeometry = cachedWaterGeometry ?? waterPathGeometry(stamps, view.worldWidth, view.worldHeight);
   const dirt = isParkDirtPath(kind) ? PARK_DIRT_APPEARANCE[kind] : undefined;
   const stone = isParkStonePath(kind) ? PARK_STONE_APPEARANCE[kind] : undefined;
+  const grass = isParkGrassPath(kind) ? PARK_GRASS_APPEARANCE[kind] : undefined;
   const waterAppearance = PARK_WATER_APPEARANCE[isParkWaterPath(kind) ? parkWaterStyleForType(kind, waterStyle) : waterStyle];
   const visible = parkVisibleTerrainBounds(view);
   if (visible.left >= visible.right || visible.top >= visible.bottom) return;
@@ -901,7 +920,7 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
 
   // One opaque, softly shadowed fill means overlapping tiles are seamless.
   // Adjacent stamps can overlap freely without dark or bright rings.
-  ctx.fillStyle = dirt?.base ?? stone?.base ?? waterAppearance.base;
+  ctx.fillStyle = dirt?.base ?? stone?.base ?? grass?.base ?? waterAppearance.base;
   ctx.shadowColor = isParkWaterPath(kind) ? waterAppearance.shadow : "rgba(32, 36, 21, .33)";
   ctx.shadowBlur = 6;
   ctx.fill();
@@ -924,47 +943,14 @@ export function paintConnectedPaths(ctx: CanvasRenderingContext2D, view: ParkTer
         grainBounds.right - grainBounds.left, grainBounds.bottom - grainBounds.top);
     }
   } else {
-    const cellSize = dirt?.spacing ?? stone?.spacing ?? 29;
-    const rowSize = kind === "stone_path" ? 30 : kind === "dirt_path" ? 25 : Math.round(cellSize * .85);
-    const grain = parkTerrainCellWindow(grainBounds, cellSize, rowSize, 1);
-    for (let row = grain.minY; row <= grain.maxY; row++) {
-      for (let col = grain.minX; col <= grain.maxX; col++) {
-        const tone = parkTerrainNoise(col, row, 41);
-        if (tone < (dirt ? 0.18 : 0.11)) continue;
-        const x = (col + 0.15 + parkTerrainNoise(col, row, 42) * 0.7) * cellSize;
-        const y = (row + 0.12 + parkTerrainNoise(col, row, 43) * 0.7) * rowSize;
-        const size = 2 + parkTerrainNoise(col, row, 44) * 9;
-        if (dirt) {
-          ctx.fillStyle = tone > 0.59 ? dirt.light : dirt.dark;
-          ctx.beginPath();
-          ctx.ellipse(x, y, size, Math.max(1, size * 0.33), -0.3, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (stone) {
-          // Irregular weathered slate, rounded corners, mineral flecks and
-          // hairline grout; all marks are globally anchored across tile seams.
-          const radius = (5 + tone * 10) * stone.spacing / 34;
-          ctx.fillStyle = tone > .58 ? stone.light : stone.dark;
-          ctx.beginPath();
-          if (stone.rounded) ctx.ellipse(x, y, radius, radius * .60, -.12, 0, Math.PI * 2);
-          else {
-            ctx.moveTo(x - radius, y - radius * .32);
-            ctx.lineTo(x - radius * .15, y - radius * .65);
-            ctx.lineTo(x + radius, y - radius * .35);
-            ctx.lineTo(x + radius * .76, y + radius * .55);
-            ctx.lineTo(x - radius * .68, y + radius * .65);
-            ctx.closePath();
-          }
-          ctx.fill();
-          if (tone > .70) {
-            ctx.strokeStyle = stone.grout;
-            ctx.lineWidth = .7;
-            ctx.beginPath();
-            ctx.moveTo(x - radius * .63, y + radius * .38);
-            ctx.lineTo(x + radius * .65, y - radius * .15);
-            ctx.stroke();
-          }
-        }
-      }
+    // Opaque natural material repeat, anchored at world (0,0) and clipped
+    // to the existing rounded connected union. Raster caches invalidate
+    // when the texture finishes decoding; the base fill is a safe fallback.
+    const pattern = landTexture ? ctx.createPattern(landTexture, "repeat") : null;
+    if (pattern) {
+      ctx.fillStyle = pattern;
+      ctx.fillRect(grainBounds.left, grainBounds.top,
+        grainBounds.right - grainBounds.left, grainBounds.bottom - grainBounds.top);
     }
   }
   // Narrow, uneven watercolor feathering on the union's EXPOSED edges.

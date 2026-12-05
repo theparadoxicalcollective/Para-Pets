@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import sharp from "sharp";
 import { PET_PARK_GROUND_THEMES, isParkGroundTheme, parkGroundTheme, parkGroundSize } from "../shared/petParkGround";
-import { PARK_TERRAIN_DETAIL_OPTIONS, isPaintableParkTerrainDetail, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "../shared/petParkTerrainDetails";
+import { PARK_TERRAIN_DETAIL_OPTIONS, isPaintableParkTerrainDetail, isParkConnectedPath, isParkTerrainDetail, isParkWaterPath, parkTerrainHeightRatio } from "../shared/petParkTerrainDetails";
 import { PARK_GROUND_PALETTES } from "../client/src/lib/petParkGroundPalette";
 import { terrainRegionIndex, dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles, pondShoreEdges } from "../client/src/components/PetParkTerrain";
 import { PARK_WATER_BASE, PARK_WATER_TEXTURE_URL, PARK_WATER_APPEARANCE, worldWaterStyle, parkWaterStyleForType } from "../client/src/lib/petParkWaterTexture";
@@ -37,8 +37,8 @@ test("five named ground styles use the original green default, stable geometric 
   }
 });
 
-test("terrain types expose only dirt/stone/water brush buttons; legacy Stones remain readable", () => {
-  assert.deepEqual(PARK_TERRAIN_DETAIL_OPTIONS.map(x => x.type), ["dirt_path", "dirt_path_sand", "dirt_path_clay", "dirt_path_dark", "stone_path", "stone_path_cobble", "stone_path_sandstone", "stone_path_slate", "water_path", "water_path_blue", "water_path_emerald", "water_path_violet", "garden_plot"]);
+test("terrain types expose dirt/stone/grass/water brush buttons; legacy Stones remain readable", () => {
+  assert.deepEqual(PARK_TERRAIN_DETAIL_OPTIONS.map(x => x.type), ["dirt_path", "dirt_path_sand", "dirt_path_clay", "dirt_path_dark", "stone_path", "stone_path_cobble", "stone_path_sandstone", "stone_path_slate", "grass_path_meadow", "grass_path_moss", "grass_path_pebbles", "water_path", "water_path_blue", "water_path_emerald", "water_path_violet", "garden_plot"]);
   for (const option of PARK_TERRAIN_DETAIL_OPTIONS) {
     assert.equal(isPaintableParkTerrainDetail(option.type), true);
     assert.equal(isParkConnectedPath(option.type), option.type !== "garden_plot");
@@ -60,7 +60,7 @@ test("terrain types expose only dirt/stone/water brush buttons; legacy Stones re
   assert.match(brush, /\/api\/admin\/pet-park\/ground-theme/);
 });
 
-test("all three paths snap to the same 2:1 world-space grid and do not alter camera or pet coordinates", () => {
+test("all connected paths snap to the same 2:1 world-space grid and do not alter camera or pet coordinates", () => {
   for (const option of PARK_TERRAIN_DETAIL_OPTIONS) {
     const size = option.size, world = { width: 1800, height: 2700 };
     const a = parkPathPoint({ u: 0, v: 0 }, world, size);
@@ -102,20 +102,19 @@ test("stone and water render as merged world-space diamonds with only outer edge
   const b = { xPct: .5 + size / 2 / world.width, yPct: .5 + size / 4 / world.height, size };
   const view = { viewportWidth: 820, viewportHeight: 1180, worldWidth: world.width, worldHeight: world.height, scale: 1, panX: -450, panY: -870 };
   assert.equal(exposedDirtEdges([a,b],world.width,world.height).length,6);
-  for (const kind of ["stone_path","water_path"] as const) {
+  for (const { type: kind } of PARK_TERRAIN_DETAIL_OPTIONS) {
+    if (!isParkConnectedPath(kind)) continue;
     const { ctx, trace } = tracedContext();
     paintConnectedPaths(ctx,view,[a,b],kind,"snow",undefined,undefined,
-      kind === "water_path" ? {} as HTMLImageElement : undefined);
+      isParkWaterPath(kind) ? {} as HTMLImageElement : undefined, "teal", undefined, false,
+      isParkWaterPath(kind) ? undefined : {} as HTMLImageElement);
     assert.ok(trace.includes("fill"));
     assert.ok(trace.includes("clip"),"one merged path is clipped before texture");
     assert.ok(trace.filter(x=>x==="gradient").length >= 6,"only exposed edges receive alpha-blended bank gradients");
-    if (kind === "stone_path") assert.ok(trace.includes("stroke"), "stone retains its grout");
-    else {
-      assert.equal(trace.filter(x => x === "pattern:repeat").length, 1);
-      assert.equal(trace.filter(x => x === "fillRect").length, 1);
-      assert.ok(trace.indexOf("pattern:repeat") > trace.lastIndexOf("clip"), "water is painted into the connected union");
-      assert.ok(!trace.includes("ellipse") && !trace.includes("stroke"), "no per-stamp or per-frame water marks");
-    }
+    assert.equal(trace.filter(x => x === "pattern:repeat").length, 1, "one world-anchored pattern per material");
+    assert.equal(trace.filter(x => x === "fillRect").length, 1);
+    assert.ok(trace.indexOf("pattern:repeat") > trace.lastIndexOf("clip"), "material is painted into the connected union");
+    assert.ok(!trace.includes("ellipse") && !trace.includes("stroke"), "no repeated polygon or per-stamp texture marks");
   }
   assert.ok(painter.includes("const ground = groundPalette ?? PARK_GROUND_PALETTES[groundTheme]"),
     "World Editor can supply an optional palette while Pet Park keeps its normal ground default");

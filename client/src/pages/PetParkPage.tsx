@@ -30,7 +30,7 @@ import PetParkTerrain from "@/components/PetParkTerrain";
 import PetParkTerrainBrush from "@/components/PetParkTerrainBrush";
 import { isParkTerrainNearViewport } from "@/lib/petParkTerrainVisibility";
 import PetParkTerrainDetail from "@/components/PetParkTerrainDetail";
-import { isParkDirtPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio, type ParkTerrainDetailType } from "@shared/petParkTerrainDetails";
+import { isParkSoftPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio, type ParkTerrainDetailType } from "@shared/petParkTerrainDetails";
 import { isParkEffect, DEFAULT_PARK_LIGHT_COLOR } from "@shared/petParkEffects";
 import { getAlphaBounds } from "@/lib/alphaBounds";
 import { parkImageHitAt, parkImageHitClipPath, parkImageVisualCenter } from "@/lib/petParkImageHit";
@@ -566,7 +566,7 @@ export default function PetParkPage() {
       if (item.kind !== "terrain" || !isParkConnectedPath(item.effectType)) continue;
       const shown = selectedPlacement?.kind === "item" && selectedPlacement.id === item.id && placementDraft
         ? { ...item, ...placementDraft } : item;
-      if (isParkDirtPath(item.effectType)) paths.dirtPatches.push(shown);
+      if (isParkSoftPath(item.effectType)) paths.dirtPatches.push(shown);
       else if (isParkStonePath(item.effectType)) paths.stonePatches.push(shown);
       else paths.waterPatches.push(shown);
     }

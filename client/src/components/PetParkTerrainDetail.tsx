@@ -1,8 +1,8 @@
-import { useId } from "react";
-import { isParkDirtPath, isParkStonePath, isParkWaterPath, type ParkTerrainDetailType } from "@shared/petParkTerrainDetails";
+import React, { useId } from "react";
+import { isParkDirtPath, isParkStonePath, isParkGrassPath, isParkWaterPath, type ParkTerrainDetailType } from "@shared/petParkTerrainDetails";
 import { PARK_WATER_APPEARANCE, parkWaterStyleForType, type ParkWaterStyle } from "@/lib/petParkWaterTexture";
 
-import { PARK_DIRT_APPEARANCE, PARK_STONE_APPEARANCE } from "@/lib/petParkPathAppearance";
+import { PARK_DIRT_APPEARANCE, PARK_STONE_APPEARANCE, PARK_GRASS_APPEARANCE, PARK_LAND_TEXTURE_SIZE } from "@/lib/petParkPathAppearance";
 
 // Same 30% corner cutaway as the shared terrain renderer, for standalone
 // brush previews. The saved union keeps connecting corners intact.
@@ -15,21 +15,23 @@ const ROUND_DIAMOND = "M84 18 Q120 0 156 18 L204 42 Q240 60 204 78 L156 102 Q120
 export default function PetParkTerrainDetail({ type, tilled = false, waterStyle = "teal" }: { type: ParkTerrainDetailType; tilled?: boolean; waterStyle?: ParkWaterStyle }) {
   const base = "pointer-events-none absolute inset-0 overflow-hidden rounded-[50%]";
   const clipId = useId().replace(/[^a-zA-Z0-9_-]/g, "") + "-terrain";
-  if (isParkDirtPath(type) || isParkStonePath(type) || isParkWaterPath(type)) {
+  if (isParkDirtPath(type) || isParkStonePath(type) || isParkGrassPath(type) || isParkWaterPath(type)) {
     const dirt = isParkDirtPath(type) ? PARK_DIRT_APPEARANCE[type] : undefined;
     const stone = isParkStonePath(type) ? PARK_STONE_APPEARANCE[type] : undefined;
+    const grass = isParkGrassPath(type) ? PARK_GRASS_APPEARANCE[type] : undefined;
+    const land = dirt ?? stone ?? grass;
+    // Sample the same world-space material scale as a 150-unit brush stamp.
+    const textureWidth = PARK_LAND_TEXTURE_SIZE.width * 240 / 150;
+    const textureHeight = PARK_LAND_TEXTURE_SIZE.height * 240 / 150;
     const water = isParkWaterPath(type) ? PARK_WATER_APPEARANCE[parkWaterStyleForType(type, waterStyle)] : undefined;
     return <svg aria-hidden="true" viewBox="0 0 240 120" preserveAspectRatio="none"
       className="pointer-events-none absolute inset-0 h-full w-full">
       <defs><clipPath id={clipId}><path d={ROUND_DIAMOND} /></clipPath></defs>
       <g clipPath={`url(#${clipId})`}>
-        <rect width="240" height="120" fill={dirt?.base ?? stone?.base ?? water?.base} />
+        <rect width="240" height="120" fill={land?.base ?? water?.base} />
         {water && <image href={water.textureUrl} width="500" height="333" x="-100" y="-100" />}
-        {dirt && [[40,54],[80,37],[112,77],[151,42],[180,68],[96,56],[130,27],[64,79],[161,93]].map(([x,y],i) =>
-          <ellipse key={i} cx={x} cy={y} rx={i%2 ? 11 : 7} ry={i%2 ? 4 : 2.5} fill={i%2 ? dirt.light : dirt.dark} />)}
-        {stone && [[57,45],[101,40],[144,45],[187,63],[77,72],[123,76],[159,84]].map(([x,y],i) =>
-          stone.rounded ? <ellipse key={i} cx={x} cy={y} rx="19" ry="11" fill={i%2 ? stone.light : stone.dark} stroke={stone.grout} /> :
-          <path key={i} d={`M${x-24} ${y-6} l17 -10 29 8 -6 20 -29 4 Z`} fill={i%2 ? stone.light : stone.dark} stroke={stone.grout} strokeWidth="2" />)}
+        {land && <image href={land.textureUrl} width={textureWidth} height={textureHeight}
+          x={(240 - textureWidth) / 2} y={(120 - textureHeight) / 2} />}
       </g>
     </svg>;
   }

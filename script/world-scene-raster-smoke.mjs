@@ -21,7 +21,10 @@ const miniPet={shopItemId:"test",name:"Wisp",imageUrl:art,animationStyle:"breath
   {id:"body",partType:"body",imageUrl:art},{id:"eyes",partType:"eyes",imageUrl:art},{id:"closed",partType:"closed_eyes",imageUrl:art}]};
 const paths=[[],[],[]];
 for(let row=0;row<32;row++) for(let col=0;col<20;col++){
-  paths[Math.floor(col/7)].push({xPct:(col*100+900+(row%2)*50)/worldWidth,yPct:(row*25+1200)/worldHeight,size:100});
+  const group=Math.floor(col/7);
+  const grasses=["grass_path_meadow","grass_path_moss","grass_path_pebbles","dirt_path"];
+  paths[group].push({xPct:(col*100+900+(row%2)*50)/worldWidth,yPct:(row*25+1200)/worldHeight,size:100,
+    ...(group===0?{effectType:grasses[row%grasses.length]}:{})});
 }
 // One isolated diamond and a pair sharing an entire edge, at fixed world
 // coordinates that are visible on both phone and tablet viewports.
@@ -113,6 +116,7 @@ try{
   };
   await canvas.waitFor();
   await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
+  await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkLandTexturesReady==="true");
   await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.parkCameraPreview==="false");
   const original=await snapshot();
   await set({mode:"cached"});
