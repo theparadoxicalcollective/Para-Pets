@@ -55,7 +55,7 @@ const npc={id:"a1234567-1234-4123-8123-123456789abc",name:"Hatchery Keeper",type
   specialSkill:'para:npc:v1:{"messages":["The eggs are safe here."]}',phases:{talking_casual:eggArt}};
 const worldId="swamp", building={id:"building",worldId,kind:"building",assetId:"art",npcId:null,effectType:null,effectColor:null,terrainKey:null,
   interiorDarkness:35,xPct:.5,yPct:.5,size:200,flipped:false,layer:0,decorEffects:[],isWaterSource:false,decorSurface:"barrier",isShop:false,isBank:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[]};
-const scene={worldId,groundLevel:1,groundTheme:"swamp",assets:[{id:"art",worldId,kind:"building",name:"Hatchery",imageUrl:art,interiorImageUrl:room,nightInteriorImageUrl:null}],placements:[building],interiorItems:[],linkedPages:[],npcs:[]};
+const scene={worldId,groundLevel:1,groundTheme:"swamp",assets:[{id:"art",worldId,kind:"building",name:"Hatchery",imageUrl:art,interiorImageUrl:room,nightInteriorImageUrl:image(700,1100,"#06101f")}],placements:[building],interiorItems:[],linkedPages:[],npcs:[]};
 const url="http://127.0.0.1:4217";
 await server.listen();
 // A large portrait exercises the same clipping failure as live catalog artwork.
@@ -96,7 +96,7 @@ try {
   for(const [width,height] of [[320,568],[390,844]]) {
     const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:"reduce",timezoneId:"UTC"});
     const page=await context.newPage();page.setDefaultTimeout(20000);
-    await page.clock.setFixedTime(new Date("2026-11-27T12:00:00Z"));
+    await page.clock.setFixedTime(new Date("2026-11-27T23:00:00Z"));
     const errors=[];page.on("pageerror",error=>errors.push(error.message));
     let stage="welcome",rewardClaimed=width!==320;const saved={revision:0,roomPurpose:"hatchery",hatcheryNpc:{npcId:npc.id,position:{xPct:.49,yPct:.32,sizePct:.2,flipped:false}},buttons:[{id:"a9170000-1234-4123-8123-123456789abc",label:"Hatching Spot",x:.4,y:.6,width:.17,height:.1}]};let occupied={},potions=[{inventoryId:"potion",name:"Hatching Potion",imageUrl:potionArt,quantity:2,specialAmount:60}],hatched=false;
     const writes=[];
@@ -127,7 +127,7 @@ try {
           return route.fulfill({json:{...state(),hatched:null}});
         } return route.fulfill({json:state()});
       }
-      if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",coins:1000,essence:1000}});
+      if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",coins:1000,essence:1000,timeZone:"UTC"}});
       if(path==="/api/inventory")return route.fulfill({json:[{...egg,type:"pet",isHatched:hatched}]});
       return route.fulfill({json:[]});
     });
@@ -137,7 +137,15 @@ try {
     await page.getByTestId("welcome-quest-claim").tap();
     await page.getByRole("heading",{name:"Choose Your First Companion"}).waitFor();
     await assertDialogueLayout(page);
-    await page.getByTestId("welcome-starter-starter-2").tap();
+    const first=page.getByTestId("welcome-starter-starter-1"),second=page.getByTestId("welcome-starter-starter-2");
+    await first.tap();
+    assert.equal(await first.getAttribute("aria-pressed"),"true");
+    await second.tap();
+    assert.equal(await second.getAttribute("aria-pressed"),"true");
+    assert.equal(await first.getAttribute("aria-pressed"),"false");
+    assert.equal(await second.locator(".welcome-quest-starter-check").count(),1);
+    assert.equal(await page.locator(".welcome-quest-starter-check").count(),1);
+    assert.ok(await second.evaluate(el=>getComputedStyle(el).boxShadow.includes("3px")&&getComputedStyle(el).boxShadow.includes("inset")),"selected egg must have a strong inner outline");
     await page.getByTestId("welcome-starter-confirm").tap();
     await assertHintLayout(page,'[data-testid="welcome-quest-guide-hint"]');
     await page.getByTestId("home-design-character").tap();
@@ -166,9 +174,21 @@ try {
     await assertDialogueLayout(page);
     await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
     await page.getByTestId("welcome-hatchery-marker").waitFor();
+    assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"day");
+    assert.equal(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)),0);
+    const bag=page.getByRole("button",{name:"World bag",exact:true}),armor=page.getByTestId("world-armor-button");
+    assert.ok(await bag.isVisible()&&await bag.isDisabled());
+    assert.ok(await armor.isVisible()&&await armor.isDisabled());
+    assert.equal(await page.getByTestId("world-attack-button").getAttribute("aria-label"),"Pick up item");
+    const back=await page.getByRole("button",{name:"Back to Map",exact:true}).boundingBox();
+    const toolbar=await page.getByTestId("world-explore-toolbar").boundingBox();
+    assert.ok(back&&toolbar&&back.y+back.height<=toolbar.y,"Back to Map must not overlap the restored toolbar");
     await page.getByTestId("player-new-world-object-building").tap();
     await assertDialogueLayout(page);
     await page.getByRole("button",{name:"Choose a Hatching Spot",exact:true}).tap();
+    const interior=page.getByRole("img",{name:"Building interior",exact:true});
+    await interior.waitFor();
+    assert.equal(await interior.getAttribute("src"),room,"hatchery should use daytime artwork at night");
     const hotspot=page.getByTestId("hatchery-spot-"+chosen.id);
     await hotspot.tap();
     await page.getByTestId("hatchery-choose-egg-egg").tap();
@@ -206,6 +226,12 @@ try {
     assert.deepEqual(writes.map(w=>w.action),["place","potion","potion","hatch"]);
     await page.getByTestId("welcome-hatchery-continue").waitFor();
     await assertDialogueLayout(page);
+    stage="complete";await page.goto(url+"/world/swamp");
+    await page.getByTestId("world-armor-button").waitFor();
+    assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"auto");
+    assert.ok(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)>0),"normal nighttime lighting resumes after completion");
+    assert.ok(await page.getByRole("button",{name:"World bag",exact:true}).isEnabled());
+    assert.ok(await page.getByTestId("world-armor-button").isEnabled());
     assert.deepEqual(errors,[]);
     console.log("PASS Welcome Quest hatchery marker, NPC, reload, drag potions and manual hatch "+width+"x"+height);
     await context.close();

@@ -18,9 +18,14 @@
 .welcome-quest-speaker{font-weight:700;font-size:.84rem;letter-spacing:.075em;text-transform:uppercase}
 .welcome-quest-reward-list{border:1px solid #8d763a;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px;}
 .welcome-quest-starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;}
-.welcome-quest-starter{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;padding:6px;border:1px solid #a58b50;border-radius:12px;background:#203e29;color:#ffe4a3;font-size:12px;overflow-wrap:anywhere;}
+.welcome-quest-starter{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;padding:6px;border:1px solid #a58b50;border-radius:12px;background:#203e29;color:#ffe4a3;font-size:12px;overflow-wrap:anywhere;}
 .welcome-quest-starter img{display:block;width:100%;max-width:100%;height:clamp(52px,13dvh,100px);object-fit:contain;pointer-events:none;}
-.welcome-quest-starter[aria-pressed=true]{border-color:#fff0a8;box-shadow:0 0 12px #e8c66a}
+/* Keep the same card dimensions when selected, but make the selection
+   obvious even on a bright phone screen. The check is an extra non-color cue. */
+.welcome-quest-starter[aria-pressed=true]{border-color:#fff0a8;background:#355738;box-shadow:inset 0 0 0 3px #ffcf63,0 0 0 1px #8e591c,0 0 9px #e8c66a;}
+.welcome-quest-starter-check{position:absolute;top:6px;right:6px;width:21px;height:21px;display:grid;place-items:center;border:1px solid #fff3af;border-radius:50%;background:#ffd66c;color:#183522;font-size:14px;font-weight:900;line-height:1;pointer-events:none;}
+/* In the Bayou the bottom-left corner belongs to the world inventory/armor. */
+.welcome-quest-recovery.welcome-quest-world-back{left:max(12px,env(safe-area-inset-left));bottom:calc(max(7px,env(safe-area-inset-bottom,0px)) + 62px);}
 .welcome-quest-recovery{position:fixed;bottom:calc(env(safe-area-inset-bottom,0px) + 4px);right:10px;z-index:2147481510;padding:6px 10px;border:1px solid #bda35e;border-radius:12px;background:#183522;color:#ffe4a3;font-size:11px;pointer-events:auto}
 .welcome-quest-home{right:auto;left:10px;}
 

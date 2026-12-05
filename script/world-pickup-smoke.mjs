@@ -12,15 +12,20 @@ import PlayerCharacterAdminPanel from "@/components/PlayerCharacterAdminPanel";
 import StagePageSurface from "@/components/StagePageSurface";
 import {getQueryFn} from "@/lib/queryClient";
 import {Toaster} from "@/components/ui/toaster";
+import {useWelcomeQuest,WelcomeQuestProvider} from "@/hooks/useWelcomeQuest";
 import "@/index.css";
 import openHandArt from "@assets/uploads/OpenHand.png";
 import closedHandArt from "@assets/uploads/ClosedHand.png";
 import attackArt from "@assets/uploads/ElysianAttackButton.png";
 window.pickupHudArt={open:openHandArt,closed:closedHandArt,attack:attackArt};
 const qc=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
+function TutorialWorld(){
+ const quest=useWelcomeQuest("fixture-player",true);
+ return quest.view?<WelcomeQuestProvider value={quest}><WorldScenePlayerPage worldId="swamp" userId="fixture-player"/></WelcomeQuestProvider>:null;
+}
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={qc}>
  {location.pathname==="/admin-pickups" ? <PlayerCharacterAdminPanel/> : <StagePageSurface>
- <WorldScenePlayerPage worldId="swamp" userId="fixture-player"/>
+ {location.pathname==="/welcome-pickups"?<TutorialWorld/>:<WorldScenePlayerPage worldId="swamp" userId="fixture-player"/>}
  </StagePageSurface>}
  <Toaster/>
 </QueryClientProvider>);
@@ -51,11 +56,14 @@ try{
   page.setDefaultTimeout(20000);
   const errors=[];page.on("pageerror",e=>{errors.push(e.message);console.error("Page error:",e.message);});
   let claims=0,stores=0,drops=0,saved,carried=null;
+  let stage="travel",combatWrites=0;
   const worldBag=[];
   let groundDrops=[],groundVisit=null,returnedFromBag=0,placedFromBag=0;
   await page.route("**/api/**",async route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(path==="/api/media/pickup-fixture-avatar")return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
+    if(path==="/api/auth/me")return route.fulfill({json:{id:"fixture-player",timeZone:"UTC"}});
+    if(path==="/api/welcome-quest")return route.fulfill({json:{progress:{stage},hatcheryId:"hatchery-fixture",watcher:{name:"Veridian Watcher",imageUrl:art}}});
     if(path.endsWith("/player-scene"))return route.fulfill({json:{...scene,carriedPickup:carried}});
     if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Fem",parts},equipped:[],equippedArmor:[],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
     if(path.endsWith("/exploration-bag/ground")){
@@ -104,7 +112,7 @@ try{
     if(path==="/api/admin/player-character/bases")return route.fulfill({json:[{id:"base",name:"Fem",draftParts:parts,publishedParts:parts}]});
     if(path==="/api/admin/player-character/pickups")return route.fulfill({json:[{...lamp,fit:saved??lamp.fit,worldIds:["swamp"]}]});
     if(path==="/api/admin/player-character/pickups/home_decor/lamp"){saved=req.postDataJSON();return route.fulfill({json:saved});}
-    if(path.endsWith("/exploration-combat"))return route.fulfill({json:{enemies:{},chests:[]}});
+    if(path.endsWith("/exploration-combat")){if(req.method()!=="GET")combatWrites++;return route.fulfill({json:{enemies:{},chests:[]}});}
     return route.fulfill({json:[]});
   });
   await page.goto("http://127.0.0.1:4308/world",{waitUntil:"domcontentloaded"});
@@ -321,6 +329,29 @@ try{
   assertRigid(await renderedFit(carry),-5);
   await page.emulateMedia({reducedMotion:"reduce"});
   assertRigid(await renderedFit(carry),-5);
+  // Welcome accounts can still pick up/drop items when the real clock says night.
+  carried=null;scene.questItems=[lamp,distant];scene.placements=[];
+  const previousClaims=claims,previousDrops=drops,previousCombat=combatWrites;
+  await page.clock.setFixedTime(new Date("2026-11-27T23:00:00Z"));
+  await page.goto("http://127.0.0.1:4308/welcome-pickups",{waitUntil:"domcontentloaded"});
+  await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
+  await assertHud("open","Pick up item");
+  assert.ok(await hud.isEnabled());
+  await hand.tap();await carry.waitFor({state:"visible"});
+  await assertHud("closed","Drop Lantern");
+  await hud.tap();await carry.waitFor({state:"hidden"});
+  await assertHud("open","Pick up item");
+  assert.equal(claims,previousClaims+1);assert.equal(drops,previousDrops+1);
+  scene.questItems=[distant];
+  await page.reload({waitUntil:"domcontentloaded"});
+  await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
+  await assertHud("open","Pick up item");
+  assert.ok(await hud.isDisabled(),"no nearby pickup must not expose attack during Welcome");
+  assert.equal(combatWrites,previousCombat);
+  stage="complete";
+  await page.reload({waitUntil:"domcontentloaded"});
+  await assertHud("attack","Attack");
+  assert.ok(await hud.isEnabled(),"combat action returns after Welcome");
   assert.deepEqual(errors,[]);
   console.log("World pickup smoke passed: contextual hand, hold reservation, rigid lamp pose, quiet hold/drop/store, confirmed/cancelled mouse and touch bag drops, message artwork, independent drag, rotate, save and render both avatar fits.");
 }finally{await browser.close();await server.close();}
