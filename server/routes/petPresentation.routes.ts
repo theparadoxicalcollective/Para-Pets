@@ -4,7 +4,30 @@ import { storage } from "../storage";
 import { petPagePlacementsSchema, resolvePetPagePlacement, PET_PAGE_KEYS } from "@shared/petPagePlacement";
 import { DEFAULT_ACTIVE_PET_ANCHOR, DEFAULT_PET_PRESENTATION, activePetAnchorSchema, parseActivePetAnchor, parsePetPresentation, petPresentationSchema } from "@shared/petPresentation";
 
+import { HOME_AVATAR_ANCHOR_ROUTE, HOME_AVATAR_ADMIN_ANCHOR_ROUTE, isHomeAvatarAnchor } from "@shared/homeAvatarAnchor";
+
 export function registerPetPresentationRoutes(app: Express) {
+  // Global character-and-stars anchor for this specific Home background.
+  // Reuse game_settings and the existing presentation authorization guards.
+  const homeAvatarAnchorKey = "home_avatar_artwork_anchor:main_page_01";
+  app.get(HOME_AVATAR_ANCHOR_ROUTE, requireAuthenticated, async (_req, res) => {
+    try {
+      const raw = await storage.getGameSetting(homeAvatarAnchorKey);
+      let parsed: unknown = null;
+      try { if (raw) parsed = JSON.parse(raw); } catch { /* Fall back to authored platform. */ }
+      return res.json({ anchor: isHomeAvatarAnchor(parsed) ? { xPct: parsed.xPct, yPct: parsed.yPct } : null });
+    } catch { return res.status(500).json({ message: "Could not load Home character position" }); }
+  });
+  app.put(HOME_AVATAR_ADMIN_ANCHOR_ROUTE, requireAdmin, async (req, res) => {
+    const value: unknown = req.body?.anchor;
+    if (!isHomeAvatarAnchor(value)) return res.status(400).json({ message: "Position must be on the Home background" });
+    const anchor = { xPct: value.xPct, yPct: value.yPct };
+    try {
+      await storage.setGameSetting(homeAvatarAnchorKey, JSON.stringify(anchor));
+      return res.json({ anchor });
+    } catch { return res.status(500).json({ message: "Could not save Home character position" }); }
+  });
+
   // Page-specific placement settings are stored separately from existing
   // per-template artwork placement and the legacy Active Pet anchor.
   const pagePlacementRoute = "/api/pet-page-placement/:page";

@@ -110,6 +110,8 @@ try {
     const page=await context.newPage();
     const errors=[],writes=[],xpAnchorWrites=[];
     let savedXpAnchor=null;
+    let savedAvatarAnchor=null;
+    const avatarAnchorWrites=[];
     let currentTeamIds=["pet-owned"];
     page.on("pageerror",e=>errors.push(e.message));
     page.setDefaultTimeout(18000);
@@ -125,6 +127,16 @@ try {
       const path=new URL(route.request().url()).pathname;
       const method=route.request().method();
       if(path==="/api/auth/me")return fulfill(route,user);
+      if(path==="/api/settings/home-avatar-anchor" && method==="GET")
+        return fulfill(route,{anchor:savedAvatarAnchor});
+      if(path==="/api/admin/settings/home-avatar-anchor" && method==="PUT"){
+        assert.equal(user.isAdmin,true,"Only admins may save the global character position");
+        const anchor=route.request().postDataJSON().anchor;
+        assert.ok(anchor.xPct>=0 && anchor.xPct<=1 && anchor.yPct>=0 && anchor.yPct<=1);
+        avatarAnchorWrites.push(anchor);
+        savedAvatarAnchor=anchor;
+        return fulfill(route,{anchor});
+      }
       if(path==="/api/settings/home-xp-anchor" && method==="GET")
         return fulfill(route,{anchor:savedXpAnchor});
       if(path==="/api/admin/settings/home-xp-anchor" && method==="PUT"){
@@ -209,6 +221,11 @@ try {
     await page.goto("http://127.0.0.1:4199/",{waitUntil:"domcontentloaded",timeout:30000});
     await page.getByTestId("home-avatar-stage").waitFor({state:"visible",timeout:30000});
     await page.getByTestId("home-player-hud").waitFor({state:"visible"});
+    await page.waitForFunction(() => {
+      const el=document.querySelector('[data-testid="active-pet-viewport-backdrop"]');
+      return el?.dataset.artworkWidth==="1024" && el?.dataset.artworkHeight==="1536" &&
+        getComputedStyle(el).backgroundImage.includes("MainPageBackground01");
+    });
     const vignette = await page.getByTestId("home-edge-vignette").evaluate(el => ({
       gradient: getComputedStyle(el).backgroundImage,
       events: getComputedStyle(el).pointerEvents,
@@ -398,6 +415,60 @@ try {
         sc.name+": level bar stays at the same background point");
       assert.equal(xpAnchorWrites.length,2,sc.name+": only explicit curve changes save XP settings");
       await page.getByTestId("button-home-edit-xp-curve").click();
+      const actor=page.getByTestId("home-avatar-stage"), stars=page.getByTestId("home-player-empty-stars");
+      const a=await actor.boundingBox(), st=await stars.boundingBox(), xp=await bar.boundingBox();
+      const team=await page.getByTestId("home-player-team-slots").boundingBox();
+      const move=page.getByTestId("button-home-move-character"), handle=page.getByTestId("home-character-placement-handle");
+      await move.tap();
+      const drag=await handle.boundingBox();
+      assert.ok(a&&st&&xp&&team&&drag);
+      const cdp=await context.newCDPSession(page);
+      const cx=drag.x+drag.width/2,cy=drag.y+drag.height/2;
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:cx,y:cy}]});
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:cx+24,y:cy+32}]});
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await page.waitForFunction(({x,y})=>{
+        const r=document.querySelector('[data-testid="home-avatar-stage"]').getBoundingClientRect();
+        return Math.abs(r.x-x-24)<2&&Math.abs(r.y-y-32)<2;
+      },a);
+      let a2=await actor.boundingBox(),st2=await stars.boundingBox();
+      assert.ok(a2&&st2&&Math.abs((st2.x-st.x)-(a2.x-a.x))<1&&Math.abs((st2.y-st.y)-(a2.y-a.y))<1,
+        "Character and elevation stars move together on the artwork");
+      assert.deepEqual(await bar.boundingBox(),xp,"Saved XP stays in place");
+      assert.deepEqual(await page.getByTestId("home-player-team-slots").boundingBox(),team,"Team stays in place");
+      assert.equal(avatarAnchorWrites.length,0,"Dragging previews without writing");
+      // The separate tap follows the completed CDP touch gesture, not its synthetic click.
+      await page.waitForTimeout(150);
+      await page.getByTestId("button-home-cancel-character-position").tap();
+      await page.waitForFunction(({x,y})=>{
+        const r=document.querySelector('[data-testid="home-avatar-stage"]').getBoundingClientRect();
+        return Math.abs(r.x-x)<1&&Math.abs(r.y-y)<1;
+      },a);
+      assert.equal(avatarAnchorWrites.length,0,"Cancel never writes");
+      await move.tap();
+      await handle.focus(); await handle.press("ArrowRight"); await handle.press("ArrowDown");
+      const moved=await actor.boundingBox();
+      const saved=page.waitForResponse(r=>r.url().endsWith("/api/admin/settings/home-avatar-anchor")&&r.request().method()==="PUT");
+      await page.getByTestId("button-home-save-character-position").tap();
+      await saved; await move.waitFor();
+      assert.ok(savedAvatarAnchor&&avatarAnchorWrites.length===1,"One explicit save persists the admin placement");
+      assert.ok(moved&&Math.abs(moved.x-a.x-8)<2&&Math.abs(moved.y-a.y-8)<2,"Keyboard uses the same safe placement geometry");
+      // Reload with a non-admin account using the same public setting.
+      user.isAdmin=false;
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.waitForFunction(({x,y})=>{
+        const r=document.querySelector('[data-testid="home-avatar-stage"]')?.getBoundingClientRect();
+        return r&&Math.abs(r.x-x)<2&&Math.abs(r.y-y)<2;
+      },moved);
+      assert.equal(await move.count(),0,"Players see the saved position, not the admin control");
+      assert.equal(await handle.count(),0,"Players cannot drag the character");
+      // Restore the baseline for the rest of the pre-existing avatar & team tests.
+      user.isAdmin=true; savedAvatarAnchor=null;
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.waitForFunction(({x,y})=>{
+        const r=document.querySelector('[data-testid="home-avatar-stage"]')?.getBoundingClientRect();
+        return r&&Math.abs(r.x-x)<2&&Math.abs(r.y-y)<2;
+      },a);
     }
     assert.ok(homeLayout.profile && homeLayout.headerName &&
       homeLayout.coins && homeLayout.essence && homeLayout.playerLevel,

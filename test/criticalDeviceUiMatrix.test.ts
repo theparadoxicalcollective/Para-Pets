@@ -52,7 +52,7 @@ test("iPhone 12 keeps its exact authored layout and 1:1 scale", () => {
 test("Active Pet keeps pet menu on HUD and does not restore legacy background", () => {
   const home = read("client/src/pages/HomePage.tsx");
   assert.match(home, /data-testid="active-pet-viewport-backdrop"/);
-  assert.match(home, /@assets\/uploads\/NewActivePetBG\.png/);
+  assert.match(home, /@assets\/uploads\/MainPageBackground01\.png/);
   assert.match(home, /<ViewportHudPortal>[\s\S]*data-testid="button-open-pet-menu"/);
   assert.doesNotMatch(home, /@assets\/uploads\/ActivePetBG\.png/);
 });

@@ -1,17 +1,38 @@
-import type { ArtworkPoint, BackdropRect } from "./artworkCoverGeometry";
+import { coverArtworkPoint, viewportPointToCoverArtwork, type ArtworkPoint, type ArtworkSize, type BackdropRect } from "./artworkCoverGeometry";
+import type { HomeAvatarAnchor } from "@shared/homeAvatarAnchor";
 
-/**
- * Home's actual artwork-platform anchor, shared by the avatar and its
- * elevation stars/name/XP display. Never derive either from a fixed phone stage.
- */
+/** Home avatar and elevation stars share the same artwork-relative position. */
+export function homeAvatarLandmark(anchor: HomeAvatarAnchor, artwork: ArtworkSize, backdrop: BackdropRect) {
+  return coverArtworkPoint(artwork, backdrop, { x: anchor.xPct * artwork.width, y: anchor.yPct * artwork.height });
+}
+
+/** Match the shared viewport CSS size and keep the avatar/stars on-screen if
+ * an admin's saved position is cropped on another device. */
 export function homeAvatarPosition(landmark: ArtworkPoint | null, backdrop: BackdropRect) {
-  const groundedY = landmark && backdrop.height > 0
-    ? landmark.y - backdrop.top
-    : null;
-  const bottomLimit = backdrop.height > 0 ? backdrop.height - 228 : null;
-  const standingY = groundedY != null && bottomLimit != null
-    ? Math.max(195, Math.min(groundedY, bottomLimit))
-    : null;
-  const x = landmark && backdrop.width > 0 ? landmark.x - backdrop.left : null;
-  return { x, standingY };
+  if (!landmark || backdrop.width <= 0 || backdrop.height <= 0) return { x: null, standingY: null };
+  const short = backdrop.height <= 600;
+  const size = Math.max(168, Math.min(backdrop.width * (short ? .58 : .62), backdrop.height * (short ? .34 : .4), short ? 280 : 350));
+  const starWidth = 5 * Math.max(41, Math.min(backdrop.width * .11, 55)) + 12;
+  const halfWidth = Math.min(backdrop.width / 2, Math.max(size, starWidth) / 2);
+  const bottomLimit = Math.max(0, backdrop.height - 228);
+  const topLimit = Math.min(bottomLimit, Math.max(195, size + 60));
+  return {
+    x: Math.max(halfWidth, Math.min(landmark.x - backdrop.left, backdrop.width - halfWidth)),
+    standingY: Math.max(topLimit, Math.min(landmark.y - backdrop.top, bottomLimit)),
+  };
+}
+
+/** Invert the very same cover transform used to display the artwork. Clamp
+ * the actual display point first so dragging near an edge never jumps later. */
+export function homeAvatarAnchorFromViewport(point: ArtworkPoint, artwork: ArtworkSize, backdrop: BackdropRect): HomeAvatarAnchor | null {
+  const visible = homeAvatarPosition(point, backdrop);
+  if (visible.x === null || visible.standingY === null) return null;
+  const intrinsic = viewportPointToCoverArtwork(artwork, backdrop, {
+    x: visible.x + backdrop.left, y: visible.standingY + backdrop.top,
+  });
+  if (!intrinsic) return null;
+  return {
+    xPct: Math.max(0, Math.min(1, intrinsic.x / artwork.width)),
+    yPct: Math.max(0, Math.min(1, intrinsic.y / artwork.height)),
+  };
 }

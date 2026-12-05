@@ -4,9 +4,11 @@ import test from "node:test";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("New Active Pet artwork is a valid JPEG despite its uploaded .png filename", () => {
-  const bytes = readFileSync("attached_assets/uploads/NewActivePetBG.png");
-  assert.deepEqual(Array.from(bytes.subarray(0, 3)), [255, 216, 255]);
+test("New main-page artwork is a valid 1024×1536 PNG", () => {
+  const bytes = readFileSync("attached_assets/uploads/MainPageBackground01.png");
+  assert.deepEqual(Array.from(bytes.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.equal(bytes.readUInt32BE(16), 1024);
+  assert.equal(bytes.readUInt32BE(20), 1536);
 });
 
 
@@ -14,8 +16,8 @@ test("Active Pet page and startup preload use the new GitHub background asset", 
   const home = read("client/src/pages/HomePage.tsx");
   const app = read("client/src/App.tsx");
 
-  assert.match(home, /import bgImg from "@assets\/uploads\/NewActivePetBG\.png"/);
-  assert.match(app, /import homeBg from "@assets\/uploads\/NewActivePetBG\.png"/);
+  assert.match(home, /import bgImg from "@assets\/uploads\/MainPageBackground01\.png"/);
+  assert.match(app, /import homeBg from "@assets\/uploads\/MainPageBackground01\.png"/);
   assert.match(home, /<ViewportBackdropPortal(?:\s+targetId="game-viewport-page")?>/);
   assert.match(home, /data-testid="active-pet-viewport-backdrop"/);
   assert.doesNotMatch(home, /useStageSurroundings\(/);

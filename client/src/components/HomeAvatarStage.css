@@ -3,7 +3,7 @@
 /* 10/12 Home actor: same full-device background and artwork-relative rig. */
 .home-avatar-stage {
   position: absolute;
-  top: min(68dvh, calc(100dvh - 228px));
+  top: min(47.5dvh, calc(100dvh - 228px));
   left: 50%;
   transform: translate(-50%, -100%);
   width: var(--home-avatar-visual-size);
@@ -156,3 +156,19 @@
   }
   .home-avatar-stage__character { transition: none; }
 }
+
+/* Only the admin's explicit placement mode captures a drag on the character. */
+.home-avatar-stage__move-handle {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: 8px 0 0; border: 1px dashed #edc775; border-radius: 20px;
+  background: transparent; color: #ffe6a5; cursor: move;
+  pointer-events: auto; touch-action: none; user-select: none;
+  -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.home-avatar-stage__move-handle span {
+  display: inline-flex; gap: 4px; align-items: center; padding: 5px 8px;
+  border-radius: 14px; background: #173b2aee; font: bold 11px Georgia, serif;
+  border: 1px solid #d9b46b; pointer-events: none;
+}
+.home-avatar-stage__move-handle:focus-visible { outline: 2px solid #ffe6a5; outline-offset: 3px; }

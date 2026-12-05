@@ -13,7 +13,7 @@ import petMenuIconImg from "@assets/uploads/NewPetMenuButton.PNG?url";
 import powerUpIconImg from "@assets/uploads/NewPowerUpButton.PNG?url";
 import levelUpIconImg from "@assets/uploads/NewLevelUpButton.PNG?url";
 import petCareIconImg from "@assets/uploads/NewPetCareButton.PNG?url";
-import bgImg from "@assets/uploads/NewActivePetBG.png";
+import bgImg from "@assets/uploads/MainPageBackground01.png";
 import cardStarImg from "@assets/uploads/CardStar.png";
 import petPawIcon from "@assets/generated_images/icon_pet_placeholder.png";
 import eggMagicIcon from "@assets/generated_images/icon_egg_magic.png";
@@ -45,7 +45,10 @@ import { detectRuntimeMode } from "@/lib/runtimeMode";
 import { shouldUseLowMemoryPetRenderer } from "@/lib/petRenderSafety";
 import { useActivePetAnchor } from "@/lib/petPresentation";
 import { petChromeAnchorOffset } from "@/lib/petChromeAnchor";
-import { coverArtworkPoint, viewportPointToCoverArtwork } from "@/lib/artworkCoverGeometry";
+import { viewportPointToCoverArtwork, type ArtworkPoint } from "@/lib/artworkCoverGeometry";
+import { homeAvatarAnchorFromViewport, homeAvatarLandmark } from "@/lib/homeAvatarLayout";
+import { HOME_AVATAR_DEFAULT_ANCHOR, HOME_AVATAR_ANCHOR_ROUTE, HOME_AVATAR_ADMIN_ANCHOR_ROUTE,
+  isHomeAvatarAnchor, type HomeAvatarAnchor } from "@shared/homeAvatarAnchor";
 
 // Phase 10 cuts over Home display while keeping legacy pet/egg handlers
 // isolated for the phase-12 compatibility cleanup. Pet care lives in Bag.
@@ -580,14 +583,46 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
     activePetBackdropRect,
     { x: activePetSceneRect.left + activePetSceneRect.width / 2, y: activePetSceneRect.top + activePetSceneRect.height },
   );
-  // The actual uploaded artwork is 1620×2160. The stone platform's visible
-  // standing surface is centered near (810, 1475) intrinsic image pixels.
-  // Use the image's real natural dimensions to project this landmark through
-  // background-size: cover instead of anchoring to a percentage of a phone.
-  const activePetGroundViewport = coverArtworkPoint(
-    activePetArtworkSize, activePetBackdropRect,
-    { x: activePetArtworkSize.width / 2, y: activePetArtworkSize.height * (1475 / 2160) },
-  );
+  // The new artwork's authored standing surface is the default. Character and
+  // elevation stars consume ONE projected point, including the live admin preview.
+  const homeAvatarAnchorQuery = useQuery<{ anchor: HomeAvatarAnchor | null }>({
+    queryKey: [HOME_AVATAR_ANCHOR_ROUTE], enabled: AVATAR_10_HOME_CUTOVER && !!currentUser.id,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(HOME_AVATAR_ANCHOR_ROUTE, { credentials: "include", signal });
+      if (!response.ok) throw new Error("Could not load Home character position");
+      const data = await response.json();
+      return { anchor: isHomeAvatarAnchor(data?.anchor) ? data.anchor : null };
+    },
+    staleTime: 60_000,
+  });
+  const [avatarPlacementDraft, setAvatarPlacementDraft] = useState<HomeAvatarAnchor | null>(null);
+  const [avatarPlacementError, setAvatarPlacementError] = useState(false);
+  useEffect(() => { setAvatarPlacementDraft(null); setAvatarPlacementError(false); }, [currentUser.id]);
+  const savedAvatarAnchor = homeAvatarAnchorQuery.data?.anchor ?? HOME_AVATAR_DEFAULT_ANCHOR;
+  const editingAvatarPlacement = currentUser.isAdmin === true && avatarPlacementDraft !== null;
+  const avatarAnchor = editingAvatarPlacement ? avatarPlacementDraft : savedAvatarAnchor;
+  const defaultAvatarLandmark = homeAvatarLandmark(HOME_AVATAR_DEFAULT_ANCHOR, activePetArtworkSize, activePetBackdropRect);
+  const activePetGroundViewport = homeAvatarLandmark(avatarAnchor, activePetArtworkSize, activePetBackdropRect);
+  const placementSave = useMutation({
+    mutationFn: async (anchor: HomeAvatarAnchor) => {
+      await queryClient.cancelQueries({ queryKey: [HOME_AVATAR_ANCHOR_ROUTE] });
+      const response = await apiRequest("PUT", HOME_AVATAR_ADMIN_ANCHOR_ROUTE, { anchor });
+      const data = await response.json();
+      if (!isHomeAvatarAnchor(data?.anchor)) throw new Error("Invalid saved position");
+      return { anchor: data.anchor as HomeAvatarAnchor };
+    },
+    onSuccess: (saved) => {
+      queryClient.setQueryData([HOME_AVATAR_ANCHOR_ROUTE], saved);
+      setAvatarPlacementDraft(null);
+      setAvatarPlacementError(false);
+    },
+    onError: () => setAvatarPlacementError(true),
+  });
+  const moveAvatarPlacement = (point: ArtworkPoint) => {
+    if (!editingAvatarPlacement || placementSave.isPending) return;
+    const next = homeAvatarAnchorFromViewport(point, activePetArtworkSize, activePetBackdropRect);
+    if (next) setAvatarPlacementDraft(next);
+  };
   const activePetChromeOffset = useMemo(() => {
     if (!activePet?.isHatched || !activePet.petTemplateId) return { x: 0, y: 0 };
     // The saved Admin anchor is a percent of the authored scene, not a 390px device.
@@ -997,6 +1032,22 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
             inventoryError={inventoryError}
             avatarHome={AVATAR_10_HOME_CUTOVER}
             avatarLandmark={activePetGroundViewport}
+            avatarXpLandmark={defaultAvatarLandmark}
+            avatarPlacementControls={currentUser.isAdmin === true ? (editingAvatarPlacement ? <>
+              <button type="button" data-testid="button-home-save-character-position" disabled={placementSave.isPending}
+                onClick={() => { if (avatarPlacementDraft) placementSave.mutate(avatarPlacementDraft); }}>
+                {placementSave.isPending ? "Saving…" : "Save Position"}
+              </button>
+              <button type="button" data-testid="button-home-cancel-character-position" disabled={placementSave.isPending}
+                onClick={() => { setAvatarPlacementDraft(null); setAvatarPlacementError(false); }}>Cancel</button>
+              {avatarPlacementError && <span role="alert">Position not saved. Try again.</span>}
+            </> : <button type="button" data-testid="button-home-move-character" disabled={!activePetGroundViewport || homeAvatarAnchorQuery.isPending}
+              onClick={() => {
+                if (homeAvatarAnchorQuery.isError) { void homeAvatarAnchorQuery.refetch(); return; }
+                setAvatarPlacementDraft(savedAvatarAnchor);
+                setAvatarPlacementError(false);
+              }}>{homeAvatarAnchorQuery.isError ? "Retry Position" : "Move Character"}</button>) : null}
+            editingAvatarPlacement={editingAvatarPlacement}
             avatarBackdrop={activePetBackdropRect}
             avatarArtworkSize={activePetArtworkSize}
             isAdmin={currentUser.isAdmin === true}
@@ -1017,6 +1068,9 @@ export default function HomePage({ user, isOverlayActive = false }: HomePageProp
               visible={!isOverlayActive && !showProfile && !showPetStats &&
                 !showWorldChat && !showSupportModal && !showSpeedUp &&
                 activePetModal === null && !hatchRevealing}
+              editing={editingAvatarPlacement}
+              placementSaving={placementSave.isPending}
+              onMove={moveAvatarPlacement}
               onOpen={() => navigate("/player-avatar?from=home")}
             />
           </ViewportHudPortal>

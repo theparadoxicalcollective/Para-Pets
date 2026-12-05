@@ -22,7 +22,7 @@ import { shouldShowDesktopComingSoon } from "@/lib/desktopComingSoon";
 import { useStageViewportLayout } from "@/lib/stageViewport";
 import { detectRuntimeMode } from "@/lib/runtimeMode";
 import { shouldUseLowMemoryPetRenderer } from "@/lib/petRenderSafety";
-import homeBg from "@assets/uploads/NewActivePetBG.png";
+import homeBg from "@assets/uploads/MainPageBackground01.png";
 import MiniGameFrame from "@/components/world/MiniGameFrame";
 import PortraitOrientationBlocker from "@/components/PortraitOrientationBlocker";
 import StagePageSurface from "@/components/StagePageSurface";
