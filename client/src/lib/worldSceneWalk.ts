@@ -341,6 +341,13 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
     invSize: number; passable: boolean; shape: BarrierShape; revision?: number; changedAt?: number;
     doors: readonly WorldDoorArea[]; mask?: WorldWalkArtworkMask; physicalSample?: Sampler };
   const cells = new Map<string, Entry[]>();
+  const attachedByBuilding = new Map<string, WorldDoorArea[]>();
+  const legacyDoors: WorldDoorArea[] = [];
+  for (const door of doors) {
+    if (!door.attached) { legacyDoors.push(door); continue; }
+    const owned = attachedByBuilding.get(door.buildingId);
+    if (owned) owned.push(door); else attachedByBuilding.set(door.buildingId, [door]);
+  }
   for (const p of placements) {
     if (!worldWalkArtworkAffectsTraversal(p) && !(p.kind === "terrain" && isParkWaterPath(p.effectType))) continue;
     const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2;
@@ -349,9 +356,9 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       cos: Math.cos(r), sin: Math.sin(r), invSize: 1 / p.size,
       // Fitted doors affect their owner. Legacy doorways can also cut through
       // overlapping scenery. Resolve those candidates once per placement.
-      doors: doors.filter(door => door.buildingId === p.id || (!door.attached &&
-        door.right >= p.xPct - radius / world.width && door.left <= p.xPct + radius / world.width &&
-        door.bottom >= p.yPct - radius / world.height && door.top <= p.yPct + radius / world.height)),
+      doors: [...(attachedByBuilding.get(p.id) ?? []), ...legacyDoors.filter(door => door.buildingId === p.id ||
+        (door.right >= p.xPct - radius / world.width && door.left <= p.xPct + radius / world.width &&
+        door.bottom >= p.yPct - radius / world.height && door.top <= p.yPct + radius / world.height))],
       passable: p.kind === "decor" && decorAllowsWalking(p),
       shape: p.decorSurface === "archway" ? "archway" : usesFenceEdge(p, barrierHint?.(p) ?? false) ? "fence" : "barrier" };
     for (let x = Math.floor((p.xPct * world.width - radius) / CELL); x <= Math.floor((p.xPct * world.width + radius) / CELL); x++)

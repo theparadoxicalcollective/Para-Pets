@@ -1,3 +1,4 @@
+import { parseWorldMiniGameActivity, type WorldSceneAction } from "@shared/worlds/worldSceneActions";
 import { loadHolidayEntrances, readHolidayEvent } from "../holidayEvent";
 import { holidayEventStatus } from "@shared/worlds/holidayEvent";
 import { isWorldSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
@@ -253,7 +254,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const roomSettings = roomKeys.size ? await db.select({key: gameSettings.key, value: gameSettings.value})
         .from(gameSettings).where(inArray(gameSettings.key, [...roomKeys.keys()])) : [];
       const costumeViews = new Map<string, CostumeShopView>();
-      const specialRooms = new Map<string, {roomPurpose: import("@shared/worlds/worldHatchery").RoomPurpose; hatchingSpots: import("@shared/worlds/worldRoomButtons").RoomButton[]; hatcheryNpc?: HatcheryNpcView}>();
+      const specialRooms = new Map<string, {roomPurpose: import("@shared/worlds/worldHatchery").RoomPurpose; hatchingSpots: import("@shared/worlds/worldRoomButtons").RoomButton[]; miniGameActivity?: WorldSceneAction; hatcheryNpc?: HatcheryNpcView}>();
       for (const row of roomSettings) {
         let saved;
         try { saved = JSON.parse(row.value); } catch { continue; }
@@ -262,8 +263,10 @@ export function registerWorldScenePublicationRoutes(app: Express, {
           const config = saved.roomPurpose === "hatchery" ? parseHatcheryNpc(saved.hatcheryNpc) : null;
           const npc = config ? await catalogBanker(db, config.npcId) : null;
           const [metadata] = npc ? await db.select({specialSkill:shopItems.specialSkill}).from(shopItems).where(eq(shopItems.id,npc.id)) : [];
+          const miniGameActivity = saved.roomPurpose === "mini_game" ? parseWorldMiniGameActivity(worldId, saved.miniGameActivity) : null;
           specialRooms.set(roomKeys.get(row.key)!, {
             roomPurpose: saved.roomPurpose, hatchingSpots: hatcherySpots({...saved, buttons}),
+            ...(miniGameActivity ? {miniGameActivity} : {}),
             ...(config && npc ? {hatcheryNpc:{npc,position:config.position,specialSkill:metadata?.specialSkill ?? null}} : {}),
           });
           continue;
@@ -297,19 +300,25 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       // No editor permissions or private catalog endpoints are exposed.
       // Every saved scene edit is read directly from the live source tables
       // (there is no separate published snapshot to become stale).
+      const decodedInterior = interiorItems.map(decodeWorldInteriorItem);
+      const [decorAssets, swimScene, miniPets, enemyScene, questItems, attractionDimmer] = await Promise.all([
+        withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null),
+        loadWorldSwimScene(db, worldId, placements),
+        loadSceneMiniPets(db, worldSceneMiniPetIds(placements, decodedInterior)),
+        loadWorldEnemyScene(db, worldId),
+        loadWorldQuestItems(db, worldId, viewer ?? {}),
+        readAttractionDimmer(db, worldId),
+      ]);
       res.set("Cache-Control", "private, no-store");
       const ground = draft[0] ?? defaultWorldSceneDraft(worldId);
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
         entryPoint: savedWorldEntryPoint(entry[0]?.value, ground.groundLevel),
-        assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: visiblePlacements, interiorItems: interiorItems.filter(item=>item.buildingId!==lockedId).map(decodeWorldInteriorItem), linkedPages, npcs: connectedNpcs,
+        assets: decorAssets, placements: visiblePlacements, interiorItems: decodedInterior.filter(item=>item.buildingId!==lockedId), linkedPages, npcs: connectedNpcs,
         ...(lonelleQuest?{lonelleQuest}:{}),
         ...(ownEvent.enabled?{holidayEvent:holidayEventStatus(ownEvent)}:{}),
-        ...(parseAttractionSceneId(worldId)?{attractionDimmer:await readAttractionDimmer(db,worldId)}:{}),
-        ...await loadWorldSwimScene(db, worldId, placements),
-        miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))),
-        ...await loadWorldEnemyScene(db, worldId),
-        ...await loadWorldQuestItems(db, worldId, viewer ?? {}),
+        ...(parseAttractionSceneId(worldId)?{attractionDimmer}:{}),
+        ...swimScene, miniPets, ...enemyScene, ...questItems,
       });
     } catch (error) {
       console.error("[world-publication] player scene read failed", error);

@@ -1,5 +1,5 @@
 import { parseAttractionSceneId, type WorldSceneId } from "@shared/worlds/worldAttractions";
-import { attractionSceneDenial, loadAttractionBuildingIds } from "../attractionSceneAccess";
+import { attractionSceneDenial, loadBuildingTypeMetadata } from "../attractionSceneAccess";
 import { isRoomPurpose } from "@shared/worlds/worldHatchery";
 import { MIN_WORLD_DOOR_SIZE, worldDoorReference, worldDoorTarget, attachedWorldDoorReference, isAttachedWorldDoor, validAttachedWorldDoorFit, buildingWorldDoorFit, isRoomDoor, roomDoorReference } from "@shared/worlds/worldDoors";
 import { DEFAULT_COSTUME_SHOP, SELECT_PET_BUTTON } from "@shared/worlds/worldCostumeShop";
@@ -79,8 +79,8 @@ async function validDoorDestination(db: Pick<Store, "select">, worldId: string, 
   const [asset] = await db.select({ interior: worldSceneAssets.interiorImageUrl }).from(worldSceneAssets)
     .where(and(eq(worldSceneAssets.worldId, worldId), eq(worldSceneAssets.id, building.assetId!)));
   if (asset?.interior) return true;
-  const attractions = await loadAttractionBuildingIds(db, worldId, [building]);
-  if (attractions.has(building.id)) return true;
+  const type = (await loadBuildingTypeMetadata(db, worldId, [building])).get(building.id);
+  if (type?.roomPurpose === "attraction" || (type?.roomPurpose === "mini_game" && type.miniGameActivity)) return true;
   if (!building.legacyLocationId) return false;
   const [legacy] = await db.select({ id: worldLocations.id }).from(worldLocations).where(and(
     eq(worldLocations.id, building.legacyLocationId), isNotNull(worldLocations.bgUrl), ne(worldLocations.bgUrl, "")));
@@ -147,8 +147,8 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (assets.length > MAX_ASSETS || placements.length > MAX_OBJECTS || interiorItems.length > MAX_OBJECTS) {
         return res.status(409).json({ message: "World draft exceeds supported scene limits" });
       }
-      const attractions = await loadAttractionBuildingIds(db, worldId, placements);
-      const editorPlacements = placements.map(placement => attractions.has(placement.id) ? { ...placement, roomPurpose: "attraction" as const } : placement);
+      const buildingTypes = await loadBuildingTypeMetadata(db, worldId, placements);
+      const editorPlacements = placements.map(placement => ({ ...placement, ...buildingTypes.get(placement.id) }));
       return res.json({ assets: await withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null), placements: editorPlacements, interiorItems: interiorItems.map(decodeWorldInteriorItem), ...await loadWorldSwimScene(db, worldId, placements), miniPets: await loadSceneMiniPets(db, worldSceneMiniPetIds(placements, interiorItems.map(decodeWorldInteriorItem))), ...await loadWorldEnemyScene(db, worldId), ...await loadWorldQuestItems(db, worldId) });
     } catch (error) {
       console.error("[world-editor] scene read failed", error);
@@ -413,7 +413,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       )).orderBy(asc(worldScenePlacements.createdAt)).limit(1) : [];
       const placed = await db.transaction(async tx => {
       if (isDoor && !(await validDoorDestination(tx, worldId, doorBuildingId)))
-        throw new BankError(400, "Choose an existing building in this world with an interior.");
+        throw new BankError(400, "Choose a building in this world with an interior, an attraction, or a linked Mini Game activity.");
       const [placed] = await tx.insert(worldScenePlacements).values({
         worldId, kind, assetId: kind === "effect" || kind === "npc" || kind === "mini_pet" ? null : assetId,
         npcId: kind === "npc" ? npcId : null, effectType: isDoor ? (attached ? attachedWorldDoorReference(doorBuildingId) : worldDoorReference(doorBuildingId)) : effectType,
@@ -431,7 +431,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
       if (isCostumeShop) await saveButtons(tx, worldId, placed.id, { revision: 1, buttons: [SELECT_PET_BUTTON], costumeShop: DEFAULT_COSTUME_SHOP });
       return placed;
       });
-      return res.status(201).json(roomPurpose === "attraction" ? { ...placed, roomPurpose } : placed);
+      return res.status(201).json(roomPurpose === "attraction" || roomPurpose === "mini_game" ? { ...placed, roomPurpose } : placed);
     } catch (error) {
       if (error instanceof BankError) return res.status(error.status).json({message: error.message});
       console.error("[world-editor] placement create failed", error);
@@ -568,7 +568,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
           await tx.select({ worldId: worldSceneDrafts.worldId }).from(worldSceneDrafts)
             .where(eq(worldSceneDrafts.worldId, worldId)).for("update");
           if (!(await validDoorDestination(tx, worldId, savedDoorTarget)))
-            throw new BankError(400, "Choose an existing building in this world with an interior.");
+            throw new BankError(400, "Choose a building in this world with an interior, an attraction, or a linked Mini Game activity.");
           const [current] = await tx.select().from(worldScenePlacements).where(and(
             eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).for("update");
           if (worldDoorTarget(current) !== savedDoorTarget)
@@ -594,7 +594,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
           }
         }
         if ("doorBuildingId" in body && !(await validDoorDestination(tx, worldId, body.doorBuildingId)))
-          throw new BankError(400, "Choose an existing building in this world with an interior.");
+          throw new BankError(400, "Choose a building in this world with an interior, an attraction, or a linked Mini Game activity.");
         if (changes.isShop === true || changes.legacyLocationId) {
           await tx.select({ id: worldScenePlacements.id }).from(worldScenePlacements)
             .where(and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.id, saved.id))).for("update");

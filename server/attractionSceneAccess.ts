@@ -1,3 +1,4 @@
+import { parseWorldMiniGameActivity, type WorldSceneAction } from "@shared/worlds/worldSceneActions";
 import { readHolidayEvent } from "./holidayEvent";
 import { holidayEventStatus, HOLIDAY_ENDED_MESSAGE } from "@shared/worlds/holidayEvent";
 import { and, eq, inArray } from "drizzle-orm";
@@ -49,13 +50,33 @@ export async function attractionSceneDenial(db: ReadDb, sceneId: string, viewer?
 
 /** Batch the room type metadata for the editor; no extra query when there are
  * no eligible buildings, and no unrelated room configuration is exposed. */
-export async function loadAttractionBuildingIds(db: ReadDb, worldId: string, placements: readonly { id: string; kind: string; isShop: boolean; legacyLocationId: string | null }[]): Promise<Set<string>> {
+type BuildingRef = { id: string; kind: string; isShop: boolean; legacyLocationId: string | null };
+type BuildingTypeMetadata = { roomPurpose: "attraction" } | { roomPurpose: "mini_game"; miniGameActivity?: WorldSceneAction };
+
+export async function loadBuildingTypeMetadata(db: ReadDb, worldId: string, placements: readonly BuildingRef[]): Promise<Map<string, BuildingTypeMetadata>> {
   const keys = new Map(placements.filter(p => p.kind === "building" && !p.isShop && !p.legacyLocationId)
     .map(p => [roomButtonKey(worldId, p.id), p.id]));
-  if (!keys.size) return new Set();
+  const types = new Map<string, BuildingTypeMetadata>();
+  if (!keys.size) return types;
   const settings = await db.select({ key: gameSettings.key, value: gameSettings.value }).from(gameSettings)
     .where(inArray(gameSettings.key, [...keys.keys()]));
-  return new Set(settings.flatMap(row => savedAttraction(row.value) && keys.has(row.key) ? [keys.get(row.key)!] : []));
+  for (const row of settings) {
+    const id = keys.get(row.key);
+    if (!id) continue;
+    if (savedAttraction(row.value)) { types.set(id, { roomPurpose: "attraction" }); continue; }
+    try {
+      const saved = JSON.parse(row.value);
+      if (saved?.roomPurpose !== "mini_game" || saved.costumeShop || !parseRoomButtons(saved.buttons)) continue;
+      const miniGameActivity = parseWorldMiniGameActivity(worldId, saved.miniGameActivity);
+      types.set(id, { roomPurpose: "mini_game", ...(miniGameActivity ? { miniGameActivity } : {}) });
+    } catch { /* Malformed settings must not create an entrance. */ }
+  }
+  return types;
+}
+
+export async function loadAttractionBuildingIds(db: ReadDb, worldId: string, placements: readonly BuildingRef[]): Promise<Set<string>> {
+  const types = await loadBuildingTypeMetadata(db, worldId, placements);
+  return new Set([...types].filter(([, type]) => type.roomPurpose === "attraction").map(([id]) => id));
 }
 
 /** Only attractions carry authored ambient darkness; ordinary worlds need no extra query. */

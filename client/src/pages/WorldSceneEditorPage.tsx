@@ -1,3 +1,4 @@
+import { buildingMiniGameActivity } from "@shared/worlds/worldSceneActions";
 import { applyAttractionDimmer } from "@/lib/homeOutdoorLighting";
 import HolidayEventAdminControls from "@/components/world-editor/HolidayEventAdminControls";
 import { attractionSceneId, parseAttractionSceneId, worldSceneMaxGroundLevel } from "@shared/worlds/worldAttractions";
@@ -377,6 +378,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const enterBuilding = (item: WorldScenePlacement) => {
     const miniWorld = item.roomPurpose === "attraction" ? attractionSceneId(worldId, item.id) : null;
     if (miniWorld) { navigate(`/world-editor/${miniWorld}?fromEditor=1`); return; }
+    if (buildingMiniGameActivity(worldId, item) && !assetFor(item.assetId)?.interiorImageUrl) return;
     setEditingEntry(false); setActiveBuildingId(item.id); setSelectedInteriorId(null);
   };
   const openSelectedPage = async (item: WorldScenePlacement) => {

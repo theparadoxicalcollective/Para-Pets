@@ -1,3 +1,4 @@
+import { parseWorldMiniGameActivity } from "@shared/worlds/worldSceneActions";
 import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import { attractionSceneDenial } from "../attractionSceneAccess";
 import { hatcheryButtonsValid, isHatchingSpot, isRoomPurpose, parseHatcheryNpc } from "@shared/worlds/worldHatchery";
@@ -41,6 +42,10 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
     if (updatePurpose && purpose === "attraction" && parseAttractionSceneId(worldId))
       return res.status(400).json({message:"Attractions cannot contain another attraction."});
     if (updatePurpose && purpose !== null && !isRoomPurpose(purpose)) return res.status(400).json({message:"Invalid building type."});
+    const updateActivity = Object.prototype.hasOwnProperty.call(req.body ?? {}, "miniGameActivity");
+    const activity = parseWorldMiniGameActivity(worldId, req.body?.miniGameActivity);
+    if (updateActivity && req.body.miniGameActivity !== null && !activity)
+      return res.status(400).json({message:"Choose an available activity in this world."});
     const updateHatcheryNpc = Object.prototype.hasOwnProperty.call(req.body ?? {}, "hatcheryNpc");
     const hatcheryNpc = updateHatcheryNpc && req.body.hatcheryNpc !== null ? parseHatcheryNpc(req.body.hatcheryNpc) : null;
     if (updateHatcheryNpc && req.body.hatcheryNpc !== null && !hatcheryNpc) return res.status(400).json({message:"Invalid hatchery NPC settings."});
@@ -69,6 +74,8 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
         const bank=await bankConfig(tx,worldId,buildingId);
         let nextButtons = buttons!;
         const nextPurpose = updatePurpose ? (purpose ?? undefined) : current.roomPurpose;
+        if (activity && nextPurpose !== "mini_game") return {status:429 as const};
+        const nextActivity = nextPurpose === "mini_game" ? (updateActivity ? activity : parseWorldMiniGameActivity(worldId, current.miniGameActivity)) : null;
         if (nextPurpose && (bank || building.isShop || building.legacyLocationId || (updateCostume ? costume : current.costumeShop))) return {status:423 as const};
         if (updatePurpose && nextPurpose !== "hatchery") nextButtons = nextButtons.filter(b => !isHatchingSpot(b.id));
         if (!hatcheryButtonsValid(nextButtons, nextPurpose)) return {status:422 as const};
@@ -96,7 +103,7 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
           catch { return {status:427 as const}; }
           nextCostume = {...nextCostume,bed:{imageUrl,position:bedPosition}};
         }
-        const next:RoomButtonScene={revision:revision+1,buttons:nextButtons,...(nextPurpose?{roomPurpose:nextPurpose}:{}),...(nextCostume?{costumeShop:nextCostume}:{}),...(nextHatcheryNpc?{hatcheryNpc:nextHatcheryNpc}:{})};
+        const next:RoomButtonScene={revision:revision+1,buttons:nextButtons,...(nextPurpose?{roomPurpose:nextPurpose}:{}),...(nextActivity?{miniGameActivity:nextActivity}:{}),...(nextCostume?{costumeShop:nextCostume}:{}),...(nextHatcheryNpc?{hatcheryNpc:nextHatcheryNpc}:{})};
         const value=JSON.stringify(next);
         await tx.insert(gameSettings).values({key,value}).onConflictDoUpdate({target:gameSettings.key,set:{value}});
         return {status:200 as const,next};
@@ -104,6 +111,7 @@ export function registerWorldRoomButtonRoutes(app:Express,{db,isAdmin,processWor
       if(result.status===404)return res.sendStatus(404);
       if(result.status===422)return res.status(400).json({message:"Reserved room buttons must keep their assigned names. Move or resize them instead."});
       if(result.status===423)return res.status(409).json({message:"Turn off the other building type and unlink the old-world page first."});
+      if(result.status===429)return res.status(400).json({message:"Activity links require a Mini Game building."});
       if(result.status===428)return res.status(400).json({message:"NPC can only be assigned to a Hatchery."});
       if(result.status===424)return res.status(400).json({message:"Choose an existing NPC with artwork."});
       if(result.status===426)return res.status(400).json({message:"Upload the bed artwork before placing it."});

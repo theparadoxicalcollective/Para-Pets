@@ -10,6 +10,8 @@ import type { db as database } from "../server/db";
 import { worldScenePlacements } from "../shared/schema";
 import { registerWorldSceneContentRoutes } from "../server/routes/worldSceneContent.routes";
 import { registerWorldSceneDraftRoutes } from "../server/routes/worldSceneDraft.routes";
+import { roomButtonKey } from "../shared/worlds/worldRoomButtons";
+import { loadBuildingTypeMetadata } from "../server/attractionSceneAccess";
 import { attachedWorldDoorReference, worldDoorReference, validAttachedWorldDoorFit } from "../shared/worlds/worldDoors";
 
 // Run the actual scene DDL in an isolated, disposable schema, never the game DB.
@@ -19,6 +21,8 @@ CREATE TABLE shop_items(id varchar PRIMARY KEY);
 CREATE TABLE world_locations(id varchar PRIMARY KEY, bg_url text);
 CREATE TABLE game_settings(key varchar PRIMARY KEY, value text NOT NULL);
 CREATE TABLE world_bank_accounts(building_id varchar, user_id varchar);
+CREATE TABLE world_banks(building_id varchar PRIMARY KEY, world_id text, account_opening_price integer,
+  lock_box_price integer, lock_box_count integer, banker_npc_id varchar, revision integer);
 ` + migrationDDL("ensureWorldSceneDraftStorage.ts") + migrationDDL("ensureWorldSceneContentStorage.ts");
 
 export async function exerciseWorldDoorStore(db: typeof database) {
@@ -42,8 +46,8 @@ export async function exerciseWorldDoorStore(db: typeof database) {
   registerWorldSceneContentRoutes(app as any, { db, isAdmin: admin, processWorldImage: async () => "/unused" });
   registerWorldSceneDraftRoutes(app as any, { db, isAdmin: admin });
   const invoke = async (method: string, path: string, body: unknown, placementId?: string) => {
-    const result = { code: 200, body: undefined as any, status(code: number) { this.code = code; return this; }, json(value: unknown) { this.body = value; return this; } };
-    await (handlers.get(method + " /api/admin/world-editor/:worldId/" + path)! as any)({ params: { worldId: "swamp", placementId }, body }, result);
+    const result = { code: 200, body: undefined as any, status(code: number) { this.code = code; return this; }, json(value: unknown) { this.body = value; return this; }, setHeader() { return this; }, sendStatus(code: number) { this.code = code; return this; } };
+    await (handlers.get(method + " /api/admin/world-editor/:worldId/" + path)! as any)({ params: { worldId: "swamp", placementId, buildingId: placementId }, body }, result);
     return result;
   };
   const create = (body: unknown) => invoke("post", "placements", body);
@@ -90,6 +94,32 @@ export async function exerciseWorldDoorStore(db: typeof database) {
   assert.equal(await read(legacy.body.id), undefined);
   assert.ok(await read(other));
   assert.ok(await read(foreign));
+
+  const activitySettings = (body: unknown) => invoke("put", "buildings/:buildingId/buttons", body, other);
+  const activityDoor = {...base,doorBuildingId:other,attachedDoor:true};
+  assert.equal((await activitySettings({revision:0,buttons:[],miniGameActivity:"mixing-tree"})).code,400,
+    "a normal building cannot save an activity destination");
+  const marked = await activitySettings({revision:0,buttons:[],roomPurpose:"mini_game"});
+  assert.equal(marked.code,200);
+  assert.equal((await create(activityDoor)).code,400,"an unlinked empty Mini Game is not an entrance");
+  assert.equal((await activitySettings({revision:1,buttons:[],miniGameActivity:"lava-crawl"})).code,400,
+    "a destination in another world is rejected");
+  const linked=await activitySettings({revision:1,buttons:[],miniGameActivity:"mixing-tree"});
+  assert.equal(linked.code,200);
+  assert.equal(linked.body.miniGameActivity,"mixing-tree");
+  assert.deepEqual((await loadBuildingTypeMetadata(db,"swamp",[await read(other)])).get(other),
+    {roomPurpose:"mini_game",miniGameActivity:"mixing-tree"});
+  const linkedDoor=await create(activityDoor);
+  assert.equal(linkedDoor.code,201,"an explicitly linked activity needs no artwork");
+  assert.equal((await patch(linkedDoor.body.id,{attachedDoor:true,xPct:.5,yPct:.8,size:200})).code,200);
+  const retained=await activitySettings({revision:2,buttons:[]});
+  assert.equal(retained.body.miniGameActivity,"mixing-tree","other room-setting edits retain the destination");
+  const disabled=await activitySettings({revision:3,buttons:[],roomPurpose:null});
+  assert.equal(disabled.code,200);
+  assert.equal(disabled.body.miniGameActivity,undefined);
+  const result=await db.execute(sql`SELECT value FROM game_settings WHERE key=${roomButtonKey("swamp",other)}`);
+  assert.equal(JSON.parse(String(result.rows[0].value)).miniGameActivity,undefined);
+  assert.equal((await create(activityDoor)).code,400,"turning off Mini Game removes direct-entry permission");
 }
 
 test("Postgres building doors fit, remain attached across transforms and ground resizing, and delete with their owner", {
