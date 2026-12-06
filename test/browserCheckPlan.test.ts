@@ -59,6 +59,17 @@ test("egg artwork and hatchery checks stay focused on the existing egg and welco
   assert.deepEqual(names(plan("client/src/components/world/WorldHatchery.tsx")), ["welcome-hatchery", "world-hatchery"]);
 });
 
+test("new-world loading presentation and hatchery arrow have explicit affected fixtures", () => {
+  const loading=plan("client/src/components/world/NewWorldLoadingOverlay.tsx");
+  assert.equal(loading.full,false);
+  assert.deepEqual(loading.groups.worlds,["welcome-hatchery","world-access","world-scene-player","world-scene-walk"]);
+  assert.deepEqual(loading.groups["webkit-scene"],["world-scene-walk"]);
+  const compass=plan("client/src/components/world/WorldHatchery.Compass.tsx","client/src/components/world/WorldHatchery.wayfinding.ts");
+  assert.equal(compass.full,false);
+  assert.deepEqual(compass.groups.worlds,["world-hatchery","welcome-hatchery"]);
+  assert.deepEqual(compass.groups["home-avatar"],[]);
+});
+
 test("shared world/editor code includes the real editor, player, tutorial and WebKit fixtures", () => {
   const editor = plan("client/src/components/world-editor/WorldSceneControls.tsx");
   assert.ok(editor.groups.worlds.includes("world-editor"));

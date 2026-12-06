@@ -6,6 +6,8 @@ import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { WelcomeQuestDialogue, WelcomeChoice, WelcomeWatcherPortrait } from "@/components/WelcomeQuestGuide";
 import { attractionSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import WorldHatchery from "@/components/world/WorldHatchery";
+import HatcheryWayfinding, { type HatcheryGuideHandle } from "@/components/world/WorldHatchery.Compass";
+import { hatcheryGuideGoal } from "@/components/world/WorldHatchery.wayfinding";
 import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
@@ -173,6 +175,7 @@ export default function WorldScenePlayerPage({
   // React render for each position sample; party pets consume the
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
+  const hatcheryGuide = useRef<HatcheryGuideHandle>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [weaponHint, setWeaponHint] = useState(0);
   const showWeaponHint = () => setWeaponHint(value => value + 1);
@@ -435,8 +438,9 @@ export default function WorldScenePlayerPage({
   }
   function paintActor(position: Point) {
     const node = actorRef.current;
-    if (!node) return;
     const geometry = renderedCamera.current.geometry;
+    hatcheryGuide.current?.paint(position, geometry);
+    if (!node) return;
     node.style.transform = `translate3d(${position.x * geometry.sceneWidth}px,${position.y * geometry.sceneHeight}px,0) translate(-50%, calc(-1 * var(--world-foot-anchor, 94%)))`;
     const nearEnemies=!welcomeActive&&partyPets.length>0&&worldPartyNearEnemies(position,nearbyEnemies(position),worldSize,partyNearbyRef.current);
     if(nearEnemies!==partyNearbyRef.current){partyNearbyRef.current=nearEnemies;setPartyNearby(nearEnemies);}
@@ -665,6 +669,13 @@ export default function WorldScenePlayerPage({
       linkedById.get(building.legacyLocationId ?? "")?.bgUrl);
   }), [doorPassages, placementsById, assetsById, linkedById, worldId]);
   const nearbyDoors = useMemo(() => worldProximityIndex(doors, worldSize, door => door), [doors, worldSize]);
+  const welcomeDestination=useMemo(()=>{
+    if(!welcomeTravel||!welcomeHatcheryId)return null;
+    const building=placementsById.get(welcomeHatcheryId);
+    if(building?.kind!=="building")return null;
+    const entry=sceneContent?.entryPoint;
+    return hatcheryGuideGoal(building,doors,worldSize,entry?{x:entry.xPct,y:entry.yPct}:WORLD_WALK_SPAWN);
+  },[welcomeTravel,welcomeHatcheryId,placementsById,doors,worldSize,sceneContent?.entryPoint]);
   const sleepingMiniPets = useMemo(() => {
     const spots = worldSleepSpots(renderPlacements);
     return new Set(renderPlacements.filter(p => worldMiniPetSleeping(p, spots, worldSize.width, worldSize.height)).map(p => p.id));
@@ -1712,6 +1723,9 @@ export default function WorldScenePlayerPage({
             skinTone={avatar.skinTone} topTucked={avatar.topTucked} carriedPickup={carriedPickup} pickupLampStrength={lighting.lampStrength} ariaLabel="Your player character" />
         </div>}
         {cropArtwork}
+        {entryReady && welcomeTravel && welcomeBayouIntro && welcomeDestination && sceneContent && <HatcheryWayfinding
+          ref={hatcheryGuide} tiles={sceneContent.placements} world={worldSize} goal={welcomeDestination}
+          position={actorPosition} geometry={camera}/>}
         </div>
         <div className="absolute inset-0 z-[14] pointer-events-none" data-testid="player-new-world-atmosphere">
           <WorldOutdoorAtmosphereLayer darkness={parkSceneDarkness(lighting.nightStrength)}
@@ -1737,7 +1751,7 @@ export default function WorldScenePlayerPage({
       </>}
     </div>
     {entryReady && welcomeTravel && !activeBuilding && !welcomeBayouIntro && <WelcomeQuestDialogue title="Find the Elysian Hatchery" portrait={<WelcomeWatcherPortrait view={welcomeQuest?.view}/>}
-      intro={<p>Welcome to Elysian Bayou, Keeper! Look for the golden exclamation mark over the hatchery. That is where your egg will begin its transformation.</p>}>
+      intro={<p>Welcome to Elysian Bayou, Keeper! Follow the golden arrow on the ground toward the hatchery. Look for the golden exclamation mark over its entrance.</p>}>
       {welcomeHatcheryId?<WelcomeChoice onClick={()=>setWelcomeBayouIntro(true)}>Find the Hatchery</WelcomeChoice>:
         <WelcomeChoice onClick={()=>void welcomeQuest?.refresh()}>Hatchery unavailable — retry</WelcomeChoice>}
     </WelcomeQuestDialogue>}

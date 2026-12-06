@@ -144,6 +144,9 @@ try {
     const actor=page.getByTestId("player-world-avatar"), rig=actor.getByTestId("player-character-renderer"), joy=page.getByTestId("floating-joystick");
     const loader = page.getByTestId(`new-world-loading-${worldId}`);
     await loader.waitFor({state:"visible"});
+    await loader.getByTestId("world-loading-emblem").waitFor();
+    assert.equal(await loader.locator("img,canvas,video").count(),0,"the new loading screen must not load additional artwork");
+    assert.ok(await loader.getByRole("heading",{level:1}).isVisible());
     await page.waitForFunction(()=>document.querySelector('[data-testid^="player-new-world-object-load-decor-"] img[data-world-artwork-status="loading"]'));
     assert.equal(await page.getByTestId("player-new-world-viewport").isVisible(), false,
       "the scene must stay hidden behind the loading cover while artwork is pending");

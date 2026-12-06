@@ -55,7 +55,10 @@ const npc={id:"a1234567-1234-4123-8123-123456789abc",name:"Hatchery Keeper",type
   specialSkill:'para:npc:v1:{"messages":["The eggs are safe here."]}',phases:{talking_casual:eggArt}};
 const worldId="swamp", building={id:"building",worldId,kind:"building",assetId:"art",npcId:null,effectType:null,effectColor:null,terrainKey:null,
   interiorDarkness:35,xPct:.5,yPct:.5,size:200,flipped:false,layer:0,decorEffects:[],isWaterSource:false,decorSurface:"barrier",isShop:false,isBank:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[]};
-const scene={worldId,groundLevel:1,groundTheme:"swamp",assets:[{id:"art",worldId,kind:"building",name:"Hatchery",imageUrl:art,interiorImageUrl:room,nightInteriorImageUrl:image(700,1100,"#06101f")}],placements:[building],interiorItems:[],linkedPages:[],npcs:[]};
+const gridPoint=(u,v)=>({xPct:.5+(u-v)*150/(2*1800),yPct:.5+(u+v)*150/(4*2700)});
+const dirtPath=[[3,3],[2,3],[1,3],[1,2],[1,1]].map(([u,v],i)=>({...building,id:"dirt-"+i,kind:"terrain",assetId:null,effectType:"dirt_path",size:150,...gridPoint(u,v)}));
+const avatarParts=["head","top","left_arm","right_arm","left_leg","right_leg","left_foot","right_foot"].map((partType,i)=>({partType,imageUrl:eggArt,xPct:50,yPct:20+i*8,widthPct:22,pivotXPct:50,pivotYPct:50,rotationDeg:0,zIndex:10+i}));
+const scene={worldId,groundLevel:1,groundTheme:"swamp",entryPoint:gridPoint(3,3),assets:[{id:"art",worldId,kind:"building",name:"Hatchery",imageUrl:art,interiorImageUrl:room,nightInteriorImageUrl:image(700,1100,"#06101f")}],placements:[building,...dirtPath],interiorItems:[],linkedPages:[],npcs:[]};
 const url="http://127.0.0.1:4217";
 await server.listen();
 // A large portrait exercises the same clipping failure as live catalog artwork.
@@ -111,7 +114,7 @@ try {
       if(path==="/api/welcome-quest/finish"){stage="complete";}
       if(path==="/api/welcome-quest/enter"){assert.equal(req.postDataJSON().buildingId,"building"); stage="hatchery";}
       if(path.startsWith("/api/welcome-quest"))return route.fulfill({json:{progress:{stage,starterInventoryId:"egg",avatarRevision:1},choices:[1,2,3].map(n=>({id:"starter-"+n,name:"Starter Pet "+n,eggImageUrl:oversizedNpc,rarity:3})),hatcheryId:"building",rewardId:rewardClaimed?null:"welcome-gift",rewardClaimed,watcher:{name:"Veridian Watcher",imageUrl:oversizedNpc}}});
-      if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:{...scene,placements:[{...building,roomPurpose:saved.roomPurpose,hatchingSpots:saved.buttons,
+      if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:{...scene,placements:[...dirtPath,{...building,roomPurpose:saved.roomPurpose,hatchingSpots:saved.buttons,
         ...(saved.hatcheryNpc?{hatcheryNpc:{npc,position:saved.hatcheryNpc.position,specialSkill:npc.specialSkill}}:{})}]}});
       if(path==="/api/worlds/swamp/buildings/building/hatchery"){
         if(req.method()==="POST"){
@@ -127,6 +130,7 @@ try {
           return route.fulfill({json:{...state(),hatched:null}});
         } return route.fulfill({json:state()});
       }
+      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,base:{id:"base",name:"Masc",parts:avatarParts},equipped:[],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
       if(path==="/api/auth/me")return route.fulfill({json:{id:"qa",username:"QA",coins:1000,essence:1000,timeZone:"UTC"}});
       if(path==="/api/inventory")return route.fulfill({json:[{...egg,type:"pet",isHatched:hatched}]});
       return route.fulfill({json:[]});
@@ -195,8 +199,28 @@ try {
     const chosen=saved.buttons[0];
     await page.goto(url+"/world/swamp");
     await assertDialogueLayout(page);
+    assert.equal(await page.getByTestId("welcome-hatchery-compass").count(),0,"hide the arrow until the intro is dismissed");
     await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
     await page.getByTestId("welcome-hatchery-marker").waitFor();
+    const compass=page.getByTestId("welcome-hatchery-compass");
+    await compass.waitFor();
+    assert.equal(await compass.getAttribute("data-route-mode"),"path");
+    const beforeArrow=await compass.evaluate(node=>node.style.transform);
+    assert.match(beforeArrow,/rotate\(-[0-9.]+deg\)/,"the first bend goes left, even though the hatchery is straight ahead");
+    assert.equal(await compass.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
+    const avatar=page.getByTestId("player-world-avatar");
+    const startFeet=await avatar.evaluate(node=>node.style.transform);
+    const joy=page.getByTestId("floating-joystick");
+    const tracking=await context.newCDPSession(page);
+    const jx=Math.round(width*.2),jy=Math.round(height*.7);
+    await tracking.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:jx,y:jy,id:1}]});
+    await joy.waitFor({state:"visible"});
+    await tracking.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:jx-32,y:jy-18,id:1}]});
+    await page.waitForFunction(before=>document.querySelector('[data-testid="player-world-avatar"]')?.style.transform!==before,startFeet);
+    await tracking.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await tracking.detach();
+    assert.notEqual(await compass.evaluate(node=>node.style.transform),beforeArrow,"arrow tracks the same world-space walking sample");
+
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"day");
     assert.equal(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)),0);
     const lightRaster=page.getByTestId("home-outdoor-darkness-layer");
@@ -210,6 +234,7 @@ try {
     const toolbar=await page.getByTestId("world-explore-toolbar").boundingBox();
     assert.ok(back&&toolbar&&back.y+back.height<=toolbar.y,"Back to Map must not overlap the restored toolbar");
     await page.getByTestId("player-new-world-object-building").tap();
+    await compass.waitFor({state:"detached"});
     await assertDialogueLayout(page);
     await page.getByRole("button",{name:"Choose a Hatching Spot",exact:true}).tap();
     const interior=page.getByRole("img",{name:"Building interior",exact:true});
@@ -254,6 +279,7 @@ try {
     await assertDialogueLayout(page);
     stage="complete";await page.goto(url+"/world/swamp");
     await page.getByTestId("world-armor-button").waitFor();
+    assert.equal(await page.getByTestId("welcome-hatchery-compass").count(),0);
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"auto");
     assert.ok(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)>0),"normal nighttime lighting resumes after completion");
     assert.equal(await lightRaster.getAttribute("data-raster-active"),"true");
