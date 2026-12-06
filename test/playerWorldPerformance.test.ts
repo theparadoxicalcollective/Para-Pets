@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { loadWorldDecorRoam } from "../server/routes/worldScenePublication.routes";
+import type { db } from "../server/db";
 import { WORLD_ARTWORK_SIZES, worldArtworkSize, worldArtworkUrl, worldRoomPreviewUrl } from "../shared/worlds/worldArtworkSize";
 import { worldEditorCameraGeometry, worldEditorMinZoom } from "../client/src/lib/worldEditorCamera";
 import { clampPlayerWorldZoom } from "../shared/worlds/worldScenePublication";
@@ -383,4 +386,46 @@ test("world artwork queue lowers new fetch concurrency during a press, then resu
   assert.deepEqual(starts,["0","1","2"]);
   queue.setInputActive(false);await settle();
   assert.deepEqual(starts,["0","1","2","3","4"]);
+});
+
+
+test("published outdoor decor roam reads only placed assets and referenced creature metadata in at most two batches", async () => {
+  const keys: unknown[][] = [];
+  const scene = (kind: string, id: string) => ({revision: 1, areas: [{id:"area", x:0, y:0, width:1, height:1,
+    creatures: [{id:"creature",kind,assetId:id,size:20,speed:1}]}]});
+  const bird = {id:"bird",name:"Bird",aspect:1,revision:1,layers:[]};
+  const insect = {id:"bug",name:"Bug",aspect:1,revision:1,layers:[]};
+  const settings = new Map([
+    ["scene-roam:decor-world:tree", JSON.stringify(scene("bird","bird"))],
+    ["scene-roam:decor-world:another-tree", JSON.stringify(scene("bird","bird"))],
+    ["scene-roam:decor-world:flower", JSON.stringify(scene("insect","bug"))],
+    ["scene-roam:decor-world:empty", JSON.stringify({revision:2,areas:[]})],
+    ["scene-roam:decor-world:unused", JSON.stringify(scene("bird","private"))],
+    ["animated-bird:bird", JSON.stringify(bird)],
+    ["animated-insect:bug", JSON.stringify(insect)],
+    ["animated-bird:private", JSON.stringify({...bird,id:"private"})],
+  ]);
+  const mock = {select:()=>({from:()=>({where:async(query: Parameters<PgDialect["sqlToQuery"]>[0])=>{
+    const params=new PgDialect().sqlToQuery(query).params;
+    keys.push(params);
+    return params.flatMap(key=>settings.has(String(key))?[{key,value:settings.get(String(key))!}]:[]);
+  }})})} as unknown as typeof db;
+  const placed=[...Array.from({length:240},()=>({kind:"decor",assetId:"tree"})),
+    ...["another-tree","flower","empty","no-record"].map(assetId=>({kind:"decor",assetId})),
+    {kind:"building",assetId:"unused"},{kind:"effect",assetId:null}];
+  const result=await loadWorldDecorRoam(mock,placed);
+  assert.deepEqual(keys,[
+    ["tree","another-tree","flower","empty","no-record"].map(id=>"scene-roam:decor-world:"+id),
+    ["animated-bird:bird","animated-insect:bug"],
+  ]);
+  assert.deepEqual([...result.keys()],["tree","another-tree","flower"]);
+  assert.deepEqual(result.get("tree"),{...scene("bird","bird"),catalog:{"bird:bird":bird}});
+  assert.deepEqual(result.get("another-tree"),result.get("tree"));
+  assert.deepEqual(result.get("flower"),{...scene("insect","bug"),catalog:{"insect:bug":insect}});
+  keys.length=0;
+  assert.equal((await loadWorldDecorRoam(mock,[{kind:"decor",assetId:"empty"}])).size,0);
+  assert.equal(keys.length,1,"empty roam records do not read the catalog");
+  keys.length=0;
+  assert.equal((await loadWorldDecorRoam(mock,[{kind:"building",assetId:"unused"}])).size,0);
+  assert.equal(keys.length,0,"no placed decor means no additional database work");
 });

@@ -33,8 +33,60 @@ import { WORLD_SCENE_MAX_ASSETS } from "@shared/worlds/worldSceneContent";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { savedWorldEntryPoint, worldEntryPointKey } from "@shared/worlds/worldEntryPoint";
 import { worldBuildingTrailsKey, readSavedBuildingTrails, worldBuildingTrailsAtLevel } from "@shared/worlds/worldSceneBuildingTrails";
+import { roamKey, type RoamPayload, type RoamScene } from "@shared/sceneRoam";
+import type { AnimatedScenery } from "@shared/animatedInsects";
 import { defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { auditWorldActivation, resolveLegacyNpcLocation, retiredLocationKey, effectiveRetiredLocations } from "@shared/worlds/worldScenePublication";
+
+/** One batch for placed outdoor decor, then one batch for the creature
+ * metadata they actually use. Never read the private upload catalog or the
+ * image blobs, and never ask each visible decoration to query the server.
+ * A missing or empty saved roam record means there is nothing to mount. */
+export async function loadWorldDecorRoam(db: Pick<typeof database, "select">,
+  placements: readonly {kind: string; assetId: string | null}[]): Promise<Map<string, RoamPayload>> {
+  const keys = new Map(placements.flatMap(p => p.kind === "decor" && p.assetId
+    ? [[roamKey("decor-world", p.assetId), p.assetId] as const] : []));
+  const result = new Map<string, RoamPayload>();
+  if (!keys.size) return result;
+  const rows = await db.select({key: gameSettings.key, value: gameSettings.value})
+    .from(gameSettings).where(inArray(gameSettings.key, [...keys.keys()]));
+  const refsByAsset = new Map<string, Set<string>>();
+  const refs = new Set<string>();
+  for (const row of rows) {
+    const assetId = keys.get(row.key);
+    if (!assetId) continue;
+    try {
+      const scene = JSON.parse(row.value) as RoamScene;
+      const used = new Set(scene.areas.flatMap(area => area.creatures.map(c => c.kind + ":" + c.assetId)));
+      if (!used.size) continue;
+      refsByAsset.set(assetId, used);
+      for (const ref of used) refs.add(ref);
+      result.set(assetId, {...scene, catalog: {}});
+    } catch {
+      // A damaged optional decoration configuration must not block world entry.
+      console.warn("[world-publication] invalid decor roam record", row.key);
+    }
+  }
+  if (!refs.size) return result;
+  const catalogRows = await db.select({key: gameSettings.key, value: gameSettings.value})
+    .from(gameSettings).where(inArray(gameSettings.key, [...refs].map(ref => "animated-" + ref)));
+  const catalog = new Map<string, AnimatedScenery>();
+  for (const row of catalogRows) {
+    const ref = row.key.slice("animated-".length);
+    if (!refs.has(ref)) continue;
+    try { catalog.set(ref, JSON.parse(row.value) as AnimatedScenery); }
+    catch { console.warn("[world-publication] invalid roam artwork metadata", row.key); }
+  }
+  for (const [assetId, payload] of result) {
+    for (const ref of refsByAsset.get(assetId)!) {
+      const art = catalog.get(ref);
+      if (art) payload.catalog[ref] = art;
+    }
+    // Missing/deleted creature art has always been skipped by the renderer.
+    if (!Object.keys(payload.catalog).length) result.delete(assetId);
+  }
+  return result;
+}
 
 /** The Bayou shop alone has a story gate; administrators retain preview access. */
 export async function lonelleAdornmentShopLocked(db:Pick<typeof database,"select"|"execute">,worldId:string,
@@ -302,13 +354,19 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       // Every saved scene edit is read directly from the live source tables
       // (there is no separate published snapshot to become stale).
       const decodedInterior = interiorItems.map(decodeWorldInteriorItem);
-      const [decorAssets, swimScene, miniPets, enemyScene, questItems, attractionDimmer] = await Promise.all([
+      const [decorAssets, swimScene, miniPets, enemyScene, questItems, attractionDimmer, decorRoam] = await Promise.all([
         withDecorSwimScenes(db, "world", assets, a => a.kind === "decor" ? a.id : null),
         loadWorldSwimScene(db, worldId, placements),
         loadSceneMiniPets(db, worldSceneMiniPetIds(placements, decodedInterior)),
         loadWorldEnemyScene(db, worldId),
         loadWorldQuestItems(db, worldId, viewer ?? {}),
         readAttractionDimmer(db, worldId),
+        loadWorldDecorRoam(db, visiblePlacements).catch(error => {
+          // Preserve the existing per-decor read as a compatibility fallback
+          // if this optional batch fails; the world itself remains playable.
+          console.error("[world-publication] decor roam batch failed", error);
+          return undefined;
+        }),
       ]);
       res.set("Cache-Control", "private, no-store");
       const ground = draft[0] ?? defaultWorldSceneDraft(worldId);
@@ -317,7 +375,9 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         entryPoint: savedWorldEntryPoint(entry.find(row => row.key === worldEntryPointKey(worldId))?.value, ground.groundLevel),
         buildingTrails: worldBuildingTrailsAtLevel(readSavedBuildingTrails(entry.find(row => row.key === worldBuildingTrailsKey(worldId))?.value), ground.groundLevel)
           .filter(trail => visiblePlacements.some(placement => placement.kind === "building" && placement.id === trail.buildingId)),
-        assets: decorAssets, placements: visiblePlacements, interiorItems: decodedInterior.filter(item=>item.buildingId!==lockedId), linkedPages, npcs: connectedNpcs,
+        assets: decorRoam ? decorAssets.map(asset => asset.kind === "decor"
+          ? {...asset, decorRoam: decorRoam.get(asset.id) ?? null} : asset) : decorAssets,
+        placements: visiblePlacements, interiorItems: decodedInterior.filter(item=>item.buildingId!==lockedId), linkedPages, npcs: connectedNpcs,
         ...(lonelleQuest?{lonelleQuest}:{}),
         ...(ownEvent.enabled?{holidayEvent:holidayEventStatus(ownEvent)}:{}),
         ...(parseAttractionSceneId(worldId)?{attractionDimmer}:{}),

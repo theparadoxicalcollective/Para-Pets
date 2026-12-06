@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createPlayerTrailVisit, playerTrailFootstepPairs, playerTrailPairStyle, playerTrailStartArrow } from "../client/src/components/world/WorldHatchery.Trail";
+import { playerTrailFootstepPairs, playerTrailPairStyle, playerTrailStartArrow } from "../client/src/components/world/WorldHatchery.Trail";
 import { gameSettings, worldSceneDrafts, worldScenePlacements } from "../shared/schema";
 import { registerWorldSceneDraftRoutes } from "../server/routes/worldSceneDraft.routes";
 import { parseBuildingTrail, readSavedBuildingTrails, worldBuildingTrailsAtLevel, worldBuildingTrailsKey, WORLD_BUILDING_TRAIL_MAX_POINTS } from "../shared/worlds/worldSceneBuildingTrails";
@@ -85,14 +85,13 @@ test("player displays only the saved quest destination, without another movement
   const artwork = readFileSync("client/src/components/world/WorldHatchery.Trail.tsx", "utf8");
   assert.match(page,/buildingTrails\?\.find\(trail => trail.buildingId === welcomeHatcheryId\)/);
   assert.match(page,/entryReady && welcomeTravel && welcomeBayouIntro && welcomeTrail && <PlayerBuildingTrailArtwork/);
-  assert.match(page,/if \(points.current.size\) welcomeTrailArtwork.current\?\.walkOver\(previous, position\)/);
-  assert.match(page,/key=\{visitId \+ ":" \+ welcomeTrail.buildingId\} ref=\{welcomeTrailArtwork\}/);
+  assert.doesNotMatch(page,/welcomeTrailArtwork|walkOver\(previous, position\)/);
+  assert.match(page,/key=\{welcomeTrail.buildingId\}/);
   assert.doesNotMatch(page,/HatcheryWayfinding|hatcheryGuide|createHatcheryWayfinding/);
   assert.doesNotMatch(artwork, /requestAnimationFrame|setInterval|setTimeout|useState|actorPosition|animate-|fetch\(/);
   assert.match(artwork, /pointer-events-none/);
-  assert.match(artwork, /visit.walkOver\(from, to, id =>/);
-  assert.match(artwork, /stamp.style.visibility = "hidden"/);
-  assert.match(artwork, /!document.hidden \|\| !visit.reset\(\)/);
+  assert.doesNotMatch(artwork, /createPlayerTrailVisit|walkOver|useImperativeHandle|visibilitychange|visited|visibility: "hidden"/);
+  assert.match(artwork, /data-footstep-count=\{pairs.length \* 2\} data-pair-count=\{pairs.length\}/);
   assert.match(artwork,/total \/ 48/); // authoring preview retains its arrows
   assert.match(artwork, /welcome-hatchery-trail-footprints/);
   assert.doesNotMatch(artwork, /welcome-hatchery-trail-line/);
@@ -124,36 +123,6 @@ test("footsteps are staggered in small pairs, with generous gaps and ordered tur
   assert.equal(playerTrailFootstepPairs([{x:0,y:0},{x:0,y:0}]).length, 0);
   assert.equal(playerTrailFootstepPairs([{x:0,y:0},{x:4,y:0}]).length, 1);
   assert.ok(playerTrailFootstepPairs([{x:0,y:0},{x:1000000,y:0}]).length <= 192);
-});
-
-test("only physically crossed pairs disappear, and each visit starts fresh", () => {
-  const pairs = playerTrailFootstepPairs([{x:100,y:100},{x:500,y:100}]);
-  const world = {width:1000,height:1000};
-  const visit = createPlayerTrailVisit(pairs, world);
-  const point = (x:number,y:number) => ({x:x/world.width,y:y/world.height});
-  // Walking parallel to the trail doesn't clear any of it.
-  assert.equal(visit.walkOver(point(100,150),point(145,150)), false);
-  assert.equal(visit.walkOver(point(100,100),point(100,100)), false);
-  // A teleport across the trail is not a walking sample.
-  assert.equal(visit.walkOver(point(100,100),point(450,100)), false);
-  // Visiting the second pair first must not remove the first.
-  const changed: number[] = [];
-  assert.equal(visit.walkOver(point(204,100),point(252,100),id=>changed.push(id)), true);
-  assert.deepEqual(changed,[1]);
-  assert.deepEqual([...visit.visited], [1]);
-  assert.equal(visit.walkOver(point(252,100),point(204,100),id=>changed.push(id)), false);
-  assert.deepEqual(changed,[1],"already visited pairs never trigger another DOM update");
-  assert.equal(visit.walkOver(point(100,100),point(148,100)), true);
-  assert.deepEqual([...visit.visited], [1,0]);
-  // Even if a sample's endpoints are outside the hit radius, the swept
-  // segment through the pair still clears it after a dropped frame.
-  assert.equal(visit.walkOver(point(332,72),point(332,128)), true);
-  assert.deepEqual([...visit.visited], [1,0,2]);
-  assert.equal(visit.reset(), true);
-  assert.equal(visit.visited.size, 0);
-  assert.equal(visit.reset(), false);
-  assert.equal(visit.walkOver(point(100,100),point(148,100)), true);
-  assert.equal(createPlayerTrailVisit(pairs, world).visited.size, 0);
 });
 
 test("the arrow points only to the first waypoint, with no camera-dependent direction", () => {

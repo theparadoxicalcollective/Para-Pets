@@ -6,7 +6,7 @@ import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { WelcomeQuestDialogue, WelcomeChoice, WelcomeWatcherPortrait } from "@/components/WelcomeQuestGuide";
 import { attractionSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import WorldHatchery from "@/components/world/WorldHatchery";
-import { PlayerBuildingTrailArtwork, type PlayerBuildingTrailHandle } from "@/components/world/WorldHatchery.Trail";
+import { PlayerBuildingTrailArtwork } from "@/components/world/WorldHatchery.Trail";
 import "@/components/world/WorldHatchery.Trail.css";
 import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
@@ -224,7 +224,8 @@ const PlayerScenePlacementArtwork = memo(function PlayerScenePlacementArtwork({
         className={`absolute inset-0 w-full h-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, visible) : ""}`} draggable={false} />}
       {nearby && p.questItem && !art && <span className="absolute inset-0 grid place-items-center rounded-lg bg-[#10291d]/90 text-center text-xs text-amber-100">{p.questItem.name}</span>}
       {nearby && p.questItem && !p.questItem.collectible && <span className="absolute bottom-0 rounded bg-[#10291d] px-1 text-[10px] text-amber-100">Admin only</span>}
-      {visible && p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} sleeping={animalsSleeping} />}
+      {visible && p.kind === "decor" && asset && asset.decorRoam !== null &&
+        <SceneRoamArtwork scope="decor-world" sceneId={asset.id} data={asset.decorRoam} sleeping={animalsSleeping} />}
       {visible && p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} sleeping={animalsSleeping} />}
       {effectsNearby && p.decorEffects.length > 0 && (p.kind === "decor" || p.kind === "building" || p.kind === "quest_item") && <WorldDecorEffects effects={p.decorEffects}
         sunlightStrength={daylightStrength}
@@ -294,7 +295,6 @@ export default function WorldScenePlayerPage({
   // React render for each position sample; party pets consume the
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
-  const welcomeTrailArtwork = useRef<PlayerBuildingTrailHandle>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [weaponHint, setWeaponHint] = useState(0);
   const showWeaponHint = () => setWeaponHint(value => value + 1);
@@ -973,9 +973,6 @@ export default function WorldScenePlayerPage({
         movingRig.current?.setRearFacing(rear);
       }
       actorPosition.current = position;
-      // Only the mounted quest trail consumes resolved walking samples.
-      // Spawn/reset callbacks clear the gesture, so they cannot erase pairs.
-      if (points.current.size) welcomeTrailArtwork.current?.walkOver(previous, position);
       updatePickupTarget(position);
       paintActor(position);
       if (doorArrival.current) {
@@ -1004,6 +1001,13 @@ export default function WorldScenePlayerPage({
   resetWalk.current = walk.resetPosition;
   // Spawn once per account/world/ground size, not after live scene refetches.
   const spawnReady = !!(avatar && sceneContent && viewportReady);
+  // Don't mount images/terrain at the fallback center while the wardrobe or
+  // authored spawn is still resolving. In a dense world that starts a whole
+  // extra batch of downloads, masks and raster paints at the wrong position.
+  const spawnKey = JSON.stringify([worldId, userId, worldSize.width, worldSize.height]);
+  const [positionedSpawn, setPositionedSpawn] = useState<string | null>(null);
+  const mountWorldArt = !!(sceneContent && viewportReady && (!userId || !avatarQuery.isPending) &&
+    (!avatar || positionedSpawn === spawnKey));
   useEffect(() => {
     if (!spawnReady) return;
     const entry = sceneContent?.entryPoint;
@@ -1021,10 +1025,11 @@ export default function WorldScenePlayerPage({
     const next = { pan: worldWalkCameraPan(spawn, geometry, viewport), zoom: current.zoom };
     latestCamera.current = next;
     setPan(next.pan);
+    setPositionedSpawn(spawnKey);
     // The collision callback reads the latest loaded masks, but a live edit
     // must not teleport a player who is already in the world.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worldId, userId, worldSize, spawnReady]);
+  }, [worldId, userId, worldSize, spawnReady, spawnKey]);
   // Hub fishing opens the published map centered on the authored NPC, once
   // per entry. Wait for the normal avatar spawn so it cannot override this
   // camera position; do not recenter during movement or live scene refreshes.
@@ -1647,7 +1652,7 @@ export default function WorldScenePlayerPage({
       style={{ ...HOME_TOUCH_SURFACE_STYLE, visibility: entryReady ? "visible" : "hidden" }}
       aria-hidden={!entryReady || undefined}
       onContextMenu={event => event.preventDefault()}>
-      {sceneContent && viewportReady && <>
+      {mountWorldArt && <>
         <div ref={terrainMotionRef} className="absolute pointer-events-none" style={{
           visibility: activeBuilding ? "hidden" : undefined,
           left: -PLAYER_WORLD_CAMERA_PADDING, top: -PLAYER_WORLD_CAMERA_PADDING, transformOrigin: "0 0",
@@ -1670,7 +1675,7 @@ export default function WorldScenePlayerPage({
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
         <WorldRoamLayer scope="world" sceneId={worldId} worldWindow={roamWindow} sleeping={lighting.animalsSleeping} />
         {entryReady && welcomeTravel && welcomeBayouIntro && welcomeTrail && <PlayerBuildingTrailArtwork
-          key={visitId + ":" + welcomeTrail.buildingId} ref={welcomeTrailArtwork}
+          key={welcomeTrail.buildingId}
           points={welcomeTrail.points} worldWidth={worldSize.width} worldHeight={worldSize.height}
           scale={camera.scale}/>}
         {placementArtwork}
