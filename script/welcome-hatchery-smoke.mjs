@@ -217,9 +217,14 @@ try {
     assert.equal(await trail.getAttribute("data-point-count"),"5");
     const beforeTrail=await trail.evaluate(node=>node.outerHTML);
     assert.equal(await trail.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
-    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1,"only one gold guide arrow");
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1,"one arrow marks the beginning of the trail");
     assert.equal(await trail.locator("[stroke-dasharray]").count(),0,"no dashed trail");
-    assert.equal(await trail.getByTestId("welcome-hatchery-trail-line").count(),1,"one continuous authored line");
+    const footprints=trail.getByTestId("welcome-hatchery-trail-footprints");
+    assert.equal(await footprints.count(),1,"one batched path of gold footprints");
+    assert.ok(Number(await footprints.getAttribute("data-footstep-count"))>2,"show multiple footsteps on the authored route");
+    assert.ok(Number(await footprints.getAttribute("opacity"))<1,"footprints are translucent, not a solid stripe");
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-line").count(),0,"no solid center line");
+    const arrowTransform=await trail.getByTestId("welcome-hatchery-trail-arrow").getAttribute("transform");
     assert.equal(await trail.evaluate(node=>getComputedStyle(node).overflow),"hidden","clip the trail to the camera window");
     const avatar=page.getByTestId("player-world-avatar");
     const startFeet=await avatar.evaluate(node=>node.style.transform);
@@ -233,6 +238,7 @@ try {
     await tracking.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await tracking.detach();
     assert.equal(await trail.evaluate(node=>node.outerHTML),beforeTrail,"walking must not mutate the authored trail");
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").getAttribute("transform"),arrowTransform,"the arrow remains anchored at the starting waypoint");
 
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"day");
     assert.equal(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)),0);

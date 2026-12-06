@@ -54,69 +54,89 @@ export const BuildingTrailArtwork = memo(function BuildingTrailArtwork({
 type TrailPoint = { x: number; y: number };
 type TrailWindow = { x: number; y: number; width: number; height: number };
 
-/** A single guide chosen from the ordered, authored line at a camera anchor.
- * Away from the path it points toward the line. On the path it points along
- * the next segment, never toward an automatically inferred shortcut. */
-export function playerTrailArrow(coords: readonly TrailPoint[], center: TrailPoint) {
-  let closest: { point: TrailPoint; index: number; t: number; distance: number } | undefined;
-  for (let i = 0; i + 1 < coords.length; i++) {
-    const a = coords[i], b = coords[i + 1];
-    const dx = b.x - a.x, dy = b.y - a.y, lengthSquared = dx * dx + dy * dy;
-    if (!lengthSquared) continue;
-    const t = Math.max(0, Math.min(1, ((center.x - a.x) * dx + (center.y - a.y) * dy) / lengthSquared));
-    const point = { x: a.x + dx * t, y: a.y + dy * t };
-    const distance = Math.hypot(point.x - center.x, point.y - center.y);
-    if (!closest || distance < closest.distance) closest = { point, index: i, t, distance };
-  }
-  if (!closest) return;
-  if (closest.distance > 90) {
-    const dx = closest.point.x - center.x, dy = closest.point.y - center.y;
-    const offset = Math.min(95, closest.distance * .55) / closest.distance;
-    return { x: center.x + dx * offset, y: center.y + dy * offset, angle: Math.atan2(dy, dx) * 180 / Math.PI };
-  }
-  // Look ahead on the saved polyline by a short fixed world distance so the
-  // arrow is in front of the player rather than hidden under their feet.
-  let remaining = 75;
-  for (let i = closest.index; i + 1 < coords.length; i++) {
-    const a = i === closest.index ? closest.point : coords[i], b = coords[i + 1];
-    const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+const MAX_PLAYER_FOOTSTEPS = 384;
+
+/** Sample the authored route at a consistent distance. Keep alternating sides
+ * across corners and skip zero-length segments. Even a very long route only
+ * creates a bounded number of footprints, once per saved route. */
+export function playerTrailFootsteps(coords: readonly TrailPoint[]) {
+  const lengths = coords.slice(1).map((p, i) => Math.hypot(p.x - coords[i].x, p.y - coords[i].y));
+  const total = lengths.reduce((sum, n) => sum + n, 0);
+  const spacing = Math.max(36, total / MAX_PLAYER_FOOTSTEPS);
+  const steps: { x: number; y: number; dx: number; dy: number; side: number }[] = [];
+  let next = Math.min(spacing / 2, total / 2), walked = 0;
+  for (let i = 0; i < lengths.length && total > 0; i++) {
+    const length = lengths[i];
     if (!length) continue;
-    if (remaining <= length || i === coords.length - 2) {
-      const t = Math.min(remaining, length) / length;
-      return { x: a.x + dx * t, y: a.y + dy * t, angle: Math.atan2(dy, dx) * 180 / Math.PI };
+    const a = coords[i], b = coords[i + 1];
+    const dx = (b.x - a.x) / length, dy = (b.y - a.y) / length;
+    while (next <= walked + length && next < total && steps.length < MAX_PLAYER_FOOTSTEPS) {
+      const side = steps.length % 2 === 0 ? -1 : 1;
+      const along = next - walked;
+      // Two tracks, straddling the center of the saved path.
+      steps.push({ x: a.x + dx * along - dy * side * 9,
+        y: a.y + dy * along + dx * side * 9, dx, dy, side });
+      next += spacing;
     }
-    remaining -= length;
+    walked += length;
   }
-  const a = coords[closest.index], b = coords[closest.index + 1];
-  return { ...closest.point, angle: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI };
+  return steps;
 }
 
-/** Keep the player's trail on a camera-sized clipped surface, even for a
- * route across the whole expanded world. The underlying path remains the
- * exact saved path. Only the existing coarse camera anchor changes the
- * guide; no per-frame actor tracking, filters, layout reads or animation. */
+/** The introductory arrow stays behind the first waypoint. It never becomes
+ * a compass or follows the character along the rest of the route. */
+export function playerTrailStartArrow(coords: readonly TrailPoint[]) {
+  const start = coords[0];
+  if (!start) return;
+  for (let i = 1; i < coords.length; i++) {
+    const dx = coords[i].x - start.x, dy = coords[i].y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) continue;
+    return { x: start.x - dx / length * 48, y: start.y - dy / length * 48,
+      angle: Math.atan2(dy, dx) * 180 / Math.PI };
+  }
+}
+
+/** A rounded forefoot and separate heel, mirrored for each foot. Flatten the
+ * transformed outlines into a single SVG path instead of one DOM node per
+ * foot. No filters, animated effects, or per-frame geometry work. */
+function playerFootprintPath(steps: ReturnType<typeof playerTrailFootsteps>) {
+  return steps.map(({ x, y, dx, dy, side }) => {
+    const at = (forward: number, across: number) => {
+      const lateral = across * side;
+      return `${(x + dx * forward - dy * lateral).toFixed(1)} ${(y + dy * forward + dx * lateral).toFixed(1)}`;
+    };
+    return `M${at(-4, -4)} Q${at(2, -7)} ${at(9, -7)} Q${at(15, -7)} ${at(15, -1)} Q${at(15, 5)} ${at(8, 6)} Q${at(2, 6)} ${at(-4, 3)} Q${at(-6, 0)} ${at(-4, -4)} Z M${at(-8, -4)} Q${at(-15, -5)} ${at(-15, 0)} Q${at(-15, 5)} ${at(-9, 5)} Q${at(-7, 4)} ${at(-7, 0)} Q${at(-7, -3)} ${at(-8, -4)} Z`;
+  }).join(" ");
+}
+
+/** Keep the player's footprints on a camera-sized clipped surface, even for
+ * routes across the whole expanded world. The start arrow scrolls away with
+ * its waypoint. Only the existing coarse camera window changes on movement. */
 export const PlayerBuildingTrailArtwork = memo(function PlayerBuildingTrailArtwork({
   points, worldWidth, worldHeight, sceneWindow, scale,
 }: { points: readonly WorldEntryPoint[]; worldWidth: number; worldHeight: number; sceneWindow: TrailWindow; scale: number }) {
-  const { coords, line } = useMemo(() => {
+  const { footsteps, footprints, arrow } = useMemo(() => {
     const coords = points.map(point => ({ x: point.xPct * worldWidth, y: point.yPct * worldHeight }));
-    return { coords, line: coords.map((p, i) => `${i ? "L" : "M"}${p.x} ${p.y}`).join(" ") };
+    const footsteps = playerTrailFootsteps(coords);
+    return { footsteps: footsteps.length, footprints: playerFootprintPath(footsteps), arrow: playerTrailStartArrow(coords) };
   }, [points, worldWidth, worldHeight]);
-  if (points.length < 2 || scale <= 0) return null;
+  if (!footsteps || scale <= 0) return null;
   const { x, y, width, height } = sceneWindow;
-  const arrow = playerTrailArrow(coords, { x: (x + width / 2) / scale, y: (y + height / 2) / scale });
-  const arrowShape = "M-25 -12 H5 V-25 L33 0 L5 25 V12 H-25 Z";
+  const arrowShape = "M-17 -8 H2 V-17 L24 0 L2 17 V8 H-17 Z";
+  const showArrow = arrow && arrow.x * scale >= x - 32 * scale && arrow.x * scale <= x + width + 32 * scale &&
+    arrow.y * scale >= y - 32 * scale && arrow.y * scale <= y + height + 32 * scale;
   return <svg data-testid="welcome-hatchery-trail" data-point-count={points.length}
-    role="img" aria-label="Follow the golden trail to the hatchery"
+    role="img" aria-label="Follow the golden footprints to the hatchery"
     className="pointer-events-none absolute overflow-hidden"
     viewBox={`${x / scale} ${y / scale} ${width / scale} ${height / scale}`}
     style={{ left: x, top: y, width, height, zIndex: 2 }}>
-    <path d={line} fill="none" stroke="#a9701e" strokeWidth="12" opacity=".28" strokeLinecap="round" strokeLinejoin="round"/>
-    <path data-testid="welcome-hatchery-trail-line" d={line} fill="none" stroke="#f7d67f" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>
-    {arrow && <g data-testid="welcome-hatchery-trail-arrow" transform={`translate(${arrow.x} ${arrow.y}) rotate(${arrow.angle})`}>
-      <path d={arrowShape} fill="none" stroke="#fbd875" strokeWidth="14" opacity=".16" strokeLinejoin="round"/>
-      <path d={arrowShape} fill="none" stroke="#ffde83" strokeWidth="7" opacity=".42" strokeLinejoin="round"/>
-      <path d={arrowShape} fill="#ffe6a4" stroke="#a36a23" strokeWidth="2" strokeLinejoin="round"/>
+    <path d={footprints} fill="none" stroke="#ffdb81" strokeWidth="5" opacity=".18" strokeLinejoin="round"/>
+    <path data-testid="welcome-hatchery-trail-footprints" data-footstep-count={footsteps} d={footprints}
+      fill="#ffe3a0" stroke="#e7ab42" strokeWidth="1.5" opacity=".64" strokeLinejoin="round"/>
+    {showArrow && <g data-testid="welcome-hatchery-trail-arrow" transform={`translate(${arrow.x} ${arrow.y}) rotate(${arrow.angle})`}>
+      <path d={arrowShape} fill="none" stroke="#fbd875" strokeWidth="8" opacity=".2" strokeLinejoin="round"/>
+      <path d={arrowShape} fill="#ffe6a4" stroke="#a36a23" strokeWidth="2" opacity=".85" strokeLinejoin="round"/>
     </g>}
   </svg>;
 });
