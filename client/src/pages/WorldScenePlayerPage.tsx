@@ -543,7 +543,7 @@ export default function WorldScenePlayerPage({
     const nearEnemies=!welcomeActive&&partyPets.length>0&&worldPartyNearEnemies(position,nearbyEnemies(position),worldSize,partyNearbyRef.current);
     if(nearEnemies!==partyNearbyRef.current){partyNearbyRef.current=nearEnemies;setPartyNearby(nearEnemies);}
     const followers = trailNodes.current?.children;
-    const followerPositions = sampleWorldFollowerTrail(trail.current, position, worldSize, nearEnemies?followers?.length??0:0,WORLD_PARTY_TRAIL_SPACING);
+    const followerPositions = welcomeActive ? [] : sampleWorldFollowerTrail(trail.current, position, worldSize, nearEnemies?followers?.length??0:0,WORLD_PARTY_TRAIL_SPACING);
     for (let i = 0; followers && i < followers.length; i++) {
       const icon = followers[i] as HTMLElement;
       // At a spawn beside an enemy there may be no walk history yet. Place

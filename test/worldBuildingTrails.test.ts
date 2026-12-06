@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { playerTrailFootstepPairs, playerTrailPairStyle, playerTrailStartArrow } from "../client/src/components/world/WorldHatchery.Trail";
+import { playerTrailFootstepPairs, playerTrailImageTiles, playerTrailStartArrow } from "../client/src/components/world/WorldHatchery.Trail";
 import { gameSettings, worldSceneDrafts, worldScenePlacements } from "../shared/schema";
 import { registerWorldSceneDraftRoutes } from "../server/routes/worldSceneDraft.routes";
 import { parseBuildingTrail, readSavedBuildingTrails, worldBuildingTrailsAtLevel, worldBuildingTrailsKey, WORLD_BUILDING_TRAIL_MAX_POINTS } from "../shared/worlds/worldSceneBuildingTrails";
@@ -99,8 +99,8 @@ test("player displays only the saved quest destination, without another movement
   assert.match(playerArtwork, /className="contents pointer-events-none"/);
   assert.doesNotMatch(playerArtwork, /<svg|<canvas|viewBox|sceneWindow|strokeDasharray|filter=|useReducer|repaint/);
   const style = readFileSync("client/src/components/world/WorldHatchery.Trail.css","utf8");
-  assert.match(style, /contain: paint/);
-  assert.match(style, /welcome-trail-stamp::before,\s*\.welcome-trail-stamp::after/);
+  assert.match(style, /welcome-trail-tile/);
+  assert.doesNotMatch(style, /::before|::after/);
   assert.doesNotMatch(style, /animation:|filter:|will-change:|position: fixed/);
   assert.match(page, /data-testid="player-new-world-art"[\s\S]*?<PlayerBuildingTrailArtwork/);
   const api = readFileSync("server/routes/worldScenePublication.routes.ts","utf8");
@@ -133,18 +133,19 @@ test("the arrow points only to the first waypoint, with no camera-dependent dire
   assert.equal(playerTrailStartArrow([{x:0,y:0},{x:0,y:0}]), undefined);
 });
 
-test("each gold stamp is a bounded, world-relative pair, including at turns and different viewport scales", () => {
-  const pair = playerTrailFootstepPairs([{x:0,y:0},{x:24,y:0},{x:24,y:100}])[0];
-  const style = playerTrailPairStyle(pair, .5) as Record<string, string | number>;
-  assert.equal(style.width,32);
-  assert.equal(style.height,32);
-  assert.equal(style.left,-4);
-  assert.equal(style.top,-16);
-  assert.equal(style["--left-angle"],"0deg");
-  assert.equal(style["--right-angle"],"90deg");
-  assert.equal(style["--stamp-width"],"17px");
-  const full = playerTrailPairStyle(pair,1) as Record<string, string | number>;
-  assert.equal(full.width,64);
-  assert.equal(full.left, -8);
-  assert.equal(full["--right-angle"],style["--right-angle"]);
+test("gold footprint tiles preserve pairs, turns and opacity with bounded geometry", () => {
+  const pairs = playerTrailFootstepPairs([{x:0,y:0},{x:24,y:0},{x:24,y:2500}]);
+  const tiles = playerTrailImageTiles(pairs);
+  assert.ok(tiles.length < pairs.length);
+  assert.equal(tiles.reduce((n,t)=>n+t.pairCount,0),pairs.length);
+  for (const tile of tiles) {
+    assert.ok(tile.width <= 580 && tile.height <= 580);
+    const svg = decodeURIComponent(tile.src);
+    assert.equal((svg.match(/<path /g) ?? []).length,tile.pairCount*2);
+    assert.match(svg,/opacity="\.72"/);
+  }
+  const first = decodeURIComponent(tiles[0].src);
+  assert.match(first,/rotate\(0\) scale\(\.72 -0\.72\)/);
+  assert.match(first,/rotate\(90\) scale\(\.72 0\.72\)/);
+  assert.deepEqual(playerTrailImageTiles(pairs),tiles);
 });

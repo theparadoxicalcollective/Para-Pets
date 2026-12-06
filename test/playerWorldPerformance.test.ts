@@ -429,3 +429,17 @@ test("published outdoor decor roam reads only placed assets and referenced creat
   assert.equal((await loadWorldDecorRoam(mock,[{kind:"building",assetId:"unused"}])).size,0);
   assert.equal(keys.length,0,"no placed decor means no additional database work");
 });
+
+test("player speculative terrain work never evicts previously rendered tiles", () => {
+  const terrain = readFileSync("client/src/components/PetParkTerrain.tsx", "utf8");
+  const warm = terrain.slice(terrain.indexOf("const warmAdjacent ="), terrain.indexOf("const paint = () =>", terrain.indexOf("const warmAdjacent =")));
+  assert.match(warm, /Math.min\(4,PARK_TERRAIN_TILE_LIMIT-visible.length\)/);
+  assert.match(warm, /if\(cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT\)return/);
+  assert.doesNotMatch(warm, /cache.tiles.delete|discarded.width/);
+});
+
+test("welcome movement skips companion history while normal exploration keeps it", () => {
+  const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
+  assert.match(page, /welcomeActive \? \[\] : sampleWorldFollowerTrail/);
+  assert.match(page, /useWorldExplorationCombat\(worldId,userId,visitId,!!sceneContent&&!scene.isError,!welcomeActive,eventLive\)/);
+});
