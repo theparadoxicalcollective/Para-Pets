@@ -49,6 +49,7 @@ export type WorldSceneInteriorItem = {
 
 export type WorldSceneContent = Partial<WorldSwimScene> & Partial<WorldEnemyScene> & Partial<WorldQuestItemScene> & {
   miniPets?: SceneMiniPet[];
+  buildingTrails?: import("./worldSceneBuildingTrails").WorldBuildingTrail[];
   assets: WorldSceneAsset[];
   placements: WorldScenePlacement[];
   interiorItems: WorldSceneInteriorItem[];

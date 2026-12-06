@@ -287,6 +287,15 @@ try {
         if (created.kind === "mini_pet") record.scene.miniPets = [savedMiniPet];
         return route.fulfill({ status: 201, json: created });
       }
+      if (req.method() === "PUT" && tail === "building-trail") {
+        const { buildingId, points, groundLevel } = req.postDataJSON();
+        assert.equal(groundLevel, record.draft.groundLevel);
+        assert.ok(record.scene.placements.some(p=>p.kind==="building"&&p.id===buildingId));
+        const next=(record.draft.buildingTrails??[]).filter(t=>t.buildingId!==buildingId);
+        if(points) next.push({ buildingId, points });
+        record.draft.buildingTrails=next;
+        return route.fulfill({json:{buildingTrails:next}});
+      }
       if (req.method() === "PUT" && tail === "entry-point") {
         const {xPct,yPct} = req.postDataJSON();
         record.draft.entryPoint = {xPct,yPct};
@@ -369,6 +378,66 @@ try {
       throw error;
     }
     await page.getByRole("button", { name: "+ Building" }).waitFor({ state: "visible" });
+    {
+    // Native touch sets ordered points; camera mode and hidden controls
+    // never reposition the spawn or any world placement.
+    const addTrail=page.getByTestId("world-add-building-trail");
+    await addTrail.click();
+    const trailPanel=page.getByTestId("world-building-trail-editor");
+    await trailPanel.waitFor();
+    await page.getByTestId("world-trail-building").selectOption(ids.building);
+    const hideTrail=page.getByTestId("world-trail-hide-buttons");
+    await hideTrail.click();
+    assert.equal(await page.getByTestId("world-trail-save").count(),0);
+    const artTransform=()=>page.locator("[data-world-editor-artwork]").evaluate(el=>el.style.transform);
+    const originalPan=await artTransform();
+    const originalWrites=apiWrites.length;
+    const panStart={x:Math.round(width*.46),y:Math.round(height*.72)};
+    await page.mouse.move(panStart.x,panStart.y);
+    await page.mouse.down();
+    await page.mouse.move(panStart.x+40,panStart.y+25,{steps:5});
+    await page.mouse.up();
+    await page.waitForFunction(before=>document.querySelector("[data-world-editor-artwork]").style.transform!==before,originalPan);
+    assert.equal(apiWrites.length,originalWrites,"moving scene never saves placements");
+    await hideTrail.click();
+    await page.getByTestId("world-trail-set").click();
+    await hideTrail.click();
+    const markerBox=await page.getByTestId("world-entry-point-marker").boundingBox();
+    const x=Math.min(width-70,Math.max(55,markerBox.x+markerBox.width/2));
+    const y=Math.min(height-100,Math.max(height*.43,markerBox.y+markerBox.height/2));
+    const beforeSet=await artTransform();
+    for(const [px,py] of [[x,y],[x-40,y+35],[x+30,y+60]]) await page.touchscreen.tap(px,py);
+    const preview=page.getByTestId("world-building-trail-preview");
+    await preview.waitFor();
+    assert.equal(await preview.getAttribute("data-point-count"),"3");
+    assert.equal(await artTransform(),beforeSet,"setting points doesn't pan");
+    assert.equal(apiWrites.length,originalWrites,"setting points never mutates scenery or spawn");
+    await hideTrail.click();
+    const trailResponse=page.waitForResponse(r=>r.url().endsWith("/building-trail")&&r.request().method()==="PUT");
+    await page.getByTestId("world-trail-save").click();
+    assert.ok((await trailResponse).ok());
+    await page.getByText("Saved trails (1)",{exact:true}).waitFor();
+    const authored=worlds.haunted_woods.draft.buildingTrails[0];
+    assert.equal(authored.buildingId,ids.building);
+    assert.equal(authored.points.length,3);
+    assert.ok(authored.points[1].xPct<authored.points[0].xPct && authored.points[2].xPct>authored.points[0].xPct);
+    assert.equal(worlds.swamp.draft.buildingTrails,undefined);
+    await trailPanel.getByRole("button",{name:"Done",exact:true}).click();
+    await page.reload({waitUntil:"commit"});
+    await addTrail.click();
+    await page.getByTestId("world-building-trail-editor").getByText("Saved trails (1)",{exact:true}).click();
+    await page.getByRole("button",{name:"Haunted Cabin · 3 points",exact:true}).click();
+    await preview.waitFor();
+    assert.equal(await preview.getAttribute("data-point-count"),"3");
+    await trailPanel.getByRole("button",{name:"Done",exact:true}).click();
+    assert.equal(await preview.count(),0);
+    assert.deepEqual(errors,[]);
+    console.log("PASS",name,"building trail: isolated move, hidden tools, touch waypoints, save and reload");
+    if (process.env.WORLD_TRAIL_ONLY === "1") {
+      await context.close();
+      continue;
+    }
+    }
     if (webkitEntry || process.env.WORLD_ENTRY_ONLY === "1") {
       const marker = page.getByTestId("world-entry-point-marker");
       const toggle = page.getByTestId("world-entry-point-toggle");

@@ -41,6 +41,9 @@ import { ParkEffectVisual } from "@/components/ParkEffectVisual";
 import BeauPrizeWheelDialog from "@/components/world/BeauPrizeWheelDialog";
 import { useWorldSceneBeauWheel } from "@/components/world/useWorldSceneBeauWheel";
 import { isWorldEditorDoubleTap, worldEditorAttachedPage, worldEditorLegacyPagePath, type WorldEditorTap } from "@/lib/worldEditorPageGesture";
+import WorldBuildingTrailEditor, { type TrailEditMode } from "@/components/world-editor/WorldBuildingTrailEditor";
+import { BuildingTrailArtwork } from "@/components/world/WorldHatchery.Trail";
+import { WORLD_BUILDING_TRAIL_MAX_POINTS, type WorldBuildingTrail } from "@shared/worlds/worldSceneBuildingTrails";
 import WorldEntryMarker from "@/components/world-editor/WorldEntryMarker";
 import { DEFAULT_WORLD_ENTRY_POINT, type WorldEntryPoint } from "@shared/worlds/worldEntryPoint";
 import WorldSceneControls from "@/components/world-editor/WorldSceneControls";
@@ -156,6 +159,11 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const [bankerMode, setBankerMode] = useState(false);
   const editingAreas=fishMode||roamMode!==null||buttonMode||bankerMode;
   const [editingEntry, setEditingEntry] = useState(false);
+  const [trailMode, setTrailMode] = useState<TrailEditMode | null>(null);
+  const [trailHidden, setTrailHidden] = useState(false);
+  const [trailBuildingId, setTrailBuildingId] = useState("");
+  const [trailPoints, setTrailPoints] = useState<WorldEntryPoint[]>([]);
+  const trailTap = useRef<{ id: number; x: number; y: number } | null>(null);
   const [paintMode, setPaintMode] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedInteriorId, setSelectedInteriorId] = useState<string | null>(null);
@@ -244,9 +252,17 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const enemiesById = useMemo(() => new Map((content.enemies ?? []).map(enemy => [enemy.id, enemy])), [content.enemies]);
   const groundTheme = settings?.groundTheme ?? "grass";
   const entryPoint = draft.data?.entryPoint ?? DEFAULT_WORLD_ENTRY_POINT;
+  const trailBuildings = useMemo(() => {
+    const names = new Map(content.assets.map(asset => [asset.id, asset.name]));
+    const buildings = content.placements.filter(item => item.kind === "building");
+    return buildings.map(item => ({ id: item.id, name: names.get(item.assetId ?? "") ?? "Building" }));
+  }, [content.assets, content.placements]);
+  const savedTrails = useMemo(() => (draft.data?.buildingTrails ?? []).filter(trail =>
+    trailBuildings.some(building => building.id === trail.buildingId)), [draft.data?.buildingTrails, trailBuildings]);
 
   useEffect(() => {
     setEdited(null); setPan(null); setZoom(1); setPaintMode(false); setEditingEntry(false);
+    setTrailMode(null); setTrailHidden(false); setTrailBuildingId(""); setTrailPoints([]); trailTap.current = null;
     setSelectedId(null); setSelectedInteriorId(null); setActiveBuildingId(null);
     setEditingShopItem(false);
     interiorDarknessDraftRef.current = null; setInteriorDarknessDraft(null);
@@ -507,6 +523,39 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       toast({ title: "Entry point not saved", description: error.message, variant: "destructive" });
     },
   });
+  const saveTrail = useMutation({
+    mutationFn: async (points: WorldEntryPoint[] | null) => {
+      const response = await apiRequest("PUT", `/api/admin/world-editor/${worldId}/building-trail`, { buildingId: trailBuildingId, points, groundLevel });
+      return response.json() as Promise<{ buildingTrails: WorldBuildingTrail[] }>;
+    },
+    onSuccess: (result, points) => {
+      cache.setQueryData<WorldSceneDraft>(queryKey, old => old ? { ...old, buildingTrails: result.buildingTrails } : old);
+      setTrailMode("move");
+      setTrailPoints(result.buildingTrails.find(trail => trail.buildingId === trailBuildingId)?.points ?? []);
+      void cache.invalidateQueries({ queryKey: ["/api/worlds", worldId, "player-scene"] });
+      toast({ title: points ? "Building trail saved" : "Building trail removed" });
+    },
+    onError: (error: Error) => toast({ title: "Trail not saved", description: error.message, variant: "destructive" }),
+  });
+  const trailDirty = useMemo(() => JSON.stringify(trailPoints) !== JSON.stringify(savedTrails.find(trail => trail.buildingId === trailBuildingId)?.points ?? []),
+    [trailPoints, savedTrails, trailBuildingId]);
+  const chooseTrail = (id: string) => {
+    if (id === trailBuildingId || saveTrail.isPending) return;
+    if (trailDirty && !window.confirm("Discard unsaved trail points?")) return;
+    setTrailBuildingId(id);
+    setTrailPoints(savedTrails.find(trail => trail.buildingId === id)?.points ?? []);
+    setTrailMode("move");
+  };
+  const closeTrail = () => {
+    if (saveTrail.isPending || (trailDirty && !window.confirm("Discard unsaved trail points?"))) return;
+    setTrailMode(null); setTrailHidden(false); setTrailBuildingId(""); setTrailPoints([]); trailTap.current = null;
+  };
+  const openTrail = () => {
+    resetPageGesture(); setEditingEntry(false); setSelectedId(null);
+    setTrailMode("move"); setTrailHidden(false); setTrailBuildingId(""); setTrailPoints([]);
+    setPan(worldEditorClampCamera({ x: size.width / 2 - entryPoint.xPct * camera.sceneWidth,
+      y: size.height / 2 - entryPoint.yPct * camera.sceneHeight }, camera, size));
+  };
   const changeLevel = (next: number) => {
     if (next < 1 || next > maxGroundLevel || saveDraft.isPending) return;
     // The server updates saved placement coordinates atomically on expansion.
@@ -642,6 +691,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const cancelObject = () => { selectedPageTap.current = null; objectDrag.current = null; setObjectPreview(null); };
 
   const endTouch = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (trailTap.current?.id === event.pointerId) trailTap.current = null;
     if (editingAreas && !buttonMode && !bankerMode) return;
     if (activeBuilding) {
       if (interiorDrag.current?.id === event.pointerId) interiorDrag.current = null;
@@ -798,8 +848,17 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     {/* Use clipping, not a scroll container: browser focus must not scroll
         the artwork independently of the authored camera. */}
     <div ref={viewportRef} data-testid="world-scene-draft-viewport"
-      className="absolute inset-0 overflow-clip" style={{ touchAction: "none", cursor: "grab" }}
+      className="absolute inset-0 overflow-clip" style={{ touchAction: "none", cursor: trailMode === "set" ? "crosshair" : "grab" }}
       onPointerDownCapture={event => {
+        if (trailMode) {
+          event.stopPropagation();
+          if (trailMode === "move") { startCamera(event); return; }
+          if (!event.isPrimary) { trailTap.current = null; return; }
+          if (saveTrail.isPending || !trailBuildingId || (event.pointerType === "mouse" && event.button !== 0)) return;
+          trailTap.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+          safeSetPointerCapture(event.currentTarget, event.pointerId);
+          return;
+        }
         if (entryMarkerEvent(event)) return;
         if (editingAreas || paintMode || activeBuilding || beauWheel.isOpening || beauWheel.state || !event.isPrimary ||
             (event.button !== 0 && event.pointerType === "mouse")) return;
@@ -821,6 +880,12 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         event.stopPropagation();
       }}
       onPointerMoveCapture={event => {
+        if (trailMode) {
+          if (trailMode === "move") moveCamera(event);
+          else if (trailTap.current?.id === event.pointerId &&
+            Math.hypot(event.clientX - trailTap.current.x, event.clientY - trailTap.current.y) >= 10) trailTap.current = null;
+          event.stopPropagation(); return;
+        }
         if (entryMarkerEvent(event) || editingAreas) return;
         if (paintMode || activeBuilding) return;
         const pending = pendingObjectTap.current;
@@ -830,6 +895,23 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         if (objectDrag.current?.id === event.pointerId) moveObject(event);
       }}
       onPointerUpCapture={event => {
+        if (trailMode) {
+          if (trailMode === "move") endTouch(event);
+          else {
+            const tap = trailTap.current;
+            trailTap.current = null;
+            if (tap?.id === event.pointerId && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < 10 && !saveTrail.isPending) {
+              const point = viewportPoint(event.clientX, event.clientY);
+              setTrailPoints(previous => {
+                const last = previous.at(-1);
+                if (previous.length >= WORLD_BUILDING_TRAIL_MAX_POINTS || (last &&
+                  Math.hypot((last.xPct - point.xPct) * camera.worldWidth, (last.yPct - point.yPct) * camera.worldHeight) < 6)) return previous;
+                return [...previous, point];
+              });
+            }
+          }
+          event.stopPropagation(); return;
+        }
         // Interior objects and the terrain brush own their pointer events.
         // Only intercept ordinary outdoor placement gestures here.
         if (entryMarkerEvent(event) || editingAreas) return;
@@ -865,6 +947,11 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         event.stopPropagation();
       }}
       onPointerCancelCapture={event => {
+        if (trailMode) {
+          trailTap.current = null;
+          endTouch(event);
+          event.stopPropagation(); return;
+        }
         if (entryMarkerEvent(event) || editingAreas) return;
         if (paintMode || activeBuilding) return;
         selectedPageTap.current = null;
@@ -905,6 +992,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale} panX={actualPan.x} panY={actualPan.y}
             viewportWidth={size.width} viewportHeight={size.height} />
           {!roamMode&&<SceneRoamArtwork scope="world" sceneId={worldId} admin sleeping={worldLighting.animalsSleeping} />}
+          {trailMode && <BuildingTrailArtwork editor points={trailPoints}
+            worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}/>}
           {content.placements.map(p => {
             if (worldDoorTarget(p)) return null;
             const position = objectPosition(p);
@@ -1012,7 +1101,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
             transitionMs={worldLighting.transitionMs} zIndex={2}/>
         </div>
         {!editingAreas && !paintMode && <WorldEntryMarker key={worldId} point={entryPoint}
-          editing={editingEntry} saving={saveEntry.isPending || saveDraft.isPending} width={camera.sceneWidth} height={camera.sceneHeight}
+          editing={editingEntry} readOnly={!!trailMode} saving={saveEntry.isPending || saveDraft.isPending} width={camera.sceneWidth} height={camera.sceneHeight}
           panX={actualPan.x} panY={actualPan.y} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
           onSelect={() => {
             resetPageGesture();
@@ -1217,7 +1306,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         }} />}
     </div>
 
-    <header className="pointer-events-none absolute inset-x-0 top-0 z-30 px-3 pt-[max(12px,env(safe-area-inset-top))] font-fantasy">
+    {!trailMode && <header className="pointer-events-none absolute inset-x-0 top-0 z-30 px-3 pt-[max(12px,env(safe-area-inset-top))] font-fantasy">
       <div className="flex items-center justify-between gap-2">
         <button type="button" data-testid="button-world-draft-back" onClick={() => navigate(backPath)}
           className="pointer-events-auto shrink-0 rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-sm text-[#f5cf64]">
@@ -1248,6 +1337,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
                 y: size.height / 2 - entryPoint.yPct * camera.sceneHeight }, camera, size));
             }
           }}>{editingEntry ? "Done moving entry" : "Move player entry"}</button>
+        <button type="button" data-testid="world-add-building-trail" disabled={draft.isLoading || scene.isLoading || saveDraft.isPending || saveEntry.isPending || editingEntry || busyPlacement}
+          className="pointer-events-auto rounded-full border border-amber-500/30 bg-black/75 px-3 py-2 text-xs text-[#f5cf64] disabled:opacity-50"
+          onClick={openTrail}>Add Building Trail</button>
         {attraction && <>
           <HolidayEventAdminControls key={worldId} worldId={worldId}/>
           <button type="button" data-testid="attraction-scene-dimmer" aria-expanded={dimmerOpen} disabled={saveSceneDimmer.isPending}
@@ -1274,8 +1366,15 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           {roomToolsHidden ? "Show tools" : "Hide tools"}
         </button>}
       </div>}
-    </header>
-    {!editingAreas && !paintMode && !activeBuilding && <div className="pointer-events-none absolute inset-x-3 z-10 flex justify-center"
+    </header>}
+    {trailMode && <WorldBuildingTrailEditor mode={trailMode} hidden={trailHidden}
+      buildingId={trailBuildingId} buildings={trailBuildings} trails={savedTrails} pointCount={trailPoints.length} busy={saveTrail.isPending}
+      onMode={mode => { trailTap.current = null; setTrailMode(mode); }}
+      onHidden={setTrailHidden} onChoose={chooseTrail} onUndo={() => setTrailPoints(points => points.slice(0, -1))}
+      onClear={() => setTrailPoints([])} onSave={() => saveTrail.mutate(trailPoints)}
+      onRemove={() => { if (window.confirm("Remove this building's saved trail?")) saveTrail.mutate(null); }}
+      onClose={closeTrail}/>}
+    {!trailMode && !editingAreas && !paintMode && !activeBuilding && <div className="pointer-events-none absolute inset-x-3 z-10 flex justify-center"
       style={{ bottom: "max(8px, env(safe-area-inset-bottom, 0px))" }}>
       <span className="rounded-lg bg-black/70 px-3 py-1.5 text-[11px] text-amber-200">
         Saved edits update the player world when unlocked
@@ -1285,7 +1384,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     {(draft.isLoading || scene.isLoading || draft.isError || scene.isError) ?
       <div className="absolute z-40 inset-0 flex items-center justify-center bg-[#0d1f17]/90 p-5 text-center text-sm">
         {draft.isError || scene.isError ? "Saved world could not be loaded. Return to map and retry." : "Loading world editor…"}
-      </div> : !editingAreas && !paintMode && <WorldSceneControls
+      </div> : !trailMode && !editingAreas && !paintMode && <WorldSceneControls
         worldId={worldId} scene={content} worldSize={{ width: camera.worldWidth, height: camera.worldHeight }} selected={selected} selectedInterior={selectedInterior}
         activeBuilding={activeBuilding} shopItemEditing={editingShopItem} placementPoint={createPoint}
         roomToolsHidden={!!activeBuilding && roomToolsHidden}

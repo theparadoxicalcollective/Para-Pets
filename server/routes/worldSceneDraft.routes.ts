@@ -3,9 +3,11 @@ import { worldSceneMaxGroundLevel, parseAttractionSceneId, attractionLightingKey
 import { attractionSceneDenial, readAttractionDimmer } from "../attractionSceneAccess";
 import { ATTACHED_WORLD_DOOR_PREFIX } from "@shared/worlds/worldDoors";
 import type { Express, RequestHandler } from "express";
-import { eq, sql } from "drizzle-orm";
-import { gameSettings, worldSceneDrafts } from "@shared/schema";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { gameSettings, worldSceneDrafts, worldScenePlacements } from "@shared/schema";
 import { parseWorldEntryPoint, savedWorldEntryPoint, worldEntryPointKey } from "@shared/worlds/worldEntryPoint";
+import { parseBuildingTrail, readSavedBuildingTrails, worldBuildingTrailsAtLevel, worldBuildingTrailsKey, WORLD_BUILDING_TRAIL_MAX_ROUTES } from "@shared/worlds/worldSceneBuildingTrails";
+import { validSceneId } from "@shared/worlds/worldSceneContent";
 import { parkGroundSize } from "@shared/petParkGround";
 import { defaultWorldSceneDraft, isEditableWorldSceneId, parseWorldSceneDraftSettings } from "@shared/worlds/worldSceneDraft";
 import type { db as database } from "../db";
@@ -28,22 +30,25 @@ export function registerWorldSceneDraftRoutes(
       if (denial) return res.status(denial.status).json({ message: denial.message });
       const [saved] = await db.select().from(worldSceneDrafts)
         .where(eq(worldSceneDrafts.worldId, worldId)).limit(1);
-      const [entry] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1);
+      const sceneSettings = await db.select().from(gameSettings).where(inArray(gameSettings.key, [worldEntryPointKey(worldId), worldBuildingTrailsKey(worldId)]));
+      const entry = sceneSettings.find(row => row.key === worldEntryPointKey(worldId));
+      const trails = readSavedBuildingTrails(sceneSettings.find(row => row.key === worldBuildingTrailsKey(worldId))?.value);
       const entryPoint = savedWorldEntryPoint(entry?.value, saved?.groundLevel ?? 1);
+      const buildingTrails = worldBuildingTrailsAtLevel(trails, saved?.groundLevel ?? 1);
       const attractionSettings = parseAttractionSceneId(worldId) ? {
         attractionDimmer: await readAttractionDimmer(db,worldId),
         holidayEventEnabled: (await readHolidayEvent(db,worldId)).enabled,
       } : {};
       return res.json(saved
         ? {
-          entryPoint, ...attractionSettings,
+          entryPoint, buildingTrails, ...attractionSettings,
           worldId,
           groundLevel: saved.groundLevel,
           groundTheme: saved.groundTheme,
           updatedAt: saved.updatedAt.toISOString(),
           hasSavedDraft: true,
         }
-        : { ...defaultWorldSceneDraft(worldId), entryPoint, ...attractionSettings });
+        : { ...defaultWorldSceneDraft(worldId), entryPoint, buildingTrails, ...attractionSettings });
     } catch (error) {
       console.error("[world-editor] draft read failed", error);
       return res.status(500).json({ message: "Unable to load world draft" });
@@ -90,6 +95,47 @@ export function registerWorldSceneDraftRoutes(
     } catch (error) {
       console.error("[world-editor] entry point save failed", error);
       return res.status(500).json({ message: "Unable to save world entry point" });
+    }
+  });
+
+  // Save only the selected building's trail, keeping other saved trails intact.
+  // The admin-only endpoint shares the existing settings store and verifies the
+  // placed building belongs to this world (not merely a catalog asset).
+  app.put("/api/admin/world-editor/:worldId/building-trail", isAdmin, async (req, res) => {
+    const worldId = req.params.worldId;
+    if (typeof worldId !== "string" || !isEditableWorldSceneId(worldId))
+      return res.status(404).json({ message: "Unknown world" });
+    const { buildingId, points, groundLevel } = req.body ?? {};
+    const removing = points === null;
+    const trail = removing ? null : parseBuildingTrail({ buildingId, points, groundLevel });
+    if (!validSceneId(buildingId) || (!removing && !trail))
+      return res.status(400).json({ message: "Choose a building and at least two valid trail points." });
+    try {
+      const denial = await attractionSceneDenial(db, worldId, undefined, true);
+      if (denial) return res.status(denial.status).json({ message: denial.message });
+      const result = await db.transaction(async tx => {
+        const [draft] = await tx.select().from(worldSceneDrafts).where(eq(worldSceneDrafts.worldId, worldId)).for("update");
+        const currentLevel = draft?.groundLevel ?? 1;
+        if (groundLevel !== currentLevel) return { error: "Ground size changed. Reload before saving a trail.", status: 409 } as const;
+        const buildings = await tx.select({ id: worldScenePlacements.id }).from(worldScenePlacements)
+          .where(and(eq(worldScenePlacements.worldId, worldId), eq(worldScenePlacements.kind, "building")));
+        const ids = new Set(buildings.map(building => building.id));
+        if (!ids.has(buildingId)) return { error: "Building not found in this world.", status: 404 } as const;
+        const key = worldBuildingTrailsKey(worldId);
+        await tx.insert(gameSettings).values({ key, value: "[]" }).onConflictDoNothing();
+        const [saved] = await tx.select().from(gameSettings).where(eq(gameSettings.key, key)).for("update");
+        const next = readSavedBuildingTrails(saved?.value).filter(item => ids.has(item.buildingId) && item.buildingId !== buildingId);
+        if (trail) next.push(trail);
+        if (next.length > WORLD_BUILDING_TRAIL_MAX_ROUTES)
+          return { error: "Too many saved trails. Remove one before adding another.", status: 409 } as const;
+        await tx.update(gameSettings).set({ value: JSON.stringify(next) }).where(eq(gameSettings.key, key));
+        return { buildingTrails: worldBuildingTrailsAtLevel(next, currentLevel) };
+      });
+      if ("error" in result) return res.status(result.status!).json({ message: result.error });
+      return res.json(result);
+    } catch (error) {
+      console.error("[world-editor] building trail save failed", error);
+      return res.status(500).json({ message: "Unable to save building trail" });
     }
   });
 
@@ -143,8 +189,10 @@ export function registerWorldSceneDraftRoutes(
           .where(eq(worldSceneDrafts.worldId, worldId)).returning();
         return updated;
       });
-      const [entry] = await db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1);
+      const sceneSettings = await db.select().from(gameSettings).where(inArray(gameSettings.key, [worldEntryPointKey(worldId), worldBuildingTrailsKey(worldId)]));
+      const entry = sceneSettings.find(row => row.key === worldEntryPointKey(worldId));
       return res.json({
+        buildingTrails: worldBuildingTrailsAtLevel(readSavedBuildingTrails(sceneSettings.find(row => row.key === worldBuildingTrailsKey(worldId))?.value), saved.groundLevel),
         entryPoint: savedWorldEntryPoint(entry?.value, saved.groundLevel),
         ...(parseAttractionSceneId(worldId) ? {
           attractionDimmer: await readAttractionDimmer(db,worldId),

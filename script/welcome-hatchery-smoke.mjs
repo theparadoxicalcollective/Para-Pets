@@ -101,7 +101,7 @@ try {
     const page=await context.newPage();page.setDefaultTimeout(20000);
     await page.clock.setFixedTime(new Date("2026-11-27T23:00:00Z"));
     const errors=[];page.on("pageerror",error=>errors.push(error.message));
-    let stage="welcome",rewardClaimed=width!==320;const saved={revision:0,roomPurpose:"hatchery",hatcheryNpc:{npcId:npc.id,position:{xPct:.49,yPct:.32,sizePct:.2,flipped:false}},buttons:[{id:"a9170000-1234-4123-8123-123456789abc",label:"Hatching Spot",x:.4,y:.6,width:.17,height:.1}]};let occupied={},potions=Array.from({length:3},(_,i)=>({inventoryId:i===0?"potion":"potion-"+i,name:"Medium Hatching Potion",imageUrl:potionArt,quantity:1,specialAmount:60})),hatched=false;
+    let stage="welcome",rewardClaimed=width!==320,trailEnabled=false;const saved={revision:0,roomPurpose:"hatchery",hatcheryNpc:{npcId:npc.id,position:{xPct:.49,yPct:.32,sizePct:.2,flipped:false}},buttons:[{id:"a9170000-1234-4123-8123-123456789abc",label:"Hatching Spot",x:.4,y:.6,width:.17,height:.1}]};let occupied={},potions=Array.from({length:3},(_,i)=>({inventoryId:i===0?"potion":"potion-"+i,name:"Medium Hatching Potion",imageUrl:potionArt,quantity:1,specialAmount:60})),hatched=false;
     const writes=[];
     let egg={inventoryId:"egg",name:"Moon Egg",rarity:3,eggImageUrl:eggArt,hatchedImageUrl:art,imageUrl:eggArt,hatchStartedAt:null,hatchTime:2};
     const state=()=>({serverNow:Date.now(),eggs:!hatched&&!Object.values(occupied).length?[egg]:[],occupied,potions});
@@ -114,7 +114,7 @@ try {
       if(path==="/api/welcome-quest/finish"){stage="complete";}
       if(path==="/api/welcome-quest/enter"){assert.equal(req.postDataJSON().buildingId,"building"); stage="hatchery";}
       if(path.startsWith("/api/welcome-quest"))return route.fulfill({json:{progress:{stage,starterInventoryId:"egg",avatarRevision:1},choices:[1,2,3].map(n=>({id:"starter-"+n,name:"Starter Pet "+n,eggImageUrl:oversizedNpc,rarity:3})),hatcheryId:"building",rewardId:rewardClaimed?null:"welcome-gift",rewardClaimed,watcher:{name:"Veridian Watcher",imageUrl:oversizedNpc}}});
-      if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:{...scene,placements:[...dirtPath,{...building,roomPurpose:saved.roomPurpose,hatchingSpots:saved.buttons,
+      if(path==="/api/worlds/swamp/player-scene")return route.fulfill({json:{...scene,buildingTrails:[{buildingId:"another-building",points:[gridPoint(3,3),gridPoint(4,4)]},...(trailEnabled?[{buildingId:building.id,points:dirtPath.map(({xPct,yPct})=>({xPct,yPct}))}]:[])],placements:[...dirtPath,{...building,roomPurpose:saved.roomPurpose,hatchingSpots:saved.buttons,
         ...(saved.hatcheryNpc?{hatcheryNpc:{npc,position:saved.hatcheryNpc.position,specialSkill:npc.specialSkill}}:{})}]}});
       if(path==="/api/worlds/swamp/buildings/building/hatchery"){
         if(req.method()==="POST"){
@@ -199,15 +199,25 @@ try {
     const chosen=saved.buttons[0];
     await page.goto(url+"/world/swamp");
     await assertDialogueLayout(page);
-    assert.equal(await page.getByTestId("welcome-hatchery-compass").count(),0,"hide the arrow until the intro is dismissed");
+    // Before the admin creates a route, only the existing hatchery marker is
+    // shown; don't resurrect automatic guesses or use another building's trail.
+    assert.match(await page.locator("[data-welcome-popup]").textContent(), /golden exclamation mark/);
     await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
     await page.getByTestId("welcome-hatchery-marker").waitFor();
-    const compass=page.getByTestId("welcome-hatchery-compass");
-    await compass.waitFor();
-    assert.equal(await compass.getAttribute("data-route-mode"),"path");
-    const beforeArrow=await compass.evaluate(node=>node.style.transform);
-    assert.match(beforeArrow,/rotate\(-[0-9.]+deg\)/,"the first bend goes left, even though the hatchery is straight ahead");
-    assert.equal(await compass.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
+    assert.equal(await page.getByTestId("welcome-hatchery-trail").count(),0);
+    assert.equal(await page.getByTestId("welcome-hatchery-compass").count(),0);
+    trailEnabled=true;
+    await page.reload();
+    await assertDialogueLayout(page);
+    assert.equal(await page.getByTestId("welcome-hatchery-trail").count(),0,"hide trail until intro dismissed");
+    await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
+    await page.getByTestId("welcome-hatchery-marker").waitFor();
+    const trail=page.getByTestId("welcome-hatchery-trail");
+    await trail.waitFor();
+    assert.equal(await trail.getAttribute("data-point-count"),"5");
+    const beforeTrail=await trail.evaluate(node=>node.outerHTML);
+    assert.equal(await trail.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
+    assert.equal(await trail.locator("path").count(),4,"one static SVG with bounded drawing nodes");
     const avatar=page.getByTestId("player-world-avatar");
     const startFeet=await avatar.evaluate(node=>node.style.transform);
     const joy=page.getByTestId("floating-joystick");
@@ -219,7 +229,7 @@ try {
     await page.waitForFunction(before=>document.querySelector('[data-testid="player-world-avatar"]')?.style.transform!==before,startFeet);
     await tracking.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await tracking.detach();
-    assert.notEqual(await compass.evaluate(node=>node.style.transform),beforeArrow,"arrow tracks the same world-space walking sample");
+    assert.equal(await trail.evaluate(node=>node.outerHTML),beforeTrail,"walking must not mutate the authored trail");
 
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"day");
     assert.equal(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)),0);
@@ -234,7 +244,7 @@ try {
     const toolbar=await page.getByTestId("world-explore-toolbar").boundingBox();
     assert.ok(back&&toolbar&&back.y+back.height<=toolbar.y,"Back to Map must not overlap the restored toolbar");
     await page.getByTestId("player-new-world-object-building").tap();
-    await compass.waitFor({state:"detached"});
+    await trail.waitFor({state:"detached"});
     await assertDialogueLayout(page);
     await page.getByRole("button",{name:"Choose a Hatching Spot",exact:true}).tap();
     const interior=page.getByRole("img",{name:"Building interior",exact:true});
@@ -314,7 +324,7 @@ try {
     await assertDialogueLayout(page);
     stage="complete";await page.goto(url+"/world/swamp");
     await page.getByTestId("world-armor-button").waitFor();
-    assert.equal(await page.getByTestId("welcome-hatchery-compass").count(),0);
+    assert.equal(await page.getByTestId("welcome-hatchery-trail").count(),0);
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"auto");
     assert.ok(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)>0),"normal nighttime lighting resumes after completion");
     assert.equal(await lightRaster.getAttribute("data-raster-active"),"true");
