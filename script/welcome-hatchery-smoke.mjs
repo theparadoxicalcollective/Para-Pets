@@ -215,7 +215,6 @@ try {
     const trail=page.getByTestId("welcome-hatchery-trail");
     await trail.waitFor();
     assert.equal(await trail.getAttribute("data-point-count"),"5");
-    const beforeTrail=await trail.evaluate(node=>node.outerHTML);
     assert.equal(await trail.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
     assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1,"one arrow marks the beginning of the trail");
     assert.equal(await trail.locator("[stroke-dasharray]").count(),0,"no dashed trail");
@@ -224,7 +223,9 @@ try {
     assert.ok(Number(await footprints.getAttribute("data-footstep-count"))>2,"show multiple footsteps on the authored route");
     assert.ok(Number(await footprints.getAttribute("opacity"))<1,"footprints are translucent, not a solid stripe");
     assert.equal(await trail.getByTestId("welcome-hatchery-trail-line").count(),0,"no solid center line");
-    const arrowTransform=await trail.getByTestId("welcome-hatchery-trail-arrow").getAttribute("transform");
+    const initialPairs=Number(await footprints.getAttribute("data-pair-count"));
+    const initialPath=await footprints.getAttribute("d");
+    assert.ok(initialPairs>=2&&Number(await footprints.getAttribute("data-footstep-count"))===initialPairs*2,"footsteps are arranged in pairs");
     assert.equal(await trail.evaluate(node=>getComputedStyle(node).overflow),"hidden","clip the trail to the camera window");
     const avatar=page.getByTestId("player-world-avatar");
     const startFeet=await avatar.evaluate(node=>node.style.transform);
@@ -235,10 +236,20 @@ try {
     await joy.waitFor({state:"visible"});
     await tracking.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:jx-32,y:jy-18,id:1}]});
     await page.waitForFunction(before=>document.querySelector('[data-testid="player-world-avatar"]')?.style.transform!==before,startFeet);
+    await page.waitForFunction(before=>Number(document.querySelector('[data-testid="welcome-hatchery-trail-footprints"]')?.getAttribute("data-pair-count"))<before,initialPairs);
     await tracking.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await tracking.detach();
-    assert.equal(await trail.evaluate(node=>node.outerHTML),beforeTrail,"walking must not mutate the authored trail");
-    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").getAttribute("transform"),arrowTransform,"the arrow remains anchored at the starting waypoint");
+    assert.notEqual(await footprints.getAttribute("d"),initialPath,"walking over the trail clears a footprint pair");
+    assert.equal(await trail.getAttribute("data-point-count"),"5","walking must not mutate the authored route");
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),0,"the intro arrow disappears when its pair is visited");
+    // Reloading the app starts a fresh visit, without modifying the saved route.
+    await page.reload();
+    await assertDialogueLayout(page);
+    await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
+    await trail.waitFor();
+    assert.equal(Number(await footprints.getAttribute("data-pair-count")),initialPairs);
+    assert.equal(await footprints.getAttribute("d"),initialPath);
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1);
 
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"day");
     assert.equal(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)),0);
