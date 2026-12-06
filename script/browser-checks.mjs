@@ -71,6 +71,7 @@ const homePage = ["home-avatar-cutover", "home-team-initial-layout", "home-playe
 const rules = [
   [/^client\/src\/(components\/EggRarityArtwork\.|lib\/eggRarityPresentation\.)/, ["pet-inventory-showcase", "coin-bundle-egg-artwork", "world-hatchery", "welcome-hatchery", "shop-merchandise-motion", "onboarding-retirement"]],
   [/^client\/src\/components\/world\/WorldHatchery\./, ["world-hatchery", "welcome-hatchery"]],
+  [/^client\/src\/components\/world\/NewWorldLoadingOverlay\./, ["world-scene-walk", "world-scene-player", "world-access", "welcome-hatchery"]],
   [/^client\/src\/(pages\/PlayerAvatarPage\.|components\/AvatarColorWheel\.)/, creator],
   [/^client\/src\/lib\/playerAvatarWardrobe\./, [...creator, ...walk, "world-scene-raster", "avatar-clothing-canvas", ...homePage]],
   [/^(shared\/playerAvatarEquipment\.|server\/routes\/playerAvatar\.routes\.)/, creator],
