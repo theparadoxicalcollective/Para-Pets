@@ -1,5 +1,4 @@
 import EggRarityArtwork from "@/components/EggRarityArtwork";
-import cardStarImg from "@assets/uploads/CardStar.png";
 import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { WelcomeChoice, WelcomeQuestDialogue } from "@/components/WelcomeQuestGuide";
 import QuestGuideSpotlight from "@/components/QuestGuideSpotlight";
@@ -25,12 +24,6 @@ const timeText = (ms:number) => {
   const seconds=Math.ceil(ms/1000), hours=Math.floor(seconds/3600), minutes=Math.floor(seconds/60)%60;
   return hours ? hours+"h "+minutes+"m" : minutes ? minutes+"m "+seconds%60+"s" : seconds+"s";
 };
-function Stars({rarity}:{rarity:number|null}) {
-  const count=Math.max(1,Math.min(5,rarity??1));
-  return <div role="img" aria-label={count+" star rarity"} className="flex justify-center gap-0.5">
-    {Array.from({length:count},(_,i)=><img key={i} src={cardStarImg} alt="" draggable={false} className="h-5 w-5 object-contain"/>)}
-  </div>;
-}
 function Progress({egg,now}:{egg:HatcheryEgg;now:number}) {
   const progress=hatcheryProgress(egg,now);
   return <div className="w-full space-y-1 text-center text-xs font-medium" data-testid="hatchery-progress">
@@ -60,17 +53,23 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
   const [quicker,setQuicker]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
   const [reveal,setReveal]=useState<HatcheryEgg|null>(null);
   const [tick,setTick]=useState(Date.now);
-  const [drag,setDrag]=useState<{potion:HatcheryPotion;x:number;y:number}|null>(null);
-  const gesture=useRef<{id:number;potion:HatcheryPotion;x:number;y:number}|null>(null);
+  const [drag,setDrag]=useState<HatcheryPotion|null>(null);
+  const [potionPage,setPotionPage]=useState(0);
+  const gesture=useRef<AbortController|null>(null);
+  const ghost=useRef<HTMLDivElement|null>(null),dragPoint=useRef({x:0,y:0});
+  const cancelDrag=()=>{gesture.current?.abort();gesture.current=null;setDrag(null);};
+  useEffect(()=>()=>gesture.current?.abort(),[]);
   const eggTarget=useRef<HTMLDivElement>(null),pending=useRef(false);
   const state=query.data;
+  const potionPages=Math.max(1,Math.ceil((state?.potions.length??0)/3));
+  const visiblePotionPage=Math.min(potionPage,potionPages-1);
   const now=state?state.serverNow+Math.max(0,tick-query.dataUpdatedAt):tick;
   useEffect(()=>{const timer=window.setInterval(()=>setTick(Date.now()),500);return()=>window.clearInterval(timer);},[]);
   useEffect(()=>{if(!reveal)return;const timer=window.setTimeout(()=>setReveal(null),3500);return()=>window.clearTimeout(timer);},[reveal]);
-  const close=()=>{if(pending.current)return;setSelected(null);setQuicker(false);setError("");setDrag(null);gesture.current=null;};
+  const close=()=>{if(pending.current)return;setSelected(null);setQuicker(false);setError("");cancelDrag();};
   const run=async(action:Action)=>{
     if(pending.current)return;
-    pending.current=true;setBusy(true);setError("");
+    pending.current=true;setBusy(true);setError("");cancelDrag();
     try{
       await cache.cancelQueries({queryKey:key});
       const result:Result=await (await apiRequest("POST",url,action)).json();
@@ -90,7 +89,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
       if(action.action==="hatch"){setSelected(action.spotId);if(tutorialHatching)void welcomeQuest?.refresh();}
       setError(err instanceof Error?err.message:"Could not update the egg.");
       void query.refetch();
-    }finally{pending.current=false;setBusy(false);setDrag(null);gesture.current=null;}
+    }finally{pending.current=false;setBusy(false);}
   };
   const selectedEgg=selected?state?.occupied[selected]:undefined;
   const starterSpot=tutorialStarterId?Object.entries(state?.occupied??{}).find(([,egg])=>egg.inventoryId===tutorialStarterId):undefined;
@@ -104,7 +103,7 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
     // A timer can also finish while the progress panel is open. Return to
     // the nest so the player sees the ready effect before choosing to hatch.
     if(selectedEgg&&canUseSelected&&hatcheryProgress(selectedEgg,now).ready&&!busy&&!reveal&&!error){
-      setSelected(null);setQuicker(false);
+      setSelected(null);setQuicker(false);cancelDrag();
     }
   },[selectedEgg,canUseSelected,now,busy,reveal,error]);
   const select=(spot:RoomButton)=>{
@@ -117,22 +116,42 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
     if(selected&&selectedEgg&&canUseSelected&&!hatcheryProgress(selectedEgg,now).ready)
       void run({action:"potion",spotId:selected,inventoryId:selectedEgg.inventoryId,potionId:potion.inventoryId});
   };
+  const positionGhost=(node:HTMLDivElement|null)=>{
+    if(node)node.style.transform=`translate3d(${dragPoint.current.x}px,${dragPoint.current.y}px,0) translate(-50%,-50%)`;
+  };
   const startDrag=(event:ReactPointerEvent<HTMLButtonElement>,potion:HatcheryPotion)=>{
-    if(busy||!event.isPrimary||event.button!==0)return;
-    gesture.current={id:event.pointerId,potion,x:event.clientX,y:event.clientY};
-    safeSetPointerCapture(event.currentTarget,event.pointerId);
+    if(pending.current||!event.isPrimary||event.button!==0||!canUseSelected)return;
+    event.preventDefault();
+    cancelDrag();
+    const controller=new AbortController();
+    gesture.current=controller;
+    const {pointerId,clientX:startX,clientY:startY}=event;
+    let moved=false;
+    const move=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointerId)return;
+      dragPoint.current={x:ev.clientX,y:ev.clientY};
+      if(!moved&&Math.hypot(ev.clientX-startX,ev.clientY-startY)>5){
+        moved=true;setDrag(potion);
+      }
+      if(moved)positionGhost(ghost.current);
+    };
+    const end=(ev:PointerEvent)=>{
+      if(ev.pointerId!==pointerId)return;
+      const rect=eggTarget.current?.getBoundingClientRect();
+      const dropped=moved&&rect&&ev.clientX>=rect.left&&ev.clientX<=rect.right&&ev.clientY>=rect.top&&ev.clientY<=rect.bottom;
+      cancelDrag();
+      if(dropped){ev.preventDefault();usePotion(potion);}
+    };
+    const cancel=(ev:PointerEvent)=>{if(ev.pointerId===pointerId)cancelDrag();};
+    // Keep following the finger across the modal even if Safari cannot capture it.
+    // The card owns the touch gesture; the rest of the panel can still scroll.
+    const options={signal:controller.signal,capture:true};
+    document.addEventListener("pointermove",move,options);
+    document.addEventListener("pointerup",end,options);
+    document.addEventListener("pointercancel",cancel,options);
+    window.addEventListener("blur",cancelDrag,{signal:controller.signal});
+    safeSetPointerCapture(event.currentTarget,pointerId);
   };
-  const moveDrag=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    const g=gesture.current;if(!g||g.id!==event.pointerId)return;
-    if(Math.hypot(event.clientX-g.x,event.clientY-g.y)>5)setDrag({potion:g.potion,x:event.clientX,y:event.clientY});
-  };
-  const endDrag=(event:ReactPointerEvent<HTMLButtonElement>)=>{
-    const g=gesture.current;if(!g||g.id!==event.pointerId)return;
-    gesture.current=null;setDrag(null);
-    const rect=eggTarget.current?.getBoundingClientRect();
-    if(rect&&event.clientX>=rect.left&&event.clientX<=rect.right&&event.clientY>=rect.top&&event.clientY<=rect.bottom){event.preventDefault();usePotion(g.potion);}
-  };
-  const cancelDrag=()=>{gesture.current=null;setDrag(null);};
   return <>
     {tutorialHatching&&!tutorialIntroOpen&&!selected&&!busy&&!reveal&&firstSpot&&state&&<QuestGuideSpotlight
       selector={'[data-testid="hatchery-spot-'+firstSpot+'"]'} label={hatcheryHint} guidePortrait={tutorialPortrait}
@@ -159,32 +178,39 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
         {!state?<p>{query.isError?"Could not load your eggs.":"Loading eggs…"}</p>:selectedEgg?<>
           <div ref={eggTarget} data-testid="hatchery-egg-drop-zone" className={"flex flex-col items-center gap-2 rounded-xl p-2 "+(quicker?"border border-dashed border-[#b99a4c]":"")}>
             <EggRarityArtwork src={art(selectedEgg)} alt={selectedEgg.name} rarity={selectedEgg.rarity} animate className={"mx-auto w-full "+(quicker?"h-[clamp(100px,29vh,220px)]":"h-[clamp(90px,22vh,160px)]")}/>
-            <Stars rarity={selectedEgg.rarity}/><Progress egg={selectedEgg} now={now}/>
+            <Progress egg={selectedEgg} now={now}/>
           </div>
           {!quicker?<div className="grid grid-cols-2 gap-2">
-            {canUseSelected&&<button className={button} data-testid="hatchery-hatch-quicker" disabled={busy} onClick={()=>setQuicker(true)}>Hatch Quicker</button>}
+            {canUseSelected&&<button className={button} data-testid="hatchery-hatch-quicker" disabled={busy} onClick={()=>{setPotionPage(0);setQuicker(true);}}>Hatch Quicker</button>}
             {(!tutorialHatching||!canUseSelected)&&<button className={button.replace(" game-message-choice--primary","")} disabled={busy} onClick={()=>void run({action:"remove",spotId:selected,inventoryId:selectedEgg.inventoryId})}>Remove Egg</button>}
           </div>:<>
             {!tutorialHatching&&<p className="text-center text-xs">Drag a hatching potion onto your egg.</p>}
-            <div className="flex gap-2 overflow-x-auto overscroll-x-contain pb-2" data-testid="hatchery-potions">
-              {state.potions.map(potion=><button key={potion.inventoryId} type="button" disabled={busy||hatcheryProgress(selectedEgg,now).ready}
+            <div className="grid grid-cols-3 gap-2" data-testid="hatchery-potions">
+              {state.potions.slice(visiblePotionPage*3,visiblePotionPage*3+3).map(potion=><button key={potion.inventoryId} type="button" disabled={busy||hatcheryProgress(selectedEgg,now).ready}
                 data-testid={"hatchery-potion-"+potion.inventoryId}
                 aria-label={"Use "+potion.name+", "+potion.specialAmount+" minutes"}
-                className="game-message-choice flex w-24 shrink-0 flex-col items-center gap-1 rounded-lg p-2 text-xs select-none disabled:opacity-50"
-                style={{touchAction:"pan-x"}} onPointerDown={e=>startDrag(e,potion)} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag}
+                className="game-message-choice flex min-w-0 flex-col items-center gap-1 rounded-lg p-2 text-xs select-none touch-none disabled:opacity-50"
+                onPointerDown={e=>startDrag(e,potion)}
                 onClick={e=>{if(e.detail===0)usePotion(potion);}}>
                 {potion.imageUrl&&<img src={potion.imageUrl} alt="" draggable={false} className="pointer-events-none h-12 w-12 object-contain"/>}
                 <span>{potion.name}</span><span>−{potion.specialAmount} min · ×{potion.quantity}</span>
               </button>)}
-              {!state.potions.length&&<p className="py-3 text-center text-sm">No hatching potions in your inventory. {tutorialHatching?"Your egg will keep hatching while you are away; you can sign out and return later.":""}</p>}
+              {!state.potions.length&&<p className="col-span-3 py-3 text-center text-sm">No hatching potions in your inventory. {tutorialHatching?"Your egg will keep hatching while you are away; you can sign out and return later.":""}</p>}
             </div>
-            <button className={button+" w-full"} disabled={busy} onClick={()=>setQuicker(false)}>Back</button>
+            <div className="flex items-center gap-2">
+              <button className={button+" flex-1"} disabled={busy} onClick={()=>{cancelDrag();setQuicker(false);}}>Back</button>
+              {potionPages>1&&<div className="flex items-center gap-1" aria-label="Potion pages">
+                <button type="button" className={button} aria-label="Previous potions" disabled={busy||visiblePotionPage===0} onClick={()=>{cancelDrag();setPotionPage(visiblePotionPage-1);}}>‹</button>
+                <span className="text-xs">{visiblePotionPage+1}/{potionPages}</span>
+                <button type="button" className={button} aria-label="Next potions" disabled={busy||visiblePotionPage===potionPages-1} onClick={()=>{cancelDrag();setPotionPage(visiblePotionPage+1);}}>›</button>
+              </div>}
+            </div>
           </>}
         </>:<div className="grid grid-cols-2 gap-2" data-testid="hatchery-egg-inventory">
           {state.eggs.filter(egg=>!tutorialHatching||egg.inventoryId===tutorialStarterId).map(egg=><button key={egg.inventoryId} type="button" disabled={busy} data-testid={"hatchery-choose-egg-"+egg.inventoryId}
             className="game-message-choice flex flex-col items-center rounded-lg p-2 text-sm disabled:opacity-50"
             onClick={()=>void run({action:"place",spotId:selected,inventoryId:egg.inventoryId})}>
-            <EggRarityArtwork src={art(egg)} alt="" rarity={egg.rarity} className="h-20 w-20"/><Stars rarity={egg.rarity}/><span>{egg.name}</span>
+            <EggRarityArtwork src={art(egg)} alt="" rarity={egg.rarity} className="h-20 w-20"/><span>{egg.name}</span>
           </button>)}
           {!state.eggs.length&&<p className="col-span-2 text-center text-sm">No available eggs in your inventory.</p>}
         </div>}
@@ -196,8 +222,8 @@ export default function WorldHatchery({worldId,buildingId,userId,spots,tutorialN
       intro={<p>Your new pet is safely in your inventory. Return to the main page and equip your companion in your pet group.</p>}>
       <WelcomeChoice testId="welcome-hatchery-continue" onClick={()=>navigate("/")}>Continue Home</WelcomeChoice>
     </WelcomeQuestDialogue>}
-    {drag&&createPortal(<div className="pointer-events-none fixed z-[9999] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#133d2a]/80 p-2" style={{left:drag.x,top:drag.y}}>
-      {drag.potion.imageUrl&&<img src={drag.potion.imageUrl} alt="" className="h-14 w-14 object-contain"/>}
+    {drag&&createPortal(<div ref={node=>{ghost.current=node;positionGhost(node);}} aria-hidden="true" data-testid="hatchery-potion-drag-ghost" className="pointer-events-none fixed left-0 top-0 z-[9999] rounded-full bg-[#133d2a]/80 p-2">
+      {drag.imageUrl&&<img src={drag.imageUrl} alt="" className="h-14 w-14 object-contain"/>}
     </div>,document.body)}
     {reveal&&<ViewportModalPortal><div className={"world-hatchery-reveal pointer-events-auto absolute inset-0 z-[100] grid place-items-center bg-[#12281a]/95"+(tutorialFlow?" world-hatchery-reveal--tutorial":"")} role="status" aria-live="polite" data-testid="hatchery-hatch-reveal">
       <div className="absolute inset-0" style={{animation:"hatchFlashBg 3.5s ease-out forwards"}}/>
