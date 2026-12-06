@@ -274,21 +274,24 @@ try {
     await joy.waitFor({state:"visible"});
     await tracking.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:jx-32,y:jy-18,id:1}]});
     await page.waitForFunction(before=>document.querySelector('[data-testid="player-world-avatar"]')?.style.transform!==before,startFeet);
-    await page.waitForFunction(before=>Number(document.querySelector('[data-testid="welcome-hatchery-trail-footprints"]')?.getAttribute("data-pair-count"))<before,initialPairs);
+    // Travel far enough to cross the first footprint pair, not just move a
+    // single animation frame. The saved route starts at the actor's feet.
+    await page.waitForFunction(before=>{
+      const el=document.querySelector('[data-testid="player-world-avatar"]');
+      const position=transform=>transform?.match(/^translate3d\(([-.\d]+)px,\s*([-.\d]+)px,/);
+      const from=position(before),to=position(el?.style.transform);
+      return !!from&&!!to&&Math.hypot(Number(to[1])-Number(from[1]),Number(to[2])-Number(from[2]))>36;
+    },startFeet);
     await tracking.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await joy.waitFor({state:"hidden"});
     await tracking.detach();
     assert.deepEqual(await stampGeometry(),initialGeometry,"walking must never rebuild or reposition footprint geometry");
-    const remainingPairs=Number(await footprints.getAttribute("data-pair-count"));
-    assert.equal(await stamps().evaluateAll(nodes=>nodes.filter(node=>node.style.visibility==="hidden").length),initialPairs-remainingPairs);
+    assert.equal(Number(await footprints.getAttribute("data-pair-count")),initialPairs,"feet never erase a pair");
+    assert.equal(await stamps().evaluateAll(nodes=>nodes.filter(node=>node.style.visibility==="hidden").length),0);
     const updates=await page.evaluate(()=>{window.__trailObserver.disconnect();return window.__trailStyleUpdates;});
-    assert.ok(updates.some(update=>update.attribute==="style"&&update.hidden),"crossing a pair hides only that mark");
-    assert.ok(updates.every(update=>update.type==="attributes"&&
-      (update.attribute==="data-pair-count"||update.attribute==="data-footstep-count"||
-        (update.attribute==="style"&&update.tag==="welcome-hatchery-trail-pair"&&update.hidden))),
-      "no trail subtree rebuild or geometry repaint while walking: "+JSON.stringify(updates));
+    assert.deepEqual(updates,[],"walking must not change the trail subtree or any stamp attributes");
     assert.equal(await trail.getAttribute("data-point-count"),"5","walking must not mutate the authored route");
-    assert.equal(await arrow.isVisible(),false,"the intro arrow disappears when its pair is visited");
+    assert.equal(await arrow.isVisible(),true,"the single arrow stays at the beginning of the trail");
     // Close and reopen the app, keeping the same account and saved scene. A
     // reload immediately after a raw CDP drag can retain Chromium's synthetic
     // gesture state and swallow the first tap in the new document.

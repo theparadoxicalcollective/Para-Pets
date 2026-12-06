@@ -115,8 +115,18 @@ try {
     assert.ok(saved.buttons[0].width>firstWidth);
     const chosen=saved.buttons[0];
     assert.ok(chosen.id.startsWith("a9170000-"));
+    const enterHatchery=async()=>{
+      // Scene content waits for the resolved player/spawn before mounting.
+      // Tap only after the actual outdoor loading cover has finished, then
+      // wait for the saved room rather than interacting mid-transition.
+      await page.getByTestId("player-new-world-viewport").waitFor({state:"visible"});
+      await page.getByTestId("new-world-loading-swamp").waitFor({state:"hidden"});
+      await page.getByTestId("player-new-world-object-building").tap();
+      await page.getByTestId("hatchery-spot-"+chosen.id).waitFor({state:"visible"});
+      await page.getByTestId("world-room-transition").waitFor({state:"hidden"});
+    };
     await page.goto(url+"/world/swamp");
-    await page.getByTestId("player-new-world-object-building").tap();
+    await enterHatchery();
     assert.equal(saved.hatcheryNpc.npcId,npc.id,"spot editing must preserve assigned NPC");
     const keeper=page.getByRole("button",{name:"Talk to Hatchery Keeper"});
     await keeper.tap();
@@ -147,7 +157,7 @@ try {
     await page.getByRole("button",{name:"Hatch Quicker",exact:true}).waitFor();
     assert.equal(egg.hatchStartedAt,savedStart);
     await page.getByRole("button",{name:"Close hatchery"}).tap();
-    await page.reload();await page.getByTestId("player-new-world-object-building").tap();
+    await page.reload();await enterHatchery();
     await hotspot.getByRole("img",{name:"Moon Egg"}).waitFor();
     await hotspot.tap();await page.getByRole("button",{name:"Hatch Quicker",exact:true}).tap();
     const potion=page.getByTestId("hatchery-potion-potion"), target=page.getByTestId("hatchery-egg-drop-zone");
@@ -188,7 +198,7 @@ try {
     // appear in the nest first, preserve its timer, and still wait for a tap.
     hatched=false; egg={...egg,hatchStartedAt:new Date(Date.now()-7205000).toISOString()};
     const readyStart=egg.hatchStartedAt;
-    await page.reload();await page.getByTestId("player-new-world-object-building").tap();
+    await page.reload();await enterHatchery();
     await hotspot.tap();await page.getByTestId("hatchery-choose-egg-egg").tap();
     await page.getByTestId("hatchery-egg-panel").waitFor({state:"hidden"});
     await hotspot.getByRole("img",{name:"Moon Egg"}).waitFor();
@@ -199,7 +209,7 @@ try {
     assert.equal(occupied[chosen.id].inventoryId,"egg");
     assert.equal(writes.at(-1).action,"place");
     // A reload should still show the ready egg, without any automatic write.
-    await page.reload();await page.getByTestId("player-new-world-object-building").tap();
+    await page.reload();await enterHatchery();
     await hotspot.locator(".welcome-egg-ready-sparkle").waitFor();
     assert.equal(hatched,false);
     assert.equal(writes.at(-1).action,"place");

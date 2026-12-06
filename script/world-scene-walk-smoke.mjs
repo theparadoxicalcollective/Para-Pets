@@ -100,6 +100,16 @@ try {
     const armorArtwork={revision:1,shared:[{partType:"top",slot:"piece_1",imageUrl:art,backImageUrl:rearArmor,fit,canvasAligned:true,renderPlane:"with_part"}],fem:[],masc:[]};
     const armorLoadout=()=>({helmet:null,weapon:null,armor:armorEquipped?{...armorItem,equipped:true}:null,boots:null,charm:null,totals:{atk:0,def:armorEquipped?3:0,hp:0},effectiveStats:null});
     const loadedRequests=[];
+    // Uploaded decor must not initiate a request per placement (or even
+    // per distinct asset) for empty roam metadata. The player-scene payload
+    // supplies the authored bird once; all other decor explicitly has none.
+    const decorRoamRequests=[];
+    const birdId="90000000-0000-4000-8000-000000000101";
+    const decorRoam={revision:1,areas:[{id:"perch",x:0,y:0,width:1,height:1,
+      creatures:[{id:"saved-bird",kind:"bird",assetId:birdId,size:35,speed:1,perchOnly:true}]}],
+      catalog:{["bird:"+birdId]:{id:birdId,name:"Perched bird",aspect:1,revision:1,layers:[]}}};
+    let releaseAvatar;
+    const avatarGate = new Promise(resolve => { releaseAvatar = resolve; });
     let releaseEntryArt;
     const entryArtGate = new Promise(resolve => { releaseEntryArt = resolve; });
     const scene={groundLevel:2,groundTheme:worldId==="swamp"?"swamp":worldId==="volcanic"?"volcanic":"haunted",
@@ -120,9 +130,14 @@ try {
         ...Array.from({length:150},(_,i)=>({...base,id:"dense-path-"+i,kind:"terrain",effectType:"dirt_path",
           xPct:.15+(i%15)*.045,yPct:.68+Math.floor(i/15)*.025,size:90}))],
       interiorItems:[],linkedPages:[],npcs:[]};
+    scene.assets=scene.assets.map(asset=>asset.kind==="decor"
+      ? {...asset,decorRoam:asset.id==="load-art-0"?decorRoam:null}:asset);
     await page.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
       if(req.method()!=="GET")writes.push(path);
+      if(path.startsWith("/api/scene-roam/decor-world/"))decorRoamRequests.push(path);
+      if(path===`/api/scene-roam/artwork/bird/${birdId}/still`)
+        return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
       if(path.startsWith("/api/media/90000000-")){
         outstanding++;peakLoads=Math.max(peakLoads,outstanding);loadedRequests.push(path);
         await entryArtGate;
@@ -136,15 +151,30 @@ try {
       if(path==="/api/clearing/loadout")return route.fulfill({json:armorLoadout()});
       if(path==="/api/clearing/loadout/equip"){assert.equal(req.postDataJSON().inventoryId,"armor-owned");armorEquipped=true;return route.fulfill({json:armorLoadout()});}
       if(path==="/api/clearing/loadout/unequip"){assert.equal(req.postDataJSON().slot,"armor");armorEquipped=false;return route.fulfill({json:armorLoadout()});}
-      if(path==="/api/player-avatar")return route.fulfill({json:{created:true,equippedArmor:armorEquipped?[{inventoryId:"armor-owned",shopItemId:"armor-shop",slot:"armor",name:"Forest Armor",artwork:armorArtwork}]:[],base:{id:"base",name:"Masc",parts:width===390?fullCanvasParts:parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});
+      if(path==="/api/player-avatar"){await avatarGate;return route.fulfill({json:{created:true,equippedArmor:armorEquipped?[{inventoryId:"armor-owned",shopItemId:"armor-shop",slot:"armor",name:"Forest Armor",artwork:armorArtwork}]:[],base:{id:"base",name:"Masc",parts:width===390?fullCanvasParts:parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});}
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
     });
+    // First navigation also compiles the isolated Vite module graph.
+    const deliveredScene=page.waitForResponse(r=>new URL(r.url()).pathname===`/api/worlds/${worldId}/player-scene`,{timeout:45000});
     await page.goto(`http://127.0.0.1:4293/world?world=${worldId}`, {waitUntil:"domcontentloaded"});
+    try {
+      await deliveredScene;
+    } catch (error) {
+      console.error("Initial world response missing", {errors, url:page.url(), body:(await page.locator("body").innerText()).slice(0,500)});
+      throw error;
+    }
     const actor=page.getByTestId("player-world-avatar"), rig=actor.getByTestId("player-character-renderer"), joy=page.getByTestId("floating-joystick");
     const loader = page.getByTestId(`new-world-loading-${worldId}`);
     await loader.waitFor({state:"visible"});
     await loader.getByTestId("world-loading-emblem").waitFor();
+    // Allow the scene response to commit while the wardrobe/spawn remains
+    // unresolved. No provisional world artwork or terrain should mount.
+    await page.waitForTimeout(200);
+    assert.equal(await page.getByTestId("player-new-world-art").count(),0);
+    assert.equal(await page.getByTestId("pet-park-painterly-terrain").count(),0);
+    assert.deepEqual(loadedRequests,[]);
+    releaseAvatar();
     assert.equal(await loader.locator("img,canvas,video").count(),0,"the new loading screen must not load additional artwork");
     assert.ok(await loader.getByRole("heading",{level:1}).isVisible());
     await page.waitForFunction(()=>document.querySelector('[data-testid^="player-new-world-object-load-decor-"] img[data-world-artwork-status="loading"]'));
@@ -156,6 +186,10 @@ try {
     releaseEntryArt();
     await loader.waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
+    assert.deepEqual(decorRoamRequests,[],"placed decor uses batched metadata, including empty records");
+    const bird=page.getByTestId("player-new-world-object-load-decor-0").locator('[data-roam-creature="saved-bird"] img');
+    await bird.waitFor({state:"attached"});
+    assert.ok(await bird.evaluate(img=>img.complete&&img.naturalWidth>0),"the existing saved bird retains its artwork");
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="player-world-avatar"] [data-character-part]').length===8);
     assert.equal(await rig.locator("[data-clothing-part]").count(),8);
     await page.waitForFunction(()=>{
@@ -284,11 +318,13 @@ try {
     };
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-new-world-object-fence"] img')?.naturalWidth>0);
     await page.waitForFunction(()=>{
-      const images=[...document.querySelectorAll('[data-testid^="player-new-world-object-load-decor-"] img')];
+      const images=[...document.querySelectorAll('[data-testid^="player-new-world-object-load-decor-"] img[data-world-artwork-status]')];
       return images.length===12&&images.every(img=>img.naturalWidth>0);
     });
     assert.ok(peakLoads>0&&peakLoads<=4,"nearby scenery limits simultaneous distinct image requests: "+peakLoads);
     assert.equal(new Set(loadedRequests).size,10,"every unique nearby asset eventually loads");
+    assert.ok(loadedRequests.every(path=>path.includes("/world-v1/")),"uploaded artwork uses responsive derivatives, not full-size sources");
+    assert.deepEqual(decorRoamRequests,[],"no per-decoration metadata requests while exploring");
     assert.equal(await page.locator('button[data-world-static-art]').count(),0,"ordinary scenery is not a disabled tap target");
     console.log("scenery load peak",width,height,peakLoads);
     // The same real world page runs on WebKit, where Playwright provides
@@ -427,7 +463,7 @@ try {
     await actor.waitFor({state:"visible"});
     await page.waitForFunction(()=>document.querySelectorAll('[data-testid="player-world-avatar"] [data-character-part]').length===8);
     await page.waitForFunction(()=>{
-      const images=[...document.querySelectorAll('[data-testid^="player-new-world-object-load-decor-"] img')];
+      const images=[...document.querySelectorAll('[data-testid^="player-new-world-object-load-decor-"] img[data-world-artwork-status]')];
       return images.length===12&&images.every(img=>img.naturalWidth>0);
     });
 
@@ -808,7 +844,13 @@ try {
     // and stop at the base.
     // A real transparent passage interrupts both rails on the right.
     const wideFence=image('<g fill="#856241"><rect x="12" y="30" width="64" height="6"/><rect x="90" y="30" width="18" height="6"/><rect x="12" y="58" width="64" height="6"/><rect x="90" y="58" width="18" height="6"/><rect x="12" y="30" width="7" height="54"/><rect x="69" y="30" width="7" height="54"/><rect x="90" y="30" width="7" height="54"/><rect x="101" y="30" width="7" height="54"/></g>');
-    scene.assets.push({id:"wide-fence-art",name:"Wooden decoration 01",kind:"decor",worldId,imageUrl:wideFence});
+    scene.assets.push({id:"wide-fence-art",name:"Wooden decoration 01",kind:"decor",worldId,imageUrl:wideFence,decorRoam:null});
+    // A newly uploaded image near the provisional center, but well outside
+    // the newly saved spawn's overscan, must not be requested on re-entry.
+    const centerUpload="90000000-0000-4000-8000-000000000102";
+    scene.assets.push({id:"center-only-art",name:"Center-only upload",kind:"decor",worldId,
+      imageUrl:"/api/media/"+centerUpload,decorRoam:null});
+    scene.placements.push({...base,id:"center-only",assetId:"center-only-art",xPct:.65,yPct:.35,size:20,decorSurface:"grass"});
     scene.placements.push({...base,id:"wide-fence",assetId:"wide-fence-art",xPct:.32,yPct:.75,size:360,decorSurface:"fence"});
     await page.reload();
     await loader.waitFor({state:"hidden"});
@@ -820,6 +862,7 @@ try {
         &&Math.abs((a.y+a.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)-w.y)/w.height-point.yPct)<.003;
     },scene.entryPoint);
     assert.equal(await page.getByTestId("world-entry-point-marker").count(),0,"entry oval is admin-only");
+    assert.ok(!loadedRequests.some(path=>path.includes(centerUpload)),"unrelated center artwork must not load before the saved spawn");
     await page.getByTestId("player-new-world-object-wide-fence").waitFor({state:"visible"});
     const wideGround=await findEmptyPoint();
     assert.ok(wideGround);

@@ -16,6 +16,9 @@ export type WorldSceneInteriorKind = "decor" | "effect" | "mini_pet";
 
 export type WorldSceneAsset = {
   decorSwim?: DecorSwimScene;
+  /** Published outdoor roam metadata, null for a decor with no creatures.
+   * Absent in editor/older server responses. */
+  decorRoam?: import("../sceneRoam").RoamPayload | null;
   id: string; worldId: string; kind: WorldAssetKind; name: string;
   imageUrl: string; tapImageUrl: string | null; interiorImageUrl: string | null;
   nightInteriorImageUrl: string | null;

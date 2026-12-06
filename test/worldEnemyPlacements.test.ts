@@ -102,7 +102,7 @@ test("admin routes create, update and remove catalog-linked enemies only in the 
 
 test("player scene exposes only saved world enemy entries and keeps clearing routes untouched", () => {
   const publication=readFileSync("server/routes/worldScenePublication.routes.ts","utf8");
-  assert.match(publication,/const \[decorAssets, swimScene, miniPets, enemyScene, questItems, attractionDimmer\] = await Promise\.all\(\[[\s\S]*?loadWorldEnemyScene\(db, worldId\)/);
+  assert.match(publication,/const \[decorAssets, swimScene, miniPets, enemyScene, questItems, attractionDimmer, decorRoam\] = await Promise\.all\(\[[\s\S]*?loadWorldEnemyScene\(db, worldId\)/);
   assert.match(publication,/\.\.\.swimScene, miniPets, \.\.\.enemyScene, \.\.\.questItems/);
   const player=readFileSync("client/src/pages/WorldScenePlayerPage.tsx","utf8");
   assert.match(player,/worldEnemyPlacementView\(p, worldId, groundLevel\)/);
