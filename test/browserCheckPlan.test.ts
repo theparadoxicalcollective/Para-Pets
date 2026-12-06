@@ -59,12 +59,12 @@ test("egg artwork and hatchery checks stay focused on the existing egg and welco
   assert.deepEqual(names(plan("client/src/components/world/WorldHatchery.tsx")), ["welcome-hatchery", "world-hatchery"]);
 });
 
-test("new-world loading presentation and hatchery arrow have explicit affected fixtures", () => {
+test("new-world loading presentation and hatchery trail have explicit affected fixtures", () => {
   const loading=plan("client/src/components/world/NewWorldLoadingOverlay.tsx");
   assert.equal(loading.full,false);
   assert.deepEqual(loading.groups.worlds,["welcome-hatchery","world-access","world-scene-player","world-scene-walk"]);
   assert.deepEqual(loading.groups["webkit-scene"],["world-scene-walk"]);
-  const compass=plan("client/src/components/world/WorldHatchery.Compass.tsx","client/src/components/world/WorldHatchery.wayfinding.ts");
+  const compass=plan("client/src/components/world/WorldHatchery.Trail.tsx");
   assert.equal(compass.full,false);
   assert.deepEqual(compass.groups.worlds,["world-hatchery","welcome-hatchery"]);
   assert.deepEqual(compass.groups["home-avatar"],[]);

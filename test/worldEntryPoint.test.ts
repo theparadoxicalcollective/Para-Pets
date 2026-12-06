@@ -54,7 +54,7 @@ test("player API returns the saved entry, player collision resolves it once, and
   const api = readFileSync("server/routes/worldScenePublication.routes.ts","utf8");
   const admin = readFileSync("client/src/pages/WorldSceneEditorPage.tsx","utf8");
   const player = readFileSync("client/src/pages/WorldScenePlayerPage.tsx","utf8");
-  assert.match(api,/entryPoint: savedWorldEntryPoint\(entry\[0\]\?\.value, ground.groundLevel\)/);
+  assert.match(api,/entryPoint: savedWorldEntryPoint\(entry\.find\(row => row\.key === worldEntryPointKey\(worldId\)\)\?\.value, ground.groundLevel\)/);
   assert.match(admin,/<WorldEntryMarker key=\{worldId\}/);
   assert.match(player,/worldWalkSpawn\(worldSize, blocked, entry \? \{ x: entry.xPct, y: entry.yPct \}/);
   assert.doesNotMatch(player,/WorldEntryMarker|world-entry-point-marker/);

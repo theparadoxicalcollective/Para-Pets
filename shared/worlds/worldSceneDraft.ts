@@ -1,3 +1,4 @@
+import type { WorldBuildingTrail } from "./worldSceneBuildingTrails";
 import type { WorldEntryPoint } from "./worldEntryPoint";
 import { isParkGroundLevel } from "../petParkGround";
 import { isWorldGroundTheme, type WorldGroundTheme } from "./worldGroundTheme";
@@ -16,6 +17,7 @@ export type WorldSceneDraftSettings = {
 export type WorldSceneDraft = WorldSceneDraftSettings & {
   worldId: WorldSceneId;
   entryPoint?: WorldEntryPoint;
+  buildingTrails?: WorldBuildingTrail[];
   attractionDimmer?: number;
   holidayEventEnabled?: boolean;
   hasSavedDraft: boolean;

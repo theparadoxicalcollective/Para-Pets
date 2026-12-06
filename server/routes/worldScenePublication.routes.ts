@@ -32,6 +32,7 @@ import { referencedWorldAssetFilter } from "../worldSceneAssetUsage";
 import { WORLD_SCENE_MAX_ASSETS } from "@shared/worlds/worldSceneContent";
 import { canPreviewLockedWorld, effectiveWorldLocked, worldLockKey } from "@shared/worlds/worldAccess";
 import { savedWorldEntryPoint, worldEntryPointKey } from "@shared/worlds/worldEntryPoint";
+import { worldBuildingTrailsKey, readSavedBuildingTrails, worldBuildingTrailsAtLevel } from "@shared/worlds/worldSceneBuildingTrails";
 import { defaultWorldSceneDraft } from "@shared/worlds/worldSceneDraft";
 import { auditWorldActivation, resolveLegacyNpcLocation, retiredLocationKey, effectiveRetiredLocations } from "@shared/worlds/worldScenePublication";
 
@@ -225,7 +226,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
           .orderBy(asc(worldScenePlacements.createdAt)).limit(4501),
         db.select().from(worldSceneInteriorItems).where(eq(worldSceneInteriorItems.worldId, worldId))
           .orderBy(asc(worldSceneInteriorItems.createdAt)).limit(4501),
-        db.select().from(gameSettings).where(eq(gameSettings.key, worldEntryPointKey(worldId))).limit(1),
+        db.select().from(gameSettings).where(inArray(gameSettings.key, [worldEntryPointKey(worldId), worldBuildingTrailsKey(worldId)])),
         db.select({ buildingId: worldBanks.buildingId }).from(worldBanks).where(eq(worldBanks.worldId, worldId)),
       ]);
       if (assets.length > WORLD_SCENE_MAX_ASSETS || placements.length > 4500 ||
@@ -313,7 +314,9 @@ export function registerWorldScenePublicationRoutes(app: Express, {
       const ground = draft[0] ?? defaultWorldSceneDraft(worldId);
       return res.json({
         worldId, groundLevel: ground.groundLevel, groundTheme: ground.groundTheme,
-        entryPoint: savedWorldEntryPoint(entry[0]?.value, ground.groundLevel),
+        entryPoint: savedWorldEntryPoint(entry.find(row => row.key === worldEntryPointKey(worldId))?.value, ground.groundLevel),
+        buildingTrails: worldBuildingTrailsAtLevel(readSavedBuildingTrails(entry.find(row => row.key === worldBuildingTrailsKey(worldId))?.value), ground.groundLevel)
+          .filter(trail => visiblePlacements.some(placement => placement.kind === "building" && placement.id === trail.buildingId)),
         assets: decorAssets, placements: visiblePlacements, interiorItems: decodedInterior.filter(item=>item.buildingId!==lockedId), linkedPages, npcs: connectedNpcs,
         ...(lonelleQuest?{lonelleQuest}:{}),
         ...(ownEvent.enabled?{holidayEvent:holidayEventStatus(ownEvent)}:{}),
