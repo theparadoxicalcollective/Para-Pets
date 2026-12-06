@@ -217,7 +217,10 @@ try {
     assert.equal(await trail.getAttribute("data-point-count"),"5");
     const beforeTrail=await trail.evaluate(node=>node.outerHTML);
     assert.equal(await trail.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
-    assert.equal(await trail.locator("path").count(),4,"one static SVG with bounded drawing nodes");
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1,"only one gold guide arrow");
+    assert.equal(await trail.locator("[stroke-dasharray]").count(),0,"no dashed trail");
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-line").count(),1,"one continuous authored line");
+    assert.equal(await trail.evaluate(node=>getComputedStyle(node).overflow),"hidden","clip the trail to the camera window");
     const avatar=page.getByTestId("player-world-avatar");
     const startFeet=await avatar.evaluate(node=>node.style.transform);
     const joy=page.getByTestId("floating-joystick");

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { playerTrailArrow } from "../client/src/components/world/WorldHatchery.Trail";
 import { gameSettings, worldSceneDrafts, worldScenePlacements } from "../shared/schema";
 import { registerWorldSceneDraftRoutes } from "../server/routes/worldSceneDraft.routes";
 import { parseBuildingTrail, readSavedBuildingTrails, worldBuildingTrailsAtLevel, worldBuildingTrailsKey, WORLD_BUILDING_TRAIL_MAX_POINTS } from "../shared/worlds/worldSceneBuildingTrails";
@@ -83,12 +84,28 @@ test("player displays only the saved quest destination, with no movement-frame t
   const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   const artwork = readFileSync("client/src/components/world/WorldHatchery.Trail.tsx", "utf8");
   assert.match(page,/buildingTrails\?\.find\(trail => trail.buildingId === welcomeHatcheryId\)/);
-  assert.match(page,/entryReady && welcomeTravel && welcomeBayouIntro && welcomeTrail && <BuildingTrailArtwork/);
+  assert.match(page,/entryReady && welcomeTravel && welcomeBayouIntro && welcomeTrail && <PlayerBuildingTrailArtwork/);
   assert.doesNotMatch(page,/HatcheryWayfinding|hatcheryGuide|createHatcheryWayfinding/);
   assert.doesNotMatch(artwork, /requestAnimationFrame|setInterval|setTimeout|useState|actorPosition|animate-|fetch\(/);
   assert.match(artwork, /pointer-events-none/);
-  assert.match(artwork,/total \/ 48/);
+  assert.match(artwork,/total \/ 48/); // authoring preview retains its arrows
+  assert.match(artwork, /welcome-hatchery-trail-line/);
+  assert.match(artwork, /absolute overflow-hidden/);
+  assert.doesNotMatch(artwork.slice(artwork.indexOf("export const PlayerBuildingTrailArtwork")), /strokeDasharray|filter=/);
   const api = readFileSync("server/routes/worldScenePublication.routes.ts","utf8");
   assert.match(api,/worldBuildingTrailsAtLevel/);
   assert.match(api,/visiblePlacements.some\(placement => placement.kind === "building" && placement.id === trail.buildingId\)/);
+});
+
+test("single guide follows ordered trail turns and points to the route when off it", () => {
+  const line = [{x:100,y:100},{x:300,y:100},{x:300,y:300}];
+  assert.deepEqual(playerTrailArrow(line,{x:120,y:100}),{x:195,y:100,angle:0});
+  assert.deepEqual(playerTrailArrow(line,{x:275,y:100}),{x:300,y:150,angle:90});
+  const off = playerTrailArrow(line,{x:120,y:250})!;
+  assert.equal(off.angle,-90);
+  assert.equal(off.x,120);
+  assert.ok(off.y<250&&off.y>100);
+  const end = playerTrailArrow(line,{x:300,y:300})!;
+  assert.deepEqual(end,{x:300,y:300,angle:90});
+  assert.equal(playerTrailArrow([{x:0,y:0},{x:0,y:0}],{x:0,y:0}),undefined);
 });

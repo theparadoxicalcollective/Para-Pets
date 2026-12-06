@@ -6,7 +6,7 @@ import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { WelcomeQuestDialogue, WelcomeChoice, WelcomeWatcherPortrait } from "@/components/WelcomeQuestGuide";
 import { attractionSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import WorldHatchery from "@/components/world/WorldHatchery";
-import { BuildingTrailArtwork } from "@/components/world/WorldHatchery.Trail";
+import { PlayerBuildingTrailArtwork } from "@/components/world/WorldHatchery.Trail";
 import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
@@ -37,12 +37,12 @@ import { useToast } from "@/hooks/use-toast";
 import DecorSwimFish from "@/components/DecorSwimFish";
 import EnemyPartArtwork from "@/components/EnemyPartArtwork";
 import WorldSceneRoamingArtwork from "@/components/WorldSceneRoamingArtwork";
-import { worldEnemyPlacementView } from "@shared/worlds/worldEnemyPlacements";
+import { worldEnemyPlacementView, type WorldEnemyCatalogEntry } from "@shared/worlds/worldEnemyPlacements";
 import WorldSwimFish from "@/components/WorldSwimFish";
 import SceneRoamArtwork from "@/components/SceneRoamArtwork";
 import type { WorldSwimScene } from "@shared/worlds/worldSwimAreas";
 import { MiniPetArtwork, SceneCharacterMotionStyles, sceneNpcIdleClass } from "@/components/MiniPetRenderer";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type SyntheticEvent } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type SyntheticEvent, type MutableRefObject } from "react";
 import { useLocation, useSearch } from "wouter";
 import armorIcon from "@assets/accessory_swamp_armor.png";
 import ClearingEquipmentModal from "@/components/ClearingEquipmentModal";
@@ -55,7 +55,7 @@ import openHandIcon from "@assets/uploads/OpenHand.png";
 import closedHandIcon from "@assets/uploads/ClosedHand.png";
 import elysianBagIcon from "@assets/uploads/ElysianInventoryIcon.png";
 import { isWorldBagItems, sampleWorldFollowerTrail, type WorldBagItem } from "@shared/worlds/worldBag";
-import { WORLD_PARTY_PET_SCALE, WORLD_PARTY_TRAIL_SPACING, WORLD_PARTY_EXIT_RADIUS, worldEnemyFeet, worldPartyNearEnemies, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
+import { WORLD_PARTY_PET_SCALE, WORLD_PARTY_TRAIL_SPACING, WORLD_PARTY_EXIT_RADIUS, worldEnemyFeet, worldPartyNearEnemies, WORLD_CHEST_OPEN_RADIUS, WORLD_WEAPON_REQUIRED_MESSAGE, worldDistance, type WorldCombatChest, type WorldCombatEnemy, orderWorldBag, moveWorldBagItem, nearestWorldEnemy, nearbyWorldLoot } from "@shared/worlds/worldExplorationCombat";
 import { usePlayerPetTeam } from "@/hooks/usePlayerPetTeam";
 import { eligiblePetIds } from "@/lib/playerPetTeam";
 import { useWorldExplorationCombat } from "@/hooks/useWorldExplorationCombat";
@@ -93,9 +93,9 @@ import { parkOutdoorEffectOpacity, parkSceneDarkness } from "@/lib/parkSceneLigh
 import { worldGroundPalette, worldGroundRenderTheme } from "@/lib/worldGroundPalette";
 import { isParkSoftPath, isParkStonePath, isParkWaterPath, isParkConnectedPath, isParkTerrainDetail, parkTerrainHeightRatio } from "@shared/petParkTerrainDetails";
 import {
-  worldEditorCameraGeometry, worldEditorClampCamera, worldEditorMinZoom, worldEditorZoomAnchorPan,
+  worldEditorCameraGeometry, worldEditorClampCamera, worldEditorMinZoom,
 } from "@/lib/worldEditorCamera";
-import { clampPlayerWorldZoom, PLAYER_WORLD_ZOOM_STEP } from "@shared/worlds/worldScenePublication";
+import { clampPlayerWorldZoom } from "@shared/worlds/worldScenePublication";
 import { worldSceneRotationCss, worldSceneRotatedSquareExtent, worldSleepSpots, worldMiniPetSleeping } from "@shared/worlds/worldSceneContent";
 import type { SceneMiniPet } from "@shared/miniPet";
 import type { WorldSceneAsset, WorldSceneInteriorItem, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
@@ -103,7 +103,7 @@ import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds
 import { buildingMiniGameActivity, resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
-import { playerWorldSceneQuery, playerWorldArtworkVisibility, playerWorldPlacementIndex, playerWorldCullOrigin, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, playerWorldCameraNeedsCommit, playerWorldCameraPreview, playerWorldCameraPreviewCoversViewport, PLAYER_WORLD_ZOOM_SETTLE_MS, playerWorldStableActorDepth, PLAYER_WORLD_INITIAL_ZOOM, playerWorldRoomCamera, type PlayerScene } from "@/lib/playerWorldScene";
+import { playerWorldSceneQuery, playerWorldArtworkVisibility, playerWorldPlacementIndex, playerWorldCullOrigin, PLAYER_WORLD_CULL_CELL, PLAYER_WORLD_CAMERA_PADDING, playerWorldCameraNeedsCommit, playerWorldCameraPreview, playerWorldCameraPreviewCoversViewport, playerWorldStableActorDepth, PLAYER_WORLD_INITIAL_ZOOM, playerWorldRoomCamera, type PlayerScene } from "@/lib/playerWorldScene";
 import BeauPrizeWheelDialog from "@/components/world/BeauPrizeWheelDialog";
 import { useWorldSceneBeauWheel } from "@/components/world/useWorldSceneBeauWheel";
 
@@ -133,6 +133,125 @@ const WalkingCharacter = memo(WorldWalkRig);
 const PetParkTerrain = memo(PetParkTerrainComponent);
 const WorldOutdoorAtmosphereLayer = memo(OutdoorAtmosphere);
 const WorldRoamLayer = memo(SceneRoamArtwork);
+
+/** A camera-cell refresh changes visibility at its edges, not the artwork
+ * of every still-visible placement. Memoize each subtree (including its
+ * image, roam queries, effects and button) and preserve its DOM registration.
+ * Loading priority is refreshed when a placement enters a new visibility band. */
+const PlayerScenePlacementArtwork = memo(function PlayerScenePlacementArtwork({
+  p, asset, npc, miniPet, enemy, action, visible, nearby, effectsNearby, sleeping,
+  sceneWidth, sceneHeight, worldWidth, worldHeight, size, height, normalDepth,
+  isInteractive, disabled, tilled, localLegacyId, worldId,
+  animalsSleeping, daylightStrength, nightStrength, fireflyStrength, lampStrength,
+  hatcheryMarker, lonelleMarker, beauMarker, combatEnemy, placementNodes, activateLatest, artworkQueue,
+  queueArtworkMask, readDistance,
+}: {
+  p: WorldScenePlacement; asset: WorldSceneAsset | null | undefined; npc: PlayerScene["npcs"][number] | null | undefined;
+  miniPet?: SceneMiniPet; enemy?: WorldEnemyCatalogEntry; action?: WorldSceneAction;
+  visible: boolean; nearby: boolean; effectsNearby: boolean; sleeping: boolean;
+  sceneWidth: number; sceneHeight: number; worldWidth: number; worldHeight: number;
+  size: number; height: number; normalDepth: number; isInteractive: boolean; disabled: boolean;
+  tilled: boolean; localLegacyId: string | null; worldId: string;
+  animalsSleeping: boolean; daylightStrength: number; nightStrength: number; fireflyStrength: number; lampStrength: number;
+  hatcheryMarker: boolean; lonelleMarker: boolean; beauMarker: boolean; combatEnemy?: WorldCombatEnemy;
+  placementNodes: MutableRefObject<Map<string, HTMLDivElement>>;
+  activateLatest: MutableRefObject<(p: WorldScenePlacement) => void>;
+  artworkQueue: WorldArtworkQueue;
+  queueArtworkMask: ReturnType<typeof useWorldArtworkMasks>["queue"];
+  readDistance: (p: WorldScenePlacement) => number;
+}) {
+  const registerNode = useCallback((node: HTMLDivElement | null) => {
+    if (node) placementNodes.current.set(p.id, node); else placementNodes.current.delete(p.id);
+  }, [p.id, placementNodes]);
+  const art = asset?.imageUrl ?? npc?.imageUrl ?? p.questItem?.imageUrl ?? null;
+  const isGardenPlot = p.kind === "terrain" && p.effectType === "garden_plot";
+  const isWaterSource = p.kind === "decor" && p.isWaterSource;
+  const affectsTraversal = worldWalkArtworkAffectsTraversal(p);
+  const importantMask = isInteractive || affectsTraversal;
+  const needsMask = importantMask || (p.kind === "decor" && p.decorSurface === "grass");
+  const Surface = isInteractive ? "button" : "div";
+  const loadPriority = (visible ? (importantMask ? 0 : 1) : (importantMask ? 2 : 3)) * 10_000 + readDistance(p);
+  return <div ref={registerNode}
+    data-testid={localLegacyId ? `location-${localLegacyId}` : undefined}
+    data-new-world-npc={localLegacyId && p.kind === "npc" ? "true" : undefined}
+    data-new-world-janson={worldId === ELYSIAN_BAYOU_WORLD_ID && p.kind === "npc" && isJansonNpc(npc?.name) ? "true" : undefined}
+    data-world-scene-action={action}
+    data-world-enemy={enemy ? p.id : undefined}
+    className="absolute pointer-events-none"
+    style={{
+      left: p.xPct * sceneWidth, top: p.yPct * sceneHeight, width: size, height,
+      transform: `translate(-50%,-50%)${worldSceneRotationCss(p.rotation)}`,
+      zIndex: p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, normalDepth, 2),
+      pointerEvents: "none",
+    }}>
+    <Surface type={isInteractive ? "button" : undefined}
+      data-testid={`player-new-world-object-${p.id}`}
+      disabled={disabled || undefined}
+      data-player-world-placement={isInteractive ? p.id : undefined}
+      data-no-click-sound={isInteractive ? "" : undefined}
+      data-no-click-sparkle={isInteractive ? "" : undefined}
+      data-world-static-art={!isInteractive || undefined}
+      onClick={isInteractive ? event => {
+        event.stopPropagation();
+        if (event.detail === 0) activateLatest.current(p);
+      } : undefined}
+      aria-label={!isInteractive ? undefined : isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : p.questItem ? "Pickup "+p.questItem.name : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.kind}
+      className="absolute inset-0 h-full w-full border-0 bg-transparent p-0"
+      style={{ pointerEvents: isInteractive ? "auto" : "none", touchAction: "none",
+        clipPath: isGardenPlot ? "polygon(50% 0%,100% 50%,50% 100%,0% 50%)" : undefined }}>
+    <span className="pointer-events-none absolute inset-0" style={{
+      transform: p.flipped ? "scaleX(-1)" : undefined,
+    }}>
+      {nearby && (miniPet || enemy) && <WorldSceneRoamingArtwork id={p.id}
+        xPct={p.xPct} yPct={p.yPct} size={p.size} worldWidth={worldWidth} worldHeight={worldHeight}
+        flipped={p.flipped} enemy={!!enemy} naturalFacing={enemy?.naturalFacing} animated={visible && !sleeping}>
+        {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam sleeping={sleeping} placementId={p.id} idleAnimation={p.idleAnimation} animated={visible} />
+          : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} naturalFacing={enemy.naturalFacing} animated={visible} roaming />
+          : enemy && <WorldSceneArtwork imageUrl={enemy.imageUrl} cssSize={size} alt="" loading="eager" queue={artworkQueue} loadPriority={loadPriority}
+            className="absolute inset-0 h-full w-full object-contain enemy-roam-fallback" draggable={false} />}
+      </WorldSceneRoamingArtwork>}
+      {nearby && art && <WorldSceneArtwork imageUrl={art} cssSize={size} alt=""
+        loading="eager" fetchPriority={visible ? (importantMask ? "high" : "auto") : "low"} queue={artworkQueue} loadPriority={loadPriority}
+        data-world-collision-art={needsMask ? p.id : undefined}
+        onLoad={event => {
+          if (!needsMask) return;
+          // Keep masks for placed artwork across camera culling. Evicting
+          // an in-use mask would suddenly remove a real collision footprint.
+          // Never retain decoded images or read canvas in a frame.
+          queueArtworkMask(art, event.currentTarget, affectsTraversal, readDistance(p));
+        }}
+        className={`absolute inset-0 w-full h-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, visible) : ""}`} draggable={false} />}
+      {nearby && p.questItem && !art && <span className="absolute inset-0 grid place-items-center rounded-lg bg-[#10291d]/90 text-center text-xs text-amber-100">{p.questItem.name}</span>}
+      {nearby && p.questItem && !p.questItem.collectible && <span className="absolute bottom-0 rounded bg-[#10291d] px-1 text-[10px] text-amber-100">Admin only</span>}
+      {visible && p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} sleeping={animalsSleeping} />}
+      {visible && p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} sleeping={animalsSleeping} />}
+      {effectsNearby && p.decorEffects.length > 0 && (p.kind === "decor" || p.kind === "building" || p.kind === "quest_item") && <WorldDecorEffects effects={p.decorEffects}
+        sunlightStrength={daylightStrength}
+        nightStrength={nightStrength} fireflyStrength={fireflyStrength}
+        lampStrength={lampStrength} reducedMotion={false} />}
+      {effectsNearby && p.kind === "effect" && p.effectType && <span className="absolute inset-0" style={{
+        opacity: parkOutdoorEffectOpacity(p.effectType, nightStrength, fireflyStrength, lampStrength),
+      }}><ParkEffectVisual type={p.effectType as ParkEffectType} color={p.effectColor ?? undefined}
+        reducedMotion={false} fireflyStrength={fireflyStrength} sceneFireflies /></span>}
+      {nearby && p.kind === "terrain" && isParkTerrainDetail(p.effectType) &&
+        <PetParkTerrainDetail type={p.effectType} tilled={tilled} />}
+    </span>
+  </Surface>
+  {hatcheryMarker && <span
+    className="beau-free-spin-indicator" data-testid="welcome-hatchery-marker" aria-label="Elysian Hatchery — Welcome Quest"><span aria-hidden="true">!</span></span>}
+  {lonelleMarker && <span
+    className="beau-free-spin-indicator" data-testid="lonelle-quest-marker" aria-label="Lost Scarf available"><span aria-hidden="true">!</span></span>}
+  {nearby && enemy && combatEnemy && <div aria-label={enemy.name+" health"} role="progressbar"
+    aria-valuemin={0} aria-valuemax={enemy.health} aria-valuenow={combatEnemy.health}
+    className="absolute left-[20%] right-[20%] bottom-[5%] h-1.5 overflow-hidden rounded-full border border-amber-200/60 bg-black/75">
+    <div className="h-full bg-red-500 transition-[width]" style={{width:Math.max(0,Math.min(100,combatEnemy.health/Math.max(1,enemy.health)*100))+"%"}}/>
+  </div>}
+  {beauMarker && <span
+    className="beau-free-spin-indicator" data-testid="haunted-spin-free-indicator"
+    aria-label="Beau has a free spin available"><span aria-hidden="true">!</span></span>}
+  </div>;
+
+});
 
 /** Player runtime, separate from admin editing. Garden actions use private player state.
  * All coordinates and terrain painting use the SAME ground/camera system as
@@ -258,14 +377,10 @@ export default function WorldScenePlayerPage({
   // Start unmeasured instead of flashing a legacy phone-sized scene on
   // tablets; actual viewport dimensions come from this page's ResizeObserver.
   const [viewport, setViewport] = useState({ width: 1, height: 1 });
-  const [zoom, setZoom] = useState(PLAYER_WORLD_INITIAL_ZOOM);
   const [pan, setPan] = useState<Point | null>(null);
   const points = useRef(new Map<number, Point>());
   const press = useRef<{ id: number; x: number; y: number; walk: boolean; tapCandidate: boolean; startedAt: number; receivedAt: number } | null>(null);
   const holdTimer = useRef<number | null>(null);
-  const pinch = useRef<{ distance: number; zoom: number; center: Point; pan: Point; scale: number } | null>(null);
-  const cameraFrame = useRef<number | null>(null);
-  const zoomSettleTimer = useRef<number | null>(null);
   const latestCamera = useRef<{ pan: Point; zoom: number }>({ pan: {x: 0, y: 0}, zoom: PLAYER_WORLD_INITIAL_ZOOM });
   const displayedCamera = useRef(latestCamera.current);
   const requestedCamera = useRef<typeof latestCamera.current | null>(null);
@@ -286,19 +401,10 @@ export default function WorldScenePlayerPage({
     artworkQueue.setInputActive(false);
     cancelHold();
     press.current = null;
-    pinch.current = null;
     gestureRect.current = null;
     setJoystick(null);
     moved.current = true;
   }, [artworkQueue, cancelHold, setJoystick]);
-  const cancelCameraFrame = useCallback(() => {
-    if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
-    cameraFrame.current = null;
-  }, []);
-  const cancelZoomSettle = useCallback(() => {
-    if (zoomSettleTimer.current !== null) window.clearTimeout(zoomSettleTimer.current);
-    zoomSettleTimer.current = null;
-  }, []);
   const joystickInset = FLOATING_WALK_JOYSTICK_SIZE / 2 + FLOATING_WALK_JOYSTICK_EDGE_GAP;
   const [lonelleOpen,setLonelleOpen]=useState(false);
   const [lonelleLocked,setLonelleLocked]=useState(false);
@@ -330,13 +436,13 @@ export default function WorldScenePlayerPage({
 
   useEffect(() => {
     cameraNeedsReset.current = true;
-    setZoom(PLAYER_WORLD_INITIAL_ZOOM); setPan(null); setInside(null); doorArrival.current = null;
+    setPan(null); setInside(null); doorArrival.current = null;
     setFishingAction(null); setFishMarketOpen(false);
     setSelectedGardenPlotId(null); setWateringGardenPlotId(null); setSelectedWaterSourceId(null);
-    cancelCameraFrame(); cancelZoomSettle(); clearGesture(); notified.current = false;
+    clearGesture(); notified.current = false;
     setJoystick(null);
-  }, [worldId, cancelCameraFrame, cancelZoomSettle, clearGesture, setJoystick]);
-  useEffect(() => () => { cancelCameraFrame(); cancelZoomSettle(); cancelHold(); }, [cancelCameraFrame, cancelZoomSettle, cancelHold]);
+  }, [worldId, clearGesture, setJoystick]);
+  useEffect(() => () => cancelHold(), [cancelHold]);
   useEffect(() => {
     const target = viewportRef.current;
     if (!target) return;
@@ -389,7 +495,10 @@ export default function WorldScenePlayerPage({
   const groundLevel = scene.data?.groundLevel ?? 1;
   const groundTheme = scene.data?.groundTheme ?? "grass";
   const minimum = worldEditorMinZoom(viewport.width, viewport.height, groundLevel);
-  const safeZoom = clampPlayerWorldZoom(zoom, minimum);
+  // Player exploration has one fixed scale per viewport/world. The admin
+  // editor retains its independent zoom controls. Never rebuild player
+  // terrain or request new artwork variants because of a pinch or wheel.
+  const safeZoom = clampPlayerWorldZoom(PLAYER_WORLD_INITIAL_ZOOM, minimum);
   const camera = useMemo(() => worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, safeZoom),
     [viewport.width, viewport.height, groundLevel, safeZoom]);
   const initial = { x: -camera.limitX / 2, y: -camera.limitY / 2 };
@@ -398,9 +507,8 @@ export default function WorldScenePlayerPage({
   const lastCameraLayout = useRef(cameraLayoutKey);
   const cameraNeedsReset = useRef(true);
   const renderedCamera = useRef({ pan: actualPan, zoom: safeZoom, geometry: camera, maskX: 0, maskY: 0 });
-  // Reproject every world-space surface together. Pinching/scrolling does
-  // not resize the React tree or request a new artwork variant each frame.
-  // Only an exhausted overscan window or settled gesture needs new rasters.
+  // Reproject every world-space surface together while walking. Only an
+  // exhausted overscan window or a real viewport resize needs new rasters.
   function paintCamera(next: { pan: Point; zoom: number }) {
     const rendered = renderedCamera.current;
     if (!playerWorldCameraPreviewCoversViewport(rendered, next, viewport)) return;
@@ -417,22 +525,13 @@ export default function WorldScenePlayerPage({
     }
     displayedCamera.current = next;
   }
-  function commitCamera(next: { pan: Point; zoom: number }, settle = false) {
+  function commitCamera(next: { pan: Point; zoom: number }) {
     paintCamera(next);
-    const previewZoom = !settle && (pinch.current !== null || zoomSettleTimer.current !== null);
-    // Compare against the outstanding request when React is still committing
-    // it. A final reversal must replace that request, even if we returned
-    // exactly to the previously rendered zoom.
     const anchor = requestedCamera.current ?? renderedCamera.current;
-    if (playerWorldCameraNeedsCommit(anchor, next, viewport, previewZoom)) {
+    if (playerWorldCameraNeedsCommit(anchor, next, viewport, false)) {
       requestedCamera.current = next;
-      setPan(next.pan); setZoom(next.zoom);
+      setPan(next.pan);
     }
-  }
-  function finishCameraGesture() {
-    cancelZoomSettle();
-    cancelCameraFrame();
-    commitCamera(latestCamera.current, true);
   }
   function paintActor(position: Point) {
     const node = actorRef.current;
@@ -954,11 +1053,10 @@ export default function WorldScenePlayerPage({
       x: viewport.width / 2 - janson.xPct * geometry.sceneWidth,
       y: viewport.height / 2 - janson.yPct * geometry.sceneHeight,
     }, geometry, viewport), zoom: current.zoom };
-    cancelCameraFrame();
     latestCamera.current = next;
     setPan(next.pan);
   }, [focusJanson, worldId, viewportReady, sceneContent, userId, avatarQuery.isPending,
-    placements, npcsById, viewport, groundLevel, cancelCameraFrame, avatar, bounds, blocked, worldSize]);
+    placements, npcsById, viewport, groundLevel, avatar, bounds, blocked, worldSize]);
   useEffect(() => {
     if (!walkEnabled) {
       walk.stopMovement();
@@ -968,7 +1066,6 @@ export default function WorldScenePlayerPage({
   const cancelInput = useRef(() => {});
   cancelInput.current = () => {
     walk.stopMovement();
-    if (pinch.current || zoomSettleTimer.current !== null) finishCameraGesture();
     clearGesture();
   };
   useEffect(() => {
@@ -1093,8 +1190,6 @@ export default function WorldScenePlayerPage({
       cameraNeedsReset.current = false;
       requestedCamera.current = null;
       latestCamera.current = { pan: actualPan, zoom: safeZoom };
-      cancelCameraFrame();
-      cancelZoomSettle();
     }
     if (requestedCamera.current?.zoom === safeZoom &&
         requestedCamera.current.pan.x === actualPan.x && requestedCamera.current.pan.y === actualPan.y)
@@ -1130,38 +1225,10 @@ export default function WorldScenePlayerPage({
     { x: cullX + PLAYER_WORLD_CULL_CELL / 2, y: cullY + PLAYER_WORLD_CULL_CELL / 2 }, viewport) : [],
     [atmospherePlacements, atmosphereShape, cullX, cullY, viewport, lighting.fireflyStrength>0]);
 
-  function queueCamera(nextPan: Point, nextZoom: number) {
-    const previous = latestCamera.current;
-    if (previous.zoom === nextZoom && previous.pan.x === nextPan.x && previous.pan.y === nextPan.y) return;
-    const next = { pan: nextPan, zoom: nextZoom };
-    latestCamera.current = next;
-    if (cameraFrame.current !== null) return;
-    cameraFrame.current = requestAnimationFrame(() => {
-      cameraFrame.current = null;
-      commitCamera(latestCamera.current);
-    });
-  }
-  function changeZoom(next: number, anchor: Point) {
-    const current = latestCamera.current;
-    const oldCamera = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
-    const newZoom = clampPlayerWorldZoom(next, minimum);
-    const nextCamera = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, newZoom);
-    queueCamera(worldEditorZoomAnchorPan(current.pan, oldCamera.scale, nextCamera.scale, anchor, nextCamera, viewport), newZoom);
-  }
   const local = (event: PointerEvent, target: HTMLDivElement) => {
     const rect = gestureRect.current ?? target.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
-  // Zoom around the walking character (or the center in a read-only scene).
-  // Translating two held fingers at constant separation cannot pan outdoors.
-  function zoomAnchor(current = latestCamera.current) {
-    if (!avatar) return { x: viewport.width / 2, y: viewport.height / 2 };
-    const geometry = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom);
-    return {
-      x: current.pan.x + actorPosition.current.x * geometry.sceneWidth,
-      y: current.pan.y + actorPosition.current.y * geometry.sceneHeight,
-    };
-  }
   function showJoystick(origin: NonNullable<typeof press.current>) {
     cancelHold();
     setJoystick(worldJoystickCenter(origin, viewport, joystickInset));
@@ -1176,11 +1243,9 @@ export default function WorldScenePlayerPage({
       : null;
     if (control && target.contains(control) && !control.hasAttribute("data-player-world-placement")) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (zoomSettleTimer.current !== null) finishCameraGesture();
     // Recover from a missed primary release. Nothing survives a new press.
     if (event.isPrimary && points.current.size) {
       walk.stopMovement();
-      if (pinch.current) finishCameraGesture();
       clearGesture();
     }
     if (points.current.size >= 2 || points.current.has(event.pointerId)) return;
@@ -1229,14 +1294,8 @@ export default function WorldScenePlayerPage({
       walk.stopMovement();
       setJoystick(null);
       press.current = null;
-      const [first, second] = [...points.current.values()];
-      const current = latestCamera.current;
-      pinch.current = {
-        distance: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
-        zoom: current.zoom, pan: current.pan,
-        scale: worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, current.zoom).scale,
-        center: zoomAnchor(current),
-      };
+      // A second finger cancels walking and taps, but cannot change the scale.
+      event.preventDefault();
       moved.current = true;
     }
   }
@@ -1247,13 +1306,7 @@ export default function WorldScenePlayerPage({
     if (event.pointerType === "mouse" && !event.buttons) { cancelInput.current(); return; }
     const point = local(event, target);
     points.current.set(event.pointerId, point);
-    if (points.current.size === 2 && pinch.current) {
-      const [first, second] = [...points.current.values()];
-      const distance = Math.hypot(first.x - second.x, first.y - second.y);
-      const start = pinch.current;
-      const newZoom = clampPlayerWorldZoom(start.zoom * distance / start.distance, minimum);
-      const nextCamera = worldEditorCameraGeometry(viewport.width, viewport.height, groundLevel, newZoom);
-      queueCamera(worldEditorZoomAnchorPan(start.pan, start.scale, nextCamera.scale, start.center, nextCamera, viewport), newZoom);
+    if (points.current.size === 2) {
       event.preventDefault();
     } else if (points.current.size === 1 && press.current?.id === event.pointerId) {
       const origin = press.current;
@@ -1280,11 +1333,8 @@ export default function WorldScenePlayerPage({
     cancelHold();
     walk.stopMovement();
     setJoystick(null);
-    const wasPinching = pinch.current !== null;
-    pinch.current = null;
-    if (wasPinching) finishCameraGesture();
     press.current = null;
-    // A finger remaining after a pinch must lift before it can walk.
+    // Every finger must lift after multi-touch before walking can resume.
     if (!points.current.size) { gestureRect.current = null; artworkQueue.setInputActive(false); }
     if (event.type === "pointerup") {
       touchTapPending.current = true;
@@ -1460,6 +1510,11 @@ export default function WorldScenePlayerPage({
   // authored data, or live interaction/effect state changes.
   const activateLatest = useRef(activate);
   activateLatest.current = activate;
+  const readPlacementDistance = useCallback((p: WorldScenePlacement) => {
+    const { geometry, pan } = renderedCamera.current;
+    return Math.hypot(p.xPct * geometry.sceneWidth + pan.x - viewport.width / 2,
+      p.yPct * geometry.sceneHeight + pan.y - viewport.height / 2);
+  }, [viewport.width, viewport.height]);
   const placementArtwork = useMemo(() => {
     const cullViewport = { width: viewport.width + 2 * PLAYER_WORLD_CULL_CELL,
       height: viewport.height + 2 * PLAYER_WORLD_CULL_CELL };
@@ -1492,110 +1547,31 @@ export default function WorldScenePlayerPage({
       const miniPet = p.kind === "mini_pet" && p.miniPetId ? miniPetsById.get(p.miniPetId) : undefined;
       const enemy = p.kind === "enemy" && p.enemyId ? enemiesById.get(p.enemyId) : undefined;
       if (p.kind === "enemy" && (!enemy || combatView.enemies[p.id]?.defeated)) return null;
-      const art = asset?.imageUrl ?? npc?.imageUrl ?? p.questItem?.imageUrl ?? null;
       const action = sceneActions.get(p.id);
       const isGardenPlot = p.kind === "terrain" && p.effectType === "garden_plot";
       const savedPlot = isGardenPlot ? savedPlots.get(p.id) : undefined;
       const isWaterSource = p.kind === "decor" && p.isWaterSource;
       const isInteractive = (p.holidayEntrance?.status !== "locked" || !!clockAccount?.isAdmin) && (p.kind === "building" || p.kind === "npc" || !!p.questItem?.collectible || !!action || isGardenPlot || isWaterSource);
-      const affectsTraversal = worldWalkArtworkAffectsTraversal(p);
-      // Walkable grass still has visual depth. Prepare its mask in idle
-      // time, without ever adding it to the traversal index.
-      const importantMask = isInteractive || affectsTraversal;
-      const needsMask = importantMask || (p.kind === "decor" && p.decorSurface === "grass");
-      const Surface = isInteractive ? "button" : "div";
-      const distance = Math.hypot(x-cullViewport.width/2,y-cullViewport.height/2);
-      const loadPriority = (visible ? (importantMask ? 0 : 1) : (importantMask ? 2 : 3)) * 10_000 + distance;
       const legacyId = p.kind === "npc" ? npc?.legacyLocationId : p.legacyLocationId;
-      // Portal mounts are the stable original location IDs used by Ginny,
-      // Janson and their guide arrows. Keep only one mount per ID.
       const localLegacyId = legacyId && legacyMounts.get(legacyId) === p.id ? legacyId : null;
-      return <div key={p.id} ref={node => {
-        if (node) placementNodes.current.set(p.id, node); else placementNodes.current.delete(p.id);
-      }}
-        data-testid={localLegacyId ? `location-${localLegacyId}` : undefined}
-        data-new-world-npc={localLegacyId && p.kind === "npc" ? "true" : undefined}
-        data-new-world-janson={worldId === ELYSIAN_BAYOU_WORLD_ID && p.kind === "npc" && isJansonNpc(npc?.name) ? "true" : undefined}
-        data-world-scene-action={action}
-        data-world-enemy={enemy ? p.id : undefined}
-        className="absolute pointer-events-none"
-        style={{
-          left: p.xPct * camera.sceneWidth, top: p.yPct * camera.sceneHeight, width: size, height,
-          transform: `translate(-50%,-50%)${worldSceneRotationCss(p.rotation)}`,
-          zIndex: p.kind === "effect" ? 12_000_000 : p.kind === "terrain" ? 1 : decorDrawDepth(p, placementDepths.get(p.id)!, 2),
-          pointerEvents: "none",
-        }}>
-        <Surface type={isInteractive ? "button" : undefined}
-          data-testid={`player-new-world-object-${p.id}`}
-          disabled={isInteractive && welcomeActive && (!welcomeTravel || p.id!==welcomeHatcheryId) ? true : undefined}
-          data-player-world-placement={isInteractive ? p.id : undefined}
-          data-no-click-sound={isInteractive ? "" : undefined}
-          data-no-click-sparkle={isInteractive ? "" : undefined}
-          data-world-static-art={!isInteractive || undefined}
-          onClick={isInteractive ? event => {
-            event.stopPropagation();
-            if (event.detail === 0) activateLatest.current(p);
-          } : undefined}
-          aria-label={!isInteractive ? undefined : isGardenPlot ? "Open Garden Plot" : isWaterSource ? "Water Source" : action === "fishing-spot" ? (worldId === ELYSIAN_BAYOU_WORLD_ID ? "Open Elysian Bayou fishing spot" : "Open Haunted Woods fishing spot") : p.questItem ? "Pickup "+p.questItem.name : asset?.name ?? npc?.name ?? miniPet?.name ?? enemy?.name ?? p.kind}
-          className="absolute inset-0 h-full w-full border-0 bg-transparent p-0"
-          style={{ pointerEvents: isInteractive ? "auto" : "none", touchAction: "none",
-            clipPath: isGardenPlot ? "polygon(50% 0%,100% 50%,50% 100%,0% 50%)" : undefined }}>
-        <span className="pointer-events-none absolute inset-0" style={{
-          transform: p.flipped ? "scaleX(-1)" : undefined,
-        }}>
-          {nearby && (miniPet || enemy) && <WorldSceneRoamingArtwork id={p.id}
-            xPct={p.xPct} yPct={p.yPct} size={p.size} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
-            flipped={p.flipped} enemy={!!enemy} naturalFacing={enemy?.naturalFacing} animated={visible && !sleeping}>
-            {miniPet ? <MiniPetArtwork pet={miniPet} scene worldRoam sleeping={sleeping} placementId={p.id} idleAnimation={p.idleAnimation} animated={visible} />
-              : enemy?.parts?.length ? <EnemyPartArtwork parts={enemy.parts} naturalFacing={enemy.naturalFacing} animated={visible} roaming />
-              : enemy && <WorldSceneArtwork imageUrl={enemy.imageUrl} cssSize={size} alt="" loading="eager" queue={artworkQueue} loadPriority={loadPriority}
-                className="absolute inset-0 h-full w-full object-contain enemy-roam-fallback" draggable={false} />}
-          </WorldSceneRoamingArtwork>}
-          {nearby && art && <WorldSceneArtwork imageUrl={art} cssSize={size} alt=""
-            loading="eager" fetchPriority={visible ? (importantMask ? "high" : "auto") : "low"} queue={artworkQueue} loadPriority={loadPriority}
-            data-world-collision-art={needsMask ? p.id : undefined}
-            onLoad={event => {
-              if (!needsMask) return;
-              // Keep masks for placed artwork across camera culling. Evicting
-              // an in-use mask would suddenly remove a real collision footprint.
-              // Never retain decoded images or read canvas in a frame.
-              queueArtworkMask(art, event.currentTarget, affectsTraversal, distance);
-            }}
-            className={`absolute inset-0 w-full h-full object-contain ${npc ? sceneNpcIdleClass(p.idleAnimation, visible) : ""}`} draggable={false} />}
-          {nearby && p.questItem && !art && <span className="absolute inset-0 grid place-items-center rounded-lg bg-[#10291d]/90 text-center text-xs text-amber-100">{p.questItem.name}</span>}
-          {nearby && p.questItem && !p.questItem.collectible && <span className="absolute bottom-0 rounded bg-[#10291d] px-1 text-[10px] text-amber-100">Admin only</span>}
-          {visible && p.kind === "decor" && asset && <SceneRoamArtwork scope="decor-world" sceneId={asset.id} sleeping={lighting.animalsSleeping} />}
-          {visible && p.kind === "decor" && asset?.decorSwim && <DecorSwimFish scene={asset.decorSwim} size={size} sleeping={lighting.animalsSleeping} />}
-          {effectsNearby && (p.kind === "decor" || p.kind === "building" || p.kind === "quest_item") && <WorldDecorEffects effects={p.decorEffects}
-            sunlightStrength={lighting.daylightStrength}
-            nightStrength={lighting.nightStrength} fireflyStrength={lighting.fireflyStrength}
-            lampStrength={lighting.lampStrength} reducedMotion={false} />}
-          {effectsNearby && p.kind === "effect" && p.effectType && <span className="absolute inset-0" style={{
-            opacity: parkOutdoorEffectOpacity(p.effectType, lighting.nightStrength, lighting.fireflyStrength, lighting.lampStrength),
-          }}><ParkEffectVisual type={p.effectType as ParkEffectType} color={p.effectColor ?? undefined}
-            reducedMotion={false} fireflyStrength={lighting.fireflyStrength} sceneFireflies /></span>}
-          {nearby && p.kind === "terrain" && isParkTerrainDetail(p.effectType) &&
-            <PetParkTerrainDetail type={p.effectType} tilled={isGardenPlot && !!savedPlot && gardenPlotIsTilled(savedPlot)} />}
-        </span>
-      </Surface>
-      {nearby && welcomeTravel && p.id===welcomeHatcheryId && <span
-        className="beau-free-spin-indicator" data-testid="welcome-hatchery-marker" aria-label="Elysian Hatchery — Welcome Quest"><span aria-hidden="true">!</span></span>}
-      {nearby && !welcomeActive && p.kind==="npc" && isLonelleNpc(npc?.name) && lonelleQuest?.stage==="available" && <span
-        className="beau-free-spin-indicator" data-testid="lonelle-quest-marker" aria-label="Lost Scarf available"><span aria-hidden="true">!</span></span>}
-      {nearby && enemy && combatView.enemies[p.id] && <div aria-label={enemy.name+" health"} role="progressbar"
-        aria-valuemin={0} aria-valuemax={enemy.health} aria-valuenow={combatView.enemies[p.id].health}
-        className="absolute left-[20%] right-[20%] bottom-[5%] h-1.5 overflow-hidden rounded-full border border-amber-200/60 bg-black/75">
-        <div className="h-full bg-red-500 transition-[width]" style={{width:Math.max(0,Math.min(100,combatView.enemies[p.id].health/Math.max(1,enemy.health)*100))+"%"}}/>
-      </div>}
-      {nearby && action === "beau-prize-wheel" && beauWheel.freeSpinAvailable && <span
-        className="beau-free-spin-indicator" data-testid="haunted-spin-free-indicator"
-        aria-label="Beau has a free spin available"><span aria-hidden="true">!</span></span>}
-      </div>;
+      return <PlayerScenePlacementArtwork key={p.id} p={p} asset={asset} npc={npc} miniPet={miniPet} enemy={enemy} action={action}
+        visible={visible} nearby={nearby} effectsNearby={effectsNearby} sleeping={sleeping}
+        sceneWidth={camera.sceneWidth} sceneHeight={camera.sceneHeight} worldWidth={camera.worldWidth} worldHeight={camera.worldHeight}
+        size={size} height={height} normalDepth={placementDepths.get(p.id)!} isInteractive={isInteractive}
+        disabled={isInteractive && welcomeActive && (!welcomeTravel || p.id!==welcomeHatcheryId)}
+        tilled={isGardenPlot && !!savedPlot && gardenPlotIsTilled(savedPlot)} localLegacyId={localLegacyId} worldId={worldId}
+        animalsSleeping={lighting.animalsSleeping} daylightStrength={lighting.daylightStrength}
+        nightStrength={lighting.nightStrength} fireflyStrength={lighting.fireflyStrength} lampStrength={lighting.lampStrength}
+        hatcheryMarker={nearby && welcomeTravel && p.id===welcomeHatcheryId}
+        lonelleMarker={nearby && !welcomeActive && p.kind==="npc" && isLonelleNpc(npc?.name) && lonelleQuest?.stage==="available"}
+        beauMarker={nearby && action === "beau-prize-wheel" && beauWheel.freeSpinAvailable}
+        combatEnemy={combatView.enemies[p.id]} placementNodes={placementNodes} activateLatest={activateLatest}
+        artworkQueue={artworkQueue} queueArtworkMask={queueArtworkMask} readDistance={readPlacementDistance}/>;
     });
   }, [placementIndex, artworkQueue, placementDepths, assetsById, npcsById, miniPetsById, enemiesById, sleepingMiniPets, sceneActions, legacyMounts, savedPlots,
     cullX, cullY, viewport.width, viewport.height, camera.sceneWidth, camera.sceneHeight,
     camera.worldHeight, camera.worldWidth, camera.scale, !!avatar, lighting.daylightStrength, lighting.nightStrength,
-    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies, lonelleQuest?.stage, welcomeActive, welcomeTravel, welcomeHatcheryId, clockAccount?.isAdmin]);
+    lighting.fireflyStrength, lighting.lampStrength, lighting.animalsSleeping, beauWheel.freeSpinAvailable, combatView.enemies, lonelleQuest?.stage, welcomeActive, welcomeTravel, welcomeHatcheryId, clockAccount?.isAdmin, worldId, readPlacementDistance, queueArtworkMask]);
 
   useEffect(() => {
     // Drop masks only when the artwork is no longer used by any placement in
@@ -1665,15 +1641,7 @@ export default function WorldScenePlayerPage({
       className="absolute inset-0 z-0 isolate overflow-hidden touch-none pointer-events-auto"
       style={{ ...HOME_TOUCH_SURFACE_STYLE, visibility: entryReady ? "visible" : "hidden" }}
       aria-hidden={!entryReady || undefined}
-      onContextMenu={event => event.preventDefault()}
-      onWheel={event => {
-        if (inside || points.current.size) return;
-        event.preventDefault();
-        changeZoom(latestCamera.current.zoom + (event.deltaY < 0 ? PLAYER_WORLD_ZOOM_STEP : -PLAYER_WORLD_ZOOM_STEP),
-          zoomAnchor());
-        cancelZoomSettle();
-        zoomSettleTimer.current = window.setTimeout(finishCameraGesture, PLAYER_WORLD_ZOOM_SETTLE_MS);
-      }}>
+      onContextMenu={event => event.preventDefault()}>
       {sceneContent && viewportReady && <>
         <div ref={terrainMotionRef} className="absolute pointer-events-none" style={{
           visibility: activeBuilding ? "hidden" : undefined,
@@ -1696,8 +1664,9 @@ export default function WorldScenePlayerPage({
           panX={actualPan.x + PLAYER_WORLD_CAMERA_PADDING} panY={actualPan.y + PLAYER_WORLD_CAMERA_PADDING}
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
         <WorldRoamLayer scope="world" sceneId={worldId} worldWindow={roamWindow} sleeping={lighting.animalsSleeping} />
-        {entryReady && welcomeTravel && welcomeBayouIntro && welcomeTrail && <BuildingTrailArtwork
-          points={welcomeTrail.points} worldWidth={worldSize.width} worldHeight={worldSize.height}/>}
+        {entryReady && welcomeTravel && welcomeBayouIntro && welcomeTrail && <PlayerBuildingTrailArtwork
+          points={welcomeTrail.points} worldWidth={worldSize.width} worldHeight={worldSize.height}
+          sceneWindow={sceneWindow} scale={camera.scale}/>}
         {placementArtwork}
         <WorldExplorationLoot onOpen={openLootChest} chests={visibleChests} width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
           depthAt={point=>playerWorldStableActorDepth(parkDepthIndex({yPct:point.y,worldHeight:camera.worldHeight,kind:"pet",size:0}),sceneDepths)}/>

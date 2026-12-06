@@ -114,7 +114,8 @@ test("player prefetch shares the live query cache and loading uses the actual ne
   assert.match(player, /nearby && art && <WorldSceneArtwork/);
   assert.match(player, /!nearby && !effectsNearby && p.kind !== "npc" && !p.legacyLocationId/);
   assert.doesNotMatch(player, /player-world-zoom-(in|out)/);
-  assert.match(player, /start.zoom \* distance \/ start.distance/);
+  assert.match(player, /clampPlayerWorldZoom\(PLAYER_WORLD_INITIAL_ZOOM, minimum\)/);
+  assert.doesNotMatch(player, /setZoom\(|changeZoom\(|zoomSettleTimer|worldEditorZoomAnchorPan/);
   assert.match(player, /bindWorldPointerInput\(target,/);
   assert.doesNotMatch(overlay, /WorldLoadingScreen|<img|MIN_MS|bgUrl/);
 });
@@ -129,9 +130,10 @@ test("world input follows the held pointer across capture transfers and coalesce
     "capture transfer is not the end of a held pointer");
   assert.match(source, /window.addEventListener\("blur", clear\)/);
   assert.match(source, /document.addEventListener\("visibilitychange", visibility\)/);
-  assert.match(source, /cameraFrame.current = requestAnimationFrame/);
+  assert.match(source, /playerWorldCameraNeedsCommit\(anchor, next, viewport, false\)/);
   assert.doesNotMatch(source, /drag.current.pan.x \+ dx/);
-  assert.match(source, /worldEditorZoomAnchorPan\(start.pan, start.scale, nextCamera.scale, start.center,/);
+  assert.doesNotMatch(source, /worldEditorZoomAnchorPan|zoomSettleTimer/);
+  assert.match(source, /if \(points.current.size === 2\) \{\s*event.preventDefault\(\)/);
   assert.match(source, /translate3d/);
 });
 
@@ -279,7 +281,7 @@ test("published-world gestures keep one pending camera and joystick owner, with 
   const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
   assert.doesNotMatch(page, /pendingCamera|walkingPointer|touchStartPlacement|onTerrainClick/);
   assert.match(page, /const anchor = requestedCamera.current \?\? renderedCamera.current/);
-  assert.match(page, /playerWorldCameraNeedsCommit\(anchor, next, viewport, previewZoom\)/);
+  assert.match(page, /playerWorldCameraNeedsCommit\(anchor, next, viewport, false\)/);
   assert.match(page, /commitCamera\(latestCamera.current\)/);
   assert.match(page, /if \(event.detail === 0\) activateLatest.current\(p\)/);
   assert.doesNotMatch(controller, /onSceneClick|targetRef|joyActiveRef/);
