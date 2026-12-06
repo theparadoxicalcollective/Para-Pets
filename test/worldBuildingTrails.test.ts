@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createPlayerTrailVisit, playerTrailFootstepPairs, playerTrailStartArrow } from "../client/src/components/world/WorldHatchery.Trail";
+import { createPlayerTrailVisit, playerTrailFootstepPairs, playerTrailPairStyle, playerTrailStartArrow } from "../client/src/components/world/WorldHatchery.Trail";
 import { gameSettings, worldSceneDrafts, worldScenePlacements } from "../shared/schema";
 import { registerWorldSceneDraftRoutes } from "../server/routes/worldSceneDraft.routes";
 import { parseBuildingTrail, readSavedBuildingTrails, worldBuildingTrailsAtLevel, worldBuildingTrailsKey, WORLD_BUILDING_TRAIL_MAX_POINTS } from "../shared/worlds/worldSceneBuildingTrails";
@@ -90,13 +90,20 @@ test("player displays only the saved quest destination, without another movement
   assert.doesNotMatch(page,/HatcheryWayfinding|hatcheryGuide|createHatcheryWayfinding/);
   assert.doesNotMatch(artwork, /requestAnimationFrame|setInterval|setTimeout|useState|actorPosition|animate-|fetch\(/);
   assert.match(artwork, /pointer-events-none/);
-  assert.match(artwork, /if \(visit.walkOver\(from, to\)\) repaint\(\)/);
-  assert.match(artwork, /document.hidden && visit.reset\(\)/);
+  assert.match(artwork, /visit.walkOver\(from, to, id =>/);
+  assert.match(artwork, /stamp.style.visibility = "hidden"/);
+  assert.match(artwork, /!document.hidden \|\| !visit.reset\(\)/);
   assert.match(artwork,/total \/ 48/); // authoring preview retains its arrows
   assert.match(artwork, /welcome-hatchery-trail-footprints/);
   assert.doesNotMatch(artwork, /welcome-hatchery-trail-line/);
-  assert.match(artwork, /absolute overflow-hidden/);
-  assert.doesNotMatch(artwork.slice(artwork.indexOf("export const PlayerBuildingTrailArtwork")), /strokeDasharray|filter=/);
+  const playerArtwork = artwork.slice(artwork.indexOf("export const PlayerBuildingTrailArtwork"));
+  assert.match(playerArtwork, /className="contents pointer-events-none"/);
+  assert.doesNotMatch(playerArtwork, /<svg|<canvas|viewBox|sceneWindow|strokeDasharray|filter=|useReducer|repaint/);
+  const style = readFileSync("client/src/components/world/WorldHatchery.Trail.css","utf8");
+  assert.match(style, /contain: paint/);
+  assert.match(style, /welcome-trail-stamp::before,\s*\.welcome-trail-stamp::after/);
+  assert.doesNotMatch(style, /animation:|filter:|will-change:|position: fixed/);
+  assert.match(page, /data-testid="player-new-world-art"[\s\S]*?<PlayerBuildingTrailArtwork/);
   const api = readFileSync("server/routes/worldScenePublication.routes.ts","utf8");
   assert.match(api,/worldBuildingTrailsAtLevel/);
   assert.match(api,/visiblePlacements.some\(placement => placement.kind === "building" && placement.id === trail.buildingId\)/);
@@ -130,9 +137,12 @@ test("only physically crossed pairs disappear, and each visit starts fresh", () 
   // A teleport across the trail is not a walking sample.
   assert.equal(visit.walkOver(point(100,100),point(450,100)), false);
   // Visiting the second pair first must not remove the first.
-  assert.equal(visit.walkOver(point(204,100),point(252,100)), true);
+  const changed: number[] = [];
+  assert.equal(visit.walkOver(point(204,100),point(252,100),id=>changed.push(id)), true);
+  assert.deepEqual(changed,[1]);
   assert.deepEqual([...visit.visited], [1]);
-  assert.equal(visit.walkOver(point(252,100),point(204,100)), false);
+  assert.equal(visit.walkOver(point(252,100),point(204,100),id=>changed.push(id)), false);
+  assert.deepEqual(changed,[1],"already visited pairs never trigger another DOM update");
   assert.equal(visit.walkOver(point(100,100),point(148,100)), true);
   assert.deepEqual([...visit.visited], [1,0]);
   // Even if a sample's endpoints are outside the hit radius, the swept
@@ -152,4 +162,20 @@ test("the arrow points only to the first waypoint, with no camera-dependent dire
   assert.deepEqual(playerTrailStartArrow([{x:100,y:100},{x:100,y:100},{x:100,y:300}]), {x:100,y:52,angle:90});
   assert.deepEqual(playerTrailStartArrow([...line].reverse()), {x:300,y:348,angle:-90});
   assert.equal(playerTrailStartArrow([{x:0,y:0},{x:0,y:0}]), undefined);
+});
+
+test("each gold stamp is a bounded, world-relative pair, including at turns and different viewport scales", () => {
+  const pair = playerTrailFootstepPairs([{x:0,y:0},{x:24,y:0},{x:24,y:100}])[0];
+  const style = playerTrailPairStyle(pair, .5) as Record<string, string | number>;
+  assert.equal(style.width,32);
+  assert.equal(style.height,32);
+  assert.equal(style.left,-4);
+  assert.equal(style.top,-16);
+  assert.equal(style["--left-angle"],"0deg");
+  assert.equal(style["--right-angle"],"90deg");
+  assert.equal(style["--stamp-width"],"17px");
+  const full = playerTrailPairStyle(pair,1) as Record<string, string | number>;
+  assert.equal(full.width,64);
+  assert.equal(full.left, -8);
+  assert.equal(full["--right-angle"],style["--right-angle"]);
 });

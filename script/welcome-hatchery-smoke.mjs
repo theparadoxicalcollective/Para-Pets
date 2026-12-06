@@ -219,20 +219,52 @@ try {
     await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
     await page.getByTestId("welcome-hatchery-marker").waitFor();
     let trail=page.getByTestId("welcome-hatchery-trail");
-    await trail.waitFor();
+    await trail.waitFor({state:"attached"});
     assert.equal(await trail.getAttribute("data-point-count"),"5");
     assert.equal(await trail.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
-    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1,"one arrow marks the beginning of the trail");
+    const arrow=trail.getByTestId("welcome-hatchery-trail-arrow");
+    await arrow.waitFor({state:"visible"});
+    assert.equal(await arrow.count(),1,"one arrow marks the beginning of the trail");
     assert.equal(await trail.locator("[stroke-dasharray]").count(),0,"no dashed trail");
     let footprints=trail.getByTestId("welcome-hatchery-trail-footprints");
-    assert.equal(await footprints.count(),1,"one batched path of gold footprints");
+    assert.equal(await footprints.count(),1,"one logical group for the gold footprints");
+    const stamps=()=>footprints.getByTestId("welcome-hatchery-trail-pair");
+    await stamps().first().waitFor({state:"visible"});
+    assert.equal(await trail.locator("svg,canvas").count(),0,"no additional SVG or canvas rendering surface");
+    assert.equal(await page.getByTestId("player-new-world-art").count(),1,"only the actual scene camera");
+    assert.ok(await trail.evaluate(node=>node.closest('[data-testid="player-new-world-art"]')!==null&&
+      getComputedStyle(node).display==="contents"&&node.getBoundingClientRect().width===0&&node.getBoundingClientRect().height===0),
+      "trail is a boxless grouping of marks inside the existing world camera");
+    const stampGeometry=()=>stamps().evaluateAll(nodes=>nodes.map(node=>({
+      position:[node.style.left,node.style.top,node.style.width,node.style.height],
+      left:[getComputedStyle(node,"::before").left,getComputedStyle(node,"::before").top,getComputedStyle(node,"::before").transform],
+      right:[getComputedStyle(node,"::after").left,getComputedStyle(node,"::after").top,getComputedStyle(node,"::after").transform],
+    })));
+    assert.ok(await stamps().evaluateAll(nodes=>nodes.every(node=>{
+      const box=node.getBoundingClientRect(),before=getComputedStyle(node,"::before"),after=getComputedStyle(node,"::after");
+      return box.width>0&&box.width<100&&box.height<100&&getComputedStyle(node).contain==="paint"&&
+        before.backgroundImage.startsWith('url("data:image/svg+xml,')&&before.backgroundImage===after.backgroundImage&&
+        before.animationName==="none"&&after.animationName==="none";
+    })),"small shared artwork stamps, not camera-sized drawings");
     assert.ok(Number(await footprints.getAttribute("data-footstep-count"))>2,"show multiple footsteps on the authored route");
-    assert.ok(Number(await footprints.getAttribute("opacity"))<1,"footprints are translucent, not a solid stripe");
+    const sprite=await stamps().first().evaluate(node=>getComputedStyle(node,"::before").backgroundImage);
+    assert.ok(decodeURIComponent(sprite).includes('opacity=".72"'),"footprints are translucent, not a solid stripe");
     assert.equal(await trail.getByTestId("welcome-hatchery-trail-line").count(),0,"no solid center line");
     const initialPairs=Number(await footprints.getAttribute("data-pair-count"));
-    const initialPath=await footprints.getAttribute("d");
+    const initialGeometry=await stampGeometry();
+    assert.equal(initialGeometry.length,initialPairs);
+    await footprints.evaluate(node=>{
+      window.__trailStyleUpdates=[];
+      window.__trailObserver=new MutationObserver(records=>{
+        for(const record of records)window.__trailStyleUpdates.push({
+          type:record.type,attribute:record.attributeName,tag:record.target.dataset?.testid,
+          hidden:record.target.style?.visibility==="hidden"
+        });
+      });
+      window.__trailObserver.observe(node,{subtree:true,childList:true,attributes:true});
+    });
     assert.ok(initialPairs>=2&&Number(await footprints.getAttribute("data-footstep-count"))===initialPairs*2,"footsteps are arranged in pairs");
-    assert.equal(await trail.evaluate(node=>getComputedStyle(node).overflow),"hidden","clip the trail to the camera window");
+    assert.equal(await trail.evaluate(node=>getComputedStyle(node.closest('[data-testid="player-new-world-viewport"]')).overflow),"hidden","let the actual world viewport clip every mark");
     const avatar=page.getByTestId("player-world-avatar");
     const startFeet=await avatar.evaluate(node=>node.style.transform);
     const joy=page.getByTestId("floating-joystick");
@@ -246,9 +278,17 @@ try {
     await tracking.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await joy.waitFor({state:"hidden"});
     await tracking.detach();
-    assert.notEqual(await footprints.getAttribute("d"),initialPath,"walking over the trail clears a footprint pair");
+    assert.deepEqual(await stampGeometry(),initialGeometry,"walking must never rebuild or reposition footprint geometry");
+    const remainingPairs=Number(await footprints.getAttribute("data-pair-count"));
+    assert.equal(await stamps().evaluateAll(nodes=>nodes.filter(node=>node.style.visibility==="hidden").length),initialPairs-remainingPairs);
+    const updates=await page.evaluate(()=>{window.__trailObserver.disconnect();return window.__trailStyleUpdates;});
+    assert.ok(updates.some(update=>update.attribute==="style"&&update.hidden),"crossing a pair hides only that mark");
+    assert.ok(updates.every(update=>update.type==="attributes"&&
+      (update.attribute==="data-pair-count"||update.attribute==="data-footstep-count"||
+        (update.attribute==="style"&&update.tag==="welcome-hatchery-trail-pair"&&update.hidden))),
+      "no trail subtree rebuild or geometry repaint while walking: "+JSON.stringify(updates));
     assert.equal(await trail.getAttribute("data-point-count"),"5","walking must not mutate the authored route");
-    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),0,"the intro arrow disappears when its pair is visited");
+    assert.equal(await arrow.isVisible(),false,"the intro arrow disappears when its pair is visited");
     // Close and reopen the app, keeping the same account and saved scene. A
     // reload immediately after a raw CDP drag can retain Chromium's synthetic
     // gesture state and swallow the first tap in the new document.
@@ -262,10 +302,11 @@ try {
     assert.equal(await trail.count(),0,"a fresh visit still waits for the intro");
     await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
     await page.locator("[data-welcome-popup]").waitFor({state:"detached"});
-    await trail.waitFor();
+    await trail.waitFor({state:"attached"});
     assert.equal(Number(await footprints.getAttribute("data-pair-count")),initialPairs);
-    assert.equal(await footprints.getAttribute("d"),initialPath);
-    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1);
+    assert.deepEqual(await stampGeometry(),initialGeometry,"the authored geometry is identical after reopening");
+    assert.equal(await stamps().evaluateAll(nodes=>nodes.filter(node=>node.style.visibility==="hidden").length),0);
+    assert.ok(await trail.getByTestId("welcome-hatchery-trail-arrow").isVisible());
 
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"day");
     assert.equal(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)),0);
