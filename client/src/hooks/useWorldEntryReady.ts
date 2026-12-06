@@ -11,7 +11,12 @@ export function useWorldEntryReady(root: RefObject<HTMLDivElement | null>, key: 
   useEffect(() => {
     if (!enabled || ready) return;
     let cancelled = false, timer = 0, quietSince = 0;
-    const decoded = new WeakMap<HTMLImageElement, { source: string; done: boolean }>();
+    // Repeated scenery instances share artwork. Decode each resolved source
+    // once and limit concurrent work on memory-constrained mobile browsers.
+    // Still verify every mounted element's load status below.
+    const decoded = new Map<string, { done: boolean }>();
+    let activeDecodes = 0;
+    const decodeLimit = 2;
     const check = () => {
       if (cancelled) return;
       const node = root.current;
@@ -24,15 +29,23 @@ export function useWorldEntryReady(root: RefObject<HTMLDivElement | null>, key: 
           if (status === 'loading' || (source && !img.complete)) { complete = false; continue; }
           if (!source) continue; // non-queued intentional empty image
           if (!img.naturalWidth) continue; // failed raw/legacy raster — allow the rest of the scene
-          let record = decoded.get(img);
-          if (!record || record.source !== source) {
-            record = { source, done: false };
-            decoded.set(img, record);
+          let record = decoded.get(source);
+          if (!record) {
+            if (activeDecodes >= decodeLimit) { complete = false; continue; }
+            record = { done: false };
+            decoded.set(source, record);
             const current = record;
-            // A loaded image may still need a decode on mobile. Some engines
-            // reject decode for otherwise usable SVGs; load is then enough.
-            if (typeof img.decode === 'function') void img.decode().catch(() => {}).then(() => { current.done = true; });
-            else current.done = true;
+            // Some engines reject decode for otherwise usable SVGs; load is
+            // then enough. Don't let a detached or repurposed node certify a
+            // different image as ready.
+            if (typeof img.decode === 'function') {
+              activeDecodes++;
+              void img.decode().catch(() => {}).then(() => {
+                activeDecodes--;
+                if ((img.currentSrc || img.getAttribute('src')) === source) current.done = true;
+                else decoded.delete(source);
+              });
+            } else current.done = true;
           }
           if (!record.done) complete = false;
         }

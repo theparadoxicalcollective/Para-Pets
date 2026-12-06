@@ -182,7 +182,10 @@ try{
       }
       return route.fulfill({json:[]});
     });
-    await page.goto("http://127.0.0.1:4198/world/swamp");
+    // This fixture deliberately holds a room's full-size image until entry.
+    // Navigation readiness is the mounted world and the assertions below,
+    // not the browser's global load event or cold Vite compilation speed.
+    await page.goto("http://127.0.0.1:4198/world/swamp", {waitUntil:"domcontentloaded",timeout:45000});
     const shop=page.getByTestId("player-new-world-object-shop");
     const mainNav=page.getByTestId("fixture-main-nav");
     await shop.waitFor({state:"visible"});

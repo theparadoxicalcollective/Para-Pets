@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import { createServer } from "vite";
 import { chromium, webkit } from "playwright";
 
@@ -67,6 +68,20 @@ const hair={category:"hair",inventoryId:"hair-owned",shopItemId:"hair-shop",name
     renderPlane:slot==="hair_back"?"behind_character":"with_part"}))};
 const hat={category:"head",inventoryId:"hat-owned",shopItemId:"hat-shop",name:"Headwear",imageUrl:art,
   segments:[{partType:"head",imageUrl:art,fit,renderPlane:"with_part",canvasAligned:false}]};
+// A real 1000px transparent uploaded body layer must use the immutable
+// walking-size copy, including its alternate direction. Use an unavailable
+// headwear variant to exercise the original-art fallback on the same rig.
+const managedHead = "/api/media/91000000-0000-4000-8000-000000000001";
+const managedRear = "/api/media/91000000-0000-4000-8000-000000000002";
+const managedHat = "/api/media/91000000-0000-4000-8000-000000000003";
+const managedHair = "/api/media/91000000-0000-4000-8000-000000000004";
+const fullHead = fullCanvasParts.find(part=>part.partType==="head");
+const toPng = (url,size) => sharp(Buffer.from(url.split(",")[1],"base64"),{density:600}).resize(size,size).png().toBuffer();
+const managedArtwork = new Map(await Promise.all([[managedHead,fullHead.imageUrl],[managedRear,fullHead.backImageUrl],[managedHat,art],[managedHair,art]].map(async ([url,source])=>
+  [url,{original:await toPng(source,1000),variant:await toPng(source,512)}])));
+const uploadedParts = fullCanvasParts.map(part=>part.partType==="head"?{...part,imageUrl:managedHead,backImageUrl:managedRear}:part);
+const uploadedHat = {...hat,segments:hat.segments.map(segment=>({...segment,imageUrl:managedHat}))};
+const uploadedHair = {...hair,segments:hair.segments.map(segment=>segment.slot==="hair_front"?{...segment,imageUrl:managedHair}:segment)};
 await server.listen();
 const webkitInput = process.env.WORLD_TOUCH_BROWSER === "webkit";
 try {
@@ -83,6 +98,18 @@ try {
     page.on("crash",()=>console.error("World walk browser page crashed",width,height,worldId));
     await page.clock.setFixedTime(new Date("2026-11-26T23:00:00Z"));
     const errors=[],writes=[];page.on("pageerror",e=>errors.push(e.message));
+    await page.addInitScript(()=>{
+      const decode=HTMLImageElement.prototype.decode;
+      window.sceneryEntryDecodes={counts:{},active:0,peak:0};
+      HTMLImageElement.prototype.decode=function(){
+        if(!this.isConnected||!this.currentSrc.includes("/api/media/90000000-")||
+          !this.closest('[data-testid="player-new-world-viewport"]')) return decode.call(this);
+        const sample=window.sceneryEntryDecodes;
+        sample.counts[this.currentSrc]=(sample.counts[this.currentSrc]||0)+1;
+        sample.peak=Math.max(sample.peak,++sample.active);
+        return decode.call(this).finally(()=>{sample.active--;});
+      };
+    });
     const base={worldId,kind:"decor",assetId:null,npcId:null,effectType:null,effectColor:null,terrainKey:null,
       interiorDarkness:30,interiorNightDarkness:null,xPct:.5,yPct:.5,size:120,flipped:false,rotation:0,layer:0,
       decorEffects:[],isWaterSource:false,decorSurface:"barrier",isShop:false,legacyLocationId:null,shopItemIds:[],shopItemPlacements:[]};
@@ -100,6 +127,7 @@ try {
     const armorArtwork={revision:1,shared:[{partType:"top",slot:"piece_1",imageUrl:art,backImageUrl:rearArmor,fit,canvasAligned:true,renderPlane:"with_part"}],fem:[],masc:[]};
     const armorLoadout=()=>({helmet:null,weapon:null,armor:armorEquipped?{...armorItem,equipped:true}:null,boots:null,charm:null,totals:{atk:0,def:armorEquipped?3:0,hp:0},effectiveStats:null});
     const loadedRequests=[];
+    const managedRequests=[];
     // Uploaded decor must not initiate a request per placement (or even
     // per distinct asset) for empty roam metadata. The player-scene payload
     // supplies the authored bird once; all other decor explicitly has none.
@@ -138,6 +166,14 @@ try {
       if(path.startsWith("/api/scene-roam/decor-world/"))decorRoamRequests.push(path);
       if(path===`/api/scene-roam/artwork/bird/${birdId}/still`)
         return route.fulfill({contentType:"image/svg+xml",body:Buffer.from(art.split(",")[1],"base64")});
+      if(path.startsWith("/api/media/91000000-")){
+        managedRequests.push(path);
+        const [source] = path.split("/world-v1/");
+        const entry = managedArtwork.get(source);
+        if(!entry)return route.fulfill({status:404});
+        if(path!==source&&source===managedHat)return route.fulfill({status:503});
+        return route.fulfill({contentType:"image/png",body:path===source?entry.original:entry.variant});
+      }
       if(path.startsWith("/api/media/90000000-")){
         outstanding++;peakLoads=Math.max(peakLoads,outstanding);loadedRequests.push(path);
         await entryArtGate;
@@ -151,19 +187,18 @@ try {
       if(path==="/api/clearing/loadout")return route.fulfill({json:armorLoadout()});
       if(path==="/api/clearing/loadout/equip"){assert.equal(req.postDataJSON().inventoryId,"armor-owned");armorEquipped=true;return route.fulfill({json:armorLoadout()});}
       if(path==="/api/clearing/loadout/unequip"){assert.equal(req.postDataJSON().slot,"armor");armorEquipped=false;return route.fulfill({json:armorLoadout()});}
-      if(path==="/api/player-avatar"){await avatarGate;return route.fulfill({json:{created:true,equippedArmor:armorEquipped?[{inventoryId:"armor-owned",shopItemId:"armor-shop",slot:"armor",name:"Forest Armor",artwork:armorArtwork}]:[],base:{id:"base",name:"Masc",parts:width===390?fullCanvasParts:parts},equipped:[outfit,shoes,face,hair,hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});}
+      if(path==="/api/player-avatar"){await avatarGate;return route.fulfill({json:{created:true,equippedArmor:armorEquipped?[{inventoryId:"armor-owned",shopItemId:"armor-shop",slot:"armor",name:"Forest Armor",artwork:armorArtwork}]:[],base:{id:"base",name:"Masc",parts:width===390?uploadedParts:parts},equipped:[outfit,shoes,face,width===390?uploadedHair:hair,width===390?uploadedHat:hat],ownedClothing:[],unavailableEquipmentSlots:[],revision:1}});}
       if(path===`/api/worlds/${worldId}/player-scene`)return route.fulfill({json:scene});
       return route.fulfill({json:[]});
     });
     // First navigation also compiles the isolated Vite module graph.
     const deliveredScene=page.waitForResponse(r=>new URL(r.url()).pathname===`/api/worlds/${worldId}/player-scene`,{timeout:45000});
-    await page.goto(`http://127.0.0.1:4293/world?world=${worldId}`, {waitUntil:"domcontentloaded"});
-    try {
-      await deliveredScene;
-    } catch (error) {
-      console.error("Initial world response missing", {errors, url:page.url(), body:(await page.locator("body").innerText()).slice(0,500)});
-      throw error;
-    }
+    // Cold fixture compilation shares the response deadline. Await both
+    // promises so a failed navigation cannot hide its error behind a pending
+    // response promise when the browser closes.
+    await Promise.all([page.goto(`http://127.0.0.1:4293/world?world=${worldId}`, {
+      waitUntil:"domcontentloaded", timeout:45000
+    }), deliveredScene]);
     const actor=page.getByTestId("player-world-avatar"), rig=actor.getByTestId("player-character-renderer"), joy=page.getByTestId("floating-joystick");
     const loader = page.getByTestId(`new-world-loading-${worldId}`);
     await loader.waitFor({state:"visible"});
@@ -186,6 +221,10 @@ try {
     releaseEntryArt();
     await loader.waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
+    const entryDecodes=await page.evaluate(()=>window.sceneryEntryDecodes);
+    assert.equal(Object.keys(entryDecodes.counts).length,10,"all ten distinct scenery sources decoded");
+    assert.ok(Object.values(entryDecodes.counts).every(count=>count===1),"duplicate placements reuse entry decode");
+    assert.ok(entryDecodes.peak>0&&entryDecodes.peak<=2,"entry limits concurrent DOM image decodes");
     assert.deepEqual(decorRoamRequests,[],"placed decor uses batched metadata, including empty records");
     const bird=page.getByTestId("player-new-world-object-load-decor-0").locator('[data-roam-creature="saved-bird"] img');
     await bird.waitFor({state:"attached"});
@@ -198,6 +237,22 @@ try {
       const feet=Number(el?.dataset.worldFootAnchor||.94);
       return neck>27&&neck<31&&feet>.83&&feet<.87;
     });
+    if(width===390){
+      const head=rig.locator('[data-character-part="head"] img');
+      assert.match(await head.getAttribute("src"),/^blob:/,"the prepared raster is visit-local");
+      assert.equal(await head.evaluate(img=>img.naturalWidth),512,
+        "walking uses a smaller actual raster, not a CSS resize of the original");
+      assert.equal(await rig.locator('[data-clothing-key*="hat-owned"] .player-character-renderer__legacy-image').evaluate(img=>img.naturalWidth),1000,
+        "failed variant keeps the original headwear visible");
+      assert.equal(await rig.locator('[data-clothing-slot="hair_front"] img').evaluate(img=>img.naturalWidth),512,
+        "uploaded clothing uses the same smaller raster");
+      assert.ok(managedRequests.includes(managedHat+"/world-v1/512")&&managedRequests.includes(managedHat),
+        "an unavailable variant requests the original instead");
+      assert.ok(managedRequests.includes(managedRear+"/world-v1/512"),
+        "the rear head is prepared before movement");
+      assert.ok(!managedRequests.includes(managedHead)&&!managedRequests.includes(managedRear)&&!managedRequests.includes(managedHair),
+        "successful variants never request full-size uploaded body rasters");
+    }
     const idleScale=await rig.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).d);
     assert.ok(Math.abs(idleScale-.84)<.001,"world avatar is shorter even at rest");
     // The body head, front and back hair, face and legacy headwear must
@@ -366,6 +421,31 @@ try {
     assert.equal(await synthetic("pointerdown",96),true);
     assert.equal(await synthetic("pointerup",96,openGround,true),false);
     if(webkitInput){
+      if(width===390){
+        // Safari's image pipeline must also use the already prepared copies
+        // on both sides of a turn, including the fallback garment.
+        const frontSrc=await rig.locator('[data-character-part="head"] img').getAttribute("src");
+        const before=managedRequests.length;
+        await page.evaluate(()=>{
+          window.avatarMissingFrames=0;window.avatarTurnMonitor=true;
+          const observe=()=>{
+            if(!window.avatarTurnMonitor)return;
+            const root=document.querySelector('[data-testid="player-world-avatar"] [data-testid="player-character-renderer"]');
+            if(root&&[...root.querySelectorAll('[data-character-part] img, [data-clothing-key] img')].some(img=>!img.complete||!img.naturalWidth))window.avatarMissingFrames++;
+            requestAnimationFrame(observe);
+          };
+          requestAnimationFrame(observe);
+        });
+        await synthetic("pointerdown",98);
+        await synthetic("pointermove",98,{x:openGround.x,y:openGround.y-30},true);
+        await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-rear-facing="true"]'));
+        assert.equal(await rig.locator('[data-character-part="head"] img').evaluate(img=>img.naturalWidth),512);
+        await synthetic("pointerup",98,openGround,true);
+        await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="idle"]'));
+        assert.equal(await rig.locator('[data-character-part="head"] img').getAttribute("src"),frontSrc);
+        assert.equal(managedRequests.length,before,"WebKit turns reuse the visit-local rasters");
+        assert.equal(await page.evaluate(()=>{window.avatarTurnMonitor=false;return window.avatarMissingFrames;}),0,"WebKit never unloads a sprite during a direction change");
+      }
       const initial=await position();
       assert.equal(await synthetic("pointerdown",97),true);
       // A browser can transfer capture during a held touch. Its notification
@@ -681,6 +761,8 @@ try {
       const p=axis==="x"?(a.x+a.width/2-w.x)/w.width:(a.y+a.height*Number(document.querySelector('[data-testid="player-world-avatar"]').dataset.worldFootAnchor||.94)-w.y)/w.height;
       return direction==="above"?p>threshold:p<threshold;
     },{axis,direction,threshold});
+    const frontSrc=await rig.locator('[data-character-part="head"] img').getAttribute("src");
+    const requestsBeforeTurn=managedRequests.length;
     await page.evaluate(()=>{
       window.avatarMissingFrames=0;
       window.avatarTurnMonitor=true;
@@ -694,7 +776,11 @@ try {
     });
     await start(0,-45);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-rear-facing="true"]'));
-    assert.equal(await rig.locator('[data-character-part="head"] img').getAttribute("src"),(width===390?fullCanvasParts:parts).find(part=>part.partType==="head").backImageUrl,"rear head is already decoded when the rig changes facing");
+    const rearImg=rig.locator('[data-character-part="head"] img');
+    if(width===390){
+      assert.match(await rearImg.getAttribute("src"),/^blob:/);
+      assert.equal(await rearImg.evaluate(img=>img.naturalWidth),512,"rear uploaded head uses the prepared small raster");
+    }else assert.equal(await rearImg.getAttribute("src"),rearHead,"rear head is already decoded when the rig changes facing");
     assert.equal(await rig.locator('[data-clothing-slot="face_open_eyes"]').count(),0,"face is hidden while walking away");
     assert.equal(await rig.locator('[data-clothing-slot="hair_front"]').count(),0,"front-only hair is hidden");
     assert.equal(await rig.locator('[data-clothing-slot="hair_back"]').count(),1,"back hair remains visible");
@@ -707,6 +793,8 @@ try {
     await rig.locator('[data-clothing-slot="face_open_eyes"]').waitFor({state:"attached"});
     assert.equal(await rig.locator('[data-clothing-part="right_leg"] img').getAttribute("src"),art,"front art returns on stopping");
     if(width===390) assert.equal(await rig.locator('[data-armor-slot="armor"] img').getAttribute("src"),art,"equipped armor restores its front artwork");
+    assert.equal(await rig.locator('[data-character-part="head"] img').getAttribute("src"),frontSrc,"returning to idle reuses the original prepared front sprite");
+    assert.equal(managedRequests.length,requestsBeforeTurn,"turns never re-request uploaded body or clothing media");
     assert.equal(await page.evaluate(()=>{window.avatarTurnMonitor=false; return window.avatarMissingFrames;}),0,"no body or equipped sprite becomes unloaded during either facing change");
     await start(45,0);
     await waitFeet("x","above",.548);

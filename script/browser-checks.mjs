@@ -101,6 +101,7 @@ const rules = [
   [/^(client\/src\/(components\/(world\/WorldWalkVisuals|world-editor\/WorldEntryMarker|WalkAroundScene|FloatingWalkJoystick)\.|lib\/(worldSceneInput|worldSceneWalk|worldWalkGait)\.|hooks\/usePetWalkController\.)|shared\/worlds\/worldEntryPoint\.)/, walk],
   [/^(client\/src\/pages\/TranquilPage\.|shared\/tranquilScene\.|server\/routes\/tranquil\.routes\.)/, ["tranquil-scene"]],
   [/^(client\/src\/(pages\/MapPage\.|components\/admin\/WorldAccessPanel\.)|shared\/worlds\/worldAccess\.)/, ["world-access", "world-scene-player", "welcome-hatchery"]],
+  [/^client\/src\/hooks\/useWorldEntryReady\./, [...playerWorld, "world-scene-raster"]],
   [/^client\/src\/pages\/WorldScenePlayerPage\./, [...playerWorld, "world-scene-raster", "world-interior-light-pixels"]],
   [/^client\/src\/(pages\/WorldSceneEditorPage\.|components\/world-editor\/)/, editorWorld],
   [/^(shared\/worlds\/worldScene|server\/routes\/worldScene)/, [...playerWorld, ...editorWorld, "world-scene-raster", "world-access"]],

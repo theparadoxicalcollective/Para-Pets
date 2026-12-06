@@ -38,7 +38,7 @@ const empty=[];
 const lamps=[{id:"a",type:"lamp_light",x:(720+width/2)/3240,y:(900+height/2)/4860,size:5},
   {id:"b",type:"lamp_light",x:(720+width+35)/3240,y:(900+height/2)/4860,size:5}];
 function Fixture(){
- const [state,setState]=useState({mode:"direct",panX:-720,panY:-900,scale:.6,revision:0,waterStyle:"teal"});
+ const [state,setState]=useState({mode:new URLSearchParams(location.search).get("mode")||"direct",panX:-720,panY:-900,scale:.6,revision:0,waterStyle:"teal"});
  window.setRasterState=patch=>setState(s=>({...s,...patch}));
  const {mode,panX,panY,scale,revision,waterStyle}=state;
  const shoreMode=mode.startsWith("shore");
@@ -102,6 +102,29 @@ try{
   const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,deviceScaleFactor:2});
   const page=await context.newPage();
   const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  if(width===390){
+   const cold=await context.newPage();
+   let release;
+   const textureGate=new Promise(resolve=>{release=resolve;});
+   await cold.route("**/park-path-earth.webp",async route=>{
+    await textureGate;
+    await route.continue();
+   });
+   try{
+    await Promise.all([
+     cold.waitForRequest("**/park-path-earth.webp"),
+     cold.goto("http://127.0.0.1:4291/raster-fixture?mode=cached",{waitUntil:"domcontentloaded",timeout:45000})
+    ]);
+    const pending=cold.getByTestId("pet-park-painterly-terrain");
+    await pending.waitFor();
+    await cold.waitForFunction(()=>document.querySelector("canvas")?.dataset.entryWaterReady==="true");
+    assert.equal(await pending.getAttribute("data-park-camera-preview"),null,
+     "initial world raster waits for the final path texture rather than painting a provisional tile set");
+    release();
+    await cold.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkLandTexturesReady==="true");
+    assert.ok(Number(await pending.getAttribute("data-park-terrain-tile-misses"))>0);
+   }finally{release();await cold.close();}
+  }
   await page.goto("http://127.0.0.1:4291/raster-fixture");
   const canvas=page.getByTestId("pet-park-painterly-terrain");
   const scene=page.getByTestId("raster-fixture");
