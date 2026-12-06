@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { playerTrailArrow } from "../client/src/components/world/WorldHatchery.Trail";
+import { playerTrailFootsteps, playerTrailStartArrow } from "../client/src/components/world/WorldHatchery.Trail";
 import { gameSettings, worldSceneDrafts, worldScenePlacements } from "../shared/schema";
 import { registerWorldSceneDraftRoutes } from "../server/routes/worldSceneDraft.routes";
 import { parseBuildingTrail, readSavedBuildingTrails, worldBuildingTrailsAtLevel, worldBuildingTrailsKey, WORLD_BUILDING_TRAIL_MAX_POINTS } from "../shared/worlds/worldSceneBuildingTrails";
@@ -89,7 +89,8 @@ test("player displays only the saved quest destination, with no movement-frame t
   assert.doesNotMatch(artwork, /requestAnimationFrame|setInterval|setTimeout|useState|actorPosition|animate-|fetch\(/);
   assert.match(artwork, /pointer-events-none/);
   assert.match(artwork,/total \/ 48/); // authoring preview retains its arrows
-  assert.match(artwork, /welcome-hatchery-trail-line/);
+  assert.match(artwork, /welcome-hatchery-trail-footprints/);
+  assert.doesNotMatch(artwork, /welcome-hatchery-trail-line/);
   assert.match(artwork, /absolute overflow-hidden/);
   assert.doesNotMatch(artwork.slice(artwork.indexOf("export const PlayerBuildingTrailArtwork")), /strokeDasharray|filter=/);
   const api = readFileSync("server/routes/worldScenePublication.routes.ts","utf8");
@@ -97,15 +98,27 @@ test("player displays only the saved quest destination, with no movement-frame t
   assert.match(api,/visiblePlacements.some\(placement => placement.kind === "building" && placement.id === trail.buildingId\)/);
 });
 
-test("single guide follows ordered trail turns and points to the route when off it", () => {
+test("footsteps alternate beside the saved route and turn with its ordered segments", () => {
   const line = [{x:100,y:100},{x:300,y:100},{x:300,y:300}];
-  assert.deepEqual(playerTrailArrow(line,{x:120,y:100}),{x:195,y:100,angle:0});
-  assert.deepEqual(playerTrailArrow(line,{x:275,y:100}),{x:300,y:150,angle:90});
-  const off = playerTrailArrow(line,{x:120,y:250})!;
-  assert.equal(off.angle,-90);
-  assert.equal(off.x,120);
-  assert.ok(off.y<250&&off.y>100);
-  const end = playerTrailArrow(line,{x:300,y:300})!;
-  assert.deepEqual(end,{x:300,y:300,angle:90});
-  assert.equal(playerTrailArrow([{x:0,y:0},{x:0,y:0}],{x:0,y:0}),undefined);
+  const steps = playerTrailFootsteps(line);
+  assert.deepEqual(steps[0], {x:118,y:91,dx:1,dy:0,side:-1});
+  assert.deepEqual(steps[1], {x:154,y:109,dx:1,dy:0,side:1});
+  assert.deepEqual(steps[5], {x:298,y:109,dx:1,dy:0,side:1});
+  assert.deepEqual(steps[6], {x:309,y:134,dx:0,dy:1,side:-1});
+  assert.ok(steps.at(-1)!.y <= 300);
+  for (const [i, step] of steps.entries()) {
+    assert.equal(step.side, i % 2 === 0 ? -1 : 1);
+    assert.ok(step.dx === 1 ? Math.abs(step.y - 100) === 9 : Math.abs(step.x - 300) === 9);
+  }
+  assert.equal(playerTrailFootsteps([{x:0,y:0},{x:0,y:0}]).length, 0);
+  assert.equal(playerTrailFootsteps([{x:0,y:0},{x:4,y:0}]).length, 1);
+  assert.ok(playerTrailFootsteps([{x:0,y:0},{x:1000000,y:0}]).length <= 384);
+});
+
+test("the arrow points only to the first waypoint, with no camera-dependent direction", () => {
+  const line = [{x:100,y:100},{x:300,y:100},{x:300,y:300}];
+  assert.deepEqual(playerTrailStartArrow(line), {x:52,y:100,angle:0});
+  assert.deepEqual(playerTrailStartArrow([{x:100,y:100},{x:100,y:100},{x:100,y:300}]), {x:100,y:52,angle:90});
+  assert.deepEqual(playerTrailStartArrow([...line].reverse()), {x:300,y:348,angle:-90});
+  assert.equal(playerTrailStartArrow([{x:0,y:0},{x:0,y:0}]), undefined);
 });
