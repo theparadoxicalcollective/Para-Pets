@@ -116,8 +116,10 @@ try{
       {inventoryId:"pail",shopItemId:"pail-item",name:"Watering Pail",type:"garden_tool",specialType:"watering_pail",quantity:1,isRefillable:true,gardenWaterLeft:50},
       {inventoryId:"seed",shopItemId:crop.seedItemId,name:"Seed",type:"garden_seed",quantity:1,imageUrl:art},
       {inventoryId:"scythe",shopItemId:"scythe-item",name:"Scythe",type:"garden_tool",specialType:"scythe",quantity:1}];
+    const adminRequests=[];
     await page.route("**/api/**",route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
+      if(path.startsWith("/api/admin/"))adminRequests.push(path);
       if(req.method()!=="GET")writes.push(path);
       if(path.startsWith(nightMedia)){
         mediaReads.push(path);
@@ -483,6 +485,10 @@ try{
     assert.ok(Math.abs((lastChild.x-child.x)-(reversed.x-bg.x))<2);
     const shopItem=page.getByTestId("pet-park-shop-item-"+merchandise.id);
     await shopItem.waitFor({state:"visible"});
+    assert.equal(await page.getByTestId("pet-park-shop-picker").count(),0,"player shop never mounts the admin catalog");
+    assert.equal(await page.getByTestId("pet-park-shop-price-preview").count(),0,"player shop never mounts price editing controls");
+    assert.equal(await page.getByTestId("attraction-admin-controls").count(),0,"ordinary players have no editor shortcut");
+    assert.deepEqual(adminRequests,[],"exploring the world and its shop makes no admin API requests");
     const itemBox=await shopItem.boundingBox(), itemX=itemBox.x+itemBox.width/2, itemY=itemBox.y+itemBox.height/2;
     await roomTouch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:itemX,y:itemY,id:1}]});
     for(const dx of [-12,-24,-36,-48])await roomTouch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:itemX+dx,y:itemY,id:1}]});
@@ -499,6 +505,7 @@ try{
     await page.getByTestId("pet-park-confirm-purchase").tap();
     await purchase.waitFor({state:"hidden"});
     await page.getByTestId("pet-park-shop-purchase-confirmation").waitFor({state:"visible"});
+    assert.deepEqual(adminRequests,[],"player checkout uses no admin endpoints");
     await closeRoom.tap();
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await mainNav.waitFor({state:"visible"});

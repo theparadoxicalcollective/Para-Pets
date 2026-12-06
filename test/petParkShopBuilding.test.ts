@@ -49,19 +49,20 @@ test("admin can size new buildings and mark older ones as shops, without rewriti
 });
 
 test("shop merchandise is positioned on the room artwork with compact filtered picker and checkout", () => {
-  const component = get("client/src/components/PetParkShopShelf.tsx");
+  const editor = get("client/src/components/PetParkShopShelf.tsx");
+  const component = get("client/src/components/PetParkShopShelf.player.tsx");
   assert.match(component, /data-testid="pet-park-shop-merchandise"/);
   assert.match(component, /data-testid=\{\`pet-park-shop-item-\$\{item\.id\}\`\}/);
-  assert.match(component, /safeSetPointerCapture/);
-  assert.match(component, /changeStock\(ids, layout\.map/);
-  assert.match(component, /aria-label="Search shop items"/);
-  assert.match(component, /aria-label="Filter shop items"/);
-  assert.match(component, /aria-label="Choose a shop item"/);
+  assert.match(editor, /safeSetPointerCapture/);
+  assert.match(editor, /changeStock\(ids, layout\.map/);
+  assert.match(editor, /aria-label="Search shop items"/);
+  assert.match(editor, /aria-label="Filter shop items"/);
+  assert.match(editor, /aria-label="Choose a shop item"/);
   for (const category of ["All", "Pets", "Items", "Seeds", "Tools"]) {
     assert.match(get("shared/sceneShopCatalog.ts"), new RegExp('name: "' + category + '"'));
   }
-  assert.match(component, /shopItemIds: next\.ids, shopItemPlacements: next\.layout/);
-  assert.match(component, /enabled: canEditPark && showPicker/);
+  assert.match(editor, /shopItemIds: next\.ids, shopItemPlacements: next\.layout/);
+  assert.match(editor, /enabled: showPicker/);
   assert.match(component, /staleTime: 30_000/);
   assert.match(component, /data-testid="pet-park-shop-purchase-dialog"/);
   assert.match(component, /PARA_PETS_COIN_IMAGE/);

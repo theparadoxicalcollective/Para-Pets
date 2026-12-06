@@ -52,13 +52,17 @@ test("player room is a viewport-owned gameplay gesture surface with a standard e
   assert.match(page, /onTouchAction\(\);[\s\S]*?target.click\(\)/);
   assert.match(page, /onTouchAction=\{\(\) => \{ touchTapPending.current = true; \}\}/);
   assert.match(page, /!event\.currentTarget\.contains\(event\.target\)\) return;/);
-  assert.match(page, /ready && building\.isShop && <PetParkShopShelf/);
+  assert.match(page, /ready && building\.isShop && <PlayerPetParkShopShelf/);
   assert.match(page, /itemIds=\{building\.shopItemIds\} placements=\{building\.shopItemPlacements\}/);
-  assert.match(page, /canEditPark=\{false\} imageWidth=\{width\} imageHeight=\{height\}/);
-  const shelf = read("client/src/components/PetParkShopShelf.tsx");
+  assert.match(page, /imageWidth=\{width\} imageHeight=\{height\}/);
+  const shelf = read("client/src/components/PetParkShopShelf.player.tsx");
   assert.match(shelf, /\/api\/shop\/world-scene\/buy\//);
   assert.match(shelf, /worldShop \? \{ buildingId, quantity, worldId: worldShop\.worldId \}/);
   assert.match(shelf, /worldShop\?\.name \?\? "Pet Park Shop"/);
+  assert.doesNotMatch(shelf, /\/api\/admin\/|canEditPark|selectedEdit|showPicker|safeSetPointerCapture/);
+  assert.doesNotMatch(page, /from "@\/components\/PetParkShopShelf"/);
+  const editor = read("client/src/components/PetParkShopShelf.tsx");
+  assert.match(editor, /canEditPark && !props.worldShop[\s\S]*?<EditablePetParkShopShelf[\s\S]*?: <PlayerPetParkShopShelf/);
 });
 
 test("world shop stock is constrained to a real enterable shop in the requested unlocked world", async () => {

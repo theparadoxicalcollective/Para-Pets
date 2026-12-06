@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { PET_PARK_GROUND_THEMES, isParkGroundTheme, parkGroundTheme, parkGroundSize } from "../shared/petParkGround";
 import { PARK_TERRAIN_DETAIL_OPTIONS, isPaintableParkTerrainDetail, isParkConnectedPath, isParkTerrainDetail, isParkWaterPath, parkTerrainHeightRatio } from "../shared/petParkTerrainDetails";
 import { PARK_GROUND_PALETTES } from "../client/src/lib/petParkGroundPalette";
-import { terrainRegionIndex, dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles, pondShoreEdges } from "../client/src/components/PetParkTerrain";
+import { terrainRegionIndex, dirtPatchWorldRect, exposedDirtEdges, paintConnectedPaths, waterPathGeometry, waterSurfaceTiles } from "../client/src/components/PetParkTerrain";
 import { PARK_WATER_BASE, PARK_WATER_TEXTURE_URL, PARK_WATER_APPEARANCE, worldWaterStyle, parkWaterStyleForType } from "../client/src/lib/petParkWaterTexture";
 import { parkExtendPathStroke, parkPathPoint, parkPathGrid } from "../client/src/lib/petParkTerrainBrush";
 
@@ -279,21 +279,22 @@ test("narrow water follows its long grid axis and broader pools drift slowly", (
   assert.deepEqual(currents(1, 1), new Set(["pond"]));
 });
 
-test("only exposed pond banks get shore waves and channel banks stay current-only", () => {
+test("ponds and channels retain static exposed banks without interior seams", () => {
   const world = { width: 2400, height: 1600 };
   const patches = (columns: number, rows: number) => Array.from({length: columns * rows}, (_, index) => ({
     ...parkPathPoint({u: index % columns, v: Math.floor(index / columns)}, world, 100), size: 100,
   }));
   const pool = patches(6, 5), channel = patches(6, 3);
   const geometry = waterPathGeometry(pool, world.width, world.height);
-  const edges = pondShoreEdges(waterSurfaceTiles(pool, world.width, world.height, geometry), geometry);
-  assert.deepEqual(edges, geometry.edges);
+  const edges = geometry.edges;
+  assert.ok(waterSurfaceTiles(pool, world.width, world.height, geometry).every(tile => tile.flow === "pond"));
   assert.ok(edges.length > 0);
   const interior = pool[2 + 2 * 6];
   assert.ok(!edges.some(edge => Math.abs(edge.cx - interior.xPct * world.width) < .001 &&
-    Math.abs(edge.cy - interior.yPct * world.height) < .001), "no ripple on shared interior seams");
+    Math.abs(edge.cy - interior.yPct * world.height) < .001), "no bank on shared interior seams");
   const channelGeometry = waterPathGeometry(channel, world.width, world.height);
-  assert.deepEqual(pondShoreEdges(waterSurfaceTiles(channel, world.width, world.height, channelGeometry), channelGeometry), []);
+  assert.ok(channelGeometry.edges.length > 0);
+  assert.ok(waterSurfaceTiles(channel, world.width, world.height, channelGeometry).every(tile => tile.flow !== "pond"));
 });
 
 test("narrow winding channels follow their grid axes and retain stable direction when reordered", () => {
@@ -355,6 +356,5 @@ test("different water colors share a single connected topology with no artificia
   const geometry = waterPathGeometry(mixed, world.width, world.height);
   const tiles = waterSurfaceTiles(mixed, world.width, world.height, geometry);
   assert.deepEqual(new Set(tiles.map(t => t.flow)), new Set(["east"]));
-  assert.deepEqual(pondShoreEdges(tiles, geometry), []);
   assert.equal(geometry.roundedCorners.size, 4);
 });

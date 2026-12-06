@@ -81,7 +81,7 @@ test("a rejected grant rolls back the wallet debit; completed requests grant jus
 test("world shops and building shops mark already-owned tools and disable purchase controls", () => {
   const worldPage = read("client/src/pages/WorldPage.tsx");
   const worldShop = read("client/src/components/world/WorldShopOverlay.tsx");
-  const park = read("client/src/components/PetParkShopShelf.tsx");
+  const park = read("client/src/components/PetParkShopShelf.player.tsx");
   const parkRoutes = read("server/routes/petParkPlayer.routes.ts");
   assert.match(worldPage, /ownedGardenToolKinds=\{ownedGardenToolKinds\}/);
   assert.match(worldShop, /baseGardenToolKind\(item\)/);

@@ -648,6 +648,22 @@ try {
       window.actorMotionObserver=new MutationObserver(records=>window.actorMotionSamples++);
       window.actorMotionObserver.observe(document.querySelector('[data-testid="player-world-avatar"]'),{attributes:true,attributeFilter:["style"]});
       window.motionStartCommits=window.worldSceneCommits;
+      // Read actor feet and artwork from the SAME displayed frame. A stale
+      // render-anchor handoff used to let the avatar advance while scenery
+      // paused, then catch up. The center should not oscillate on level ground.
+      window.cameraMotionFrames=[];
+      window.recordCameraMotion=true;
+      const sampleCamera=()=>{
+        if(!window.recordCameraMotion)return;
+        const art=document.querySelector('[data-testid="player-new-world-art"]');
+        const actor=document.querySelector('[data-testid="player-world-avatar"]');
+        if(art&&actor){
+          const w=art.getBoundingClientRect(),a=actor.getBoundingClientRect();
+          window.cameraMotionFrames.push({pan:w.x,center:a.x+a.width/2});
+        }
+        requestAnimationFrame(sampleCamera);
+      };
+      requestAnimationFrame(sampleCamera);
     });
     await start(45,0);
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-world-avatar"] [data-character-motion="walk"]'));
@@ -731,9 +747,14 @@ try {
     assert.equal(await page.getByTestId("world-reward-follower").count(),0,"world inventory never follows the actor");
     const perf=await page.evaluate(()=>{
       window.actorMotionObserver.disconnect();
-      return {samples:window.actorMotionSamples,commits:window.worldSceneCommits-window.motionStartCommits};
+      window.recordCameraMotion=false;
+      const frames=window.cameraMotionFrames;
+      const maxCenterDrift=Math.max(...frames.map(f=>Math.abs(f.center-frames[0].center)));
+      const maxReverse=Math.max(0,...frames.slice(1).map((f,i)=>f.pan-frames[i].pan));
+      return {samples:window.actorMotionSamples,commits:window.worldSceneCommits-window.motionStartCommits,maxCenterDrift,maxReverse};
     });
     assert.ok(perf.samples>10,JSON.stringify(perf));
+    assert.ok(perf.maxCenterDrift<2 && perf.maxReverse<1,"camera and actor stay aligned while moving right: "+JSON.stringify(perf));
     assert.ok(perf.commits<perf.samples/2+5,"continuous walking must not rerender the full scene on every sample: "+JSON.stringify(perf));
     console.log("world motion/React commit counts",width,height,perf);
     const blocked=await position();
@@ -796,12 +817,15 @@ try {
     assert.equal(await rig.locator('[data-character-part="head"] img').getAttribute("src"),frontSrc,"returning to idle reuses the original prepared front sprite");
     assert.equal(managedRequests.length,requestsBeforeTurn,"turns never re-request uploaded body or clothing media");
     assert.equal(await page.evaluate(()=>{window.avatarTurnMonitor=false; return window.avatarMissingFrames;}),0,"no body or equipped sprite becomes unloaded during either facing change");
-    await start(45,0);
+    // Use the real analog joystick at a low deflection to approach narrow
+    // target windows. CDP round trips may be delayed by a busy browser;
+    // full-speed collision and release assertions above/below are unchanged.
+    await start(8,0);
     await waitFeet("x","above",.548);
     await touch("touchEnd",[]);
     await hiddenJoystick();
     const behind=await position();
-    assert.ok(behind.x>.548 && behind.x<.56 && behind.y<.470, "walk around the top of the padded barrier");
+    assert.ok(behind.x>.548 && behind.x<.56 && behind.y<.470, "walk around the top of the padded barrier: "+JSON.stringify(behind));
     const fenceDepth=await page.getByTestId("player-new-world-object-fence").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<fenceDepth,"fence paints in front of avatar behind it");
     await start(0,45);
@@ -811,11 +835,11 @@ try {
     assert.ok(rearBlocked.y>.498 && rearBlocked.y<.502,"padded barrier stops feet at ground level: "+JSON.stringify(rearBlocked));
     await touch("touchEnd",[]);
     await hiddenJoystick();
-    await start(45,0);
+    await start(8,0);
     await waitFeet("x","above",.566);
     await touch("touchEnd",[]);
     await hiddenJoystick();
-    await start(0,45);
+    await start(0,8);
     await waitFeet("y","above",.507);
     await touch("touchEnd",[]);
     await hiddenJoystick();
@@ -823,12 +847,12 @@ try {
     // A tall tree has a raised canopy and a shallow ground-contact base.
     // Unlike a fence, the large tree can keep its Barrier role: the walk-behind footprint allows passage through raised artwork
     // behind its base, but cannot cross that base from either side.
-    await start(45,0);
+    await start(8,0);
     await waitFeet("x","above",.638);
     await touch("touchEnd",[]);
     await hiddenJoystick();
     const treeBehind=await position();
-    assert.ok(treeBehind.x<.652 && treeBehind.y<.524,"walking behind tall tree artwork is permitted");
+    assert.ok(treeBehind.x<.652 && treeBehind.y<.524,"walking behind tall tree artwork is permitted: "+JSON.stringify(treeBehind));
     const treeDepth=await page.getByTestId("player-new-world-object-tree").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))<treeDepth,"tree paints in front of actor behind its base");
     await start(0,45);
@@ -838,11 +862,11 @@ try {
     assert.ok(treeBlocked.y>.539 && treeBlocked.y<.544,"tree base blocks forward travel: "+JSON.stringify(treeBlocked));
     await touch("touchEnd",[]);
     await hiddenJoystick();
-    await start(45,0);
+    await start(8,0);
     await waitFeet("x","above",.660);
     await touch("touchEnd",[]);
     await hiddenJoystick();
-    await start(0,45);
+    await start(0,8);
     await waitFeet("y","above",.545);
     await touch("touchEnd",[]);
     await hiddenJoystick();

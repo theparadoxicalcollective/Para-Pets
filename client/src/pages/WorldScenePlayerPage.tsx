@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { worldProximityIndex, worldProximityBounds } from "@/lib/worldProximityIndex";
 import { applyAttractionDimmer } from "@/lib/homeOutdoorLighting";
 import HolidayEventHud, { useHolidayEvent } from "@/components/world/HolidayEventHud";
@@ -74,7 +75,7 @@ import PetParkGardenMenu, { type GardenOwnedItem } from "@/components/PetParkGar
 import PetParkCropArtwork from "@/components/PetParkCropArtwork";
 import PetParkWaterRefillPopup from "@/components/PetParkWaterRefillPopup";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
-import PetParkShopShelf from "@/components/PetParkShopShelf";
+import PlayerPetParkShopShelf from "@/components/PetParkShopShelf.player";
 import { gardenCropArtPhase, gardenCropProgress, gardenItemNeedsRefill, gardenPlotIsTilled, type GardenPlayerState } from "@shared/garden";
 import { HomeInteriorDarknessLayer } from "@/components/HomeInteriorEffect";
 import WorldInteriorNightArtwork from "@/components/world/WorldInteriorNightArtwork";
@@ -527,7 +528,17 @@ export default function WorldScenePlayerPage({
     }
     displayedCamera.current = next;
   }
-  function commitCamera(next: { pan: Point; zoom: number }) {
+  function commitCamera(next: { pan: Point; zoom: number }, walking: boolean) {
+    // The pending React anchor is not necessarily the one on screen. If a
+    // slow commit runs out of the *rendered* overscan, keep the camera and
+    // feet together in this frame instead of freezing the camera and then
+    // jumping forward. Only the movement RAF may force this rare handoff;
+    // spawn/reset callbacks can originate in React effects.
+    if (walking && !playerWorldCameraPreviewCoversViewport(renderedCamera.current, next, viewport)) {
+      requestedCamera.current = next;
+      flushSync(() => setPan(next.pan));
+      return;
+    }
     paintCamera(next);
     const anchor = requestedCamera.current ?? renderedCamera.current;
     if (playerWorldCameraNeedsCommit(anchor, next, viewport, false)) {
@@ -963,7 +974,7 @@ export default function WorldScenePlayerPage({
       movingRig.current?.setMoving(moving);
     },
     resolveStep: resolveWorldStep,
-    onPositionChange: position => {
+    onPositionChange: (position, source) => {
       const previous = actorPosition.current;
       const dx = (position.x - previous.x) * worldSize.width, dy = (position.y - previous.y) * worldSize.height;
       gait.current = advanceWorldWalkGait(gait.current, dx, dy);
@@ -992,7 +1003,7 @@ export default function WorldScenePlayerPage({
       if (next.x === current.pan.x && next.y === current.pan.y) return;
       // Same animation tick as the character: don't queue a second camera RAF.
       latestCamera.current = { pan: next, zoom: current.zoom };
-      commitCamera(latestCamera.current);
+      commitCamera(latestCamera.current, source === "walk");
     },
   });
   useEffect(() => { walk.stopMovement(); }, [worldId, walk.stopMovement]);
@@ -2209,11 +2220,10 @@ function PlayerRoom({ worldId, userId, userCoins, imageUrl, nightImageUrl, exter
         </div>}
       </button>}
       {ready && !subRoom && building.roomPurpose === "hatchery" && <WorldHatchery key={building.id+":"+userId} worldId={worldId} buildingId={building.id} userId={userId} spots={building.hatchingSpots??[]} tutorialNpc={welcomeRoom ? hatcheryNpc?.npc : undefined} tutorialIntroOpen={welcomeRoom&&!welcomeRoomIntro}/>}
-      {ready && building.isShop && <PetParkShopShelf
+      {ready && building.isShop && <PlayerPetParkShopShelf
         worldShop={{ worldId, name: shopName }} buildingId={building.id}
         itemIds={building.shopItemIds} placements={building.shopItemPlacements}
-        canEditPark={false} imageWidth={width} imageHeight={height}
-        showPicker={false} onShowPickerChange={() => {}} />}
+        imageWidth={width} imageHeight={height} />}
     </div>
     {!loadedArt?.full && <WorldRoomTransition roomName={shopName} exteriorUrl={exteriorUrl}
       showingPreview={ready} failed={failedArt === roomArtUrl} onRetry={retryRoomArt} />}
