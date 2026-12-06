@@ -98,7 +98,7 @@ try {
     const page=await context.newPage();page.setDefaultTimeout(20000);
     await page.clock.setFixedTime(new Date("2026-11-27T23:00:00Z"));
     const errors=[];page.on("pageerror",error=>errors.push(error.message));
-    let stage="welcome",rewardClaimed=width!==320;const saved={revision:0,roomPurpose:"hatchery",hatcheryNpc:{npcId:npc.id,position:{xPct:.49,yPct:.32,sizePct:.2,flipped:false}},buttons:[{id:"a9170000-1234-4123-8123-123456789abc",label:"Hatching Spot",x:.4,y:.6,width:.17,height:.1}]};let occupied={},potions=[{inventoryId:"potion",name:"Hatching Potion",imageUrl:potionArt,quantity:2,specialAmount:60}],hatched=false;
+    let stage="welcome",rewardClaimed=width!==320;const saved={revision:0,roomPurpose:"hatchery",hatcheryNpc:{npcId:npc.id,position:{xPct:.49,yPct:.32,sizePct:.2,flipped:false}},buttons:[{id:"a9170000-1234-4123-8123-123456789abc",label:"Hatching Spot",x:.4,y:.6,width:.17,height:.1}]};let occupied={},potions=Array.from({length:3},(_,i)=>({inventoryId:i===0?"potion":"potion-"+i,name:"Medium Hatching Potion",imageUrl:potionArt,quantity:1,specialAmount:60})),hatched=false;
     const writes=[];
     let egg={inventoryId:"egg",name:"Moon Egg",rarity:3,eggImageUrl:eggArt,hatchedImageUrl:art,imageUrl:eggArt,hatchStartedAt:null,hatchTime:2};
     const state=()=>({serverNow:Date.now(),eggs:!hatched&&!Object.values(occupied).length?[egg]:[],occupied,potions});
@@ -119,9 +119,9 @@ try {
           assert.equal(body.inventoryId,"egg");assert.ok(saved.buttons.some(b=>b.id===spotId));
           if(action==="place"){assert.equal(Object.keys(occupied).length,0);egg={...egg,hatchStartedAt:egg.hatchStartedAt??new Date().toISOString()};occupied={[spotId]:egg};}
           if(action==="potion"){
-            assert.equal(body.potionId,"potion");assert.equal(occupied[spotId].inventoryId,"egg");
+            assert.equal(body.potionId,potions[0].inventoryId);assert.equal(occupied[spotId].inventoryId,"egg");
             egg={...egg,hatchStartedAt:new Date(Date.parse(egg.hatchStartedAt)-3600000).toISOString()};occupied={[spotId]:egg};
-            potions=potions[0].quantity===1?[]:[{...potions[0],quantity:potions[0].quantity-1}];
+            potions=potions.slice(1);
           }
           if(action==="hatch"){assert.ok(Date.now()-Date.parse(egg.hatchStartedAt)>=7200000);occupied={};hatched=true;stage="equip";return route.fulfill({json:{...state(),hatched:egg}});}
           return route.fulfill({json:{...state(),hatched:null}});
@@ -225,22 +225,57 @@ try {
     await page.getByRole("button",{name:"Choose a Hatching Spot",exact:true}).tap();
     await hotspot.getByRole("img",{name:"Moon Egg"}).waitFor();
     await hotspot.tap();
+    const target=page.getByTestId("hatchery-egg-drop-zone");
+    async function assertSingleRarity(){
+      await target.locator('[data-egg-motion="orbit"]').waitFor();
+      assert.equal(await target.locator(".egg-rarity-star image").count(),3);
+      assert.equal(await target.locator('img[src*="CardStar.png"]').count(),0,"no separate row of rarity stars below the egg");
+      assert.equal(await target.getByRole("img",{name:/star rarity/}).count(),0);
+    }
+    await assertSingleRarity();
     await page.getByRole("button",{name:"Hatch Quicker",exact:true}).tap();
+    await assertSingleRarity();
     assert.ok(await page.locator(".welcome-hatchery-portrait").evaluate(node=>{
       const crop=node.querySelector(".welcome-npc-crop");const img=node.querySelector("img");
       return getComputedStyle(crop).overflow==="hidden"&&getComputedStyle(img).position==="absolute"&&node.getBoundingClientRect().height<=56;
     }),"compact hatchery portrait must not overflow into the egg or potion controls");
-    const potion=page.getByTestId("hatchery-potion-potion"), target=page.getByTestId("hatchery-egg-drop-zone");
+    const tray=page.getByTestId("hatchery-potions");
+    assert.equal(await tray.locator("button").count(),3);
+    assert.ok(await tray.evaluate(node=>[...node.querySelectorAll("button")].every(b=>{
+      const r=b.getBoundingClientRect(),p=node.getBoundingClientRect();
+      return r.left>=p.left&&r.right<=p.right+1&&r.bottom<=innerHeight;
+    })),"all three potion cards must fit on the phone");
+    const firstPotion=page.getByTestId("hatchery-potion-potion");
+    const p0=await firstPotion.boundingBox(),t0=await target.boundingBox();
+    assert.ok(p0&&t0);
+    const cd=await context.newCDPSession(page);
+    const x0=p0.x+p0.width/2,y0=p0.y+p0.height/2;
+    const point=(x,y)=>({x,y});
+    await cd.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(x0,y0)]});
+    await cd.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[point(x0+20,y0-3)]});
+    await page.getByTestId("hatchery-potion-drag-ghost").waitFor();
+    await cd.send("Input.dispatchTouchEvent",{type:"touchCancel",touchPoints:[]});
+    await page.getByTestId("hatchery-potion-drag-ghost").waitFor({state:"hidden"});
+    await cd.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(x0,y0)]});
+    await cd.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[point(x0+20,y0-3)]});
+    await cd.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await cd.detach();
+    await firstPotion.tap();
+    await page.waitForTimeout(250);
+    assert.deepEqual(writes.map(w=>w.action),["place"],"canceled, outside and tap gestures must not consume a potion");
     for(let i=0;i<2;i++){
+      const potion=page.getByTestId("hatchery-potion-"+(i===0?"potion":"potion-"+i));
       await potion.waitFor();const p=await potion.boundingBox(),t=await target.boundingBox();
       assert.ok(p&&t);assert.ok(p.y>=0&&p.y+p.height<=height&&t.y>=0&&t.y+t.height<=height,"the potion and egg must both be accessible in compact viewport");
-      // Use genuine touch movement on phones; horizontal swipe remains a separate gesture.
+      // A finger can initially move sideways before travelling up to the egg.
       const cdp=await context.newCDPSession(page);
       const sx=p.x+p.width/2,sy=p.y+p.height/2,ex=t.x+t.width/2,ey=t.y+t.height/2;
       await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:sx,y:sy}]});
-      for(let step=1;step<=10;step++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:sx+(ex-sx)*step/10,y:sy+(ey-sy)*step/10}]});
+      await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:sx-30,y:sy-2}]});
+      for(let step=1;step<=10;step++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:sx-30+(ex-sx+30)*step/10,y:sy-2+(ey-sy+2)*step/10}]});
       await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});await cdp.detach();
-      if(i===0)await potion.getByText("−60 min · ×1",{exact:true}).waitFor();
+      await page.getByTestId("hatchery-potion-drag-ghost").waitFor({state:"hidden"});
+      if(i===0)await potion.waitFor({state:"hidden"});
     }
     await page.waitForFunction(id=>document.querySelector('[data-testid="hatchery-spot-'+id+'"]')?.classList.contains("welcome-egg-ready"),chosen.id);
     await page.waitForTimeout(750);
