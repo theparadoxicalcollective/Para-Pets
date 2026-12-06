@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useReducer } from "react";
+import { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, type CSSProperties } from "react";
 import { worldProximityIndex, worldProximityBounds } from "@/lib/worldProximityIndex";
 import type { WorldEntryPoint } from "@shared/worlds/worldEntryPoint";
 
@@ -53,7 +53,6 @@ export const BuildingTrailArtwork = memo(function BuildingTrailArtwork({
 });
 
 type TrailPoint = { x: number; y: number };
-type TrailWindow = { x: number; y: number; width: number; height: number };
 
 const MAX_PLAYER_PAIRS = 192;
 const PAIR_SPACING = 104;
@@ -108,7 +107,7 @@ export function createPlayerTrailVisit(pairs: readonly FootstepPair[], world: { 
   const nearby = worldProximityIndex(indexed, world, point => worldProximityBounds(point, WALK_OVER_RADIUS + MAX_WALK_SAMPLE, world));
   return {
     visited,
-    walkOver(from: TrailPoint, to: TrailPoint) {
+    walkOver(from: TrailPoint, to: TrailPoint, onVisit?: (id: number) => void) {
       if (visited.size === pairs.length) return false;
       const dx = (to.x - from.x) * world.width, dy = (to.y - from.y) * world.height;
       const distanceSquared = dx * dx + dy * dy;
@@ -120,6 +119,7 @@ export function createPlayerTrailVisit(pairs: readonly FootstepPair[], world: { 
         const t = Math.max(0, Math.min(1, (px * dx + py * dy) / distanceSquared));
         if ((px - dx * t) ** 2 + (py - dy * t) ** 2 > WALK_OVER_RADIUS ** 2) continue;
         visited.add(pair.id);
+        onVisit?.(pair.id);
         changed = true;
       }
       return changed;
@@ -148,64 +148,89 @@ export function playerTrailStartArrow(coords: readonly TrailPoint[]) {
   }
 }
 
-/** A rounded forefoot and separate heel, mirrored for each foot. Flatten the
- * transformed outlines into a single SVG path instead of one DOM node per
- * foot. No filters, animated effects, or per-frame geometry work. */
-function playerFootprintPath(steps: readonly Footstep[]) {
-  return steps.map(({ x, y, dx, dy, side }) => {
-    const at = (forward: number, across: number) => {
-      const lateral = across * side * .72;
-      const along = forward * .72;
-      return `${(x + dx * along - dy * lateral).toFixed(1)} ${(y + dy * along + dx * lateral).toFixed(1)}`;
-    };
-    return `M${at(-4, -4)} Q${at(2, -7)} ${at(9, -7)} Q${at(15, -7)} ${at(15, -1)} Q${at(15, 5)} ${at(8, 6)} Q${at(2, 6)} ${at(-4, 3)} Q${at(-6, 0)} ${at(-4, -4)} Z M${at(-8, -4)} Q${at(-15, -5)} ${at(-15, 0)} Q${at(-15, 5)} ${at(-9, 5)} Q${at(-7, 4)} ${at(-7, 0)} Q${at(-7, -3)} ${at(-8, -4)} Z`;
-  }).join(" ");
+// Each pair has a small, fixed world-space paint box. The two footprints
+// sample the route independently at corners. Their artwork is a single shared
+// CSS image, not a route-sized SVG that has to be rasterized again when walking.
+const STAMP_BOX = 64;
+const STAMP_WIDTH = 34;
+const STAMP_HEIGHT = 18;
+
+export function playerTrailPairStyle(pair: FootstepPair, scale: number): CSSProperties {
+  const [left, right] = pair.steps;
+  const px = (value: number) => `${value * scale}px`;
+  const stampX = (step: Footstep) => px(step.x - pair.center.x + (STAMP_BOX - STAMP_WIDTH) / 2);
+  const stampY = (step: Footstep) => px(step.y - pair.center.y + (STAMP_BOX - STAMP_HEIGHT) / 2);
+  const angle = (step: Footstep) => `${Math.atan2(step.dy, step.dx) * 180 / Math.PI}deg`;
+  return {
+    left: (pair.center.x - STAMP_BOX / 2) * scale,
+    top: (pair.center.y - STAMP_BOX / 2) * scale,
+    width: STAMP_BOX * scale, height: STAMP_BOX * scale,
+    "--stamp-width": px(STAMP_WIDTH), "--stamp-height": px(STAMP_HEIGHT),
+    "--left-x": stampX(left), "--left-y": stampY(left), "--left-angle": angle(left),
+    "--right-x": stampX(right), "--right-y": stampY(right), "--right-angle": angle(right),
+  } as CSSProperties;
 }
 
-/** Keep footprints on a camera-sized clipped surface. Geometry is prepared
- * once; only a newly visited pair changes the two batched paths. No additional
- * movement loop, network traffic, or parent world render. */
+/** World-anchored stamps are layout children of the existing artwork camera.
+ * No second camera surface, viewBox, path rebuild, extra frame loop or parent
+ * render. A crossed pair hides only its own small paint box; its siblings and
+ * the authored route remain untouched. The existing viewport clips the scene. */
 export const PlayerBuildingTrailArtwork = memo(forwardRef<PlayerBuildingTrailHandle, {
-  points: readonly WorldEntryPoint[]; worldWidth: number; worldHeight: number; sceneWindow: TrailWindow; scale: number;
+  points: readonly WorldEntryPoint[]; worldWidth: number; worldHeight: number; scale: number;
 }>(function PlayerBuildingTrailArtwork({
-  points, worldWidth, worldHeight, sceneWindow, scale,
+  points, worldWidth, worldHeight, scale,
 }, ref) {
-  const { paths, arrow, visit } = useMemo(() => {
+  const { pairs, arrow, visit } = useMemo(() => {
     const coords = points.map(point => ({ x: point.xPct * worldWidth, y: point.yPct * worldHeight }));
     const pairs = playerTrailFootstepPairs(coords);
-    return { paths: pairs.map(pair => playerFootprintPath(pair.steps)), arrow: playerTrailStartArrow(coords),
+    return { pairs, arrow: playerTrailStartArrow(coords),
       visit: createPlayerTrailVisit(pairs, { width: worldWidth, height: worldHeight }) };
   }, [points, worldWidth, worldHeight]);
-  const [revision, repaint] = useReducer((n: number) => n + 1, 0);
+  const marksRef = useRef<HTMLDivElement>(null);
+  const arrowRef = useRef<HTMLSpanElement>(null);
+  const updateCounts = () => {
+    const remaining = pairs.length - visit.visited.size;
+    const marks = marksRef.current;
+    if (marks) {
+      marks.dataset.pairCount = String(remaining);
+      marks.dataset.footstepCount = String(remaining * 2);
+    }
+  };
   useImperativeHandle(ref, () => ({
     walkOver(from, to) {
-      if (visit.walkOver(from, to)) repaint();
+      if (visit.walkOver(from, to, id => {
+        const stamp = marksRef.current?.children[id] as HTMLElement | undefined;
+        if (stamp) stamp.style.visibility = "hidden";
+        if (id === 0 && arrowRef.current) arrowRef.current.style.visibility = "hidden";
+      })) updateCounts();
     },
-  }), [visit]);
+  }), [visit, pairs]);
   useEffect(() => {
     // A suspended mobile web app can reopen without reloading the route.
-    const resetOnReturn = () => { if (document.hidden && visit.reset()) repaint(); };
+    const resetOnReturn = () => {
+      if (!document.hidden || !visit.reset()) return;
+      for (const stamp of Array.from(marksRef.current?.children ?? [])) (stamp as HTMLElement).style.visibility = "";
+      if (arrowRef.current) arrowRef.current.style.visibility = "";
+      updateCounts();
+    };
     document.addEventListener("visibilitychange", resetOnReturn);
     return () => document.removeEventListener("visibilitychange", resetOnReturn);
-  }, [visit]);
-  const footprints = useMemo(() => paths.filter((_, i) => !visit.visited.has(i)).join(" "), [paths, visit, revision]);
-  const remainingPairs = paths.length - visit.visited.size;
-  if (!paths.length || scale <= 0) return null;
-  const { x, y, width, height } = sceneWindow;
-  const arrowShape = "M-17 -8 H2 V-17 L24 0 L2 17 V8 H-17 Z";
-  const showArrow = !visit.visited.has(0) && arrow && arrow.x * scale >= x - 32 * scale && arrow.x * scale <= x + width + 32 * scale &&
-    arrow.y * scale >= y - 32 * scale && arrow.y * scale <= y + height + 32 * scale;
-  return <svg data-testid="welcome-hatchery-trail" data-point-count={points.length}
-    role="img" aria-label="Follow the golden footprints to the hatchery"
-    className="pointer-events-none absolute overflow-hidden"
-    viewBox={`${x / scale} ${y / scale} ${width / scale} ${height / scale}`}
-    style={{ left: x, top: y, width, height, zIndex: 2 }}>
-    <path d={footprints} fill="none" stroke="#ffdb81" strokeWidth="3.5" opacity=".18" strokeLinejoin="round"/>
-    <path data-testid="welcome-hatchery-trail-footprints" data-footstep-count={remainingPairs * 2} data-pair-count={remainingPairs} d={footprints}
-      fill="#ffe3a0" stroke="#e7ab42" strokeWidth="1.2" opacity=".64" strokeLinejoin="round"/>
-    {showArrow && <g data-testid="welcome-hatchery-trail-arrow" transform={`translate(${arrow.x} ${arrow.y}) rotate(${arrow.angle})`}>
-      <path d={arrowShape} fill="none" stroke="#fbd875" strokeWidth="8" opacity=".2" strokeLinejoin="round"/>
-      <path d={arrowShape} fill="#ffe6a4" stroke="#a36a23" strokeWidth="2" opacity=".85" strokeLinejoin="round"/>
-    </g>}
-  </svg>;
+  }, [visit, pairs]);
+  if (!pairs.length || scale <= 0) return null;
+  const remaining = pairs.length - visit.visited.size;
+  return <div data-testid="welcome-hatchery-trail" data-point-count={points.length}
+    role="img" aria-label="Follow the golden footprints to the hatchery" className="contents pointer-events-none">
+    <div ref={marksRef} className="contents" data-testid="welcome-hatchery-trail-footprints"
+      data-footstep-count={remaining * 2} data-pair-count={remaining}>
+      {pairs.map((pair, id) => <span key={id} data-testid="welcome-hatchery-trail-pair" aria-hidden="true"
+        className="welcome-trail-stamp" style={{ ...playerTrailPairStyle(pair, scale),
+          visibility: visit.visited.has(id) ? "hidden" : undefined }}/>)}
+    </div>
+    {arrow && <span ref={arrowRef} data-testid="welcome-hatchery-trail-arrow" aria-hidden="true"
+      className="welcome-trail-start" style={{
+        left: (arrow.x - 32) * scale, top: (arrow.y - 32) * scale,
+        width: 64 * scale, height: 64 * scale, transform: `rotate(${arrow.angle}deg)`,
+        visibility: visit.visited.has(0) ? "hidden" : undefined,
+      }}/>}
+  </div>;
 }));

@@ -7,6 +7,7 @@ import { WelcomeQuestDialogue, WelcomeChoice, WelcomeWatcherPortrait } from "@/c
 import { attractionSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import WorldHatchery from "@/components/world/WorldHatchery";
 import { PlayerBuildingTrailArtwork, type PlayerBuildingTrailHandle } from "@/components/world/WorldHatchery.Trail";
+import "@/components/world/WorldHatchery.Trail.css";
 import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
@@ -1671,7 +1672,7 @@ export default function WorldScenePlayerPage({
         {entryReady && welcomeTravel && welcomeBayouIntro && welcomeTrail && <PlayerBuildingTrailArtwork
           key={visitId + ":" + welcomeTrail.buildingId} ref={welcomeTrailArtwork}
           points={welcomeTrail.points} worldWidth={worldSize.width} worldHeight={worldSize.height}
-          sceneWindow={sceneWindow} scale={camera.scale}/>}
+          scale={camera.scale}/>}
         {placementArtwork}
         <WorldExplorationLoot onOpen={openLootChest} chests={visibleChests} width={camera.sceneWidth} height={camera.sceneHeight} scale={camera.scale}
           depthAt={point=>playerWorldStableActorDepth(parkDepthIndex({yPct:point.y,worldHeight:camera.worldHeight,kind:"pet",size:0}),sceneDepths)}/>
