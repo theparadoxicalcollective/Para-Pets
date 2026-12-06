@@ -431,10 +431,8 @@ try {
       return images.length===12&&images.every(img=>img.naturalWidth>0);
     });
 
-    // A long native pinch on a dense scene must preview on the
-    // compositor, not resize every artwork / rebuild the React tree per move.
-    // Release restores the sharp, exact camera; zoom-out checkpoints refill
-    // the overscanned raster before exposing an edge.
+    // Two-finger gestures and wheel scrolling must leave the fixed player
+    // camera scale and its terrain/mask alignment unchanged, even in a dense scene.
     const cameraSample=()=>page.evaluate(()=>{
       const art=document.querySelector('[data-testid="player-new-world-art"]');
       const terrain=document.querySelector('[data-testid="pet-park-painterly-terrain"]').parentElement;
@@ -464,30 +462,26 @@ try {
     const pair=distance=>[{x:centerX-Math.round(distance),y:centerY,id:1},{x:centerX+Math.round(distance),y:centerY,id:2}];
     await touch("touchStart",pair(near));
     for(let i=1;i<=20;i++) await touch("touchMove",pair(near+(far-near)*i/20));
-    // Let the last native pointer sample and its queued compositor frame
-    // finish; Chromium rounds simulated touch coordinates to device pixels.
     await page.waitForTimeout(100);
-    const preview=await cameraSample();
-    assert.ok(Math.abs(preview.ratio-far/near)<.025 && preview.ratio>1.35 && Math.abs(preview.baseWidth-zoomStart.baseWidth)<1,
-      "pinch-in scales the existing scene rather than resizing all artwork");
-    assert.ok(preview.commits-zoomStart.commits<=3,"pinch-in does not rebuild the scene per finger sample");
-    assert.ok(preview.terrainCovered&&preview.maskCovered&&preview.maskAligned,"terrain and lamp mask remain aligned and covered");
-    assert.ok(Math.abs(preview.ratio-preview.heightRatio)<.001,"uniform world scale");
+    const assertFixedCamera=(sample,label)=>{
+      for(const key of ["width","height","baseWidth","x","y"])
+        assert.ok(Math.abs(sample[key]-zoomStart[key])<1,label+": "+key+" remains fixed");
+      assert.ok(Math.abs(sample.ratio-1)<.001&&Math.abs(sample.heightRatio-1)<.001,label+": no scale preview");
+      assert.ok(sample.terrainCovered&&sample.maskCovered&&sample.maskAligned,label+": terrain and lamp mask remain aligned");
+    };
+    assertFixedCamera(await cameraSample(),"pinch in");
     await touch("touchEnd",[]);
-    await page.waitForFunction(()=>{const art=document.querySelector('[data-testid="player-new-world-art"]');return Math.abs(art.getBoundingClientRect().width-parseFloat(art.style.width))<1;});
-    const zoomed=await cameraSample();
-    assert.ok(Math.abs(zoomed.width-preview.width)<1&&zoomed.maskAligned, "release preserves the preview camera exactly: "+JSON.stringify({preview,zoomed}));
     await touch("touchStart",pair(far));
     for(let i=1;i<=20;i++) await touch("touchMove",pair(far+(near-far)*i/20));
+    assertFixedCamera(await cameraSample(),"pinch out");
     await touch("touchEnd",[]);
-    await page.waitForFunction(original=>{const art=document.querySelector('[data-testid="player-new-world-art"]');return Math.abs(art.getBoundingClientRect().width/original-1)<.025&&Math.abs(art.getBoundingClientRect().width-parseFloat(art.style.width))<1;},zoomStart.width);
-    const roundTrip=await cameraSample();
-    assert.ok(roundTrip.terrainCovered&&roundTrip.maskCovered&&roundTrip.maskAligned);
-    assert.ok(Math.abs((centerX-roundTrip.x)/roundTrip.width-(centerX-zoomStart.x)/zoomStart.width)<.003 &&
-      Math.abs((centerY-roundTrip.y)/roundTrip.height-(centerY-zoomStart.y)/zoomStart.height)<.003,
-      "pinch midpoint stays over the same world point across the round trip");
-    assert.ok(roundTrip.commits-zoomed.commits<12,"zoom-out refreshes overscan only as needed");
-    console.log("zoom preview React commits",width,height,{in:preview.commits-zoomStart.commits,out:roundTrip.commits-zoomed.commits});
+    await page.mouse.move(centerX,centerY);
+    await page.mouse.wheel(0,-400);
+    await page.mouse.wheel(0,400);
+    await page.waitForTimeout(300);
+    const locked=await cameraSample();
+    assertFixedCamera(locked,"wheel and release");
+    assert.ok(locked.commits-zoomStart.commits<=3,"disabled zoom cannot rebuild the scene");
     assert.equal(await joy.isVisible(),false,"pinch cannot toggle the joystick");
     let initial=await position();
     assert.equal(await joy.isVisible(),false,"joystick starts hidden");
@@ -739,7 +733,7 @@ try {
     const afterCancel=await position();
     await page.waitForTimeout(180);
     assert.deepEqual(await position(),afterCancel,"cancel never leaves a stuck joystick");
-    // A real second finger switches an ongoing walk into pinch and does not
+    // A real second finger cancels an ongoing walk and does not
     // resume movement when just one finger remains.
     await start(40,0);
     await touch("touchStart",[{x:x+40,y,id:1},{x:x+130,y:y-55,id:2}]);
@@ -752,7 +746,7 @@ try {
     await touch("touchEnd",[]);
     await page.waitForTimeout(100);
     sameFeet(await position(),afterPinchFeet,"remaining pinch finger cannot resume joystick walking");
-    await page.waitForFunction(before=>document.querySelector('[data-testid="player-new-world-art"]').getBoundingClientRect().width>before*1.04,beforePinch.width);
+    assert.ok(Math.abs((await page.getByTestId("player-new-world-art").boundingBox()).width-beforePinch.width)<1,"second finger cannot zoom the world");
     await hiddenJoystick();
     await touch("touchStart",pair(near*1.4));
     await touch("touchMove",pair(near));
@@ -780,8 +774,7 @@ try {
     await page.getByTestId("player-new-world-building").waitFor({state:"hidden"});
     await actor.waitFor({state:"visible"});
     assert.equal(await joy.isVisible(),false);
-    // A stationary tap still opens the canvas terrain action. Zoom out
-    // around the actor first to retain the authored water diamond in view.
+    // A stationary tap still opens the canvas terrain action at fixed scale.
     const waterPoint=await page.getByTestId("player-new-world-art").evaluate(node=>{
       const art=node.getBoundingClientRect();
       return {x:art.x+art.width*.5,y:art.y+art.height*.58};
@@ -864,7 +857,7 @@ try {
       await page.waitForURL("**/map");
     }
     await cdp.detach();await context.close();
-    console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, padded and oversized solid barriers and tall ground-contact scenery, camera, pinch and building",width,height,worldId);
+    console.log("PASS world distance-driven gait/clothing, reduced motion, hold joystick with no camera drag, padded and oversized solid barriers and tall ground-contact scenery, fixed-scale camera, multi-touch and building",width,height,worldId);
     } finally {await browser.close();}
   }
 } finally {await server.close();}

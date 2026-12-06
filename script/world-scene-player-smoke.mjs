@@ -348,7 +348,8 @@ try{
     await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:touchPoints(60)});
     await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     await cdp.detach();
-    await page.waitForFunction(before=>document.querySelector('[data-testid="player-new-world-object-shop"]').getBoundingClientRect().width>before*1.05,beforePinch);
+    await page.waitForTimeout(300);
+    assert.ok(Math.abs((await shop.boundingBox()).width-beforePinch)<1,"outdoor player scale stays locked");
     scene.placements.find(item=>item.id==="shop").rotation=15;
     await page.evaluate(()=>window.refreshScene());
     await page.waitForFunction(()=>document.querySelector('[data-testid="location-old-shop"]')?.style.transform.includes("rotate(15deg)"));
@@ -545,7 +546,7 @@ try{
     await page.getByTestId("player-new-world").waitFor({state:"visible"});
     assert.deepEqual(writes,[...["hoe","plant","water","water","water","harvest","water","harvest"].map(action=>"/api/worlds/swamp/garden/plots/garden/"+action),"/api/worlds/swamp/water-sources/spring/refill","/api/shop/world-scene/buy/"+merchandise.id,"/api/quests/janson/catch_fish/start"]);
     assert.deepEqual(errors,[]);
-    console.log("PASS "+name+": full finger swipe, pinch, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, two-harvest world garden and refill, live room edits, fixed Leave (including historic exit data), linked retired entry, recovery, original Janson quest handoff");
+    console.log("PASS "+name+": full finger swipe, fixed outdoor scale, room touch capture, left/right pan and edge reversal, stock tap vs swipe and checkout, HUD hide/restore, two-harvest world garden and refill, live room edits, fixed Leave (including historic exit data), linked retired entry, recovery, original Janson quest handoff");
     await context.close();
   }
 }finally{await browser.close();await server.close();}
