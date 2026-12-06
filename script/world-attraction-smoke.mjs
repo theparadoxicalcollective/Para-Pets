@@ -210,7 +210,12 @@ try{
   await ap.getByTestId("make-holiday-event").tap();
   await ap.getByRole("dialog",{name:"Holiday Event"}).waitFor();
   assert.equal(event.enabled,true);
+  // The settings dialog and editor lighting subscribe to different query
+  // updates. Wait for the saved lighting to reach the editor DOM, not just
+  // for the dialog to open (which can commit first).
+  await ap.waitForFunction(()=>document.querySelector('[data-testid="world-editor-auto-day-night"]')?.getAttribute("data-world-lighting-mode")==="fixed");
   assert.equal(await ap.getByTestId("world-editor-auto-day-night").getAttribute("data-world-lighting-mode"),"fixed");
+  assert.equal(await ap.getByTestId("world-editor-auto-day-night").getAttribute("data-world-night-strength"),"0.65");
   assert.equal(await ap.getByTestId("unlock-holiday-event").isDisabled(),true);
   const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFe0AAAAASUVORK5CYII=","base64");
   await ap.getByLabel("Event currency image file").setInputFiles({name:"currency.png",mimeType:"image/png",buffer:png});

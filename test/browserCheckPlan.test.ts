@@ -64,6 +64,12 @@ test("new-world loading presentation and hatchery trail have explicit affected f
   assert.equal(loading.full,false);
   assert.deepEqual(loading.groups.worlds,["welcome-hatchery","world-access","world-scene-player","world-scene-walk"]);
   assert.deepEqual(loading.groups["webkit-scene"],["world-scene-walk"]);
+  const entry=plan("client/src/hooks/useWorldEntryReady.ts");
+  assert.equal(entry.full,false);
+  for (const check of ["world-scene-player","world-scene-walk","world-scene-raster","welcome-hatchery"])
+    assert.ok(entry.groups.worlds.includes(check),check);
+  assert.deepEqual(entry.groups["webkit-scene"],["world-scene-raster","world-scene-walk"]);
+  assert.deepEqual(entry.groups["home-avatar"],[]);
   const compass=plan("client/src/components/world/WorldHatchery.Trail.tsx");
   assert.equal(compass.full,false);
   assert.deepEqual(compass.groups.worlds,["world-hatchery","welcome-hatchery"]);

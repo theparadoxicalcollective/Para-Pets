@@ -497,6 +497,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   const stoneLayers = useMemo(() => terrainPathLayers(view.stonePatches ?? [], "stone_path", view.worldWidth, view.worldHeight),
     [view.stonePatches, view.worldWidth, view.worldHeight]);
   const landKinds = [...new Set([...dirtLayers, ...stoneLayers].map(layer => layer.kind))].sort().join(",");
+  const landReady = [...dirtLayers, ...stoneLayers].every(layer => landTexture[layer.kind] !== undefined);
   useEffect(() => {
     const cleanup: (() => void)[] = [];
     for (const kind of landKinds ? landKinds.split(",") as ParkLandPathType[] : []) {
@@ -533,6 +534,10 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || view.suspended || view.viewportWidth < 2 || view.viewportHeight < 2) return;
+    // Published scenes already wait for the first terrain paint. Don't raster
+    // and discard entire tile sets for each arriving texture during entry.
+    // A failed texture is a settled result and uses the existing fallback.
+    if (view.cacheRasterTiles && (!waterReady || !landReady)) return;
     const marginX = view.viewportWidth * 0.18;
     const marginY = view.viewportHeight * 0.18;
     const expanded: typeof view = {
@@ -768,7 +773,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     };
   }, [view.viewportWidth, view.viewportHeight, view.worldWidth, view.worldHeight,
       view.scale, view.panX, view.panY, view.suspended, view.dirtPatches, view.stonePatches,
-      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, view.rasterPixelRatioCap, dirtLayers, stoneLayers, waterLayers, waterGeometry, waterTexture, landTexture, waterStyle, view.transparentGround]);
+      view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, view.rasterPixelRatioCap, dirtLayers, stoneLayers, waterLayers, waterGeometry, waterTexture, landTexture, waterReady, landReady, waterStyle, view.transparentGround]);
 
   return <><canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
     data-entry-water-ready={waterReady}

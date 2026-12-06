@@ -105,7 +105,9 @@ try{
     }
     return route.fulfill({json:[]});
   });
-  await page.goto("http://127.0.0.1:4299/world?world=swamp",{waitUntil:"domcontentloaded"});
+  // Cold Vite graph compilation isn't a combat timing assertion. Keep the
+  // ordinary input/action waits below, but allow the first navigation to compile.
+  await page.goto("http://127.0.0.1:4299/world?world=swamp",{waitUntil:"domcontentloaded",timeout:45000});
   const attack=page.getByTestId("world-attack-button");
   await attack.waitFor({state:"visible"});
   const rig=page.getByTestId("player-world-avatar").getByTestId("player-character-renderer");

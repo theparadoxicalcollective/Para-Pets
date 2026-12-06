@@ -135,8 +135,13 @@ try {
     assert.equal(await page.getByTestId("hatchery-guide-figure").getAttribute("alt"),npc.name);
     const clock=async iso=>{await page.clock.setFixedTime(new Date(iso));await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));};
     await clock("2026-11-27T19:00:00Z");
-    await keeper.waitFor({state:"detached"});
+    // The scene NPC and the dialogue live on different DOM surfaces (the
+    // latter in the viewport portal). Wait for both to unmount on the night
+    // transition; a role locator can stop matching before the portal is gone.
+    await page.getByTestId("world-player-hatchery-npc").waitFor({state:"detached"});
+    await page.getByTestId("hatchery-guide-figure").waitFor({state:"detached"});
     assert.equal(await page.getByTestId("hatchery-guide-figure").count(),0);
+    assert.equal(await page.getByText("The eggs are safe here.",{exact:true}).count(),0);
     const hotspot=page.getByTestId("hatchery-spot-"+chosen.id);
     await hotspot.waitFor();
     await clock("2026-11-27T19:30:00Z");
