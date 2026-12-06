@@ -228,31 +228,29 @@ try {
     assert.equal(await trail.locator("[stroke-dasharray]").count(),0,"no dashed trail");
     let footprints=trail.getByTestId("welcome-hatchery-trail-footprints");
     assert.equal(await footprints.count(),1,"one logical group for the gold footprints");
-    const stamps=()=>footprints.getByTestId("welcome-hatchery-trail-pair");
+    const stamps=()=>footprints.getByTestId("welcome-hatchery-trail-tile");
     await stamps().first().waitFor({state:"visible"});
     assert.equal(await trail.locator("svg,canvas").count(),0,"no additional SVG or canvas rendering surface");
     assert.equal(await page.getByTestId("player-new-world-art").count(),1,"only the actual scene camera");
     assert.ok(await trail.evaluate(node=>node.closest('[data-testid="player-new-world-art"]')!==null&&
       getComputedStyle(node).display==="contents"&&node.getBoundingClientRect().width===0&&node.getBoundingClientRect().height===0),
       "trail is a boxless grouping of marks inside the existing world camera");
+    await stamps().evaluateAll(nodes=>Promise.all(nodes.map(node=>node.decode())));
     const stampGeometry=()=>stamps().evaluateAll(nodes=>nodes.map(node=>({
       position:[node.style.left,node.style.top,node.style.width,node.style.height],
-      left:[getComputedStyle(node,"::before").left,getComputedStyle(node,"::before").top,getComputedStyle(node,"::before").transform],
-      right:[getComputedStyle(node,"::after").left,getComputedStyle(node,"::after").top,getComputedStyle(node,"::after").transform],
+      src:node.getAttribute("src"),pairs:Number(node.dataset.pairCount),
     })));
     assert.ok(await stamps().evaluateAll(nodes=>nodes.every(node=>{
-      const box=node.getBoundingClientRect(),before=getComputedStyle(node,"::before"),after=getComputedStyle(node,"::after");
-      return box.width>0&&box.width<100&&box.height<100&&getComputedStyle(node).contain==="paint"&&
-        before.backgroundImage.startsWith('url("data:image/svg+xml,')&&before.backgroundImage===after.backgroundImage&&
-        before.animationName==="none"&&after.animationName==="none";
-    })),"small shared artwork stamps, not camera-sized drawings");
+      return node instanceof HTMLImageElement && node.naturalWidth>0 && node.naturalWidth<=580 &&
+        node.naturalHeight>0 && node.naturalHeight<=580 && getComputedStyle(node).animationName==="none" &&
+        node.src.startsWith("data:image/svg+xml,") && decodeURIComponent(node.src).includes('opacity=".72"');
+    })),"bounded static translucent footprint images, not live scene-sized artwork");
     assert.ok(Number(await footprints.getAttribute("data-footstep-count"))>2,"show multiple footsteps on the authored route");
-    const sprite=await stamps().first().evaluate(node=>getComputedStyle(node,"::before").backgroundImage);
-    assert.ok(decodeURIComponent(sprite).includes('opacity=".72"'),"footprints are translucent, not a solid stripe");
     assert.equal(await trail.getByTestId("welcome-hatchery-trail-line").count(),0,"no solid center line");
     const initialPairs=Number(await footprints.getAttribute("data-pair-count"));
     const initialGeometry=await stampGeometry();
-    assert.equal(initialGeometry.length,initialPairs);
+    assert.equal(initialGeometry.reduce((n,t)=>n+t.pairs,0),initialPairs);
+    assert.ok(initialGeometry.length<=initialPairs);
     await footprints.evaluate(node=>{
       window.__trailStyleUpdates=[];
       window.__trailObserver=new MutationObserver(records=>{

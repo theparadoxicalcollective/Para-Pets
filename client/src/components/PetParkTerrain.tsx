@@ -586,36 +586,23 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       const width=Math.ceil(expanded.viewportWidth*ratio),height=Math.ceil(expanded.viewportHeight*ratio);
       const originX=Math.round(-expanded.panX*ratio),originY=Math.round(-expanded.panY*ratio);
       const visible=parkTerrainRasterTileWindow(originX,originY,width,height);
-      // The old overscanned bitmap may still cover the screen even when
-      // the *next* raster's edge has entered a new tile. Warm those missing
-      // tiles FIRST instead of skipping them as already-visible tiles.
-      // Once the cache fills, reclaim only tiles outside that next raster;
-      // optional adjacent work still cannot evict recently visited art.
-      if(visible.length>PARK_TERRAIN_TILE_LIMIT)return;
-      const required=new Set(visible.map(p=>p.x+":"+p.y));
-      const candidates=parkTerrainWarmTileWindow(originX,originY,width,height,dx,dy);
-      const missing=visible.filter(p=>!cache.tiles.has(p.x+":"+p.y));
-      const needed=[...missing,...candidates.filter(p=>!cache.tiles.has(p.x+":"+p.y))]
-        .slice(0,Math.max(6,missing.length));
+      // Don't consume memory on a screen which already requires the full
+      // bounded cache. Reserve every actual painted tile first.
+      if(visible.length>=PARK_TERRAIN_TILE_LIMIT)return;
+      const candidates=parkTerrainWarmTileWindow(originX,originY,width,height,
+        dx,dy);
+      const wanted=candidates.slice(0,Math.min(4,PARK_TERRAIN_TILE_LIMIT-visible.length));
+      const needed=wanted.filter(p=>!cache.tiles.has(p.x+":"+p.y));
       const schedule = () => {
-        if(!needed.length || (cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT && !required.has(needed[0].x+":"+needed[0].y)))return;
-        const run=(deadline:IdleDeadline)=>{
+        if(!needed.length||cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT)return;
+        const run=(deadline?:IdleDeadline)=>{
           warmWork=undefined;
-          if(deadline.timeRemaining()<10){schedule();return;}
+          if(deadline&&deadline.timeRemaining()<10){schedule();return;}
           const p=needed.shift()!,key=p.x+":"+p.y;
           if(!cache.tiles.has(key)){
-            if(cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT){
-              // A current-raster miss gets priority over an older tile.
-              // Never evict a tile this camera will use; speculative entries
-              // are reclaimed before real ones, as for synchronous paints.
-              if(!required.has(key))return;
-              const victim=[...cache.speculative].find(k=>!required.has(k))??
-                [...cache.tiles.keys()].find(k=>!required.has(k));
-              if(victim===undefined)return;
-              const discarded=cache.tiles.get(victim)!;
-              discarded.width=discarded.height=1;
-              cache.tiles.delete(victim);cache.speculative.delete(victim);
-            }
+            // Speculative tiles must never evict real previously visited
+            // terrain. Only fill spare slots; real paints reclaim these first.
+            if(cache.tiles.size>=PARK_TERRAIN_TILE_LIMIT)return;
             const tile=makeTile(p,ratio);
             if(tile){cache.tiles.set(key,tile);cache.speculative.add(key);}
           }

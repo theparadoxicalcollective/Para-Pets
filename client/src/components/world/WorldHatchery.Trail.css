@@ -1,31 +1,10 @@
 /* The existing world camera moves these small, static marks together with
    decor and the avatar. No world/viewport-sized trail element or animation. */
-.welcome-trail-stamp,
+.welcome-trail-tile,
 .welcome-trail-start {
   position: absolute;
   pointer-events: none;
   z-index: 2;
-}
-.welcome-trail-stamp {
-  contain: paint;
-}
-.welcome-trail-stamp::before,
-.welcome-trail-stamp::after {
-  content: "";
-  position: absolute;
-  width: var(--stamp-width);
-  height: var(--stamp-height);
-  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-17%20-9%2034%2018%22%3E%3Cg%20opacity%3D%22.72%22%20transform%3D%22scale%28.72%29%22%3E%3Cpath%20d%3D%22M-4%20-4%20Q2%20-7%209%20-7%20Q15%20-7%2015%20-1%20Q15%205%208%206%20Q2%206%20-4%203%20Q-6%200%20-4%20-4Z%20M-8%20-4%20Q-15%20-5%20-15%200%20Q-15%205%20-9%205%20Q-7%204%20-7%200%20Q-7%20-3%20-8%20-4Z%22%20fill%3D%22%23ffe3a0%22%20stroke%3D%22%23d99a39%22%20stroke-width%3D%221.5%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center / contain no-repeat;
-}
-.welcome-trail-stamp::before {
-  left: var(--left-x);
-  top: var(--left-y);
-  transform: rotate(var(--left-angle)) scaleY(-1);
-}
-.welcome-trail-stamp::after {
-  left: var(--right-x);
-  top: var(--right-y);
-  transform: rotate(var(--right-angle));
 }
 .welcome-trail-start {
   background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-32%20-32%2064%2064%22%3E%3Cpath%20d%3D%22M-17%20-8%20H2%20V-17%20L24%200%20L2%2017%20V8%20H-17Z%22%20fill%3D%22%23ffe6a4%22%20stroke%3D%22%23a36a23%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%20opacity%3D%22.85%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;

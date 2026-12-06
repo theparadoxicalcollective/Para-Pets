@@ -1,4 +1,4 @@
-import { memo, useMemo, type CSSProperties } from "react";
+import { memo, useMemo } from "react";
 import type { WorldEntryPoint } from "@shared/worlds/worldEntryPoint";
 
 /** One bounded, static vector inside the existing scene camera. No moving
@@ -107,27 +107,29 @@ export function playerTrailStartArrow(coords: readonly TrailPoint[]) {
   }
 }
 
-// Each pair has a small, fixed world-space paint box. The two footprints
-// sample the route independently at corners. Their artwork is a single shared
-// CSS image, not a route-sized SVG that has to be rasterized again when walking.
-const STAMP_BOX = 64;
-const STAMP_WIDTH = 34;
-const STAMP_HEIGHT = 18;
+// Bake only the tiny footprint artwork into bounded, immutable image tiles.
+// The actual scene, terrain, collision and camera remain untouched.
+const TRAIL_TILE_SIZE = 512;
+const FOOT_PAD = 20;
+const FOOT_PATH = "M-4 -4 Q2 -7 9 -7 Q15 -7 15 -1 Q15 5 8 6 Q2 6 -4 3 Q-6 0 -4 -4Z M-8 -4 Q-15 -5 -15 0 Q-15 5 -9 5 Q-7 4 -7 0 Q-7 -3 -8 -4Z";
 
-export function playerTrailPairStyle(pair: FootstepPair, scale: number): CSSProperties {
-  const [left, right] = pair.steps;
-  const px = (value: number) => `${value * scale}px`;
-  const stampX = (step: Footstep) => px(step.x - pair.center.x + (STAMP_BOX - STAMP_WIDTH) / 2);
-  const stampY = (step: Footstep) => px(step.y - pair.center.y + (STAMP_BOX - STAMP_HEIGHT) / 2);
-  const angle = (step: Footstep) => `${Math.atan2(step.dy, step.dx) * 180 / Math.PI}deg`;
-  return {
-    left: (pair.center.x - STAMP_BOX / 2) * scale,
-    top: (pair.center.y - STAMP_BOX / 2) * scale,
-    width: STAMP_BOX * scale, height: STAMP_BOX * scale,
-    "--stamp-width": px(STAMP_WIDTH), "--stamp-height": px(STAMP_HEIGHT),
-    "--left-x": stampX(left), "--left-y": stampY(left), "--left-angle": angle(left),
-    "--right-x": stampX(right), "--right-y": stampY(right), "--right-angle": angle(right),
-  } as CSSProperties;
+export function playerTrailImageTiles(pairs: readonly FootstepPair[]) {
+  const groups = new Map<string, FootstepPair[]>();
+  for (const pair of pairs) {
+    const key = `${Math.floor(pair.center.x / TRAIL_TILE_SIZE)}:${Math.floor(pair.center.y / TRAIL_TILE_SIZE)}`;
+    const group = groups.get(key);
+    if (group) group.push(pair); else groups.set(key, [pair]);
+  }
+  return Array.from(groups, ([key, group]) => {
+    const steps = group.flatMap(pair => pair.steps);
+    const left = Math.floor(Math.min(...steps.map(s => s.x))) - FOOT_PAD;
+    const top = Math.floor(Math.min(...steps.map(s => s.y))) - FOOT_PAD;
+    const width = Math.ceil(Math.max(...steps.map(s => s.x))) + FOOT_PAD - left;
+    const height = Math.ceil(Math.max(...steps.map(s => s.y))) + FOOT_PAD - top;
+    const marks = steps.map(s => `<path transform="translate(${s.x-left} ${s.y-top}) rotate(${Math.atan2(s.dy,s.dx)*180/Math.PI}) scale(.72 ${s.side < 0 ? -.72 : .72})" d="${FOOT_PATH}" opacity=".72"/>`).join("");
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><g fill="#ffe3a0" stroke="#d99a39" stroke-width="1.5" stroke-linejoin="round">${marks}</g></svg>`;
+    return { key, left, top, width, height, pairCount: group.length, src: "data:image/svg+xml," + encodeURIComponent(svg) };
+  });
 }
 
 /** Stationary marks inside the actual world camera. Walking never changes
@@ -136,17 +138,19 @@ export function playerTrailPairStyle(pair: FootstepPair, scale: number): CSSProp
 export const PlayerBuildingTrailArtwork = memo(function PlayerBuildingTrailArtwork({
   points, worldWidth, worldHeight, scale,
 }: { points: readonly WorldEntryPoint[]; worldWidth: number; worldHeight: number; scale: number }) {
-  const { pairs, arrow } = useMemo(() => {
+  const { pairs, tiles, arrow } = useMemo(() => {
     const coords = points.map(point => ({ x: point.xPct * worldWidth, y: point.yPct * worldHeight }));
-    return { pairs: playerTrailFootstepPairs(coords), arrow: playerTrailStartArrow(coords) };
+    const pairs = playerTrailFootstepPairs(coords);
+    return { pairs, tiles: playerTrailImageTiles(pairs), arrow: playerTrailStartArrow(coords) };
   }, [points, worldWidth, worldHeight]);
   if (!pairs.length || scale <= 0) return null;
   return <div data-testid="welcome-hatchery-trail" data-point-count={points.length}
     role="img" aria-label="Follow the golden footprints to the hatchery" className="contents pointer-events-none">
     <div className="contents" data-testid="welcome-hatchery-trail-footprints"
       data-footstep-count={pairs.length * 2} data-pair-count={pairs.length}>
-      {pairs.map((pair, id) => <span key={id} data-testid="welcome-hatchery-trail-pair" aria-hidden="true"
-        className="welcome-trail-stamp" style={playerTrailPairStyle(pair, scale)}/>)}
+      {tiles.map(tile => <img key={tile.key} data-testid="welcome-hatchery-trail-tile" aria-hidden="true" alt="" draggable={false}
+        className="welcome-trail-tile" src={tile.src} data-pair-count={tile.pairCount}
+        style={{left: tile.left * scale, top: tile.top * scale, width: tile.width * scale, height: tile.height * scale}}/>)}
     </div>
     {arrow && <span data-testid="welcome-hatchery-trail-arrow" aria-hidden="true"
       className="welcome-trail-start" style={{
