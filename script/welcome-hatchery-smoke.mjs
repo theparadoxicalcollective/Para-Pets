@@ -98,14 +98,20 @@ try {
   browser=await (layoutOnly?webkit:chromium).launch({headless:true,...(!layoutOnly&&process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:["--no-sandbox","--disable-dev-shm-usage"]}:{})});
   for(const [width,height] of [[320,568],[390,844]]) {
     const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:"reduce",timezoneId:"UTC"});
-    const page=await context.newPage();page.setDefaultTimeout(20000);
-    await page.clock.setFixedTime(new Date("2026-11-27T23:00:00Z"));
-    const errors=[];page.on("pageerror",error=>errors.push(error.message));
+    const errors=[];
+    async function openAppPage(){
+      const page=await context.newPage();
+      page.setDefaultTimeout(20000);
+      await page.clock.setFixedTime(new Date("2026-11-27T23:00:00Z"));
+      page.on("pageerror",error=>errors.push(error.message));
+      return page;
+    }
+    let page=await openAppPage();
     let stage="welcome",rewardClaimed=width!==320,trailEnabled=false;const saved={revision:0,roomPurpose:"hatchery",hatcheryNpc:{npcId:npc.id,position:{xPct:.49,yPct:.32,sizePct:.2,flipped:false}},buttons:[{id:"a9170000-1234-4123-8123-123456789abc",label:"Hatching Spot",x:.4,y:.6,width:.17,height:.1}]};let occupied={},potions=Array.from({length:3},(_,i)=>({inventoryId:i===0?"potion":"potion-"+i,name:"Medium Hatching Potion",imageUrl:potionArt,quantity:1,specialAmount:60})),hatched=false;
     const writes=[];
     let egg={inventoryId:"egg",name:"Moon Egg",rarity:3,eggImageUrl:eggArt,hatchedImageUrl:art,imageUrl:eggArt,hatchStartedAt:null,hatchTime:2};
     const state=()=>({serverNow:Date.now(),eggs:!hatched&&!Object.values(occupied).length?[egg]:[],occupied,potions});
-    await page.route("**/api/**",async route=>{
+    await context.route("**/api/**",async route=>{
       const req=route.request(),path=new URL(req.url()).pathname;
       if(path==="/api/rewards/pending")return route.fulfill({json:rewardClaimed?[]:[{rewardId:"welcome-gift",bundleMessage:"Welcome to Veridia",coinAmount:100,items:[{id:"potion",name:"Hatching Potion",imageUrl:potionArt,quantity:5}]}]});
       if(path==="/api/rewards/welcome-gift/claim"){rewardClaimed=true;return route.fulfill({json:{}});}
@@ -212,19 +218,20 @@ try {
     assert.equal(await page.getByTestId("welcome-hatchery-trail").count(),0,"hide trail until intro dismissed");
     await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
     await page.getByTestId("welcome-hatchery-marker").waitFor();
-    const trail=page.getByTestId("welcome-hatchery-trail");
+    let trail=page.getByTestId("welcome-hatchery-trail");
     await trail.waitFor();
     assert.equal(await trail.getAttribute("data-point-count"),"5");
-    const beforeTrail=await trail.evaluate(node=>node.outerHTML);
     assert.equal(await trail.evaluate(node=>getComputedStyle(node).pointerEvents),"none");
     assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1,"one arrow marks the beginning of the trail");
     assert.equal(await trail.locator("[stroke-dasharray]").count(),0,"no dashed trail");
-    const footprints=trail.getByTestId("welcome-hatchery-trail-footprints");
+    let footprints=trail.getByTestId("welcome-hatchery-trail-footprints");
     assert.equal(await footprints.count(),1,"one batched path of gold footprints");
     assert.ok(Number(await footprints.getAttribute("data-footstep-count"))>2,"show multiple footsteps on the authored route");
     assert.ok(Number(await footprints.getAttribute("opacity"))<1,"footprints are translucent, not a solid stripe");
     assert.equal(await trail.getByTestId("welcome-hatchery-trail-line").count(),0,"no solid center line");
-    const arrowTransform=await trail.getByTestId("welcome-hatchery-trail-arrow").getAttribute("transform");
+    const initialPairs=Number(await footprints.getAttribute("data-pair-count"));
+    const initialPath=await footprints.getAttribute("d");
+    assert.ok(initialPairs>=2&&Number(await footprints.getAttribute("data-footstep-count"))===initialPairs*2,"footsteps are arranged in pairs");
     assert.equal(await trail.evaluate(node=>getComputedStyle(node).overflow),"hidden","clip the trail to the camera window");
     const avatar=page.getByTestId("player-world-avatar");
     const startFeet=await avatar.evaluate(node=>node.style.transform);
@@ -235,10 +242,30 @@ try {
     await joy.waitFor({state:"visible"});
     await tracking.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:jx-32,y:jy-18,id:1}]});
     await page.waitForFunction(before=>document.querySelector('[data-testid="player-world-avatar"]')?.style.transform!==before,startFeet);
+    await page.waitForFunction(before=>Number(document.querySelector('[data-testid="welcome-hatchery-trail-footprints"]')?.getAttribute("data-pair-count"))<before,initialPairs);
     await tracking.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+    await joy.waitFor({state:"hidden"});
     await tracking.detach();
-    assert.equal(await trail.evaluate(node=>node.outerHTML),beforeTrail,"walking must not mutate the authored trail");
-    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").getAttribute("transform"),arrowTransform,"the arrow remains anchored at the starting waypoint");
+    assert.notEqual(await footprints.getAttribute("d"),initialPath,"walking over the trail clears a footprint pair");
+    assert.equal(await trail.getAttribute("data-point-count"),"5","walking must not mutate the authored route");
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),0,"the intro arrow disappears when its pair is visited");
+    // Close and reopen the app, keeping the same account and saved scene. A
+    // reload immediately after a raw CDP drag can retain Chromium's synthetic
+    // gesture state and swallow the first tap in the new document.
+    await page.close();
+    page=await openAppPage();
+    await page.goto(url+"/world/swamp");
+    trail=page.getByTestId("welcome-hatchery-trail");
+    footprints=trail.getByTestId("welcome-hatchery-trail-footprints");
+    await assertDialogueLayout(page);
+    assert.match(await page.locator("[data-welcome-popup]").textContent(), /Follow the golden trail/);
+    assert.equal(await trail.count(),0,"a fresh visit still waits for the intro");
+    await page.getByRole("button",{name:"Find the Hatchery",exact:true}).tap();
+    await page.locator("[data-welcome-popup]").waitFor({state:"detached"});
+    await trail.waitFor();
+    assert.equal(Number(await footprints.getAttribute("data-pair-count")),initialPairs);
+    assert.equal(await footprints.getAttribute("d"),initialPath);
+    assert.equal(await trail.getByTestId("welcome-hatchery-trail-arrow").count(),1);
 
     assert.equal(await page.getByTestId("player-new-world").getAttribute("data-world-lighting-mode"),"day");
     assert.equal(await page.getByTestId("home-outdoor-night-tint").evaluate(el=>Number(el.style.opacity)),0);

@@ -6,7 +6,7 @@ import { useWelcomeQuestContext } from "@/hooks/useWelcomeQuest";
 import { WelcomeQuestDialogue, WelcomeChoice, WelcomeWatcherPortrait } from "@/components/WelcomeQuestGuide";
 import { attractionSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import WorldHatchery from "@/components/world/WorldHatchery";
-import { PlayerBuildingTrailArtwork } from "@/components/world/WorldHatchery.Trail";
+import { PlayerBuildingTrailArtwork, type PlayerBuildingTrailHandle } from "@/components/world/WorldHatchery.Trail";
 import WorldPetAccessoryPanel from "@/components/world/WorldPetAccessoryPanel";
 import { worldDoorAreas, worldDoorEntered, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
 import WorldCostumeBedArtwork from "@/components/world/WorldCostumeBedArtwork";
@@ -293,6 +293,7 @@ export default function WorldScenePlayerPage({
   // React render for each position sample; party pets consume the
   // same resolved, collision-safe positions (rather than screen coordinates).
   const actorPosition = useRef<Point>(WORLD_WALK_SPAWN);
+  const welcomeTrailArtwork = useRef<PlayerBuildingTrailHandle>(null);
   const [bagOpen, setBagOpen] = useState(false);
   const [weaponHint, setWeaponHint] = useState(0);
   const showWeaponHint = () => setWeaponHint(value => value + 1);
@@ -971,6 +972,9 @@ export default function WorldScenePlayerPage({
         movingRig.current?.setRearFacing(rear);
       }
       actorPosition.current = position;
+      // Only the mounted quest trail consumes resolved walking samples.
+      // Spawn/reset callbacks clear the gesture, so they cannot erase pairs.
+      if (points.current.size) welcomeTrailArtwork.current?.walkOver(previous, position);
       updatePickupTarget(position);
       paintActor(position);
       if (doorArrival.current) {
@@ -1665,6 +1669,7 @@ export default function WorldScenePlayerPage({
           viewportWidth={viewport.width + 2 * PLAYER_WORLD_CAMERA_PADDING} viewportHeight={viewport.height + 2 * PLAYER_WORLD_CAMERA_PADDING} />
         <WorldRoamLayer scope="world" sceneId={worldId} worldWindow={roamWindow} sleeping={lighting.animalsSleeping} />
         {entryReady && welcomeTravel && welcomeBayouIntro && welcomeTrail && <PlayerBuildingTrailArtwork
+          key={visitId + ":" + welcomeTrail.buildingId} ref={welcomeTrailArtwork}
           points={welcomeTrail.points} worldWidth={worldSize.width} worldHeight={worldSize.height}
           sceneWindow={sceneWindow} scale={camera.scale}/>}
         {placementArtwork}
