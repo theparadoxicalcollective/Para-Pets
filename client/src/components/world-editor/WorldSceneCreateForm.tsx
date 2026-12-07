@@ -39,6 +39,7 @@ export default function WorldSceneCreateForm({
   const [name, setName] = useState("");
   const [size, setSize] = useState(kind === "building" ? 300 : 100);
   const [buildingType, setBuildingType] = useState<"regular" | "shop" | "bank" | "costume" | "hatchery" | "mini_game" | "attraction">("regular");
+  const [buildingArchway, setBuildingArchway] = useState(false);
   const [newDecorRole, setNewDecorRole] = useState<WorldDecorRole>("barrier");
   const [decorSwim, setDecorSwim] = useState(EMPTY_DECOR_SWIM);
   const [effects, setEffects] = useState<ParkDecorEffect[]>([]);
@@ -88,7 +89,7 @@ export default function WorldSceneCreateForm({
         kind, assetId: asset.id, effectType: null,
         xPct: creationPosition.xPct, yPct: creationPosition.yPct,
         size, flipped: false, layer: 0, decorEffects: effects,
-        ...(isBuilding ? decorRoleUpdate("barrier") : decorRoleUpdate(newDecorRole)),
+        ...(isBuilding ? decorRoleUpdate(buildingArchway ? "archway" : "barrier") : decorRoleUpdate(newDecorRole)),
         isShop: isBuilding && buildingType === "shop",
         isBank: isBuilding && buildingType === "bank",
         isCostumeShop: isBuilding && buildingType === "costume",
@@ -160,6 +161,8 @@ export default function WorldSceneCreateForm({
           <WorldBuildingTypeCheckbox key={type} label={label} ariaLabel={ariaLabel} checked={buildingType === type}
             disabled={saving} onChange={checked => setBuildingType(checked ? type : "regular")}/>)}
       </div>
+      <WorldBuildingTypeCheckbox label="Archway" checked={buildingArchway} disabled={saving} onChange={setBuildingArchway}/>
+      <p className="text-[11px] text-amber-100/65">Use archway ground contacts for walking and layering. Door and building functions stay unchanged.</p>
       <details className={optionGroup} data-testid="world-create-building-effects">
         <summary>Exterior lights &amp; effects {effects.length ? `(${effects.length})` : "(optional)"}</summary>
         <div className="pt-2">

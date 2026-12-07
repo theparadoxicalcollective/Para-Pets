@@ -73,7 +73,8 @@ test("room camera and toolbar controls do not add a floating-picture mode", () =
   const controls = readFileSync("client/src/components/world-editor/WorldSceneControls.tsx", "utf8");
   assert.doesNotMatch(editor, /interiorZoom|changeRoomZoom|Fit room|Full room|Zoom room (?:in|out)/);
   assert.match(editor, /left: roomCamera\.pan\.x, top: 0/);
-  assert.match(editor, /if \(activeBuilding\) return;[\s\S]*?changeZoom\(zoom \*/);
+  assert.match(editor, /element\.addEventListener\(type, preventZoom, \{ passive: false \}\)/);
+  assert.doesNotMatch(editor, /onWheel=|changeZoom\(zoom \*/);
   const roomDrag = editor.slice(editor.indexOf("const moveRoomPan"), editor.indexOf("const dirtPatches"));
   assert.match(roomDrag, /requestedPanX/);
   assert.doesNotMatch(roomDrag, /setInteriorCenter\(|pan\.y|requestedPanY/);

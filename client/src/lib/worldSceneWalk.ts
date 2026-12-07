@@ -9,6 +9,8 @@ type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type Sampler = (x: number, y: number) => boolean;
 type BarrierShape = "barrier" | "fence" | "archway";
+// Existing boolean fence mode plus the unbridged, two-foot archway profile.
+type ContactShape = boolean | "archway";
 export const WORLD_AVATAR_SIZE = 180;
 export const WORLD_WALK_SPEED = 168; // authored units/second, independent of map tier and zoom
 const CELL = 240;
@@ -25,9 +27,9 @@ export type WorldWalkArtworkMask = {
   opaque: Sampler; footprint: Sampler; foundation: Sampler;
   barrier: (size: number, shape: BarrierShape) => Sampler;
   /** Lowest visible ground-contact row, including rotation and mirroring. */
-  groundContact: (rotation: number, flipped: boolean, solid?: boolean) => number | undefined;
+  groundContact: (rotation: number, flipped: boolean, solid?: ContactShape) => number | undefined;
   /** Ground edge at the actor’s horizontal position in the rotated square. */
-  groundContactAt: (rotation: number, flipped: boolean, x: number, solid?: boolean, nearby?: number) => number | undefined;
+  groundContactAt: (rotation: number, flipped: boolean, x: number, solid?: ContactShape, nearby?: number) => number | undefined;
 };
 
 export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
@@ -43,6 +45,9 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   while (bottom >= top && !rowHasInk(bottom)) bottom--;
   if (bottom < top) return { opaque, footprint: () => false, foundation: () => false, barrier: () => () => false, groundContact: () => undefined, groundContactAt: () => undefined };
   const base = (bottom + 1) / grid;
+  // Both visual depth and collision must recognize the raised isometric
+  // post, without treating hanging ornaments or the canopy as a support.
+  const archwayStart = bottom - (bottom - top + 1) / 4;
   const start = base - (bottom - top + 1) / grid * .1;
   // Trace a continuous ground edge sideways from the lowest row. A sloping
   // fence has contact along its length. An abrupt jump to a raised canopy
@@ -126,8 +131,8 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
     }
     return columns;
   };
-  const profile = (rotation: number, flipped: boolean, solid = false) => {
-    const key = rotation + ':' + Number(flipped) + ':' + Number(solid);
+  const profile = (rotation: number, flipped: boolean, solid: ContactShape = false) => {
+    const key = rotation + ':' + Number(flipped) + ':' + String(solid);
     let values = profiles.get(key);
     if (values) return values;
     values = new Float32Array(grid * 2).fill(-Infinity);
@@ -144,7 +149,11 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
         values[bin] = Math.max(values[bin], py);
       }
     };
-    if (solid) {
+    if (solid === "archway") {
+      for (let x = firstInk; x <= lastInk; x++) {
+        if (floor[x] >= archwayStart) project(floor[x] * grid + x);
+      }
+    } else if (solid) {
       for (let x = firstInk; x <= lastInk; x++) {
         if (fenceFloor[x] < 0) continue;
         let upper = fenceFloor[x];
@@ -170,7 +179,6 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
     const followsFence = shape === "fence";
     // Include both feet on an isometric arch whose posts can end on different
     // rows. The low part of the visible silhouette picks out their bases.
-    const archwayStart = bottom - (bottom - top + 1) / 4;
     // In authored world units, keep the ground strip narrow at every zoom
     // and give flat rails enough depth to stop a walking foot consistently.
     const rows = Math.max(1, Math.ceil(Math.min(8, Math.max(4, band * size)) * grid / size));
@@ -198,7 +206,7 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
   return {
     opaque, barrier, footprint: (u, v) => footprintAt(u, v, band),
     foundation: (u, v) => footprintAt(u, v, band * 2.5),
-    groundContact: (rotation, flipped, solid = false) => {
+    groundContact: (rotation, flipped, solid: ContactShape = false) => {
       // Warm projected contacts outside the walk loop.
       if (rotation) {
         const projected = profile(rotation, flipped, solid);
@@ -209,7 +217,7 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
       const r = rotation * Math.PI / 180, c = Math.cos(r), s = Math.sin(r) * (flipped ? -1 : 1);
       return .5 + Math.max(...edges.map(({min, max, y}) => ((s < 0 ? min : max) - .5) * s + (y - (c < 0 ? 1 / grid : 0) - .5) * c));
     },
-    groundContactAt: (rotation, flipped, x, solid = false, nearby = 0) => {
+    groundContactAt: (rotation, flipped, x, solid: ContactShape = false, nearby = 0) => {
       // The avatar has width even when its feet are in a transparent
       // column. Find the nearest actual support within that overlap,
       // rather than hiding it behind the opposite end of a long fence.
@@ -223,13 +231,14 @@ export function worldWalkArtworkMask(opaque: Sampler): WorldWalkArtworkMask {
           const y = projected[i];
           return Number.isFinite(y) ? y : undefined;
         }
+        if (solid === "archway") return floor[i] >= archwayStart ? (floor[i] + 1) / grid : undefined;
         return (solid ? fenceFloor[i] >= 0 : grounded[i]) ? ((solid ? fenceFloor[i] : floor[i]) + 1) / grid : undefined;
       };
       const center = sample(u === count / grid ? count - 1 : column);
       if (center !== undefined) return center;
       if (!nearby) return undefined;
       const radius = Math.min(grid, Math.ceil(nearby * grid));
-      const columns = supportColumns(rotation + ':' + Number(flipped && !!rotation) + ':' + Number(solid), count, sample);
+      const columns = supportColumns(rotation + ':' + Number(flipped && !!rotation) + ':' + String(solid), count, sample);
       let lo = 0, hi = columns.length;
       while (lo < hi) {
         const mid = (lo + hi) >>> 1;
@@ -262,7 +271,7 @@ export function worldWalkPlacementDepth(placement: WorldScenePlacement, worldHei
   return parkDepthIndex({
     kind: placement.kind === "building" ? "building" : "item",
     yPct: placement.yPct, worldHeight, size: placement.size,
-    contact: mask?.groundContact(placement.rotation ?? 0, !!placement.flipped, usesFenceEdge(placement, fence)) ?? .9,
+    contact: mask?.groundContact(placement.rotation ?? 0, !!placement.flipped, placement.decorSurface === "archway" ? "archway" : usesFenceEdge(placement, fence)) ?? .9,
   });
 }
 
@@ -272,7 +281,7 @@ export function worldWalkPlacementDepthAt(placement: WorldScenePlacement, world:
   if (!mask || !placement.size) return undefined;
   const contact = mask.groundContactAt(placement.rotation ?? 0, !!placement.flipped,
     .5 + (actorX - placement.xPct) * world.width / placement.size,
-    usesFenceEdge(placement, fence), overlap / placement.size);
+    placement.decorSurface === "archway" ? "archway" : usesFenceEdge(placement, fence), overlap / placement.size);
   return contact === undefined ? undefined : parkDepthIndex({ kind: 'item', yPct: placement.yPct,
     worldHeight: world.height, size: placement.size, contact });
 }
@@ -325,6 +334,7 @@ type TrailBounds = { left: number; right: number; top: number; bottom: number };
 type WorldWalkBlocker = ((point: Point) => boolean) & {
   crosses?: (from: Point, to: Point) => boolean;
   changedIn?: (bounds: TrailBounds, since: number) => boolean;
+  clearSegment?: (from: Point, to: Point) => boolean;
 };
 
 /** Index only traversal-affecting placements, once per scene revision.
@@ -368,7 +378,27 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
         if (bucket) bucket.push(entry); else cells.set(k, [entry]);
       }
   }
+  // Ground-role artwork only changes traversal where it overlaps water.
+  // Don't repeatedly sample dry path decals during ordinary walking.
+  for (const [key, entries] of cells) {
+    if (entries.some(entry => entry.p.kind === "terrain")) continue;
+    const solid = entries.filter(entry => !entry.passable);
+    if (solid.length) cells.set(key, solid); else cells.delete(key);
+  }
   const bounds = worldWalkBounds(world);
+  // Prove an entire segment is in empty cells, not just its endpoints.
+  // Rotated footprints already cover all intersected cells. Water and real
+  // obstacles still use the exact original swept solver.
+  const clearSegment = (from: Point, to: Point) => {
+    if ([from, to].some(p => p.x < bounds.xMin || p.x > bounds.xMax ||
+        p.y < bounds.yMin || p.y > bounds.yMax)) return false;
+    for (let cx = Math.floor(Math.min(from.x, to.x) * world.width / CELL);
+        cx <= Math.floor(Math.max(from.x, to.x) * world.width / CELL); cx++)
+      for (let cy = Math.floor(Math.min(from.y, to.y) * world.height / CELL);
+          cy <= Math.floor(Math.max(from.y, to.y) * world.height / CELL); cy++)
+        if (cells.has(cx + ":" + cy)) return false;
+    return true;
+  };
   // Consecutive swept probes usually stay in the same spatial cell.
   let lastCellX = Infinity, lastCellY = Infinity;
   let nearby: Entry[] = [];
@@ -379,7 +409,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
         entry.mask = mask;
         entry.changedAt = version;
         entry.physicalSample = entry.passable || !mask ? undefined :
-          entry.p.kind === "building" ? mask.foundation :
+          entry.p.kind === "building" && entry.shape !== "archway" ? mask.foundation :
           entry.p.isWaterSource && entry.p.size >= SMALL_REFILL_SIZE ? mask.footprint :
           mask.barrier(entry.p.size, entry.shape);
       }
@@ -470,7 +500,7 @@ export function worldWalkCollision(placements: readonly WorldScenePlacement[], w
       }
     return false;
   };
-  return Object.assign(blocked, { crosses, changedIn });
+  return Object.assign(blocked, { crosses, changedIn, clearSegment });
 }
 
 // Precomputed directions for sliding around a polygon/alpha-mask edge. Use
@@ -559,9 +589,10 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
   const sx = dx / count, sy = dy / count;
   const stepLength = Math.hypot(sx, sy);
   let current = from;
+  const clearSegment = blocked.clearSegment?.(from, { x: from.x + dx / world.width, y: from.y + dy / world.height });
   // A decoded mask or a live edit can overlap the current feet. Escape
   // locally first; expanding rings cap exceptional recovery work.
-  if (blocked(from)) {
+  if (!clearSegment && blocked(from)) {
     const revision = recovery?.revision();
     const failed = recovery?.failed;
     if (failed && failed.revision === revision && failed.point.x === from.x && failed.point.y === from.y) return from;
@@ -592,7 +623,9 @@ export function worldWalkStep(from: Point, attempted: Point, world: Size, blocke
   const fx = sx / stepLength, fy = sy / stepLength;
   const tx = -fy, ty = fx;
   for (let i = 0; i < count; i++) {
-    const direct = clearStep(current, sx, sy);
+    // Keep the same actual substeps for door entry and late-mask recovery,
+    // but skip all three collision probes in proven empty cells.
+    const direct = clearSegment ? at(current, sx, sy) : clearStep(current, sx, sy);
     if (direct) {
       recovery?.recordStep?.(current, direct);
       if (recovery?.stopAt?.(current, direct)) return direct;

@@ -57,7 +57,7 @@ test("legacy destinations are verified by catalog ID and known world; only verif
 
 test("editor uses the existing admin wheel dialog, without spin or publication writes", () => {
   const page = readFileSync("client/src/pages/WorldSceneEditorPage.tsx", "utf8");
-  assert.match(page, /!drag\.moved && !pinch\.current/);
+  assert.match(page, /!drag\.moved &&\s*touchPoints\.current\.size === 1/);
   assert.match(page, /touchPoints\.current\.size === 1 && event\.isPrimary/);
   assert.match(page, /isWorldEditorDoubleTap\(selectedPageTap\.current, tap\)/);
   assert.match(page, /pollStatus: false, adminOnly: true/);

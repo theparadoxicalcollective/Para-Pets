@@ -522,8 +522,8 @@ test("archway feet block swept movement while the passage under hanging artwork 
     (u > .4 && u < .6 && v > .2 && v < .59) ||
     (u > .12 && u < .24 && v > .2 && v < .74) ||
     (u > .76 && u < .88 && v > .2 && v < .87));
-  for (const size of [90, 360, 720]) for (const transform of [{}, { flipped: true }, { rotation: 35 }, { rotation: 90, flipped: true }]) {
-    const p = placement({ size, ...transform, decorSurface: "archway" });
+  for (const kind of ["decor", "building"] as const) for (const size of [90, 360, 720]) for (const transform of [{}, { flipped: true }, { rotation: 35 }, { rotation: 90, flipped: true }]) {
+    const p = placement({ kind, size, ...transform, decorSurface: "archway" });
     // Even an asset named "SwampGate" needs to obey the new explicit role.
     const collision = worldWalkCollision([p], world, () => art, undefined, () => true);
     assert.equal(collision.crosses!(pointAt(p, .5, .96), pointAt(p, .5, .1)), false);
@@ -534,6 +534,55 @@ test("archway feet block swept movement while the passage under hanging artwork 
     assert.equal(collision(pointAt(p, .5, .55)), false, "hanging ornament");
     assert.equal(collision.crosses!(pointAt(p, .08, .6), pointAt(p, .08, .96)), false, "transparent padding");
   }
+});
+
+test("archway buildings and decor draw against the raised and lower support independently", () => {
+  const mask = worldWalkArtworkMask((u, v) =>
+    (u > .1 && u < .9 && v > .15 && v < .23) ||
+    (u > .4 && u < .6 && v > .2 && v < .59) ||
+    (u > .12 && u < .24 && v > .2 && v < .74) ||
+    (u > .76 && u < .88 && v > .2 && v < .87));
+  const depthAt = (y: number) => 5_000_000 + y * world.height * 32;
+  for (const kind of ["decor","building"] as const) for (const flipped of [false, true]) {
+    const p = placement({kind, size: 720, flipped, decorSurface: "archway"});
+    const high = pointAt(p, .18, .79), low = pointAt(p, .82, .79);
+    assert.ok(worldWalkPlacementDepthAt(p, world, high.x, mask)! < depthAt(high.y), "raised post goes behind avatar");
+    assert.ok(worldWalkPlacementDepthAt(p, world, low.x, mask)! > depthAt(low.y), "lower post goes in front");
+    assert.equal(worldWalkPlacementDepthAt(p, world, pointAt(p,.5,.59).x, mask,0), undefined, "no invented center support");
+    assert.ok(worldWalkPlacementDepthAt(p, world, pointAt(p,.25,.79).x, mask,20)! < depthAt(high.y), "nearby higher foot wins over far post");
+    for (const rotation of [15, 345]) {
+      const rotated = {...p,rotation};
+      for (const [u,v] of [[.18,.74],[.82,.87]]) {
+        const foot = pointAt(rotated,u,v);
+        assert.ok(Math.abs(worldWalkPlacementDepthAt(rotated,world,foot.x,mask)!-depthAt(foot.y)) < rotated.size*32*.04);
+      }
+    }
+    assert.equal(worldWalkPlacementDepth({...p,kind:"building"},world.height,mask),
+      worldWalkPlacementDepth({...p,kind:"decor"},world.height,mask));
+  }
+});
+
+test("clear walking cells skip repeated mask probes, retain door substeps and keep bridges over water", () => {
+  const ground = Array.from({length:30},(_,i)=>placement({id:"ground"+i, size:120, xPct:.35+i*.001, yPct:.35, decorSurface:"ground"}));
+  let maskReads=0;
+  const mask=worldWalkArtworkMask(()=>true);
+  const open=worldWalkCollision(ground,world,()=>{maskReads++;return mask;});
+  const start={x:.35,y:.35}, attempted={x:.35+.2,y:.35};
+  assert.equal(open.clearSegment!(start,{x:start.x+WORLD_WALK_SPEED*.2/world.width,y:start.y}),true);
+  const observed: Array<{x:number;y:number}>=[];
+  const resolver=createWorldWalkResolver(world,open,()=>0,(_from,to)=>{observed.push(to);return false;});
+  const next=resolver(start,attempted);
+  assert.ok(Math.abs((next.x-start.x)*world.width-WORLD_WALK_SPEED*.2)<.001);
+  assert.ok(observed.length>10,"door transitions retain the swept step granularity");
+  assert.equal(maskReads,0,"dry ground-only decorations need no collision masks");
+  const water=placement({kind:"terrain",effectType:"water_path",size:140,xPct:.35,yPct:.35});
+  const blocked=worldWalkCollision([water],world,()=>mask);
+  assert.equal(blocked.clearSegment!(start,next), false, "water is never considered clear");
+  assert.equal(blocked(start),true);
+  assert.equal(worldWalkCollision([water,...ground],world,()=>mask)(start),false,"ground bridge remains traversable over water");
+  const obstacle=placement({kind:"building",xPct:.35,yPct:.35,size:200});
+  assert.equal(worldWalkCollision([obstacle],world,()=>mask).clearSegment!(start,next),false);
+  assert.equal(open.clearSegment!(start,{x:1,y:.35}),false,"world boundary cannot be crossed");
 });
 
 test("legacy uploaded fence names recognize camel case, underscores and numbered art",()=>{
