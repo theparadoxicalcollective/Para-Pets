@@ -125,20 +125,16 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     latest: { xPct: number; yPct: number }; moved: boolean;
   } | null>(null);
   const touchPoints = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<null | {
-    distance: number; zoom: number; pan: { x: number; y: number };
-    midpoint: { x: number; y: number };
-  }>(null);
   const [size, setSize] = useState({ width: 1, height: 1 });
   const [pan, setPan] = useState<{ x: number; y: number } | null>(null);
   const [zoom, setZoom] = useState(1);
   // Match Pet Park: camera pointer samples can arrive much faster than the
-  // display refresh. Batch pan/pinch commits to a single scene render per
+  // display refresh. Batch pan commits to a single scene render per
   // animation frame, especially helpful with dense phone/tablet worlds.
   const cameraFrame = useRef<number | null>(null);
-  const queuedCamera = useRef<{ pan: { x: number; y: number }; zoom?: number } | null>(null);
-  const queueCameraUpdate = (nextPan: { x: number; y: number }, nextZoom?: number) => {
-    queuedCamera.current = { pan: nextPan, zoom: nextZoom };
+  const queuedCamera = useRef<{ pan: { x: number; y: number } } | null>(null);
+  const queueCameraUpdate = (nextPan: { x: number; y: number }) => {
+    queuedCamera.current = { pan: nextPan };
     if (cameraFrame.current !== null) return;
     cameraFrame.current = window.requestAnimationFrame(() => {
       cameraFrame.current = null;
@@ -146,7 +142,6 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       queuedCamera.current = null;
       if (!next) return;
       setPan(next.pan);
-      if (next.zoom !== undefined) setZoom(next.zoom);
     });
   };
   useEffect(() => () => {
@@ -274,7 +269,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     }
     pendingObjectTap.current = null;
     selectedPageTap.current = null;
-    touchPoints.current.clear(); pinch.current = null;
+    touchPoints.current.clear();
   }, [worldId]);
   useEffect(() => {
     interiorDarknessDraftRef.current = null;
@@ -287,18 +282,29 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     pendingObjectTap.current = null;
     objectDrag.current = null;
     touchPoints.current.clear();
-    pinch.current = null;
   }, [activeBuildingId]);
   useEffect(() => {
     const element = viewportRef.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => {
-      const rect = element.getBoundingClientRect();
-      setSize(old => old.width === rect.width && old.height === rect.height ? old :
-        { width: Math.max(1, rect.width), height: Math.max(1, rect.height) });
-    });
+    const resize = () => {
+      // Measure the layout box, not the animated/transformed portal rectangle.
+      // Panning never changes the authored scale.
+      const width = Math.max(1, element.clientWidth), height = Math.max(1, element.clientHeight);
+      setSize(old => old.width === width && old.height === height ? old : { width, height });
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
     observer.observe(element);
-    return () => observer.disconnect();
+    const preventZoom = (event: Event) => event.preventDefault();
+    // WebKit may issue native gesture events in addition to pointer samples.
+    // Scope cancellation to the scene, leaving sliders and other pages alone.
+    for (const type of ["gesturestart", "gesturechange", "gestureend", "wheel"])
+      element.addEventListener(type, preventZoom, { passive: false });
+    return () => {
+      observer.disconnect();
+      for (const type of ["gesturestart", "gesturechange", "gestureend", "wheel"])
+        element.removeEventListener(type, preventZoom);
+    };
   }, [known]);
 
   const camera = worldEditorCameraGeometry(size.width, size.height, groundLevel, zoom);
@@ -567,7 +573,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     const value = worldEditorClampZoom(next, size.width, size.height, groundLevel);
     if (value === zoom) return;
     selectedPageTap.current = null;
-    // A queued pinch frame must not overwrite a later button/slider change.
+    // A queued pan frame must not overwrite a later button/slider change.
     if (cameraFrame.current !== null) {
       window.cancelAnimationFrame(cameraFrame.current);
       cameraFrame.current = null;
@@ -643,8 +649,8 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       xPct: item.xPct, yPct: item.yPct, latest: { xPct: item.xPct, yPct: item.yPct }, moved: false,
     };
     if (kind === "outdoor") {
-      // Remember the first finger so a second finger can cancel movement
-      // and initiate the existing pinch-to-zoom instead of moving scenery.
+      // Remember the first finger so a second finger can cancel object
+      // movement instead of unintentionally resizing or moving scenery.
       touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     }
     safeSetPointerCapture(event.currentTarget, event.pointerId);
@@ -654,7 +660,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     const drag = objectDrag.current;
     if (!drag || drag.id !== event.pointerId) return;
     event.stopPropagation();
-    if (pinch.current) return;
+    if (touchPoints.current.size > 1) return;
     if (drag.kind === "outdoor")
       touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     // Tapping/slightly shifting an object must not save a new placement.
@@ -705,41 +711,37 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       }
       return;
     }
-    touchPoints.current.delete(event.pointerId);
+    if (!touchPoints.current.delete(event.pointerId)) return;
     if (pendingObjectTap.current?.pointerId === event.pointerId)
       pendingObjectTap.current = null;
     if (cameraDrag.current?.id === event.pointerId) cameraDrag.current = null;
     if (objectDrag.current?.id === event.pointerId) cancelObject();
-    if (touchPoints.current.size < 2) {
-      pinch.current = null;
-      if (touchPoints.current.size === 1) {
-        const [id, remaining] = [...touchPoints.current.entries()][0];
-        // One finger can continue panning after a two-finger zoom ends.
-        cameraDrag.current = {
-          id, x: remaining.x, y: remaining.y,
-          panX: (queuedCamera.current?.pan ?? actualPan).x,
-          panY: (queuedCamera.current?.pan ?? actualPan).y,
-        };
-      }
+    if (touchPoints.current.size === 1) {
+      const [id, remaining] = [...touchPoints.current.entries()][0];
+      // One finger can continue panning after the other finger lifts.
+      cameraDrag.current = {
+        id, x: remaining.x, y: remaining.y,
+        panX: (queuedCamera.current?.pan ?? actualPan).x,
+        panY: (queuedCamera.current?.pan ?? actualPan).y,
+      };
     }
   };
   const startCamera = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (editingAreas || paintMode || activeBuilding || (event.button !== 0 && event.pointerType === "mouse")) return;
     selectedPageTap.current = null;
     if (objectDrag.current && objectDrag.current.id !== event.pointerId) {
-      // Starting a second finger means pinch/pan, never an object movement.
+      // Starting a second finger suspends the drag, never an object movement.
       cancelObject();
     }
     touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (touchPoints.current.size === 2) {
-      const [a, b] = [...touchPoints.current.values()];
-      pinch.current = { distance: Math.hypot(b.x - a.x, b.y - a.y), zoom,
-        pan: actualPan, midpoint: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    if (touchPoints.current.size > 1) {
       cameraDrag.current = null;
-    } else if (touchPoints.current.size === 1) {
+      pendingObjectTap.current = null;
+    } else {
       cameraDrag.current = {
         id: event.pointerId, x: event.clientX, y: event.clientY,
-        panX: actualPan.x, panY: actualPan.y,
+        panX: (queuedCamera.current?.pan ?? actualPan).x,
+        panY: (queuedCamera.current?.pan ?? actualPan).y,
       };
     }
     safeSetPointerCapture(event.currentTarget, event.pointerId);
@@ -747,29 +749,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
   const moveCamera = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!touchPoints.current.has(event.pointerId) || paintMode || activeBuilding) return;
     touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pinch.current && touchPoints.current.size >= 2) {
-      const [a, b] = [...touchPoints.current.values()];
-      const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const nextZoom = worldEditorClampZoom(pinch.current.zoom *
-        Math.hypot(b.x - a.x, b.y - a.y) / Math.max(1, pinch.current.distance),
-        size.width, size.height, groundLevel);
-      const startCamera = worldEditorCameraGeometry(size.width, size.height, groundLevel, pinch.current.zoom);
-      const nextCamera = worldEditorCameraGeometry(size.width, size.height, groundLevel, nextZoom);
-      const rect = viewportRef.current?.getBoundingClientRect();
-      const ratioX = size.width / Math.max(1, rect?.width ?? size.width);
-      const ratioY = size.height / Math.max(1, rect?.height ?? size.height);
-      const mid = { x: (center.x - (rect?.left ?? 0)) * ratioX, y: (center.y - (rect?.top ?? 0)) * ratioY };
-      const originalMid = {
-        x: (pinch.current.midpoint.x - (rect?.left ?? 0)) * ratioX,
-        y: (pinch.current.midpoint.y - (rect?.top ?? 0)) * ratioY,
-      };
-      const nextPan = worldEditorZoomAnchorPan(
-        pinch.current.pan, startCamera.scale, nextCamera.scale, originalMid, nextCamera, size);
-      queueCameraUpdate(worldEditorClampCamera({
-        x: nextPan.x + mid.x - originalMid.x,
-        y: nextPan.y + mid.y - originalMid.y,
-      }, nextCamera, size), nextZoom);
-    } else if (cameraDrag.current?.id === event.pointerId) {
+    if (touchPoints.current.size === 1 && cameraDrag.current?.id === event.pointerId) {
       const rect = viewportRef.current?.getBoundingClientRect();
       const dx = (event.clientX - cameraDrag.current.x) * size.width / Math.max(1, rect?.width ?? size.width);
       const dy = (event.clientY - cameraDrag.current.y) * size.height / Math.max(1, rect?.height ?? size.height);
@@ -850,6 +830,10 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
     <div ref={viewportRef} data-testid="world-scene-draft-viewport"
       className="absolute inset-0 overflow-clip" style={{ touchAction: "none", cursor: trailMode === "set" ? "crosshair" : "grab" }}
       onPointerDownCapture={event => {
+        if (event.isPrimary && !activeBuilding && !editingAreas && !paintMode && touchPoints.current.size) {
+          // Recover a lost pointer release before the next ordinary drag.
+          touchPoints.current.clear(); cameraDrag.current = null; cancelObject(); pendingObjectTap.current = null;
+        }
         if (trailMode) {
           event.stopPropagation();
           if (trailMode === "move") { startCamera(event); return; }
@@ -860,8 +844,9 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
           return;
         }
         if (entryMarkerEvent(event)) return;
-        if (editingAreas || paintMode || activeBuilding || beauWheel.isOpening || beauWheel.state || !event.isPrimary ||
+        if (editingAreas || paintMode || activeBuilding || beauWheel.isOpening || beauWheel.state ||
             (event.button !== 0 && event.pointerType === "mouse")) return;
+        if (!event.isPrimary) { startCamera(event); event.stopPropagation(); return; }
         if (legacyOpening.current) resetPageGesture();
         const art = viewportRef.current?.querySelector("[data-world-editor-artwork]");
         const hit = art && pickParkAdminArtwork(art, event.clientX, event.clientY, (_kind, id) =>
@@ -919,7 +904,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
         if (objectDrag.current?.id === event.pointerId) {
           const drag = objectDrag.current;
           const item = content.placements.find(placement => placement.id === drag.itemId);
-          const eligible = drag.kind === "outdoor" && !drag.moved && !pinch.current &&
+          const eligible = drag.kind === "outdoor" && !drag.moved &&
             touchPoints.current.size === 1 && event.isPrimary &&
             Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 7 &&
             event.timeStamp - drag.startedAt <= 450 && item?.id === selectedId &&
@@ -964,19 +949,7 @@ export default function WorldSceneEditorPage({ worldId }: { worldId: string }) {
       onPointerDown={editingAreas && !buttonMode && !bankerMode ? undefined : activeBuilding ? startRoomPan : startCamera}
       onPointerMove={editingAreas && !buttonMode && !bankerMode ? undefined : activeBuilding ? moveRoomPan : moveCamera}
       onPointerUp={endTouch} onPointerCancel={endTouch}
-      onLostPointerCapture={endTouch}
-      onWheel={event => {
-        // Preserve outdoor zoom, but a room is always a full-height scene.
-        // Neither a wheel nor a pinch should turn it into a floating picture.
-        event.preventDefault();
-        if (editingAreas) return;
-        if (activeBuilding) return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        changeZoom(zoom * (event.deltaY > 0 ? 0.94 : 1.06), {
-          x: (event.clientX - rect.left) * size.width / Math.max(1, rect.width),
-          y: (event.clientY - rect.top) * size.height / Math.max(1, rect.height),
-        });
-      }}>
+      onLostPointerCapture={endTouch}>
       {!activeBuilding ? <>
         <PetParkTerrain groundTheme={worldGroundRenderTheme(groundTheme)}
           groundPalette={worldGroundPalette(groundTheme)}

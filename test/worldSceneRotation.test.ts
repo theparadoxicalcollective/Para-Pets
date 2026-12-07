@@ -51,7 +51,7 @@ const id="10000000-0000-4000-8000-000000000001";
 // Actual route handlers, with an isolated DB double to inspect writes. This
 // verifies the authorization registration and server's payload validation,
 // rather than relying on the browser fixture accepting every PATCH.
-function setup(kind="decor"){
+function setup(kind="decor",assetKind="decor"){
   const row={id,kind,assetId:id,rotation:0,flipped:true,size:240,xPct:.3,yPct:.4};
   const writes: any[]=[];
   const admin:RequestHandler=(_req,_res,next)=>next();
@@ -60,7 +60,7 @@ function setup(kind="decor"){
   let lockedPlacements=0;
   const db={
     select(fields?:any){return {from(table:unknown){return {where(){
-      const result=fields?.total ? [{total:1}] : fields?.id ? [{id}] : fields?.isWaterSource ? [] : table===worldSceneAssets ? [{id,kind:"decor"}] : table===worldSceneDrafts ? [{groundLevel:1}] : [row];
+      const result=fields?.total ? [{total:1}] : fields?.id ? [{id}] : fields?.isWaterSource ? [] : table===worldSceneAssets ? [{id,kind:assetKind}] : table===worldSceneDrafts ? [{groundLevel:1}] : [row];
       return Object.assign(Promise.resolve(result),{limit:()=>Promise.resolve(result),orderBy:()=>({limit:()=>Promise.resolve(result)}),for:()=>Promise.resolve(table===worldScenePlacements && ++lockedPlacements===2 ? [] : result)});
     }}}}},
     update(table:unknown){return {set(changes:unknown){writes.push({table,changes});return {where:()=>({returning:async()=>[{...row,...changes as object}]})}}}},
@@ -118,5 +118,35 @@ test("new and duplicate decorations keep per-placement angle, omitted rotation d
   const migration=readFileSync("server/startup/migrations/ensureWorldSceneContentStorage.ts","utf8");
   for(const table of ["world_scene_placements","world_scene_interior_items"]){
     assert.match(migration,new RegExp("ALTER TABLE "+table+" ADD COLUMN IF NOT EXISTS rotation integer NOT NULL DEFAULT 0\\s+CHECK \\(rotation BETWEEN 0 AND 359\\)"));
+  }
+});
+
+test("admin can add and toggle an archway building without changing its building functions",async()=>{
+  const building={kind:"building",assetId:id,xPct:.25,yPct:.25,size:300,flipped:false,layer:0,decorEffects:[],shopItemIds:[],isShop:true};
+  const create=setup("building","building");
+  for (const decorSurface of ["archway","barrier"]) {
+    const result=await create.invoke("post","placements",{...building,decorSurface});
+    assert.equal(result.statusCode,201);
+    assert.equal(result.body.decorSurface,decorSurface);
+    assert.equal(result.body.isShop,true);
+  }
+  for(const decorSurface of ["grass","ground","fence","water","invalid"]) {
+    const invalid=setup("building","building");
+    assert.equal((await invalid.invoke("post","placements",{...building,decorSurface})).statusCode,400);
+    assert.equal((await invalid.invoke("patch","placements/:placementId",{decorSurface})).statusCode,400);
+    assert.equal(invalid.writes.length,0);
+  }
+  const edit=setup("building","building");
+  for (const decorSurface of ["archway","barrier"]) {
+    assert.equal((await edit.invoke("patch","placements/:placementId",{decorSurface})).body.decorSurface,decorSurface);
+  }
+  assert.deepEqual(edit.writes,[{table:worldScenePlacements,changes:{decorSurface:"archway"}},
+    {table:worldScenePlacements,changes:{decorSurface:"barrier"}}]);
+  assert.equal((await edit.invoke("patch","placements/:placementId",{isWaterSource:true})).statusCode,400);
+  assert.equal((await create.invoke("post","placements",{...building,decorSurface:"archway",isWaterSource:true})).statusCode,400);
+  for (const kind of ["effect","npc","mini_pet","terrain"]) {
+    const invalid=setup(kind);
+    assert.equal((await invalid.invoke("patch","placements/:placementId",{decorSurface:"archway"})).statusCode,400);
+    assert.equal(invalid.writes.length,0);
   }
 });

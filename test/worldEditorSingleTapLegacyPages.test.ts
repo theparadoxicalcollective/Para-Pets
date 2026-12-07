@@ -12,7 +12,7 @@ test("world selection is a single alpha-tested tap; dragging unselected art or b
   assert.match(page, /setSelectedId\(tap\.id\)/);
   assert.match(page, /if \(objectDrag\.current\?\.id === event\.pointerId\) moveObject\(event\)/);
   assert.match(page, /startCamera\(event\)/);
-  assert.match(page, /if \(pinch\.current\) return/);
+  assert.match(page, /if \(touchPoints\.current\.size > 1\) return/);
   assert.match(page, /parkImageHitAt\(image, event\.clientX, event\.clientY, item\.flipped, item\.rotation\)/);
   assert.doesNotMatch(page, /lastObjectTap|moveArmedId/);
   assert.match(page, /isWorldEditorDoubleTap\(selectedPageTap.current, tap\)/);

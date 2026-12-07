@@ -1002,6 +1002,30 @@ try {
     await touch("touchEnd",[]);await hiddenJoystick();
     const passageDepth=await page.getByTestId("player-new-world-object-wide-fence").evaluate(el=>Number(getComputedStyle(el.parentElement).zIndex));
     assert.ok(await actor.evaluate(el=>Number(getComputedStyle(el).zIndex))>passageDepth,"avatar draws in front after passing through the transparent gap");
+    if (width === 390) {
+      // Raised left post and lower right post are part of the same building
+      // image. The player must be drawn relative to the nearby support.
+      const arch = image('<g fill="#856241"><rect x="12" y="18" width="96" height="10"/><rect x="48" y="24" width="24" height="47"/><rect x="14" y="24" width="15" height="65"/><rect x="91" y="24" width="15" height="80"/></g>');
+      scene.assets.push({id:"arch-building-art",name:"Arch building",kind:"building",worldId,imageUrl:arch});
+      const archBuilding={...base,id:"arch-building",kind:"building",assetId:"arch-building-art",xPct:.74,yPct:.73,size:720,decorSurface:"archway"};
+      scene.placements.push(archBuilding);
+      for (const [u,inFront] of [[.18,true],[.82,false]]) {
+        scene.entryPoint={xPct:archBuilding.xPct+(u-.5)*720/2700,yPct:archBuilding.yPct+(.79-.5)*720/4050};
+        await page.reload();
+        await loader.waitFor({state:"hidden"});
+        await actor.waitFor({state:"visible"});
+        await page.waitForFunction(({point,inFront})=>{
+          const a=document.querySelector('[data-testid="player-world-avatar"]');
+          const obj=document.querySelector('[data-testid="player-new-world-object-arch-building"]');
+          const w=document.querySelector('[data-testid="player-new-world-art"]');
+          if (!a||!obj||!w) return false;
+          const r=a.getBoundingClientRect(), art=w.getBoundingClientRect();
+          const atSpawn=Math.abs((r.x+r.width/2-art.x)/art.width-point.xPct)<.003 &&
+            Math.abs((r.y+r.height*Number(a.dataset.worldFootAnchor||.94)-art.y)/art.height-point.yPct)<.003;
+          return atSpawn && (Number(getComputedStyle(a).zIndex)>Number(getComputedStyle(obj.parentElement).zIndex))===inFront;
+        },{point:scene.entryPoint,inFront});
+      }
+    }
     assert.deepEqual(writes,[],"walking never writes player or authored scene data");
     assert.deepEqual(errors,[]);
     if(width===390){

@@ -288,7 +288,7 @@ export default function WorldScenePlayerPage({
   const actorRef = useRef<HTMLDivElement>(null);
   const placementNodes = useRef(new Map<string, HTMLDivElement>());
   const localDepthOverrides = useRef(new Map<string, HTMLDivElement>());
-  const localDepthCandidates = useRef<{ index: unknown; cellX: number; cellY: number; items: WorldScenePlacement[] } | null>(null);
+  const localDepthCandidates = useRef<{ index: unknown; cellX: number; cellY: number; items: { p: WorldScenePlacement; left: number; right: number; top: number; bottom: number }[] } | null>(null);
   const joystickVisual = useRef<WorldJoystickHandle>(null);
   const movingRig = useRef<WorldWalkRigHandle>(null);
   const artworkQueue = useMemo(() => new WorldArtworkQueue(), [worldId]);
@@ -577,13 +577,18 @@ export default function WorldScenePlayerPage({
       }), sceneDepths));
     }
     const pose = gait.current;
-    node.style.setProperty("--world-body-squash", String(pose.squash));
-    node.style.setProperty("--world-head-inverse", String(1 / pose.squash));
-    node.style.setProperty("--world-head-lean", pose.headLean + "deg");
-    node.style.setProperty("--world-left-scale", String(pose.leftScale));
-    node.style.setProperty("--world-right-scale", String(pose.rightScale));
-    node.style.setProperty("--world-left-inward", pose.leftInward + "deg");
-    node.style.setProperty("--world-right-inward", pose.rightInward + "deg");
+    // A planted leg and a stationary pose retain their exact values.
+    // Avoid invalidating inherited styles in every avatar layer for no-op writes.
+    const setPose = (property: string, value: string) => {
+      if (node.style.getPropertyValue(property) !== value) node.style.setProperty(property, value);
+    };
+    setPose("--world-body-squash", String(pose.squash));
+    setPose("--world-head-inverse", String(1 / pose.squash));
+    setPose("--world-head-lean", pose.headLean + "deg");
+    setPose("--world-left-scale", String(pose.leftScale));
+    setPose("--world-right-scale", String(pose.rightScale));
+    setPose("--world-left-inward", pose.leftInward + "deg");
+    setPose("--world-right-inward", pose.rightInward + "deg");
     const depth = String(playerWorldStableActorDepth(parkDepthIndex({
       yPct: position.y, worldHeight: geometry.worldHeight, kind: "pet", size: 0,
     }), sceneDepths));
@@ -599,7 +604,13 @@ export default function WorldScenePlayerPage({
       candidates = { index: placementIndex, cellX, cellY, items: placementIndex({
         left: (cellX - 1) * cell, right: (cellX + 2) * cell,
         top: (cellY - 1) * cell, bottom: (cellY + 2) * cell,
-      }).filter(p => (p.kind === "decor" || p.kind === "building") && decorDrawDepth(p, 1, 0) !== 0) };
+      }).filter(p => (p.kind === "decor" || p.kind === "building") && decorDrawDepth(p, 1, 0) !== 0).map(p => {
+        // Project the authored square once per spatial cell. Do not repeat
+        // rotation/trigonometry for every nearby prop at 60 frames/second.
+        const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2;
+        const x = p.xPct * worldSize.width, y = p.yPct * worldSize.height;
+        return { p, left: x - radius, right: x + radius, top: y - radius, bottom: y + radius };
+      }) };
       localDepthCandidates.current = candidates;
     }
     const nextOverrides = new Map<string, HTMLDivElement>();
@@ -608,12 +619,10 @@ export default function WorldScenePlayerPage({
     // of using the far corner of the enclosing square for the draw order.
     const overlap = WORLD_AVATAR_SIZE * .28;
     const feetDepth = parkDepthIndex({yPct: position.y, worldHeight: worldSize.height, kind: "pet", size: 0});
-    for (const p of candidates.items) {
+    for (const { p, left, right, top, bottom } of candidates.items) {
+      if (px + overlap < left || px - overlap > right || py < top || py - WORLD_AVATAR_SIZE > bottom) continue;
       const element = placementNodes.current.get(p.id);
       if (!element) continue;
-      const radius = worldSceneRotatedSquareExtent(p.size, p.rotation) / 2;
-      if (Math.abs(px - p.xPct * worldSize.width) > radius + overlap ||
-          py < p.yPct * worldSize.height - radius || py - WORLD_AVATAR_SIZE > p.yPct * worldSize.height + radius) continue;
       const url = assetsById.get(p.assetId ?? "")?.imageUrl;
       if (!url) continue;
       const contact = worldWalkPlacementDepthAt(p, worldSize, position.x, artworkMasks.current.get(url), overlap, obstacleHints.get(p.assetId ?? ""));

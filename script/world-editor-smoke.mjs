@@ -601,6 +601,7 @@ try {
     assert.equal(await types.getByRole("checkbox", { name: "Bank", exact: true }).isChecked(), false);
     await types.getByRole("checkbox", { name: "Is Shop building" }).check();
     assert.equal(await types.getByRole("checkbox", { name: "Costume Shop", exact: true }).isChecked(), false);
+    await page.getByRole("checkbox", { name: "Archway", exact: true }).check();
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64");
     await page.getByLabel("Building exterior image").setInputFiles({
@@ -615,6 +616,7 @@ try {
     const createdBuilding = page.waitForResponse(r => r.url().endsWith("/placements") && r.request().method() === "POST");
     await page.getByTestId("button-create-world-building").click();
     const savedShopBuilding = await (await createdBuilding).json();
+    assert.equal(savedShopBuilding.decorSurface, "archway", "Archway is saved independently of shop type");
     assert.ok(apiWrites.some(w => w.tail === "placements" && w.body.kind === "building" &&
       w.body.size === 300 && w.body.isShop === true &&
       w.body.legacyLocationId === null),
@@ -624,6 +626,13 @@ try {
     assert.equal(await page.getByTestId("world-scene-selected-controls")
       .getByTestId("select-world-legacy-page").count(), 0);
     await page.getByRole("button", { name: "Edit selected object details" }).click();
+    const archway = page.getByRole("checkbox", { name: "Archway", exact: true });
+    assert.ok(await archway.isChecked(), "saved building Archway appears in details");
+    const archwaySaved = page.waitForResponse(r => r.url().endsWith("/placements/" + savedShopBuilding.id) && r.request().method() === "PATCH");
+    await archway.uncheck();
+    const restoredBuilding = await (await archwaySaved).json();
+    assert.equal(restoredBuilding.decorSurface, "barrier");
+    assert.equal(restoredBuilding.isShop, true, "changing the footprint preserves the shop");
     assert.equal(await page.getByTestId("world-edit-building-page").count(), 0);
     assert.equal(await page.getByLabel("Add Old World Page").count(), 0);
     assert.equal(await page.getByTestId("world-edit-original-hotspot").count(), 0,
@@ -1059,6 +1068,7 @@ try {
 
     // Background drag must keep the selected decor intact while panning.
     const artTransformBefore = await page.locator("[data-world-editor-artwork]").getAttribute("style");
+    const fixedZoomBounds = await page.locator("[data-world-editor-artwork]").boundingBox();
     await page.mouse.move(26, height * .56);
     await page.mouse.down();
     await page.mouse.move(66, height * .59, { steps: 7 });
@@ -1068,6 +1078,18 @@ try {
       artTransformBefore);
     assert.equal(apiWrites.filter(w => w.tail === "placements/" + ids.decor && w.method === "PATCH").length,
       writesBeforePan, name + ": holding and dragging the background never moves selected decor");
+
+    const fixedZoomArt = page.locator("[data-world-editor-artwork]");
+    const afterDrag = await fixedZoomArt.boundingBox();
+    assert.ok(Math.abs(afterDrag.width-fixedZoomBounds.width)<.1, "drag keeps the authored scale");
+    assert.ok(Math.abs(afterDrag.height-fixedZoomBounds.height)<.1);
+    await page.mouse.wheel(0, -180);
+    const gesturesBlocked = await page.getByTestId("world-scene-draft-viewport").evaluate(el =>
+      ["gesturestart", "gesturechange", "gestureend"].every(type =>
+        !el.dispatchEvent(new Event(type, {bubbles:true,cancelable:true}))));
+    assert.ok(gesturesBlocked, "native Safari pinch gestures cannot change editor scale");
+    await page.waitForTimeout(100);
+    assert.ok(Math.abs((await fixedZoomArt.boundingBox()).width-fixedZoomBounds.width)<.1, "wheel and gesture input cannot zoom the editor");
 
     // A gesture that BEGINS on the selected opaque pixels moves that object.
     const rectBeforeMove = await worldSprite.boundingBox();

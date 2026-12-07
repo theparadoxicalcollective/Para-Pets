@@ -107,11 +107,18 @@ export function bindWorldPointerInput(target: HTMLDivElement, handlers: {
   const move = (event: PointerEvent) => handlers.move(event, target);
   const end = (event: PointerEvent) => handlers.end(event, target);
   const options = { capture: true, passive: false };
+  const preventZoom = (event: Event) => event.preventDefault();
+  // Safari can send native gesture events independently of pointer events.
+  // Only the gameplay viewport owns this restriction.
+  for (const type of ["gesturestart", "gesturechange", "gestureend", "wheel"])
+    target.addEventListener(type, preventZoom, options);
   target.addEventListener("pointerdown", down, options);
   window.addEventListener("pointermove", move, options);
   window.addEventListener("pointerup", end, options);
   window.addEventListener("pointercancel", end, options);
   return () => {
+    for (const type of ["gesturestart", "gesturechange", "gestureend", "wheel"])
+      target.removeEventListener(type, preventZoom, options);
     target.removeEventListener("pointerdown", down, options);
     window.removeEventListener("pointermove", move, options);
     window.removeEventListener("pointerup", end, options);

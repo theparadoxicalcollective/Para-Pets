@@ -366,7 +366,8 @@ export function registerWorldSceneContentRoutes(app: Express, {
         ? effectColor != null && !isValidParkLightColor(effectColor)
         : effectColor != null)
       return res.status(400).json({ message: "Invalid colored light orb color" });
-    if (((kind !== "decor" && (isWaterSource || decorSurface !== "barrier")) ||
+    if (((kind !== "decor" && (isWaterSource || (decorSurface !== "barrier" &&
+        !(kind === "building" && decorSurface === "archway")))) ||
       (isWaterSource && decorSurface !== "barrier") ||
       (kind !== "decor" && kind !== "building" && decorEffects.length)) ||
       (kind !== "building" && (isShop || isBank || isCostumeShop || roomPurpose || shopItemIds.length)) ||
@@ -515,8 +516,10 @@ export function registerWorldSceneContentRoutes(app: Express, {
         changes.decorEffects = body.decorEffects;
       }
       if ("decorSurface" in body) {
-        if (saved.kind !== "decor" || !isWorldDecorSurface(body.decorSurface))
-          return res.status(400).json({ message: "Invalid decoration behavior" });
+        if (!isWorldDecorSurface(body.decorSurface) ||
+            (saved.kind !== "decor" && !(saved.kind === "building" &&
+              (body.decorSurface === "barrier" || body.decorSurface === "archway"))))
+          return res.status(400).json({ message: "Invalid decoration or building behavior" });
         changes.decorSurface = body.decorSurface;
       }
       if ("isWaterSource" in body) {

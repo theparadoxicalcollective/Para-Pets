@@ -98,6 +98,8 @@ try {
       // Start a genuine two-finger pinch with one finger on the selected decor.
       const c=await center(target("spin")), cdp=await context.newCDPSession(page);
       const a={x:c.x,y:c.y,id:1}, b={x:c.x+60,y:c.y,id:2};
+      const art=page.locator("[data-world-editor-artwork]");
+      const scaleBefore=(await art.boundingBox()).width;
       await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[a]});
       await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[a,b]});
       await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{...a,x:a.x-9},{...b,x:b.x+9}]});
@@ -105,6 +107,7 @@ try {
       await tap("spin");
       assert.equal(reads,0,"pinch invalidates a pending tap");
       assert.equal(writes.length,1,"pinch never moves selected art");
+      assert.ok(Math.abs((await art.boundingBox()).width-scaleBefore)<.1,"pinch never scales selected art or the scene");
       await cdp.detach();
     }
     await page.waitForTimeout(520);

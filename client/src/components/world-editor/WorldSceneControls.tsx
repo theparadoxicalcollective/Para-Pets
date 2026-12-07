@@ -21,6 +21,7 @@ import { HOME_OUTDOOR_EFFECT_OPTIONS } from "@/components/HomeInteriorEffect";
 import { PARK_WATER_EFFECT_OPTIONS, PARK_FIREFLIES_OPTION, DEFAULT_PARK_LIGHT_COLOR } from "@shared/petParkEffects";
 import WorldDecorEffectEditor from "./WorldDecorEffectEditor";
 import WorldBuildingDoorEditor from "./WorldBuildingDoorEditor";
+import WorldBuildingTypeCheckbox from "./WorldBuildingTypeCheckbox";
 import DecorSurfaceSelector from "@/components/DecorSurfaceSelector";
 import { decorRole, decorRoleUpdate, type WorldDecorRole } from "@shared/decorSurface";
 import { WorldBankRoomTools } from "./WorldBankAdminControls";
@@ -231,7 +232,8 @@ export default function WorldSceneControls(props: Props) {
     // React Query revalidates after the PATCH; keep the checked radio stable
     // while the previous saved role is still in props.
     setPendingDecorRole({ id: selectedId, role });
-    const updated = await patchSelected(decorRoleUpdate(role));
+    const updated = await patchSelected(props.selected?.kind === "building"
+      ? { decorSurface: role } : decorRoleUpdate(role));
     if (!updated) setPendingDecorRole(null);
   };
   useEffect(() => {
@@ -753,6 +755,10 @@ export default function WorldSceneControls(props: Props) {
         </details>}
       </>}
       {!props.activeBuilding && props.selected?.kind === "building" && <div className="space-y-3 rounded-lg border border-[#b99a4c]/55 bg-[#153523] p-2">
+        <WorldBuildingTypeCheckbox label="Archway"
+          checked={(pendingDecorRole?.id === props.selected.id ? pendingDecorRole.role : props.selected.decorSurface) === "archway"}
+          disabled={busy} onChange={checked => void changeDecorRole(checked ? "archway" : "barrier")}/>
+        <p className="text-[11px] text-amber-100/65">Walk under the opening and sort by the nearby archway support. Existing doors and building functions stay unchanged.</p>
         {linkedOriginal?.worldId === props.worldId && linkedOriginal.type !== "npc" && <details className={disclosure} data-testid="world-edit-original-hotspot">
           <summary>Original hotspot retirement</summary>
           <div className="space-y-2 pt-2">

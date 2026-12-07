@@ -133,8 +133,9 @@ test("World Editor Fit covers the viewport at Pet Park-safe zoom on phones and t
   assert.equal(parkCameraGeometry(390, 844, 1, 0.1).scale,
     parkCameraGeometry(390, 844, 1, 0.6).scale);
   const page = readFileSync("client/src/pages/WorldSceneEditorPage.tsx", "utf8");
-  assert.match(page, /worldEditorClampZoom\(pinch\.current\.zoom/);
-  assert.match(page, /worldEditorCameraGeometry\(size\.width, size\.height, groundLevel, nextZoom\)/);
+  assert.match(page, /worldEditorClampZoom\(next, size\.width, size\.height, groundLevel\)/);
+  assert.match(page, /worldEditorCameraGeometry\(size\.width, size\.height, groundLevel, value\)/);
+  assert.doesNotMatch(page, /pinch\.current|onWheel=|changeZoom\(zoom \*/);
   assert.match(page, /worldEditorZoomAnchorPan/);
   assert.match(page, /backgroundColor: groundBackdrop/);
 });
@@ -247,7 +248,7 @@ test("one tap selects only visible world artwork; dragging the scene never moves
   assert.match(editor, /kind === "outdoor" && selectedId !== item\.id\) return false/);
   assert.match(editor, /startCamera\(event\)/);
   assert.match(editor, /Math\.hypot\(event\.clientX - drag\.clientX, event\.clientY - drag\.clientY\) < 7/);
-  assert.match(editor, /if \(pinch\.current\) return/);
+  assert.match(editor, /if \(touchPoints\.current\.size > 1\) return/);
   assert.match(editor, /onPointerUpCapture=\{event => \{[\s\S]*?if \(paintMode \|\| activeBuilding\) return/);
   assert.match(editor, /onPointerCancelCapture=\{event => \{[\s\S]*?if \(paintMode \|\| activeBuilding\) return/);
   assert.match(editor, /onPointerMoveCapture=\{event => \{[\s\S]*?if \(paintMode \|\| activeBuilding\) return/);
