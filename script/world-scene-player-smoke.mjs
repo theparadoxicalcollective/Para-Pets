@@ -22,7 +22,10 @@ import "@/index.css";
 const client=new QueryClient({defaultOptions:{queries:{queryFn:getQueryFn({on401:"returnNull"}),retry:false}}});
 window.refreshScene=()=>client.invalidateQueries({queryKey:["/api/worlds","swamp","player-scene"]});
 const oldLocations=[{id:"old-shop",worldId:"swamp",name:"Original Shop",type:"shop",isShop:true,posX:35,posY:35,iconSize:100}];
-// Render the same global HUD visibility subscription that FloatingNav uses.
+// Both the top bar and floating navigation subscribe in the game.
+function TopBarProbe(){
+ return <output hidden data-testid="fixture-top-bar-hidden">{String(useNavHidden())}</output>;
+}
 function HudProbe(){
  const hidden=useNavHidden();
  return hidden?null:createPortal(<button data-testid="fixture-main-nav" style={{position:"absolute",right:12,bottom:16,pointerEvents:"auto"}}>Main navigation</button>,document.getElementById("game-viewport-hud"));
@@ -41,7 +44,7 @@ function Fixture(){
    <button data-testid="restore-visibility" className="absolute bottom-20 z-50" onClick={()=>navigate("/world/swamp?legacyView=1&showRetired=1")}>Show all</button>
    <button data-testid="return" className="absolute bottom-0 z-50" onClick={()=>navigate("/world/swamp")}>New World</button>
  </div>:<WorldScenePlayerPage worldId="swamp"/>}
- <JansonQuestOverlay/><WorldNpcPlacementOverlay/><HudProbe/></>;
+ <JansonQuestOverlay/><WorldNpcPlacementOverlay/><HudProbe/><TopBarProbe/></>;
 }
 createRoot(document.getElementById("root")).render(<QueryClientProvider client={client}><Fixture/></QueryClientProvider>);
 `;
@@ -192,6 +195,50 @@ try{
     const mainNav=page.getByTestId("fixture-main-nav");
     await shop.waitFor({state:"visible"});
     await page.waitForFunction(()=>document.querySelector('[data-testid="player-new-world-object-shop"] img')?.naturalWidth > 0);
+    // Deliver separate style mutation batches without timers or unrelated game ticks.
+    // A camera transform must not trigger the HUD's document-wide dialog/casino queries.
+    const hudQueries = await shop.evaluate(async element => {
+      let count = 0;
+      const one = document.querySelector, all = document.querySelectorAll;
+      const track = selector => {
+        if (selector.includes("data-global-hud-blocker") || selector.includes("haunted-casino-scroll-view")) count++;
+      };
+      const marker = document.createElement("i");
+      element.append(marker);
+      await Promise.resolve();
+      try {
+        document.querySelector = function(selector) { track(selector); return one.call(this, selector); };
+        document.querySelectorAll = function(selector) { track(selector); return all.call(this, selector); };
+        for (let x = 0; x < 120; x++) {
+          marker.style.transform = "translateX(" + x + "px)";
+          await Promise.resolve();
+        }
+        return count;
+      } finally {
+        document.querySelector = one;
+        document.querySelectorAll = all;
+        marker.remove();
+      }
+    });
+    assert.equal(hudQueries, 0, "movement-only updates perform no document-wide HUD searches");
+    await page.evaluate(() => {
+      const wrapper = document.createElement("div");
+      wrapper.id = "hud-visibility-fixture";
+      wrapper.style.display = "none";
+      wrapper.innerHTML = '<div aria-modal="true">Dialog</div>';
+      document.body.append(wrapper);
+    });
+    const dialogWrapper = page.locator("#hud-visibility-fixture");
+    await mainNav.waitFor({state:"visible"});
+    await dialogWrapper.evaluate(el => el.style.display = "block");
+    await mainNav.waitFor({state:"hidden"});
+    assert.equal(await page.getByTestId("fixture-top-bar-hidden").textContent(), "true");
+    await dialogWrapper.evaluate(el => el.firstElementChild.setAttribute("aria-hidden", "true"));
+    await mainNav.waitFor({state:"visible"});
+    await dialogWrapper.evaluate(el => el.firstElementChild.removeAttribute("aria-hidden"));
+    await mainNav.waitFor({state:"hidden"});
+    await dialogWrapper.evaluate(el => el.remove());
+    await mainNav.waitFor({state:"visible"});
     assert.ok(mediaReads.some(path=>path.startsWith(visibleMedia+"/world-v1/")),"visible art requests a size-matched copy");
     assert.equal(await page.getByTestId("location-old-distant").count(),1,"distant quest/location mount stays stable");
     assert.equal(await page.getByTestId("player-new-world-object-distant-building").locator("img").count(),0);

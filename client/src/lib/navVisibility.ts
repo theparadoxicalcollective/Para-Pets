@@ -17,18 +17,22 @@ function getHauntedCasinoRoot(): HTMLElement | null {
   return root instanceof HTMLElement ? root : null;
 }
 
-function isHauntedCasinoOpen(): boolean {
-  return Boolean(getHauntedCasinoRoot());
-}
-
 function isPlayerMarketOpen(): boolean {
   if (typeof window === "undefined") return false;
   return window.location.pathname === "/market";
 }
 
-function isGlobalHudBlockerOpen(): boolean {
+function findBlockers() {
+  return Array.from(document.querySelectorAll<HTMLElement>(GLOBAL_HUD_BLOCKER_SELECTOR));
+}
+
+let observer: MutationObserver | null = null;
+let casino: HTMLElement | null = null;
+let blockers: HTMLElement[] = [];
+
+function isGlobalHudBlockerOpen() {
   if (typeof document === "undefined") return false;
-  const nodes = Array.from(document.querySelectorAll<HTMLElement>(GLOBAL_HUD_BLOCKER_SELECTOR));
+  const nodes = observer ? blockers : findBlockers();
   return nodes.some((node) => {
     const rect = node.getBoundingClientRect();
     if (rect.width <= 3 || rect.height <= 3) return false;
@@ -39,61 +43,66 @@ function isGlobalHudBlockerOpen(): boolean {
   });
 }
 
-function enhanceCasinoIfPresent(): void {
-  const root = getHauntedCasinoRoot();
-  if (root) enhanceHauntedCasinoRoot(root);
-}
-
 export function setNavHidden(next: boolean) {
   if (hidden === next) return;
   hidden = next;
   listeners.forEach((l) => l());
 }
 
+const ownershipAttributes = ["aria-modal", "data-global-hud-blocker", "data-quest-guide-blocker", "data-testid"];
+const visibilityAttributes = ["style", "class", "aria-hidden"];
+
+function observeHud() {
+  let watchingVisibility: boolean | undefined;
+  let domHidden = false;
+  function refreshTargets() {
+    casino = getHauntedCasinoRoot();
+    blockers = findBlockers();
+    // Walking changes the style of the avatar, camera and scenery every frame.
+    // Only subscribe to those attributes while a dialog could change visibility.
+    const hasBlockers = blockers.length > 0;
+    if (watchingVisibility !== hasBlockers) {
+      watchingVisibility = hasBlockers;
+      hudObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: hasBlockers ? [...ownershipAttributes, ...visibilityAttributes] : ownershipAttributes,
+      });
+    }
+    if (casino) enhanceHauntedCasinoRoot(casino);
+  }
+  const hudObserver = new MutationObserver(records => {
+    if (records.some(record => record.type === "childList" || (record.attributeName !== null && ownershipAttributes.includes(record.attributeName)))) {
+      refreshTargets();
+    }
+    const next = !!casino || isGlobalHudBlockerOpen();
+    if (next !== domHidden) {
+      domHidden = next;
+      listeners.forEach(listener => listener());
+    }
+  });
+  observer = hudObserver;
+  refreshTargets();
+  domHidden = !!casino || isGlobalHudBlockerOpen();
+}
+
 function subscribe(cb: () => void) {
   listeners.add(cb);
-
-  // FloatingNav and TopBar live in the global viewport HUD, while many
-  // full-screen panels and dialogs live lower in page/stage layers. Observe
-  // modal ownership centrally so chrome yields whenever a real blocking popup
-  // is mounted instead of forcing every popup into a z-index arms race.
-  let observer: MutationObserver | null = null;
-  if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") {
-    let casinoOpen = isHauntedCasinoOpen();
-    let blockerOpen = isGlobalHudBlockerOpen();
-    enhanceCasinoIfPresent();
-    observer = new MutationObserver(() => {
-      enhanceCasinoIfPresent();
-      const nextCasinoOpen = isHauntedCasinoOpen();
-      const nextBlockerOpen = isGlobalHudBlockerOpen();
-      if (nextCasinoOpen === casinoOpen && nextBlockerOpen === blockerOpen) return;
-      casinoOpen = nextCasinoOpen;
-      blockerOpen = nextBlockerOpen;
-      cb();
-    });
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: [
-        "style",
-        "class",
-        "aria-hidden",
-        "aria-modal",
-        "data-global-hud-blocker",
-        "data-quest-guide-blocker",
-      ],
-    });
-  }
-
+  if (!observer && typeof document !== "undefined" && typeof MutationObserver !== "undefined") observeHud();
   return () => {
     listeners.delete(cb);
-    observer?.disconnect();
+    if (!listeners.size) {
+      observer?.disconnect();
+      observer = null;
+      casino = null;
+      blockers = [];
+    }
   };
 }
 
 function getSnapshot() {
-  return hidden || isHauntedCasinoOpen() || isPlayerMarketOpen() || isGlobalHudBlockerOpen();
+  return hidden || isPlayerMarketOpen() || !!(observer ? casino : getHauntedCasinoRoot()) || isGlobalHudBlockerOpen();
 }
 
 function getServerSnapshot() {
