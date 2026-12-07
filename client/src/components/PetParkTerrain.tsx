@@ -105,27 +105,14 @@ const shoreEdgeBounds = (edge: DirtExposedEdge) => ({
   top: Math.min(edge.ay, edge.by) - 16, bottom: Math.max(edge.ay, edge.by) + 16,
 });
 
-/** Only exposed, non-channel banks get shoreward waves. Shared tile seams
- * never enter this list, and legacy overlapping stamps use the rounded union. */
-export function pondShoreEdges(tiles: readonly WaterSurfaceTile[], geometry: RoundedPathGeometry) {
-  const ponds = new Set(tiles.filter(tile => tile.flow === "pond").map(tile => waterCenterKey(tile.x, tile.y, tile.size)));
-  return geometry.edges.filter(e => ponds.has(waterCenterKey(e.cx, e.cy, e.size)));
-}
-
 const flowOffset: Record<Exclude<WaterFlow, "pond">, readonly [number, number]> = {
   east: [20, 10], west: [-20, 10], "north-east": [20, -10], "north-west": [-20, -10],
 };
-const shoreOffset = [[-3,-6], [3,-6], [-3,6], [3,6]] as const;
-const rippleColors: Record<ParkWaterStyle, string> = {
-  teal: "#92e5da", haunted: "#b9a5f3", volcanic: "#f6a178", blue: "#a4ddff", emerald: "#a5efbf", violet: "#e6c3ff",
-};
-
-/** Batch visible water into a handful of shared texture and shore layers.
+/** Batch visible water into shared texture layers. Banks are static.
  * The static night illumination is clipped to the terrain itself, before
  * characters and other artwork are drawn. It never cuts the scene mask. */
-function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, waterStyle }: {
+function WaterSurface({ view, queryTiles, image, nightStrength, waterStyle }: {
   view: ParkTerrainViewport; queryTiles: (bounds: TerrainBounds) => readonly WaterSurfaceTile[];
-  queryShore: (bounds: TerrainBounds) => readonly DirtExposedEdge[];
   image: HTMLImageElement; nightStrength: number; waterStyle: ParkWaterStyle;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -158,21 +145,8 @@ function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, wate
       group.bounds.right = Math.max(group.bounds.right, bounds.right);
       group.bounds.bottom = Math.max(group.bounds.bottom, bounds.bottom);
     }
-    const waves = ["", "", "", ""];
-    if (groups.has("pond")) for (const edge of queryShore({left, top, right, bottom})) {
-      const bounds = shoreEdgeBounds(edge);
-      if (bounds.right < left || bounds.left > right || bounds.bottom < top || bounds.top > bottom) continue;
-      const {ax, ay, bx, by, inwardX, inwardY} = edge;
-      // Project a short reflection a little inside the bank, then translate
-      // it towards shore. Fade it before the boundary; the pond clip is an
-      // extra guard around rounded corners and shared edges.
-      const i = (inwardX < 0 ? 1 : 0) + (inwardY < 0 ? 2 : 0);
-      const inset = Math.min(10, edge.size * .12);
-      const a = towards([ax, ay], [bx, by], .12), b = towards([ax, ay], [bx, by], .88);
-      waves[i] += `M${a[0] + inwardX * inset} ${a[1] + inwardY * inset}L${b[0] + inwardX * inset} ${b[1] + inwardY * inset}`;
-    }
-    return {groups, waves};
-  }, [queryTiles, queryShore, left, top, right, bottom]);
+    return {groups};
+  }, [queryTiles, left, top, right, bottom]);
   if (!visible.groups.size) return null;
   const allPaths = Array.from(visible.groups.values(), g => g.paths.join("")).join("");
   return <svg aria-hidden="true" className="park-water-surface absolute left-0 top-0 pointer-events-none"
@@ -184,16 +158,10 @@ function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, wate
         100% { transform:translate(var(--water-dx),var(--water-dy)); opacity:0 }
       }
       @keyframes parkPondDrift { to { transform:translate(4px,-2px) } }
-      @keyframes parkShoreRipple {
-        0% { transform:translate(0,0); opacity:0 }
-        30%,55% { opacity:.50 }
-        100% { transform:translate(var(--water-dx),var(--water-dy)); opacity:0 }
-      }
       .park-current-east,.park-current-west,.park-current-north-east,.park-current-north-west {
         animation:parkWaterCurrent 3.8s linear -1.2s infinite
       }
       .park-current-pond { opacity:.19; animation:parkPondDrift 8s ease-in-out infinite alternate }
-      .park-shore-ripple { animation:parkShoreRipple 4.2s ease-out -1.3s infinite }
       @media (prefers-reduced-motion: reduce) { .park-moving-water { display:none } }
     `}</style>
     <defs>
@@ -205,7 +173,6 @@ function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, wate
         <image href={nightTexture.src} width={image.naturalWidth} height={image.naturalHeight}/>
       </pattern>}
       <clipPath id={id+"-world"}><rect width={view.worldWidth} height={view.worldHeight}/></clipPath>
-      <clipPath id={id+"-pond"}><path d={visible.groups.get("pond")?.paths.join("") ?? ""}/></clipPath>
     </defs>
     <g transform={`translate(${view.panX} ${view.panY}) scale(${view.scale})`} clipPath={`url(#${id}-world)`}>
       {nightTexture && <path data-testid="park-water-night-surface" d={allPaths} fill={`url(#${id}-night-texture)`} opacity={night}/>}
@@ -221,11 +188,6 @@ function WaterSurface({ view, queryTiles, queryShore, image, nightStrength, wate
               fill={`url(#${id}-texture)`}/></g>
           </g>;
         })}
-        <g clipPath={`url(#${id}-pond)`}>
-          {visible.waves.map((path, i) => path && <path key={i} className="park-shore-ripple" d={path}
-            fill="none" stroke={rippleColors[waterStyle]} strokeWidth={1.5} strokeLinecap="round"
-            style={{"--water-dx": shoreOffset[i][0]+"px", "--water-dy": shoreOffset[i][1]+"px"} as React.CSSProperties}/>)}
-        </g>
       </g>
     </g>
   </svg>;
@@ -516,7 +478,6 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     [waterPatches, view.worldWidth, view.worldHeight]);
   const waterLayers = useMemo(() => {
     const surfaceTiles = waterSurfaceTiles(waterPatches, view.worldWidth, view.worldHeight, waterGeometry);
-    const shore = pondShoreEdges(surfaceTiles, waterGeometry);
     return [...waterGroups].map(([style, stamps]) => {
       const keys = new Set(stamps.map(p => waterCenterKey(p.xPct * view.worldWidth, p.yPct * view.worldHeight, p.size)));
       const owns = (x: number, y: number, size: number) => keys.has(waterCenterKey(x, y, size));
@@ -524,7 +485,6 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
         style, stamps: terrainStampIndex(stamps, view.worldWidth, view.worldHeight),
         edges: terrainRegionIndex(waterGeometry.edges.filter(e => owns(e.cx, e.cy, e.size)), shoreEdgeBounds),
         queryTiles: terrainRegionIndex(surfaceTiles.filter(t => owns(t.x, t.y, t.size)), waterTileBounds),
-        queryShore: terrainRegionIndex(shore.filter(e => owns(e.cx, e.cy, e.size)), shoreEdgeBounds),
       };
     });
   }, [waterPatches, waterGroups, view.worldWidth, view.worldHeight, waterGeometry]);
@@ -767,7 +727,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     className="pointer-events-none absolute" style={{ backgroundColor: view.transparentGround ? "transparent" : (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base }} />
     {!view.suspended && waterLayers.map(layer => {
       const image = waterTexture[layer.style];
-      return image && <WaterSurface key={layer.style} view={view} queryTiles={layer.queryTiles} queryShore={layer.queryShore}
+      return image && <WaterSurface key={layer.style} view={view} queryTiles={layer.queryTiles}
         image={image} nightStrength={view.waterNightStrength ?? 0} waterStyle={layer.style}/>;
     })}
   </>;

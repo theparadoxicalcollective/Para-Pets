@@ -28,7 +28,7 @@ test("World shop uses the same item-local price anchor, proportional tag size an
 
 test("World renders Pet Park-style coin-only wooden tags and dedicated positioning preview", () => {
   const world = read("client/src/components/world-editor/WorldShopShelf.tsx");
-  const park = read("client/src/components/PetParkShopShelf.tsx");
+  const park = read("client/src/components/PetParkShopShelf.artwork.tsx");
   for (const expected of [
     'data-testid="world-shop-price-preview"',
     'data-testid="world-shop-price-preview-art"',

@@ -89,14 +89,16 @@ test("shop rotation saves through existing building PATCH, never a separate room
 test("shop item names disappear only from the room artwork, not search, editing or checkout", () => {
   const editor = read("client/src/components/PetParkShopShelf.tsx");
   const roomItems = editor.slice(editor.indexOf("data-testid=\"pet-park-shop-merchandise\""),
-    editor.indexOf("{canEditPark && editItem"));
+    editor.indexOf("{editItem && !showPicker"));
   assert.doesNotMatch(roomItems, /\{item\.name\}/,
     "no text labels on scene merchandise (including selected items)");
-  assert.match(editor, /aria-label=\{canEditPark \? "Place " \+ item\.name : "Buy " \+ item\.name\}/,
+  assert.match(editor, /aria-label=\{"Place " \+ item\.name\}/,
     "artwork remains individually identified for screen readers");
   assert.match(editor, /\{editItem\.name\}/, "the bottom editor still identifies the selected item");
   assert.match(editor, /\{item\.name\}/, "the filtered admin picker still shows item names");
-  assert.match(editor, /<h2[^>]*>\{selectedBuy\.name\}<\/h2>/,
+  const player = read("client/src/components/PetParkShopShelf.player.tsx");
+  assert.match(player, /aria-label=\{"Buy " \+ item\.name\}/);
+  assert.match(player, /<h2[^>]*>\{selectedBuy\.name\}<\/h2>/,
     "buyer sees the item name and details after tapping its artwork");
 });
 
@@ -139,7 +141,7 @@ test("shop sticker uses the identical proportional size and anchor for editor an
     }
   }
   const editor = read("client/src/components/PetParkShopShelf.tsx");
-  assert.match(editor, /const tagSize = parkShopPriceTagSize\(itemBoxSize, placement\.priceTagScale\)/);
+  assert.match(read("client/src/components/PetParkShopShelf.artwork.tsx"), /const tagSize = parkShopPriceTagSize\(itemBoxSize, placement\.priceTagScale\)/);
   assert.match(editor, /<ShopPriceTag itemBoxSize=\{dimension\} placement=\{placement\} \/>/);
   assert.match(editor, /<ShopPriceTag itemBoxSize=\{148\} placement=\{editPlacement\} \/>/);
   assert.match(editor, /style=\{priceTagAnchorStyle\(placement\)\}/);
@@ -162,20 +164,20 @@ test("admin price preview and shopper coin-only wooden tags reuse the authentica
   assert.match(editor, /data-testid="pet-park-shop-price-on-art"/);
   assert.match(editor, /<ShopPriceTag itemBoxSize=\{dimension\} placement=\{placement\} \/>/);
   assert.match(editor, /<ShopPriceTag itemBoxSize=\{148\} placement=\{editPlacement\} \/>/);
-  assert.match(editor, /src=\{PARK_SHOP_PRICE_TAG_IMAGE\}/);
-  assert.match(editor, /from "@assets\/price_tag\.png\?url"/);
-  assert.match(editor, /const tagSize = parkShopPriceTagSize\(itemBoxSize, placement\.priceTagScale\)/);
-  const tag = editor.slice(editor.indexOf("function ShopPriceTag"), editor.indexOf("/** Merchandise is positioned"));
+  assert.match(read("client/src/components/PetParkShopShelf.artwork.tsx"), /src=\{PARK_SHOP_PRICE_TAG_IMAGE\}/);
+  assert.match(read("client/src/components/PetParkShopShelf.artwork.tsx"), /from "@assets\/price_tag\.png\?url"/);
+  assert.match(read("client/src/components/PetParkShopShelf.artwork.tsx"), /const tagSize = parkShopPriceTagSize\(itemBoxSize, placement\.priceTagScale\)/);
+  const tag = read("client/src/components/PetParkShopShelf.artwork.tsx");
   assert.doesNotMatch(tag, /price\.toLocaleString|\{price\}|bg-\[#173c27\]/,
     "wood tag has only artwork and coin; no numeric price or old CSS badge");
   assert.match(editor, /editPlacement && !isDraggingMerchandise/);
   assert.match(editor, /setIsDraggingMerchandise\(true\)/);
   assert.match(editor, /setIsDraggingMerchandise\(false\)/);
-  assert.match(editor, /transform: "translate\(-50%, -50%\)"/);
+  assert.match(tag, /transform: "translate\(-50%, -50%\)"/);
   assert.ok(editor.includes("Move price tag for"));
-  assert.match(editor, /selectedBuy\.price\.toLocaleString\(\)/);
-  assert.match(editor, /selectedBuy\.name/);
-  assert.match(editor, /src=\{PARA_PETS_COIN_IMAGE\}/);
+  assert.match(read("client/src/components/PetParkShopShelf.player.tsx"), /selectedBuy\.price\.toLocaleString\(\)/);
+  assert.match(read("client/src/components/PetParkShopShelf.player.tsx"), /selectedBuy\.name/);
+  assert.match(tag, /src=\{PARA_PETS_COIN_IMAGE\}/);
   assert.match(server, /validParkShopPlacements\(body\.shopItemPlacements\)/);
   assert.match(player, /readLiveCatalogItems/);
   assert.match(read("server/sceneShopCatalog.ts"), /shopItems.price.*AS price/);

@@ -285,7 +285,7 @@ test("published-world gestures keep one pending camera and joystick owner, with 
   assert.doesNotMatch(page, /pendingCamera|walkingPointer|touchStartPlacement|onTerrainClick/);
   assert.match(page, /const anchor = requestedCamera.current \?\? renderedCamera.current/);
   assert.match(page, /playerWorldCameraNeedsCommit\(anchor, next, viewport, false\)/);
-  assert.match(page, /commitCamera\(latestCamera.current\)/);
+  assert.match(page, /commitCamera\(latestCamera.current, source === "walk"\)/);
   assert.match(page, /if \(event.detail === 0\) activateLatest.current\(p\)/);
   assert.doesNotMatch(controller, /onSceneClick|targetRef|joyActiveRef/);
   assert.match(controller, /if \(pointerId !== activePointerIdRef.current\) return/);
@@ -442,4 +442,18 @@ test("welcome movement skips companion history while normal exploration keeps it
   const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
   assert.match(page, /welcomeActive \? \[\] : sampleWorldFollowerTrail/);
   assert.match(page, /useWorldExplorationCombat\(worldId,userId,visitId,!!sceneContent&&!scene.isError,!welcomeActive,eventLive\)/);
+});
+
+test("a delayed camera anchor cannot freeze the scenery while the feet move", () => {
+  const viewport = { width: 390, height: 844 };
+  const rendered = { pan: { x: -300, y: -500 }, zoom: 1 };
+  const pending = { pan: { x: -396, y: -500 }, zoom: 1 };
+  const next = { pan: { x: -430, y: -500 }, zoom: 1 };
+  assert.equal(playerWorldCameraNeedsCommit(pending, next, viewport), false);
+  assert.equal(playerWorldCameraPreviewCoversViewport(rendered, next, viewport), false);
+  const page = readFileSync("client/src/pages/WorldScenePlayerPage.tsx", "utf8");
+  assert.match(page, /walking && !playerWorldCameraPreviewCoversViewport\(renderedCamera.current, next, viewport\)[\s\S]*?flushSync\(\(\) => setPan\(next.pan\)\)/);
+  const controller = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
+  assert.match(controller, /onPositionChange\?\.\(clamped, "walk"\)/);
+  assert.match(controller, /onPositionChange\?\.\(safe, "reset"\)/);
 });

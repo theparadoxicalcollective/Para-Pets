@@ -56,18 +56,19 @@ test("park purchases can only buy displayed stock through existing atomic shop t
 });
 
 test("shop visual UI uses no extra camera, ensures tap-away closing and keeps player purchase separate from placement", () => {
-  const view = read("client/src/components/PetParkShopShelf.tsx");
+  const editor = read("client/src/components/PetParkShopShelf.tsx");
+  const view = read("client/src/components/PetParkShopShelf.player.tsx");
   const room = read("client/src/components/PetParkInteriorRoom.tsx");
   const page = read("client/src/pages/PetParkPage.tsx");
   assert.match(view, /imageWidth: number; imageHeight: number/);
   assert.match(view, /left: placement\.xPct \* imageWidth/);
   assert.match(view, /top: placement\.yPct \* imageHeight/);
-  assert.match(view, /safeSetPointerCapture\(event\.currentTarget, event\.pointerId\)/);
+  assert.match(editor, /safeSetPointerCapture\(event\.currentTarget, event\.pointerId\)/);
   assert.match(view, /data-testid="pet-park-shop-purchase-dialog"/);
   assert.match(view, /PARA_PETS_COIN_IMAGE/);
   assert.match(view, /\/api\/shop\/pet-park\/buy\//);
   assert.match(view, /aria-label="Close purchase details"/);
-  assert.match(view, /aria-label="Close shop item picker"/);
+  assert.match(editor, /aria-label="Close shop item picker"/);
   assert.match(view, /!purchasing\.current && !buy\.isPending/);
   assert.match(view, /onSettled: \(\) => \{ purchasing\.current = false; \}/);
   assert.match(room, /\{typeof children === "function" \? children/);

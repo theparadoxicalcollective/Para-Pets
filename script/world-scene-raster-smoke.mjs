@@ -255,20 +255,9 @@ try{
     assert.deepEqual(await pixelAt(first,20,40),await pixelAt(second,20,40),"dry ground remains still");
   }
   await set({mode:"shore-pool",waterStyle:"teal",panX:0,panY:0,scale:1});
-  const waves=surface.locator(".park-shore-ripple");
-  assert.equal(await waves.count(),4,"a broad pool batches its exposed shores into four directions");
-  const translations=await waves.evaluateAll(nodes=>nodes.map(node=>{
-    const animation=node.getAnimations()[0], timing=animation.effect.getTiming();
-    animation.pause();
-    const position=fraction=>{
-      animation.currentTime=timing.delay+Number(timing.duration)*(2+fraction);
-      const matrix=new DOMMatrixReadOnly(getComputedStyle(node).transform);
-      return [matrix.m41,matrix.m42];
-    };
-    const start=position(.15), end=position(.75);
-    return [Math.sign(end[0]-start[0]),Math.sign(end[1]-start[1])];
-  }));
-  assert.deepEqual(translations, [[-1,-1],[1,-1],[-1,1],[1,1]],"ripples move outwards towards each bank");
+  assert.equal(await surface.locator(".park-shore-ripple").count(),0,"water banks never mount animated ripple paths");
+  assert.equal(await surface.locator(".park-current-pond").count(),1,"pond surface retains its shared texture");
+  assert.ok(!(await surface.evaluate(node=>node.closest("svg").querySelector("style").textContent)).includes("parkShoreRipple"),"no shore animation keyframes are registered");
   await page.emulateMedia({reducedMotion:"reduce"});
   assert.equal(await surface.isVisible(),false,"reduced motion keeps only the static water");
   await page.emulateMedia({reducedMotion:"no-preference"});

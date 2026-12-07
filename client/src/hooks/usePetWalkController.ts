@@ -29,7 +29,7 @@ interface Options {
   enabled?: boolean;
   /** Published worlds use authored world units and transparent barrier masks. */
   resolveStep?: (from: PetWalkPos, attempted: PetWalkPos) => PetWalkPos;
-  onPositionChange?: (position: PetWalkPos) => void;
+  onPositionChange?: (position: PetWalkPos, source: "walk" | "reset") => void;
   keyboardEnabled?: boolean;
   /** Published-world input owns blur, cancellation and pointer capture. */
   externalPointerLifecycle?: boolean;
@@ -214,7 +214,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
           lastProgressAt = t;
           posRef.current = clamped;
           if (motionRef.current.renderMotion) setPetPos(clamped);
-          stepRef.current.onPositionChange?.(clamped);
+          stepRef.current.onPositionChange?.(clamped, "walk");
         }
         // Legacy scenes keep their established movement animation semantics.
         const walking = !stepRef.current.resolveStep || changed ||
@@ -289,7 +289,7 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     const safe = clamp(position ?? spawn, bounds);
     posRef.current = safe;
     keysRef.current.clear(); stopMovement(); setPetPos({ ...safe });
-    if (!motionRef.current.renderMotion) stepRef.current.onPositionChange?.(safe);
+    if (!motionRef.current.renderMotion) stepRef.current.onPositionChange?.(safe, "reset");
   }, [bounds, spawn, stopMovement]);
 
   return {

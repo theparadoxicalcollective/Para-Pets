@@ -75,6 +75,6 @@ test("only the three entered-room stock readers enrich Mini Pets, not catalog se
     assert.match(readFileSync(path, "utf8"), /withSceneShopMiniPets\(db,/);
   for (const path of ["server/sceneShopCatalog.ts", "server/routes/miniPet.routes.ts"])
     assert.doesNotMatch(readFileSync(path, "utf8"), /withSceneShopMiniPets/);
-  for (const path of ["client/src/components/PetParkShopShelf.tsx", "client/src/components/world-editor/WorldShopShelf.tsx"])
+  for (const path of ["client/src/components/PetParkShopShelf.tsx", "client/src/components/PetParkShopShelf.player.tsx", "client/src/components/world-editor/WorldShopShelf.tsx"])
     assert.match(readFileSync(path, "utf8"), /<ShopMerchandiseArtwork item=\{item\}/);
 });
