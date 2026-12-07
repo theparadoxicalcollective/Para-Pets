@@ -50,7 +50,7 @@ test("legacy destinations are verified by catalog ID and known world; only verif
   assert.equal(worldEditorLegacyPagePath("bad", "old", { id: "old", worldId: "swamp" }), null);
   assert.equal(worldEditorLegacyPagePath(worldId, "old", undefined), null);
   const app = readFileSync("client/src/App.tsx", "utf8");
-  assert.match(app, /canReturnToEditor = !!legacyLocationId && user\?\.isAdmin && user\?\.emailVerified/);
+  assert.match(app, /canReturnToEditor = legacyView && !!legacyLocationId && user\?\.isAdmin && user\?\.emailVerified/);
   assert.match(app, /screenDone && canReturnToEditor/);
   assert.match(app, /button-return-to-world-editor/);
 });

@@ -126,7 +126,6 @@ test("expanded WorldPage camera suspends behind modal and location UI", () => {
     "showSellFish",
     "showBattlePrep",
     "showBattle",
-    "showCaveEntry",
     "cauldronOpen",
     "showAddLocation",
     "showDecorPanel",

@@ -1,3 +1,4 @@
+import { isRetiredBayouLocationId } from "@shared/worlds/elysianBayou";
 import { parseAttractionSceneId, type WorldSceneId } from "@shared/worlds/worldAttractions";
 import { attractionSceneDenial, loadBuildingTypeMetadata } from "../attractionSceneAccess";
 import { isRoomPurpose } from "@shared/worlds/worldHatchery";
@@ -93,7 +94,7 @@ async function validGlobalCatalogItems(db: Store, ids: string[]): Promise<boolea
 }
 async function validLegacyLocationPage(db: Store, id: unknown): Promise<boolean> {
   if (id === null) return true;
-  if (!validSceneId(id)) return false;
+  if (!validSceneId(id) || isRetiredBayouLocationId(id)) return false;
   const [page] = await db.select({ id: worldLocations.id }).from(worldLocations)
     .where(and(eq(worldLocations.id, id),
       inArray(worldLocations.worldId, WORLD_DEFINITION_LIST.map(world => world.id)),
@@ -172,7 +173,7 @@ export function registerWorldSceneContentRoutes(app: Express, {
         isNotNull(worldLocations.bgUrl), ne(worldLocations.bgUrl, ""),
       )).orderBy(asc(worldLocations.worldId), asc(worldLocations.name));
       const names = new Map<string, string>(WORLD_DEFINITION_LIST.map(world => [world.id, world.defaultName]));
-      return res.json(pages.map(page => ({
+      return res.json(pages.filter(page => !isRetiredBayouLocationId(page.id)).map(page => ({
         ...page, worldName: names.get(page.worldId) ?? page.worldId,
       })));
     } catch (error) {

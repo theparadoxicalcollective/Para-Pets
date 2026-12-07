@@ -1,3 +1,4 @@
+import { isWorldSceneId } from "@shared/worlds/worldAttractions";
 import { useWorldNpcAvailability } from "@/hooks/useWorldNpcAvailability";
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -29,11 +30,10 @@ import { useWorldLocationAdminController } from "@/worlds/useWorldLocationAdminC
 import { useWorldObjectAdminController } from "@/worlds/useWorldObjectAdminController";
 import { useWorldDecorAdminController } from "@/worlds/useWorldDecorAdminController";
 import { useWorldViewportController } from "@/worlds/useWorldViewportController";
-import { ELYSIAN_BAYOU_LOCATION_IDS, ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
+import { bayouLinkedPageId, isRetiredBayouLocationId, ELYSIAN_BAYOU_LOCATION_IDS, ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { VOLCANIC_LOCATION_IDS, VOLCANIC_WORLD_ID } from "@shared/worlds/volcanic";
 import ExploreAdminPanel from "@/components/ExploreAdminPanel";
 import BattleArena, { BattlePotionSlot } from "@/components/BattleArena";
-import WorldCaveOverlay from "@/components/world/WorldCaveOverlay";
 import ViewportModalPortal from "@/components/ViewportModalPortal";
 import PondAdminModal from "@/components/world/PondAdminModal";
 import { CauldronOverlay, CauldronPanel } from "@/components/world/MixingTreeCauldron";
@@ -159,6 +159,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   const params = useParams<{ worldId: string }>();
   const [rawLocation] = useLocation();
   const worldId = params.worldId || rawLocation.replace(/^\/world\//, "").split("/")[0] || "";
+  const bayouDestinationOnly = worldId === ELYSIAN_BAYOU_WORLD_ID;
   const worldDefinition = getWorldDefinition(worldId);
   const clientWorldModule = getClientWorldModule(worldId);
   const staticPresentation = clientWorldModule?.presentation;
@@ -253,13 +254,6 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   const [showBattlePrep, setShowBattlePrep] = useState(false);
   const [showBattle, setShowBattle] = useState(false);
   const [battleLocationId, setBattleLocationId] = useState<string | null>(null);
-  const [showCaveEntry, setShowCaveEntry] = useState(false);
-  const [caveBattleTier, setCaveBattleTier] = useState(1);
-  const [cavePotionSlots, setCavePotionSlots] = useState<(BattlePotionSlot | null)[]>([null, null, null]);
-  const [cavePotionPickerOpen, setCavePotionPickerOpen] = useState(false);
-  const [draggingCavePotion, setDraggingCavePotion] = useState<string | null>(null);
-  const [cavePotionDetails, setCavePotionDetails] = useState<{ name: string; description: string; quantity: number; imageUrl: string | null; healthRestored: number | null; manaRestored: number | null; petsRevived: number | null } | null>(null);
-  const cavePotionPointerStart = useRef<{ x: number; y: number } | null>(null);
   const [battlePotionSlots, setBattlePotionSlots] = useState<(BattlePotionSlot | null)[]>([null, null, null, null, null]);
   const [battlePets, setBattlePets] = useState<(InventoryItem | null)[]>([null, null, null]);
   // Ref guard: prevents the save effect from writing stale state back to
@@ -322,11 +316,11 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   const [showMoltenHint, setShowMoltenHint] = useState(() =>
     worldId === VOLCANIC_WORLD_ID && new URLSearchParams(window.location.search).get("moltenHint") === "1"
   );
-  const autoOpenShopId = useRef(new URLSearchParams(window.location.search).get("openShop"));
+  const autoOpenShopId = useRef(bayouDestinationOnly ? null : new URLSearchParams(window.location.search).get("openShop"));
   const autoOpenDone = useRef(false);
   const [committedLocBgUrl, setCommittedLocBgUrl] = useState<string | null>(null);
   useStageSurroundings({
-    imageUrl: showLocationView && committedLocBgUrl ? committedLocBgUrl : committedWorldBg || null,
+    imageUrl: showLocationView && committedLocBgUrl ? committedLocBgUrl : bayouDestinationOnly ? null : committedWorldBg || null,
     backgroundPosition: "center top",
     overlayAlpha: 0.3,
   });
@@ -345,11 +339,11 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   // and locations. Placed here (after locationsLoading declaration) so the dep
   // array can reference locationsLoading without hitting the temporal dead zone.
   useEffect(() => {
-    if (worldApiData && worldBgLoaded && !locationsLoading && !contentReadyFiredRef.current) {
+    if (worldApiData && (bayouDestinationOnly || worldBgLoaded) && !locationsLoading && !contentReadyFiredRef.current) {
       contentReadyFiredRef.current = true;
       onContentReady?.();
     }
-  }, [!!worldApiData, worldBgLoaded, locationsLoading]);
+  }, [!!worldApiData, worldBgLoaded, locationsLoading, bayouDestinationOnly]);
 
   // Auto-open a shop when ?openShop=<locationId> is in the URL (e.g. from a
   // quest hint "Buy Edibles" button).  Runs once after locations load.
@@ -428,18 +422,19 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   // button doesn't float over the UI. Add any future mini-game state here.
   // NOTE: must live after cauldronOpen is declared to avoid TDZ ReferenceError.
   useEffect(() => {
-    const caveOpen = battleLocationId === ELYSIAN_BAYOU_LOCATION_IDS.murkCave && (showCaveEntry || showBattle);
-    setNavHidden(showShop || showFishing || showSellFish || cauldronOpen || caveOpen);
+    setNavHidden(showShop || showFishing || showSellFish || cauldronOpen);
     return () => { setNavHidden(false); };
-  }, [showShop, showFishing, showSellFish, cauldronOpen, battleLocationId, showCaveEntry, showBattle]);
+  }, [showShop, showFishing, showSellFish, cauldronOpen]);
 
   const search = useSearch();
   const legacyParams = new URLSearchParams(search);
-  const linkedLocationId = legacyParams.get("legacyLocationId");
+  const returnWorld = legacyParams.get("returnWorld");
+  const bayouReturnPath = `/world/${returnWorld && isWorldSceneId(returnWorld) ? returnWorld : ELYSIAN_BAYOU_WORLD_ID}`;
+  const linkedLocationId = bayouDestinationOnly ? bayouLinkedPageId(legacyParams) : legacyParams.get("legacyLocationId");
   // Keep the complete location set for the deep-link handler, quest IDs and
   // player transactions. Only presentation of the old map is hidden.
   // Recovery and existing guide intents can always reveal all original spots.
-  const hideRetired = legacyParams.get("legacyView") === "1" &&
+  const hideRetired = !bayouDestinationOnly && legacyParams.get("legacyView") === "1" &&
     legacyParams.get("showRetired") !== "1" && !["fishHint", "shopHint", "moltenHint", "openFishMarket"].some(name => legacyParams.has(name));
   const { data: retiredIds = [] } = useQuery<string[]>({
     queryKey: ["/api/worlds", worldId, "retired-locations"], enabled: hideRetired,
@@ -737,7 +732,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
       const data = await res.json();
       return Array.isArray(data) ? data : [];
     },
-    enabled: !!worldId,
+    enabled: !!worldId && !bayouDestinationOnly,
   });
 
   const { data: decorPlacements = [] } = useQuery<{ id: string; worldId: string; decorItemId: string; name: string; imageUrl: string; posX: number; posY: number; size: number; flipped: boolean; message: string | null; createdAt: string }[]>({
@@ -748,7 +743,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
       const data = await res.json();
       return Array.isArray(data) ? data : [];
     },
-    enabled: !!worldId,
+    enabled: !!worldId && !bayouDestinationOnly,
   });
 
   const addDecorItemMutation = useMutation({
@@ -1193,6 +1188,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   useEffect(() => {
     // If world data hasn't resolved yet (API-only world on first visit),
     // stay in loading state — the spinner will show until data arrives.
+    if (bayouDestinationOnly) { setWorldBgLoaded(true); return; }
     if (!world) return;
     // For worlds that have a staticWorld config (e.g. volcanic), world.bg is
     // derived as `worldApiData?.bgUrl ?? null`.  Before worldApiData has loaded,
@@ -1235,7 +1231,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
     };
     img.src = world.bg;
     return () => { cancelled = true; };
-  }, [worldId, world?.bg, !!worldApiData, setAuthoredMapHeight]);
+  }, [worldId, world?.bg, !!worldApiData, setAuthoredMapHeight, bayouDestinationOnly]);
 
   // Bring the first fishing spot into view when Janson points it out. The
   // map-space arrows alone can be clipped by the viewport on smaller screens.
@@ -1288,6 +1284,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   const hasHatchedActivePet = activePetInv && activePetInv.isHatched;
 
   const openLocation = useCallback((loc: WorldLocationData) => {
+    if (isRetiredBayouLocationId(loc.id)) return;
     setActiveLocationId(loc.id);
 
     const interaction = resolveWorldLocationInteraction(
@@ -1357,6 +1354,25 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
     playMapTap();
     openLocation(loc);
   }, [currentUser.isAdmin, currentUser.activePetId, npcsAvailable, hasHatchedActivePet, showNoPetWarning, openLocation]);
+
+  // Bayou's surviving linked pages are destinations, not an alternate map.
+  // Open them directly; never mount old hotspots or the old map camera.
+  const openedBayouPage = useRef<string | null>(null);
+  useEffect(() => {
+    if (!bayouDestinationOnly || !linkedLocation || openedBayouPage.current === linkedLocation.id ||
+        linkedLocation.type === "npc" || isRetiredBayouLocationId(linkedLocation.id) ||
+        (linkedNeedsInventory && (linkedInventoryLoading || linkedInventoryError))) return;
+    openedBayouPage.current = linkedLocation.id;
+    openLinkedLocation(linkedLocation);
+  }, [bayouDestinationOnly, linkedLocation, linkedNeedsInventory, linkedInventoryLoading, linkedInventoryError, openLinkedLocation]);
+  const bayouOverlayOpen = showLocationView || showShop || showFishing || showSellFish ||
+    showDangerWarning || showNoPetMessage || showBattlePrep || showBattle || cauldronOpen;
+  const bayouHadOverlay = useRef(false);
+  useEffect(() => {
+    if (!bayouDestinationOnly) return;
+    if (bayouOverlayOpen) bayouHadOverlay.current = true;
+    else if (bayouHadOverlay.current) navigate(bayouReturnPath, { replace: true });
+  }, [bayouDestinationOnly, bayouOverlayOpen, navigate, bayouReturnPath]);
 
   // LOAD saved team when battle prep opens (or when the location changes).
   useEffect(() => {
@@ -1456,7 +1472,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
   }, []);
 
 
-  if (!world || !worldApiData || !worldBgLoaded || locationsLoading) {
+  if (!world || !worldApiData || (!bayouDestinationOnly && !worldBgLoaded) || locationsLoading) {
     const loadAccent = world?.accent ?? "#9370db";
     return (
       <div className="w-full h-screen-frame flex flex-col items-center justify-center" style={{ background: "rgba(8,5,20,1)" }}>
@@ -1480,7 +1496,6 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
     || showNoPetMessage
     || showBattlePrep
     || showBattle
-    || showCaveEntry
     || cauldronOpen
     || showAddLocation
     || editingLocation
@@ -1506,7 +1521,10 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
       {/* Keep the world scene mounted in one portal when an overlay opens. Switching
           between inline and portaled rendering remounts WorldLocations and resets
           its local Casino scene state immediately after opening. */}
-      <ViewportScenePortal>
+      {bayouDestinationOnly ? <div className="absolute inset-0 bg-[#10291d] flex flex-col items-center justify-center gap-4 text-amber-100">
+        <p>{linkedLocation && linkedLocation.type !== "npc" ? "Opening destination…" : "This destination is no longer available."}</p>
+        <button type="button" className="rounded-full border border-amber-500 px-4 py-2" onClick={() => navigate(bayouReturnPath, { replace: true })}>← Return to Elysian Bayou</button>
+      </div> : <ViewportScenePortal>
       <div
         ref={vpRef}
         data-testid="world-expanded-camera"
@@ -1959,7 +1977,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
         </div>
       </div>
       )}
-      </ViewportScenePortal>
+      </ViewportScenePortal>}
 
       {showAddLocation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ maxWidth: "768px", margin: "0 auto", left: 0, right: 0 }}>
@@ -3045,15 +3063,9 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
                         data-testid="button-start-battle"
                         onClick={() => {
                           setBattleLocationId(activeLoc.id);
-                          if (activeLoc.id === ELYSIAN_BAYOU_LOCATION_IDS.murkCave) {
-                            setCaveBattleTier(1);
-                            setShowCaveEntry(true);
-                            setShowLocationView(false);
-                          } else {
-                            setBattlePotionSlots([null, null, null, null, null]);
+                                                      setBattlePotionSlots([null, null, null, null, null]);
                             setShowBattlePrep(true);
                             setShowLocationView(false);
-                          }
                         }}
                         className="w-9 h-9 rounded-full flex items-center justify-center transition-transform active:scale-90"
                         style={{
@@ -3197,9 +3209,8 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
                   <button
                     data-testid="button-close-location-view"
                     onClick={() => {
-                      if (linkedLocationId === ELYSIAN_BAYOU_LOCATION_IDS.bayousHeart &&
-                          legacyParams.get("returnWorld") === ELYSIAN_BAYOU_WORLD_ID) {
-                        navigate(`/world/${ELYSIAN_BAYOU_WORLD_ID}`);
+                      if (bayouDestinationOnly) {
+                        navigate(bayouReturnPath);
                         return;
                       }
                       setShowLocationView(false); setActiveLocationId(null);
@@ -3373,15 +3384,9 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
                       data-testid="button-start-battle"
                       onClick={() => {
                         setBattleLocationId(activeLoc.id);
-                        if (activeLoc.id === ELYSIAN_BAYOU_LOCATION_IDS.murkCave) {
-                          setCaveBattleTier(1);
-                          setShowCaveEntry(true);
-                          setShowLocationView(false);
-                        } else {
-                          setBattlePotionSlots([null, null, null, null, null]);
+                                                  setBattlePotionSlots([null, null, null, null, null]);
                           setShowBattlePrep(true);
                           setShowLocationView(false);
-                        }
                       }}
                       className="w-12 h-12 rounded-full flex items-center justify-center transition-transform active:scale-90"
                       style={{
@@ -3605,175 +3610,6 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
                 Wild creatures lurk in {dangerLoc.name}. Prepare for battle!
               </p>
 
-              {/* ── Murk Cave only: active pet + potion prep ── */}
-              {dangerLoc.id === ELYSIAN_BAYOU_LOCATION_IDS.murkCave && (() => {
-                const petImg = activePetInv?.hatchedImageUrl || activePetInv?.imageUrl || null;
-                const petName = activePetInv?.petNickname || activePetInv?.name || null;
-
-                const removeCavePotion = (idx: number) => {
-                  const updated = [...cavePotionSlots] as (BattlePotionSlot | null)[];
-                  updated[idx] = null;
-                  setCavePotionSlots(updated);
-                };
-
-                const cavePotions = inventory.filter((i: any) => i.type === "potion" && ((i.healthRestored ?? 0) > 0 || (i.manaRestored ?? 0) > 0 || (i.petsRevived ?? 0) > 0));
-                // Group identical potions into stacks of up to 50
-                const cavePotionStacks: Array<{ shopItemId: string; inventoryId: string; quantity: number; name: string; description?: string | null; imageUrl?: string | null; healthRestored?: number | null; manaRestored?: number | null; petsRevived?: number | null; }> = Object.values(
-                  cavePotions.reduce((acc: Record<string, any>, p: any) => {
-                    if (!acc[p.shopItemId]) acc[p.shopItemId] = { ...p, quantity: 0 };
-                    acc[p.shopItemId].quantity = Math.min(50, acc[p.shopItemId].quantity + (p.quantity ?? 1));
-                    return acc;
-                  }, {})
-                );
-                const assignedShopIds = new Set(cavePotionSlots.filter(Boolean).map(s => s!.shopItemId));
-
-                return (
-                  <div>
-                    {/* Active pet portrait */}
-                    <div className="flex flex-col items-center mb-4">
-                      <div className="relative w-20 h-20 rounded-full flex items-center justify-center mb-1"
-                        style={{ background: "rgba(0,0,0,0.4)", border: "1.5px solid rgba(255,68,68,0.25)", boxShadow: "0 0 18px rgba(255,68,68,0.12)" }}>
-                        {petImg ? (
-                          <img src={petImg} alt={petName || ""} className="w-16 h-16 object-contain" />
-                        ) : (
-                          <span className="text-3xl">🐾</span>
-                        )}
-                      </div>
-                      <span className="font-fantasy text-[10px] tracking-wider text-red-300/60">{petName ?? "Your Pet"}</span>
-                    </div>
-
-                    {/* 3-slot potion bar */}
-                    <div className="mb-4">
-                      <p className="font-fantasy text-[9px] tracking-widest text-white/35 text-center mb-2">BRING POTIONS</p>
-                      <div className="flex gap-3 justify-center mb-1">
-                        {[0, 1, 2].map((i) => {
-                          const slot = cavePotionSlots[i];
-                          const isHeal = slot && (slot.healthRestored ?? 0) > 0;
-                          const isMana = slot && (slot.manaRestored ?? 0) > 0;
-                          return (
-                            <button key={i}
-                              data-testid={`div-cave-potion-slot-${i}`}
-                              data-cave-potion-drop-slot={i}
-                              onClick={() => slot && removeCavePotion(i)}
-                              className="relative flex items-center justify-center rounded-2xl border-2 transition-all active:scale-95"
-                              style={{
-                                width: 54, height: 54, flexShrink: 0,
-                                background: slot ? (isMana ? "rgba(76,29,149,0.5)" : "rgba(20,80,30,0.5)") : "rgba(0,0,0,0.3)",
-                                borderColor: slot ? (isMana ? "rgba(167,139,250,0.6)" : "rgba(34,197,94,0.5)") : "rgba(255,255,255,0.12)",
-                                boxShadow: slot ? (isMana ? "0 0 8px rgba(124,58,237,0.35)" : "0 0 8px rgba(34,197,94,0.25)") : undefined,
-                              }}
-                            >
-                              {slot ? (
-                                <>
-                                  {slot.imageUrl
-                                    ? <img src={slot.imageUrl} alt={slot.name} className="w-8 h-8 object-contain" />
-                                    : isHeal
-                                      ? <Heart className="w-5 h-5" style={{ color: "#f87171", fill: "rgba(248,113,113,0.3)" }} />
-                                      : <Droplets className="w-5 h-5" style={{ color: "#a78bfa" }} />}
-                                  <div className="absolute -bottom-1 -right-1 min-w-[18px] h-[16px] px-1 rounded-full flex items-center justify-center text-[9px] font-black tabular-nums"
-                                    style={{ background: "rgba(0,0,0,0.85)", border: `1px solid ${isMana ? "rgba(167,139,250,0.55)" : "rgba(34,197,94,0.55)"}`, color: isMana ? "#c4b5fd" : "#86efac" }}>
-                                    ×{slot.qty}
-                                  </div>
-                                </>
-                              ) : (
-                                <span className="text-xl font-light" style={{ color: "rgba(255,255,255,0.18)" }}>+</span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <p className="font-fantasy text-[8px] tracking-wider text-white/20 text-center">Drag a potion onto a slot · tap an equipped slot to remove</p>
-                    </div>
-
-                    {cavePotionDetails && (
-                      <div data-testid="cave-potion-description" className="absolute inset-0 z-[70] flex items-center justify-center p-3" style={{ background: "rgba(0,0,0,.7)", pointerEvents: "auto" }} onPointerDown={event => event.stopPropagation()}>
-                        <div className="w-full max-w-sm rounded-xl p-4 text-white" style={{ background: "#13111f", border: "1px solid #cba34b" }}>
-                          <div className="flex justify-between items-center gap-3">
-                            <h4 className="font-fantasy text-sm text-amber-200">{cavePotionDetails.name}</h4>
-                            <button aria-label="Close potion details" onClick={() => setCavePotionDetails(null)}><X className="w-5 h-5" /></button>
-                          </div>
-                          {cavePotionDetails.imageUrl && <img src={cavePotionDetails.imageUrl} alt="" className="w-16 h-16 object-contain mx-auto my-3" />}
-                          <p className="text-xs text-white/75 mb-2">{cavePotionDetails.description || "Potion"}</p>
-                          <p className="text-xs text-white/60">Owned: ×{cavePotionDetails.quantity}</p>
-                          {Boolean(cavePotionDetails.healthRestored) && <p className="text-xs text-green-300">Restores {cavePotionDetails.healthRestored} HP</p>}
-                          {Boolean(cavePotionDetails.manaRestored) && <p className="text-xs text-blue-300">Restores {cavePotionDetails.manaRestored} MP</p>}
-                          {Boolean(cavePotionDetails.petsRevived) && <p className="text-xs text-amber-200">Revives pets: {cavePotionDetails.petsRevived}</p>}
-                        </div>
-                      </div>
-                    )}
-                    {/* Inline potion picker */}
-                    {(
-                      <div className="mb-4 rounded-xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.1)", background: "rgba(0,0,0,0.5)" }}>
-                        <div className="flex items-center justify-between px-3 py-2" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-                          <span className="font-fantasy text-[10px] tracking-widest text-white/50">DRAG POTIONS TO SLOTS</span>
-                        </div>
-                        {cavePotionStacks.length === 0 ? (
-                          <p className="font-fantasy text-[10px] text-white/30 text-center py-3">No potions in bag</p>
-                        ) : (
-                          <div className="flex flex-wrap gap-2 p-3 max-h-28 overflow-y-auto">
-                            {cavePotionStacks.map((p) => {
-                              const isEquipped = assignedShopIds.has(p.shopItemId);
-                              return (
-                                <div key={p.shopItemId}
-                                  data-testid={`cave-draggable-potion-${p.shopItemId}`}
-                                  onPointerDown={(event) => {
-                                    if (isEquipped) return;
-                                    event.currentTarget.setPointerCapture(event.pointerId);
-                                    setDraggingCavePotion(p.shopItemId);
-                                    cavePotionPointerStart.current = { x: event.clientX, y: event.clientY };
-                                  }}
-                                  onPointerUp={(event) => {
-                                    setDraggingCavePotion(null);
-                                    if (isEquipped) return;
-                                    const start = cavePotionPointerStart.current;
-                                    cavePotionPointerStart.current = null;
-                                    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 10) {
-                                      setCavePotionDetails({ name: p.name, description: p.description ?? "", quantity: p.quantity, imageUrl: p.imageUrl ?? null, healthRestored: p.healthRestored ?? null, manaRestored: p.manaRestored ?? null, petsRevived: p.petsRevived ?? null });
-                                      return;
-                                    }
-                                    const target = document.elementFromPoint(event.clientX, event.clientY);
-                                    const slotElement = target?.closest("[data-cave-potion-drop-slot]");
-                                    const index = Number(slotElement?.getAttribute("data-cave-potion-drop-slot"));
-                                    if (!slotElement || !Number.isInteger(index) || index < 0 || index >= cavePotionSlots.length || cavePotionSlots[index]) return;
-                                    const updated = [...cavePotionSlots];
-                                    updated[index] = {
-                                      shopItemId: p.shopItemId,
-                                      inventoryId: p.inventoryId,
-                                      qty: Math.max(1, Math.min(50, p.quantity ?? 1)),
-                                      name: p.name,
-                                      imageUrl: p.imageUrl ?? null,
-                                      healthRestored: p.healthRestored ?? null,
-                                      manaRestored: p.manaRestored ?? null,
-                                      petsRevived: p.petsRevived ?? null,
-                                      petsHealed: null,
-                                    };
-                                    setCavePotionSlots(updated);
-                                  }}
-                                  onPointerCancel={() => { setDraggingCavePotion(null); cavePotionPointerStart.current = null; }}
-                                  aria-label={`Drag ${p.name} to a potion slot`}
-                                  className="relative flex items-center justify-center w-14 h-14 rounded-xl transition-all active:scale-95"
-                                  style={{
-                                    background: isEquipped ? "rgba(255,255,255,0.04)" : "rgba(255,255,255,0.08)",
-                                    border: `1px solid ${isEquipped ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.15)"}`,
-                                    opacity: isEquipped ? 0.4 : 1,
-                                    touchAction: "none",
-                                    cursor: isEquipped ? "default" : "grab",
-                                    outline: draggingCavePotion === p.shopItemId ? "2px solid #cba34b" : undefined,
-                                  }}
-                                >
-                                  {p.imageUrl ? <img src={p.imageUrl} alt={p.name} draggable={false} className="w-9 h-9 object-contain pointer-events-none" /> : <span className="text-xs text-white/70">Potion</span>}
-                                  <span className="absolute bottom-0 right-1 font-fantasy text-[9px] text-white/80">×{p.quantity ?? 1}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
               <div className="flex gap-3">
                 <button
                   data-testid="button-danger-go-back"
@@ -3787,13 +3623,8 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
                   onClick={() => {
                     setShowDangerWarning(false);
                     setBattleLocationId(activeLocationId);
-                    if (activeLocationId === ELYSIAN_BAYOU_LOCATION_IDS.murkCave) {
-                      setCaveBattleTier(1);
-                      setShowCaveEntry(true);
-                    } else {
-                      setBattlePotionSlots([null, null, null, null, null]);
+                                          setBattlePotionSlots([null, null, null, null, null]);
                       setShowBattlePrep(true);
-                    }
                   }}
                   className="flex-1 py-2.5 rounded-md font-fantasy text-xs tracking-wider transition-transform active:scale-95 bg-red-600/80 border border-red-500/70 text-white hover:bg-red-500/80"
                   style={{ boxShadow: "0 0 15px #ff444430" }}
@@ -4197,64 +4028,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
         );
       })()}
 
-      {(showCaveEntry || (showBattle && battleLocationId === ELYSIAN_BAYOU_LOCATION_IDS.murkCave)) && battleLocationId === ELYSIAN_BAYOU_LOCATION_IDS.murkCave && (() => {
-        const caveLocation = locations.find((location) => location.id === battleLocationId);
-        if (!caveLocation) return null;
-        return (
-          <ViewportModalPortal>
-          <WorldCaveOverlay
-            mode={showBattle ? "battle" : "entry"}
-            activePetId={currentUser.activePetId ?? null}
-            locationId={battleLocationId}
-            locationName={caveLocation.name}
-            backgroundUrl={battleLocDetail?.bgUrl ?? null}
-            accent={accent}
-            caveTier={caveBattleTier}
-            potionSlots={cavePotionSlots}
-            activePet={battlePets[0] ?? null}
-            onEnterTier={(tier) => {
-              const activePet = inventory.find(
-                (item) => item.inventoryId === currentUser.activePetId && item.type === "pet" && item.isHatched,
-              ) ?? null;
-              setBattlePets([activePet, null, null]);
-              setCaveBattleTier(tier);
-              setShowCaveEntry(false);
-              setShowBattle(true);
-            }}
-            onCloseEntry={() => {
-              setShowCaveEntry(false);
-              setBattleLocationId(null);
-            }}
-            onExitBattle={() => {
-              setShowBattle(false);
-              setActiveLocationId(null);
-              setShowCaveEntry(true);
-            }}
-            onBattleEnd={() => {
-              queryClient.invalidateQueries({ queryKey: ["/api/inventory"] });
-            }}
-            onCaveTierComplete={async () => {
-              try {
-                const res = await apiRequest("POST", "/api/cave/complete-tier", {
-                  petInventoryId: currentUser.activePetId,
-                  tier: caveBattleTier,
-                });
-                const data = await res.json();
-                queryClient.invalidateQueries({ queryKey: ["/api/cave/progress", currentUser.activePetId] });
-                queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-                if (data.bonusCoins) {
-                  toast({ title: `+${data.bonusCoins} Coins!`, description: `Tier ${caveBattleTier} clear bonus awarded.` });
-                }
-              } catch (error) {
-                console.error("Failed to save cave progress", error);
-              }
-            }}
-          />
-          </ViewportModalPortal>
-        );
-      })()}
-
-      {showBattle && battleLocationId && battleLocationId !== ELYSIAN_BAYOU_LOCATION_IDS.murkCave && (() => {
+      {showBattle && battleLocationId && (() => {
         const battleLoc = locations.find((location) => location.id === battleLocationId);
         if (!battleLoc) return null;
         return (
@@ -4282,7 +4056,7 @@ export default function WorldPage({ user, onContentReady }: WorldPageProps) {
 
       {fishingLocation && (
         <div className="absolute inset-0 z-40">
-          <MiniGameFrame worldId={worldId} backgroundUrl={world.bg}>
+          <MiniGameFrame worldId={worldId} backgroundUrl={bayouDestinationOnly ? null : world.bg}>
             <FishingPage
               locationId={fishingLocation.id}
               locationName={fishingLocation.name}

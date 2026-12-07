@@ -8,12 +8,12 @@ import {
   canPreviewLockedWorld, hasRetainedLegacyWorld, effectiveWorldLocked, defaultWorldLocked, worldLockedForPlayer, worldLockKey, shouldUseLegacyWorld,
 } from "../shared/worlds/worldAccess";
 
-const retained = [WORLD_IDS.elysianBayou, WORLD_IDS.hauntedWoods, WORLD_IDS.volcanic];
+const retained = [WORLD_IDS.hauntedWoods, WORLD_IDS.volcanic];
 
 test("preserve initial released worlds, save independent lock/unlock preferences for all eight", () => {
   assert.equal(new Set(WORLD_DEFINITION_LIST.map(w => worldLockKey(w.id))).size, 8);
   for (const { id } of WORLD_DEFINITION_LIST) {
-    assert.equal(defaultWorldLocked(id), !retained.some(world => world === id));
+    assert.equal(defaultWorldLocked(id), id !== WORLD_IDS.elysianBayou && !retained.some(world => world === id));
     assert.equal(effectiveWorldLocked(id, undefined), defaultWorldLocked(id));
     assert.equal(effectiveWorldLocked(id, "true"), true);
     assert.equal(effectiveWorldLocked(id, "false"), false);
@@ -66,7 +66,7 @@ test("actual player-scene endpoint rejects a locked scene before reading its art
   }
 });
 
-test("only three old maps remain available to admins, not the general public", () => {
+test("only two old maps remain available to admins, not the general public", () => {
   for (const { id } of WORLD_DEFINITION_LIST) {
     const keep = retained.some(world => world === id);
     assert.equal(hasRetainedLegacyWorld(id), keep);
@@ -74,13 +74,13 @@ test("only three old maps remain available to admins, not the general public", (
     assert.equal(shouldUseLegacyWorld(id, new URLSearchParams(), true), false);
     assert.equal(shouldUseLegacyWorld(id, new URLSearchParams("legacyView=1"), false), false);
     assert.equal(shouldUseLegacyWorld(id, new URLSearchParams("legacyView=1"), true), keep);
-    assert.equal(shouldUseLegacyWorld(id, new URLSearchParams("legacyLocationId=old-building"), false), keep);
+    assert.equal(shouldUseLegacyWorld(id, new URLSearchParams("legacyLocationId=old-building"), false), keep || id === WORLD_IDS.elysianBayou);
     assert.equal(shouldUseLegacyWorld(id, new URLSearchParams("questNpc=old-npc"), false), keep);
   }
-  for (const hint of ["fishHint", "openFishMarket", "jansonHint"]) {
+  for (const hint of ["fishHint", "openFishMarket", "jansonHint", "moltenHint", "legacyView", "questNpc", "showRetired"]) {
     assert.equal(shouldUseLegacyWorld("swamp", new URLSearchParams(hint + "=1"), false), false);
   }
-  for (const hint of ["shopHint", "moltenHint"]) {
+  for (const hint of ["shopHint", "openShop"]) {
     assert.equal(shouldUseLegacyWorld("swamp", new URLSearchParams(hint + "=1"), false), true);
   }
 });

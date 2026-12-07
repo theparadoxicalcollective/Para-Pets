@@ -38,7 +38,7 @@ import WorldLoadingScreen from "@/components/WorldLoadingScreen";
 import NewWorldLoadingOverlay from "@/components/world/NewWorldLoadingOverlay";
 import { playerWorldSceneQuery } from "@/lib/playerWorldScene";
 import type { WorldScenePublication } from "@shared/worlds/worldScenePublication";
-import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
+import { bayouLinkedPageId, ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { isKnownWorldId } from "@shared/worlds/worldRegistry";
 import { canPreviewLockedWorld, shouldUseLegacyWorld, worldLockedForPlayer } from "@shared/worlds/worldAccess";
 import WelcomeGiftScreen from "@/components/WelcomeGiftScreen";
@@ -85,7 +85,6 @@ const ForumPage            = lazy(() => import("@/pages/ForumPage"));
 const RaidPage             = lazy(() => import("@/pages/RaidPage"));
 const RaidLeaderboardPage  = lazy(() => import("@/pages/RaidLeaderboardPage"));
 const RaidBattlePage       = lazy(() => import("@/pages/RaidBattlePage"));
-const ElysianBayouClearingPage = lazy(() => import("@/pages/ElysianBayouClearingPage"));
 
 function PvpArenaWrapper() {
   const [, setLocation] = useLocation();
@@ -100,19 +99,20 @@ const THEMED_WORLDS = new Set([
 function WorldLoadingGate({ location, user }: { location: string; user: any }) {
   const worldId = location.replace("/world/", "").split("/")[0];
   const attraction = parseAttractionSceneId(worldId);
-  const isThemed = THEMED_WORLDS.has(worldId) || !!attraction;
   const backPath = attraction ? `/world/${attraction.parentWorldId}` : "/map";
-  // A linked old-world location is a safe transitional bridge. It must keep
-  // the legacy WorldPage even when its parent world is switched to New.
+  // A linked old-world location is a destination only in Elysian Bayou.
+  // Other retained maps keep their existing preview and rollback behavior.
   const search = useSearch();
   const [, navigate] = useLocation();
   const params = new URLSearchParams(search);
-  const legacyLocationId = params.get("legacyLocationId");
+  const bayouPage = worldId === ELYSIAN_BAYOU_WORLD_ID ? bayouLinkedPageId(params) : null;
+  const isThemed = !bayouPage && (THEMED_WORLDS.has(worldId) || !!attraction);
+  const legacyLocationId = bayouPage ?? params.get("legacyLocationId");
   const admin = canPreviewLockedWorld(user);
   const legacyView = !attraction && shouldUseLegacyWorld(worldId, params, admin);
   const returnWorld = params.get("returnWorld") ?? worldId;
   const editorReturnWorld = params.get("returnEditor");
-  const canReturnToEditor = !!legacyLocationId && user?.isAdmin && user?.emailVerified &&
+  const canReturnToEditor = legacyView && !!legacyLocationId && user?.isAdmin && user?.emailVerified &&
     !!editorReturnWorld && isWorldSceneId(editorReturnWorld);
   const { data: publications, isLoading: publicationLoading, isError: publicationError } = useQuery<WorldScenePublication[]>({
     queryKey: ["/api/world-scene-publications"],
@@ -202,7 +202,7 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
           ? <Suspense fallback={null}><WorldScenePlayerPage worldId={worldId} userId={user?.id} focusJanson={worldId === ELYSIAN_BAYOU_WORLD_ID && (params.get("focusNpc") === "janson" || params.get("jansonHint") === "1")} onContentReady={() => setWorldReady(true)} /></Suspense>
           : <WorldPage key={legacyLocationId ?? "original"} user={user} onContentReady={() => setWorldReady(true)} />)}
       </div>
-      {!screenDone && (
+      {isThemed && !screenDone && (
         <ViewportModalPortal>
           {newWorldActive
             ? <NewWorldLoadingOverlay worldId={worldId} ready={worldReady} onReady={() => setScreenDone(true)} onCancel={() => navigate(backPath)} />
@@ -214,12 +214,12 @@ function WorldLoadingGate({ location, user }: { location: string; user: any }) {
           className="absolute right-3 top-[max(60px,env(safe-area-inset-top))] z-[90] rounded-full border border-amber-500/70 bg-[#132e20]/95 px-3 py-2 text-xs font-semibold text-amber-200"
           onClick={() => navigate(`/world-editor/${encodeURIComponent(editorReturnWorld!)}`)}>← World Editor</button>
       )}
-      {screenDone && !canReturnToEditor && legacyView && isWorldSceneId(returnWorld) && (
+      {(screenDone || !!bayouPage) && !canReturnToEditor && legacyView && isWorldSceneId(returnWorld) && (
         <div className="absolute right-3 top-[max(60px,env(safe-area-inset-top))] z-[90] flex flex-col items-end gap-1">
           <button type="button" data-testid="button-return-to-new-world"
             className="rounded-full border border-amber-500/70 bg-[#132e20]/95 px-3 py-2 text-xs font-semibold text-amber-200"
             onClick={() => navigate(`/world/${encodeURIComponent(returnWorld)}`)}>← New World</button>
-          {admin && params.get("legacyView") === "1" && !legacyLocationId && <button type="button"
+          {admin && worldId !== ELYSIAN_BAYOU_WORLD_ID && params.get("legacyView") === "1" && !legacyLocationId && <button type="button"
             data-testid="button-show-retired-locations"
             className="rounded-full border border-amber-500/70 bg-[#132e20]/95 px-3 py-2 text-[10px] text-amber-200"
             onClick={() => {
@@ -715,9 +715,7 @@ function AppRouter() {
           </StagePageSurface>
         )}
         {location === "/explore/elysian-bayou-clearing" && (
-          <StagePageSurface layout="viewport">
-            <ElysianBayouClearingPage user={user} />
-          </StagePageSurface>
+          <Redirect to={`/world/${ELYSIAN_BAYOU_WORLD_ID}`} replace />
         )}
       </Suspense>
 

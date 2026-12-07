@@ -64,7 +64,8 @@ test("blocked Soul Exchange pets use a lock-only card affordance and explain the
   assert.match(client, /Remove Accessories/);
   assert.match(client, /Open Market/);
   assert.match(client, /Open Pet House/);
-  assert.match(client, /Open Clearing/);
+  assert.match(client, /Historical Clearing Rewards/);
+  assert.doesNotMatch(client, /Open Clearing/);
   assert.match(client, /navigate\(route\)/);
   assert.match(client, /route: "\/pets"/);
   assert.match(client, /route: "\/pvp"/);

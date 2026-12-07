@@ -36,3 +36,16 @@ test("treasure rewards rise in a curved in-world presentation",()=>{
   assert.match(layer,/stars=\{reward\.stars\}/);
   assert.match(combat,/clearing-drop-rise/);
 });
+
+test("Armor panel retains equip and unequip without sale actions or sale API", () => {
+  const panel=fs.readFileSync("client/src/components/ClearingEquipmentPanels.tsx","utf8");
+  const hook=fs.readFileSync("client/src/hooks/useClearingEquipment.ts","utf8");
+  const routes=fs.readFileSync("server/routes/clearingEquipment.routes.ts","utf8");
+  assert.doesNotMatch(panel,/Sell Armor|sellMode|onSell|Trade Gear/);
+  assert.doesNotMatch(hook,/inventoryPath\+"\/sell"/);
+  assert.doesNotMatch(routes,/inventory\/sell/);
+  for (const action of ["equip","unequip"]) {
+    assert.ok(hook.includes('loadoutPath+"/'+action+'"'));
+    assert.ok(routes.includes("/api/clearing/loadout/"+action));
+  }
+});

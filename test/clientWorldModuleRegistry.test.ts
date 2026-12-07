@@ -103,7 +103,7 @@ test("all registered worlds plug dedicated presentation modules into the client 
   );
   assert.match(
     source,
-    /\[WORLD_IDS\.elysianBayou\]: \{[\s\S]*?presentation: ELYSIAN_BAYOU_PRESENTATION,[\s\S]*?resolveDestination: getElysianBayouLocationDestination/,
+    /\[WORLD_IDS\.elysianBayou\]: \{[\s\S]*?presentation: ELYSIAN_BAYOU_PRESENTATION,\s*\}/,
   );
 
   assert.doesNotMatch(

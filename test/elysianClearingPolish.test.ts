@@ -2,15 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const pageSource = readFileSync("client/src/pages/ElysianBayouClearingPage.tsx", "utf8");
 const sceneSource = readFileSync("client/src/components/WalkAroundScene.tsx", "utf8");
 const combatSource = readFileSync("client/src/components/ElysianClearingCombat.tsx", "utf8");
 const configSource = readFileSync("client/src/lib/elysianClearingCombatConfig.ts", "utf8");
 
 test("Clearing alone selects its configured movement speed and newest organized background", () => {
-  assert.match(pageSource, /movementSpeed: 0\.17/);
-  assert.doesNotMatch(pageSource, /movementSpeed: 0\.26/);
-  assert.match(pageSource, /@assets\/uploads\/NewClearingBg\.png/);
   assert.match(sceneSource, /src=\{config\.backgroundUrl\}/);
   assert.match(sceneSource, /cameraTarget\(petPos, world, viewport\)/);
 });

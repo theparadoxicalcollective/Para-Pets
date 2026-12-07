@@ -7,13 +7,10 @@ import { wardrobeLayers, type PlayerAvatarState } from "../client/src/lib/player
 
 const read = (path: string) => readFileSync(path, "utf8");
 const scene = read("client/src/components/WalkAroundScene.tsx");
-const page = read("client/src/pages/ElysianBayouClearingPage.tsx");
 const controller = read("client/src/hooks/usePetWalkController.ts");
 const combat = read("client/src/components/ElysianClearingCombat.tsx");
 
 test("the live explore scene renders the same account-owned 8-part avatar used on Home", () => {
-  assert.match(page, /<WalkAroundScene/);
-  assert.match(page, /userId=\{user\.id\}/);
   assert.match(scene, /<PlayerCharacterRenderer/);
   assert.match(scene, /parts=\{walkingAvatar\.base\.parts\}/);
   assert.match(scene, /clothingLayers=\{equippedLayers\}/);
@@ -101,10 +98,7 @@ test("wardrobe layers remain separate per category and follow individual limbs",
 test("only existing publicly live Clearing uses walking; unpublished world drafts and PC remain untouched", () => {
   const roadmap=read("docs/PLAYER_AVATAR_ROADMAP.md");
   assert.match(roadmap, /11\/12/);
-  assert.match(page, /ELY SIAN|ELYSIAN_BAYOU_CLEARING_ID/);
-  assert.match(page, /cameraMode: "device-viewport"/);
   assert.doesNotMatch(scene, /\/api\/admin\/world-scene|worldSceneDraft|publishWorld/);
-  assert.doesNotMatch(page, /\.isAdmin\s*=\s*true/);
 });
 
 test("movement joystick stays hidden until a walk touch, is small and never steals input", () => {
