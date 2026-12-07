@@ -172,7 +172,7 @@ test("theme persists as an admin-only scene property, never as a paint stamp or 
   assert.match(routes, /set\(\{ groundTheme, updatedAt: new Date\(\) \}\)/);
   assert.doesNotMatch(routes.slice(routes.indexOf('app.patch("/api/admin/pet-park/ground-theme"'),routes.indexOf('app.post("/api/admin/pet-park/buildings"')), /petParkDeposits|petParkSceneItems|groundLevel|coinsPerHour/);
   assert.match(painter, /className="pointer-events-none absolute"/, "overscanned ground still cannot intercept gameplay gestures");
-  assert.match(painter, /canvas\.style\.left = -marginX/, "overscan offsets the raster without shifting terrain placements");
+  assert.match(painter, /surface\.style\.left = -marginX/, "overscan offsets the raster without shifting terrain placements");
 });
 
 test("water rounds free convex corners only, leaving shared and overlapping contacts intact", () => {
