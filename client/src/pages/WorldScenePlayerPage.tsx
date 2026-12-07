@@ -816,8 +816,8 @@ export default function WorldScenePlayerPage({
     } : undefined), [worldId, userId, worldSize, blocked, collisionRevision, doors, nearbyDoors, welcomeActive, welcomeTravel, welcomeHatcheryId]);
   const entryReady = useWorldEntryReady(viewportRef, JSON.stringify([worldId, userId]),
     !!(sceneContent && viewportReady && (!userId || !avatarQuery.isPending)), root => {
-      const canvas = root.querySelector<HTMLCanvasElement>('canvas[data-testid="pet-park-painterly-terrain"]');
-      if (!canvas || !canvas.dataset.parkCameraPreview || canvas.dataset.entryWaterReady !== "true") return false;
+      const terrainSurface = root.querySelector<HTMLElement>('[data-testid="pet-park-painterly-terrain"]');
+      if (!terrainSurface || !terrainSurface.dataset.parkCameraPreview || terrainSurface.dataset.entryWaterReady !== "true") return false;
       if (!artworkDepthSettled()) return false;
       // The roam data brings its own layered bird/insect images. Wait for
       // currently mounted world/decor fetches before declaring the scene ready.

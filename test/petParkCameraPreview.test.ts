@@ -29,7 +29,8 @@ test("rapid zoom reuses only its previous raster and repaints on settling", () =
   const terrain = readFileSync("client/src/components/PetParkTerrain.tsx","utf8");
   const page = readFileSync("client/src/pages/PetParkPage.tsx","utf8");
   assert.match(terrain,/parkTerrainPreviewTransform\(/);
-  assert.match(terrain,/canvas\.style\.transform =/);
+  assert.match(terrain,/const surface = view\.cacheRasterTiles \? tileSurfaceRef\.current : canvas/);
+  assert.match(terrain,/surface\.style\.transform =/);
   assert.match(terrain,/window\.setTimeout\(\(\) => \{/);
   assert.match(terrain,/\}, 110\)/);
   assert.match(terrain,/window\.clearTimeout\(timer\)/);

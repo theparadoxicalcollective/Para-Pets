@@ -117,11 +117,11 @@ try{
     ]);
     const pending=cold.getByTestId("pet-park-painterly-terrain");
     await pending.waitFor();
-    await cold.waitForFunction(()=>document.querySelector("canvas")?.dataset.entryWaterReady==="true");
+    await cold.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.entryWaterReady==="true");
     assert.equal(await pending.getAttribute("data-park-camera-preview"),null,
      "initial world raster waits for the final path texture rather than painting a provisional tile set");
     release();
-    await cold.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkLandTexturesReady==="true");
+    await cold.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkLandTexturesReady==="true");
     assert.ok(Number(await pending.getAttribute("data-park-terrain-tile-misses"))>0);
    }finally{release();await cold.close();}
   }
@@ -135,14 +135,18 @@ try{
    if(patch.panX!==undefined) await page.waitForFunction(x=>document.querySelector('[data-testid="raster-fixture"]')?.dataset.pan===String(x),patch.panX);
    // Wait for debounce and the actual painted canvas, not just React's state.
    await page.waitForTimeout(250);
-   if(await canvas.count()) await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.parkCameraPreview==="false");
+   if(await canvas.count()) await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkCameraPreview==="false");
   };
   await canvas.waitFor();
-  await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
-  await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkLandTexturesReady==="true");
-  await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.parkCameraPreview==="false");
+  await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkWaterTexture==="ready");
+  await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkLandTexturesReady==="true");
+  await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkCameraPreview==="false");
   const original=await snapshot();
   await set({mode:"cached"});
+  assert.equal(await canvas.getAttribute("data-park-terrain-presentation"),"tiles");
+  await canvas.evaluate(surface=>{
+    window.firstTerrainTiles=new Map(Array.from(surface.querySelectorAll("[data-terrain-tile]"),cell=>[cell.dataset.terrainTile,cell.firstElementChild]));
+  });
   const initial=await canvas.evaluate(c=>({hits:+c.dataset.parkTerrainTileHits,misses:+c.dataset.parkTerrainTileMisses}));
   assert.ok(initial.misses>0&&initial.hits===0);
   const terrainDiff=await diff(original,await snapshot());
@@ -150,6 +154,11 @@ try{
   await set({panX:-940});
   const moved=await canvas.evaluate(c=>({hits:+c.dataset.parkTerrainTileHits,misses:+c.dataset.parkTerrainTileMisses}));
   assert.ok(moved.hits>0&&moved.misses>0,JSON.stringify(moved));
+  assert.ok(await canvas.evaluate(surface=>Array.from(surface.querySelectorAll("[data-terrain-tile]")).some(cell=>
+    window.firstTerrainTiles.get(cell.dataset.terrainTile)===cell.firstElementChild)),
+    "a camera-window change presents existing canvas nodes rather than copying every tile");
+  assert.equal(await canvas.evaluate(surface=>surface.querySelector(":scope > canvas").width),1,
+    "tiled worlds release the redundant viewport-sized backing canvas");
   const movedCached=await snapshot();
   await set({panX:-720});
   const returned=await canvas.evaluate(c=>({hits:+c.dataset.parkTerrainTileHits,misses:+c.dataset.parkTerrainTileMisses}));
@@ -159,7 +168,7 @@ try{
   // must not schedule the old 110ms full-canvas redraw. Verify both the
   // retained bitmap and its actual pixels against the direct renderer.
   await page.evaluate(()=>window.setRasterState({panX:-748,panY:-916}));
-  await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkCameraPreview==="true");
+  await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkCameraPreview==="true");
   await page.waitForTimeout(350);
   assert.equal(await canvas.getAttribute("data-park-camera-preview"),"true",
    "covered same-scale walking reuses the existing terrain raster after the old debounce interval");
@@ -212,7 +221,7 @@ try{
   assert.ok((await diff(shoreDirect,await snapshot())).mean<3);
   for(const style of ["haunted","volcanic"]){
    await set({waterStyle:style});
-   await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
+   await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkWaterTexture==="ready");
    const themed=await snapshot();
    for(const [x,y] of [[100,100],[190,320]]){
     const [r,g,b]=await pixelAt(themed,x,y);
@@ -228,7 +237,7 @@ try{
   const surface=scene.locator(".park-moving-water");
   for (const [mode,style] of [["shore-direct","teal"],["shore-cached","haunted"],["shore-cached","volcanic"]]) {
     await set({mode,waterStyle:style});
-    await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
+    await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkWaterTexture==="ready");
     const sample=async fraction=>{
       await surface.evaluate((svg,f)=>{
         for(const node of svg.querySelectorAll("rect[class^='park-current-']")){
@@ -270,7 +279,7 @@ try{
   for(const style of ["teal","haunted","volcanic"]){
     const channel=style==="volcanic"?0:style==="haunted"?2:1;
     await set({mode:"water-light-off",waterStyle:style,panX:0,panY:0});
-    await page.waitForFunction(()=>document.querySelector("canvas")?.dataset.parkWaterTexture==="ready");
+    await page.waitForFunction(()=>document.querySelector('[data-testid="pet-park-painterly-terrain"]')?.dataset.parkWaterTexture==="ready");
     assert.equal(await nightSurface.count(),0,"unlit water does not draw a night texture");
     const unlitWater=await snapshot();
     await set({mode:"water-light-night"});

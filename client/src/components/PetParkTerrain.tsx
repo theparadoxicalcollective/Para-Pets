@@ -393,6 +393,10 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   rasterPixelRatioCap?: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Published worlds present their cached tiles directly. The editor and
+  // other editable scenes keep their existing single live painter.
+  const tileSurfaceRef = useRef<HTMLDivElement>(null);
+  const tileLayerRef = useRef<HTMLDivElement>(null);
   const waterStyle = view.waterStyle ?? "teal";
   // Choose one style per exact cell (last authored wins), so overlapping
   // explicit colors cannot illuminate or animate the same tile twice.
@@ -435,6 +439,7 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
     // Explicitly release backing stores instead of leaving WebKit to retain
     // abandoned large canvases until an unpredictable garbage collection.
     for (const tile of rasterCache.current.tiles.values()) tile.width = tile.height = 1;
+    tileLayerRef.current?.replaceChildren();
     rasterCache.current.tiles.clear();
     rasterCache.current.speculative.clear();
   };
@@ -493,7 +498,8 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
   // New raster generation still uses the existing overscan/idle schedule.
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || view.suspended || view.viewportWidth < 2 || view.viewportHeight < 2) return;
+    const surface = view.cacheRasterTiles ? tileSurfaceRef.current : canvas;
+    if (!canvas || !surface || view.suspended || view.viewportWidth < 2 || view.viewportHeight < 2) return;
     // Published scenes already wait for the first terrain paint. Don't raster
     // and discard entire tile sets for each arriving texture during entry.
     // A failed texture is a settled result and uses the existing fallback.
@@ -574,28 +580,37 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       schedule();
     };
     const paint = () => {
-      const ctx = canvas.getContext("2d", { alpha: !!view.transparentGround });
-      if (!ctx) return;
       // Keep raster size bounded on large tablets and high-DPI phones.
       const ratio = Math.min(window.devicePixelRatio || 1, view.rasterPixelRatioCap ?? 1.5);
       const width = Math.max(1, Math.ceil(expanded.viewportWidth * ratio));
       const height = Math.max(1, Math.ceil(expanded.viewportHeight * ratio));
-      if (canvas.width !== width) canvas.width = width;
-      if (canvas.height !== height) canvas.height = height;
-      canvas.style.left = -marginX + "px";
-      canvas.style.top = -marginY + "px";
-      canvas.style.width = expanded.viewportWidth + "px";
-      canvas.style.height = expanded.viewportHeight + "px";
-      canvas.style.transform = "";
-      canvas.dataset.parkCameraPreview = "false";
-      canvas.dataset.parkWaterTexture = [...waterGroups.keys()].some(style => !!waterTexture[style]) ? "ready" : "fallback";
-      canvas.dataset.parkLandTexturesReady = String([...dirtLayers, ...stoneLayers].every(layer => !!landTexture[layer.kind]));
+      surface.style.left = -marginX + "px";
+      surface.style.top = -marginY + "px";
+      surface.style.width = expanded.viewportWidth + "px";
+      surface.style.height = expanded.viewportHeight + "px";
+      surface.style.transform = "";
+      surface.dataset.parkWaterTexture = [...waterGroups.keys()].some(style => !!waterTexture[style]) ? "ready" : "fallback";
+      surface.dataset.parkLandTexturesReady = String([...dirtLayers, ...stoneLayers].every(layer => !!landTexture[layer.kind]));
       const cache = rasterCache.current;
       if (staticChanged || cache.scale !== view.scale || cache.ratio !== ratio || !view.cacheRasterTiles) {
         clearRasterCache();
         cache.scale = view.scale;
         cache.ratio = ratio;
       }
+      const paintDirect = () => {
+        clearRasterCache();
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        const ctx = canvas.getContext("2d", { alpha: !!view.transparentGround });
+        if (!ctx) return;
+        if (view.cacheRasterTiles) canvas.style.display = "block";
+        drawRaster(ctx, expanded, ratio);
+        painted.current = { view, marginX, marginY, waterTexture, landTexture };
+        surface.dataset.parkCameraPreview = "false";
+        surface.dataset.parkTerrainPresentation = "direct";
+        delete surface.dataset.parkTerrainTileHits;
+        delete surface.dataset.parkTerrainTileMisses;
+      };
       // A pinch changes the scale continuously. Keep the existing direct
       // raster/preview path until scale stabilizes instead of filling a cache
       // with short-lived zoom variants.
@@ -604,44 +619,47 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       const tiles = view.cacheRasterTiles ? parkTerrainRasterTileWindow(originX, originY, width, height) : [];
       const useTiles = view.cacheRasterTiles && tiles.length <= PARK_TERRAIN_TILE_LIMIT &&
         (!previous || previous.view.scale === view.scale);
-      if (!useTiles) {
-        clearRasterCache();
-        drawRaster(ctx, expanded, ratio);
-        painted.current = { view, marginX, marginY, waterTexture, landTexture };
-        delete canvas.dataset.parkTerrainTileHits;
-        delete canvas.dataset.parkTerrainTileMisses;
-        return;
-      }
+      const layer = tileLayerRef.current;
+      if (!useTiles || !layer) { paintDirect(); return; }
 
       const tileSize = PARK_TERRAIN_TILE_PIXELS, gutter = PARK_TERRAIN_TILE_GUTTER;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
       const visibleKeys = new Set(tiles.map(position => position.x + ":" + position.y));
+      // Detach out-of-window nodes, but keep their bounded raster cache.
+      // A subsequent visit simply reattaches the same canvas backing store.
+      for (const node of Array.from(layer.children)) {
+        if (!visibleKeys.has((node as HTMLElement).dataset.terrainTile ?? "")) node.remove();
+      }
       let hits = 0, misses = 0;
       for (const position of tiles) {
         const key = position.x + ":" + position.y;
         let tile = cache.tiles.get(key);
         if (tile) {
           hits++;
-          // Refresh the LRU order without replacing the raster.
           cache.tiles.delete(key);
         } else {
           misses++;
           tile = makeTile(position,ratio);
-          if (!tile) {
-            // A constrained browser may refuse another canvas. Fall back to
-            // the original renderer rather than exposing an incomplete map.
-            clearRasterCache();
-            delete canvas.dataset.parkTerrainTileHits;
-            delete canvas.dataset.parkTerrainTileMisses;
-            drawRaster(ctx, expanded, ratio);
-            painted.current = { view, marginX, marginY, waterTexture, landTexture };
-            return;
-          }
+          if (!tile) { paintDirect(); return; }
         }
         cache.tiles.set(key, tile);
         cache.speculative.delete(key);
-        ctx.drawImage(tile, gutter, gutter, tileSize, tileSize,
-          position.x - originX, position.y - originY, tileSize, tileSize);
+        // Present the prepared raster itself, not a copy onto a new
+        // viewport-sized canvas. The gutter is clipped to prevent tile
+        // edges from showing duplicate path/shore pixels.
+        let cell = tile.parentElement;
+        if (!cell) {
+          cell = document.createElement("div");
+          cell.dataset.terrainTile = key;
+          Object.assign(cell.style, { position: "absolute", overflow: "hidden",
+            width: tileSize / ratio + "px", height: tileSize / ratio + "px" });
+          Object.assign(tile.style, { position: "absolute", pointerEvents: "none",
+            left: -gutter / ratio + "px", top: -gutter / ratio + "px",
+            width: tile.width / ratio + "px", height: tile.height / ratio + "px" });
+          cell.appendChild(tile);
+        }
+        cell.style.left = (position.x - originX) / ratio + "px";
+        cell.style.top = (position.y - originY) / ratio + "px";
+        if (cell.parentElement !== layer) layer.appendChild(cell);
         if (cache.tiles.size > PARK_TERRAIN_TILE_LIMIT) {
           const oldest = [...cache.speculative].find(key => !visibleKeys.has(key)) ??
             [...cache.tiles.keys()].find(key => !visibleKeys.has(key));
@@ -653,13 +671,17 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
           }
         }
       }
-      // The backing-pixel origin is snapped only for raster copying. Apply
-      // the subpixel remainder to the canvas, never to authored coordinates.
+      // Release the redundant viewport backing store; the cached tiles
+      // themselves are the visible terrain. Editors never take this path.
+      canvas.style.display = "none";
+      if (canvas.width !== 1 || canvas.height !== 1) canvas.width = canvas.height = 1;
       const rasterView = { ...view, panX: -originX / ratio - marginX, panY: -originY / ratio - marginY };
-      canvas.style.transformOrigin = "0 0";
-      canvas.style.transform = `translate(${view.panX - rasterView.panX}px, ${view.panY - rasterView.panY}px)`;
-      canvas.dataset.parkTerrainTileHits = String(hits);
-      canvas.dataset.parkTerrainTileMisses = String(misses);
+      surface.style.transformOrigin = "0 0";
+      surface.style.transform = `translate(${view.panX - rasterView.panX}px, ${view.panY - rasterView.panY}px)`;
+      surface.dataset.parkTerrainTileHits = String(hits);
+      surface.dataset.parkTerrainTileMisses = String(misses);
+      surface.dataset.parkTerrainPresentation = "tiles";
+      surface.dataset.parkCameraPreview = "false";
       painted.current = { view: rasterView, marginX, marginY, waterTexture, landTexture };
       warmAdjacent();
     };
@@ -694,12 +716,12 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
         // for the 110ms idle debounce, which is continuously reset by drag.
         paint();
       } else if (Math.abs(dx) < .1 && Math.abs(dy) < .1 && Math.abs(ratio - 1) < .0001) {
-        canvas.style.transform = `translate(${dx}px, ${dy}px)`;
-        canvas.dataset.parkCameraPreview = "false";
+        surface.style.transform = `translate(${dx}px, ${dy}px)`;
+        surface.dataset.parkCameraPreview = "false";
       } else {
-        canvas.style.transformOrigin = "0 0";
-        canvas.style.transform = `translate(${dx}px, ${dy}px) scale(${ratio})`;
-        canvas.dataset.parkCameraPreview = "true";
+        surface.style.transformOrigin = "0 0";
+        surface.style.transform = `translate(${dx}px, ${dy}px) scale(${ratio})`;
+        surface.dataset.parkCameraPreview = "true";
         // At the same zoom a translated world raster is already exact.
         // Published worlds used to repaint/copy all terrain tiles after
         // every small camera commit (110ms later, mid-walk). Retain that
@@ -722,9 +744,19 @@ export default function PetParkTerrain(view: ParkTerrainViewport & {
       view.scale, view.panX, view.panY, view.suspended, view.dirtPatches, view.stonePatches,
       view.waterPatches, view.groundTheme, view.groundPalette, view.cacheRasterTiles, view.rasterPixelRatioCap, dirtLayers, stoneLayers, waterLayers, waterGeometry, waterTexture, landTexture, waterReady, landReady, waterStyle, view.transparentGround]);
 
-  return <><canvas ref={canvasRef} aria-hidden="true" data-testid="pet-park-painterly-terrain"
+  const backgroundColor = view.transparentGround ? "transparent" : (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base;
+  const canvas = <canvas ref={canvasRef} aria-hidden="true"
+    data-testid={view.cacheRasterTiles ? undefined : "pet-park-painterly-terrain"}
     data-entry-water-ready={waterReady}
-    className="pointer-events-none absolute" style={{ backgroundColor: view.transparentGround ? "transparent" : (view.groundPalette ?? PARK_GROUND_PALETTES[view.groundTheme ?? "grass"]).base }} />
+    className="pointer-events-none absolute" style={view.cacheRasterTiles
+      ? { inset: 0, width: "100%", height: "100%", backgroundColor }
+      : { backgroundColor }} />;
+  return <>{view.cacheRasterTiles ? <div ref={tileSurfaceRef} aria-hidden="true"
+    data-testid="pet-park-painterly-terrain" data-entry-water-ready={waterReady}
+    className="pointer-events-none absolute overflow-hidden" style={{ backgroundColor, width: view.viewportWidth, height: view.viewportHeight }}>
+    <div ref={tileLayerRef} className="absolute inset-0 pointer-events-none" />
+    {canvas}
+  </div> : canvas}
     {!view.suspended && waterLayers.map(layer => {
       const image = waterTexture[layer.style];
       return image && <WaterSurface key={layer.style} view={view} queryTiles={layer.queryTiles}
