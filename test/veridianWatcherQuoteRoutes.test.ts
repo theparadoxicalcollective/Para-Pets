@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import type { RequestHandler } from "express";
+import { requireAuthenticated } from "../server/auth";
 import { registerVeridianWatcherQuoteRoutes } from "../server/routes/veridianWatcherQuote.routes";
 
 type Route = { method: string; path: string; handlers: RequestHandler[] };
@@ -44,6 +45,7 @@ function setup(options: { fail?: "list" | "add" | "delete" } = {}) {
   const calls: any = { list: 0, add: [], delete: [] };
 
   registerVeridianWatcherQuoteRoutes(app as any, {
+    isAuthenticated: requireAuthenticated,
     storage: {
       getVWQuotes: async () => {
         if (options.fail === "list") throw new Error("list failed");
@@ -80,15 +82,19 @@ async function call(
   req: any = {},
 ) {
   const res = response();
-  await route(app, method, path).handlers.at(-1)!(
-    req,
-    res,
-    (() => {}) as any,
-  );
+  const handlers = route(app, method, path).handlers;
+  const actual = { ...req, isAuthenticated: () => Boolean(req.user),
+    logout: (callback: () => void) => callback() };
+  let index = 0;
+  const next = async () => {
+    const handler = handlers[index++];
+    if (handler) await handler(actual, res, next);
+  };
+  await next();
   return res;
 }
 
-test("Watcher quote routes preserve their three legacy endpoints without adding middleware", () => {
+test("Watcher quote routes preserve their three endpoints behind the active-session guard", () => {
   const { app } = setup();
   assert.deepEqual(
     app.routes.map(({ method, path }) => `${method} ${path}`),
@@ -99,7 +105,8 @@ test("Watcher quote routes preserve their three legacy endpoints without adding 
     ],
   );
   for (const entry of app.routes) {
-    assert.equal(entry.handlers.length, 1, entry.path);
+    assert.equal(entry.handlers.length, 2, entry.path);
+    assert.equal(entry.handlers[0], requireAuthenticated);
   }
 });
 
@@ -112,7 +119,7 @@ test("Watcher quote list remains available to admins and moderators only", async
     const res = await call(app, "GET", "/api/admin/vw-quotes", { user });
     assert.deepEqual(
       [res.statusCode, res.body],
-      [403, { message: "Forbidden" }],
+      user ? [403, { message: "Forbidden" }] : [401, { message: "Unauthorized" }],
     );
     assert.equal(calls.list, 0);
   }
@@ -168,7 +175,7 @@ test("Watcher quote deletion preserves moderator/admin permission and response",
   });
   assert.deepEqual(
     [forbidden.statusCode, forbidden.body],
-    [403, { message: "Forbidden" }],
+    [401, { message: "Unauthorized" }],
   );
 
   const ok = await call(app, "DELETE", "/api/admin/vw-quotes/:id", {
@@ -204,6 +211,29 @@ test("legacy route registry owns one Watcher quote registration boundary and no 
   assert.equal(root.includes('app.delete("/api/admin/vw-quotes/:id"'), false);
   assert.match(
     root,
-    /registerVeridianWatcherQuoteRoutes\(app, \{ storage \}\);[\s\S]*startVeridianWatcherBackgroundJobs\(\{ db, storage, postWatcherMessage \}\);/,
+    /registerVeridianWatcherQuoteRoutes\(app, \{ storage, isAuthenticated \}\);[\s\S]*startVeridianWatcherBackgroundJobs\(\{ db, storage, postWatcherMessage \}\);/,
   );
+});
+
+test("banned moderators and dedicated player QA moderators cannot change global Watcher quotes", async () => {
+  const oldEnv = { ...process.env };
+  try {
+    process.env.QA_MOD_ACCOUNT_ENABLED = "true";
+    process.env.QA_MOD_USERNAME = "reserved_test";
+    process.env.QA_MOD_EMAIL = "reserved-test@example.com";
+    process.env.QA_MOD_PASSWORD = "test-password-no-real-credentials";
+    const { app, calls } = setup();
+    for (const user of [
+      { id: "banned", username: "moderator", isModerator: true, isBanned: true },
+      { id: "qa", username: "reserved_test", email: "reserved-test@example.com", isModerator: true, isAdmin: false, emailVerified: true, isBot: false },
+    ]) {
+      for (const [method, path] of [["GET", "/api/admin/vw-quotes"], ["POST", "/api/admin/vw-quotes"], ["DELETE", "/api/admin/vw-quotes/:id"]]) {
+        const denied = await call(app, method, path, { user, body: { message: "not allowed" }, params: { id: "q1" } });
+        assert.equal(denied.statusCode, 403);
+      }
+    }
+    assert.deepEqual(calls, { list: 0, add: [], delete: [] });
+  } finally {
+    process.env = oldEnv;
+  }
 });

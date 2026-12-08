@@ -1,4 +1,5 @@
-import type { Express } from "express";
+import type { Express, RequestHandler } from "express";
+import { isDedicatedQaTester } from "../qaTester";
 
 type VeridianWatcherQuoteStorage = Pick<typeof import("../storage").storage,
   | "getVWQuotes"
@@ -8,23 +9,24 @@ type VeridianWatcherQuoteStorage = Pick<typeof import("../storage").storage,
 
 export interface VeridianWatcherQuoteRouteDependencies {
   storage: VeridianWatcherQuoteStorage;
+  isAuthenticated: RequestHandler;
 }
 
 /**
  * Veridian Watcher quote administration.
  *
- * This module intentionally preserves the legacy permission behavior exactly:
- * the handlers inspect req.user directly rather than adding a new auth
- * middleware boundary as part of this refactor.
+ * Real moderators retain quote management. The same active-session guard
+ * used by the chat filter excludes banned accounts, and dedicated QA users
+ * are limited to player-facing testing rather than global moderation.
  */
 export function registerVeridianWatcherQuoteRoutes(
   app: Express,
-  { storage }: VeridianWatcherQuoteRouteDependencies,
+  { storage, isAuthenticated }: VeridianWatcherQuoteRouteDependencies,
 ): void {
-  app.get("/api/admin/vw-quotes", async (req, res) => {
+  app.get("/api/admin/vw-quotes", isAuthenticated, async (req, res) => {
     try {
       const user = req.user as any;
-      if (!user?.isAdmin && !user?.isModerator) {
+      if (!user?.isAdmin && (!user?.isModerator || isDedicatedQaTester(user))) {
         return res.status(403).json({ message: "Forbidden" });
       }
       const quotes = await storage.getVWQuotes();
@@ -34,10 +36,10 @@ export function registerVeridianWatcherQuoteRoutes(
     }
   });
 
-  app.post("/api/admin/vw-quotes", async (req, res) => {
+  app.post("/api/admin/vw-quotes", isAuthenticated, async (req, res) => {
     try {
       const user = req.user as any;
-      if (!user?.isAdmin && !user?.isModerator) {
+      if (!user?.isAdmin && (!user?.isModerator || isDedicatedQaTester(user))) {
         return res.status(403).json({ message: "Forbidden" });
       }
       const { message } = req.body;
@@ -51,13 +53,13 @@ export function registerVeridianWatcherQuoteRoutes(
     }
   });
 
-  app.delete("/api/admin/vw-quotes/:id", async (req, res) => {
+  app.delete("/api/admin/vw-quotes/:id", isAuthenticated, async (req, res) => {
     try {
       const user = req.user as any;
-      if (!user?.isAdmin && !user?.isModerator) {
+      if (!user?.isAdmin && (!user?.isModerator || isDedicatedQaTester(user))) {
         return res.status(403).json({ message: "Forbidden" });
       }
-      await storage.deleteVWQuote(req.params.id);
+      await storage.deleteVWQuote(String(req.params.id));
       return res.json({ ok: true });
     } catch (err: any) {
       return res.status(500).json({ message: err.message });
