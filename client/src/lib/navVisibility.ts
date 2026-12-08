@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { domMutationsAffectTargets, domMutationsTouchNodes } from "@/lib/observeDomTargets";
 import { enhanceHauntedCasinoRoot } from "@/components/world/HauntedCasinoRuntime";
 
 let hidden = false;
@@ -73,8 +74,14 @@ function observeHud() {
     if (casino) enhanceHauntedCasinoRoot(casino);
   }
   const hudObserver = new MutationObserver(records => {
-    if (records.some(record => record.type === "childList" || (record.attributeName !== null && ownershipAttributes.includes(record.attributeName)))) {
-      refreshTargets();
+    const membershipChanged = domMutationsAffectTargets(records,
+      GLOBAL_HUD_BLOCKER_SELECTOR + "," + HAUNTED_CASINO_SELECTOR, ownershipAttributes);
+    if (membershipChanged) refreshTargets();
+    else {
+      // Keep a lazily mounted casino image discoverable. Ordinary world
+      // mutations outside an existing HUD blocker require no layout read.
+      if (casino && domMutationsTouchNodes(records, [casino])) enhanceHauntedCasinoRoot(casino);
+      if (!domMutationsTouchNodes(records, blockers)) return;
     }
     const next = !!casino || isGlobalHudBlockerOpen();
     if (next !== domHidden) {

@@ -1,3 +1,5 @@
+import { WorldWalkPerformance } from "@/lib/worldWalkPerformance";
+import WorldWalkPerformancePanel from "@/components/world/WorldWalkPerformancePanel";
 import { flushSync } from "react-dom";
 import { worldProximityIndex, worldProximityBounds } from "@/lib/worldProximityIndex";
 import { applyAttractionDimmer } from "@/lib/homeOutdoorLighting";
@@ -275,6 +277,7 @@ export default function WorldScenePlayerPage({
   const attractionExit = attraction ? `/world/${attraction.parentWorldId}?returnAttraction=${attraction.buildingId}` : "/map";
   const [, navigate] = useLocation();
   const search = useSearch();
+  const walkPerformance = useMemo(() => new URLSearchParams(search).get("walkPerf") === "1" ? new WorldWalkPerformance() : null, [search, worldId]);
   const queryClient = useQueryClient();
   const {toast}=useToast();
   const questCollecting=useRef(new Set<string>());
@@ -978,6 +981,7 @@ export default function WorldScenePlayerPage({
   const walk = usePetWalkController({
     bounds, spawn: WORLD_WALK_SPAWN, speed: 1, enabled: walkEnabled, keyboardEnabled: false,
     renderMotion: false, externalPointerLifecycle: true, onJoystickOffsetChange: paintThumb,
+    onFrameSample: walkPerformance?.record,
     onMovingChange: moving => {
       if (!moving) { gait.current = REST_WORLD_GAIT; rearFacing.current = false; movingRig.current?.setRearFacing(false); paintActor(actorPosition.current); }
       movingRig.current?.setMoving(moving);
@@ -1666,6 +1670,7 @@ export default function WorldScenePlayerPage({
       }
     }}>
     <SceneCharacterMotionStyles />
+    {walkPerformance && <WorldWalkPerformancePanel stats={walkPerformance} />}
     <div ref={viewportRef} data-testid="player-new-world-viewport" data-quest-guide-pan-surface
       data-gameplay-touch-gesture="true"
       className="absolute inset-0 z-0 isolate overflow-hidden touch-none pointer-events-auto"

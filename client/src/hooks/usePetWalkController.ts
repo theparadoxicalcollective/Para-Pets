@@ -10,6 +10,7 @@
  */
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import type { WorldWalkFrameSample } from "@/lib/worldWalkPerformance";
 import type { WalkableBounds } from "@/lib/exploreLocations";
 import { worldJoystickDirection, worldWalkFrameSeconds } from "@/lib/worldSceneInput";
 
@@ -39,6 +40,8 @@ interface Options {
   onJoystickOffsetChange?: (offset: PetWalkPos) => void;
   /** Imperative world rig owns its local idle/walk state. */
   onMovingChange?: (moving: boolean) => void;
+  /** Optional local diagnostic, only sampled with movement input. */
+  onFrameSample?: (sample: WorldWalkFrameSample) => void;
 }
 
 export interface PetWalkController {
@@ -71,7 +74,7 @@ function clamp(pos: PetWalkPos, b: WalkableBounds): PetWalkPos {
   };
 }
 
-export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = true, resolveStep, onPositionChange, keyboardEnabled = true, externalPointerLifecycle = false, renderMotion = true, onJoystickOffsetChange, onMovingChange }: Options): PetWalkController {
+export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = true, resolveStep, onPositionChange, keyboardEnabled = true, externalPointerLifecycle = false, renderMotion = true, onJoystickOffsetChange, onMovingChange, onFrameSample }: Options): PetWalkController {
   const [petPos, setPetPos]             = useState<PetWalkPos>(() => clamp(spawn, bounds));
   const [facingLeft, setFacingLeft]     = useState(false);
   const [aimDirection, setAimDirection] = useState({ dx: 1, dy: 0 });
@@ -94,8 +97,8 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
   const keysRef         = useRef<Set<string>>(new Set());
   const enabledRef      = useRef(enabled);
   enabledRef.current = enabled;
-  const stepRef = useRef({ resolveStep, onPositionChange });
-  stepRef.current = { resolveStep, onPositionChange };
+  const stepRef = useRef({ resolveStep, onPositionChange, onFrameSample });
+  stepRef.current = { resolveStep, onPositionChange, onFrameSample };
   const motionRef = useRef({ renderMotion, onJoystickOffsetChange, onMovingChange });
   motionRef.current = { renderMotion, onJoystickOffsetChange, onMovingChange };
   const emitOffset = useCallback((offset: PetWalkPos) => {
@@ -164,11 +167,13 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
     if (!enabled) return;
     let lastTime: number | null = null;
     let lastProgressAt = -Infinity;
+    let sampledPreviousInput = false;
     let frame: number;
     const tick = (t: number) => {
       // The swept world solver safely covers a short dropped frame without
       // discarding half the movement time. Legacy walk scenes keep their cap.
-      const dt = lastTime !== null ? (motionRef.current.renderMotion ? Math.min((t - lastTime) / 1000, 0.05) : worldWalkFrameSeconds(t - lastTime)) : 0;
+      const frameMs = lastTime !== null ? t - lastTime : 0;
+      const dt = motionRef.current.renderMotion ? Math.min(frameMs / 1000, 0.05) : worldWalkFrameSeconds(frameMs);
       lastTime = t;
 
       let dx = 0;
@@ -208,7 +213,10 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
         }
         const previous = posRef.current;
         const attempted = { x: previous.x + dx * speed * dt, y: previous.y + dy * speed * dt };
+        const probe = stepRef.current.onFrameSample;
+        const collisionStart = probe ? performance.now() : 0;
         const clamped = clamp(stepRef.current.resolveStep?.(previous, attempted) ?? attempted, bounds);
+        const callbackStart = probe ? performance.now() : 0;
         const changed = previous.x !== clamped.x || previous.y !== clamped.y;
         if (changed) {
           lastProgressAt = t;
@@ -220,7 +228,14 @@ export function usePetWalkController({ bounds, spawn, speed = 0.28, enabled = tr
         const walking = !stepRef.current.resolveStep || changed ||
           (!motionRef.current.renderMotion && movingRef.current && t - lastProgressAt < 90);
         emitMoving(walking);
+        // Exclude the first held sample's interval (it may span idle time).
+        if (probe && sampledPreviousInput) probe({
+          frameMs, collisionMs: callbackStart - collisionStart,
+          callbackMs: performance.now() - callbackStart, position: previous,
+        });
+        sampledPreviousInput = !!probe;
       } else {
+        sampledPreviousInput = false;
         lastProgressAt = -Infinity;
         emitMoving(false);
       }

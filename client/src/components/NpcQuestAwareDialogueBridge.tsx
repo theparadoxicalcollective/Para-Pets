@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useLocation } from "wouter";
+import { observeDomTargets, worldNpcMountSelector } from "@/lib/observeDomTargets";
 import { fetchAuthenticatedUserCached } from "@/lib/queryClient";
 import {
   chooseNpcMessage,
@@ -30,8 +32,8 @@ interface WorldLocationRow {
 const NPC_CATALOG_WORLD = "__npc_catalog__";
 const GINNY_QUEST_KEY = "ginny_mini_pet_companion";
 
-function currentWorldId(): string {
-  return window.location.pathname.match(/^\/world\/([^/]+)/)?.[1] ?? "";
+function currentWorldId(pathname: string): string {
+  return pathname.match(/^\/world\/([^/]+)/)?.[1] ?? "";
 }
 
 /**
@@ -42,7 +44,8 @@ function currentWorldId(): string {
  * quests share one server-side availability endpoint.
  */
 export default function NpcQuestAwareDialogueBridge() {
-  const [worldId, setWorldId] = useState(currentWorldId);
+  const [pathname] = useLocation();
+  const worldId = currentWorldId(pathname);
   const [isAdmin, setIsAdmin] = useState(false);
   const [locations, setLocations] = useState<WorldLocationRow[]>([]);
   const [catalog, setCatalog] = useState<NpcCatalogRow[]>([]);
@@ -52,14 +55,7 @@ export default function NpcQuestAwareDialogueBridge() {
   const speechTimeouts = useRef<Record<string, number>>({});
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      const next = currentWorldId();
-      if (next !== worldId) setWorldId(next);
-    }, 350);
-    return () => window.clearInterval(timer);
-  }, [worldId]);
-
-  useEffect(() => {
+    if (worldId !== "haunted_woods") return;
     let cancelled = false;
     void fetchAuthenticatedUserCached()
       .then(user => { if (!cancelled) setIsAdmin(Boolean(user?.isAdmin)); })
@@ -68,7 +64,7 @@ export default function NpcQuestAwareDialogueBridge() {
   }, [worldId]);
 
   useEffect(() => {
-    if (!worldId) {
+    if (worldId !== "haunted_woods") {
       setLocations([]);
       setCatalog([]);
       setGinnyStatus(null);
@@ -101,25 +97,6 @@ export default function NpcQuestAwareDialogueBridge() {
 
     return () => { cancelled = true; };
   }, [worldId]);
-
-  useEffect(() => {
-    const refresh = () => {
-      const next: Record<string, HTMLElement> = {};
-      for (const location of locations) {
-        if (location.type !== "npc") continue;
-        const mount = document.querySelector<HTMLElement>(`[data-testid="location-${location.id}"]`);
-        if (mount) next[location.id] = mount;
-      }
-      // Turning changes some avatar children, not the NPC portal targets.
-      // Avoid a redundant overlay commit on every such mutation.
-      setMounts(previous => Object.keys(previous).length === Object.keys(next).length &&
-        Object.keys(next).every(id => previous[id] === next[id]) ? previous : next);
-    };
-    refresh();
-    const observer = new MutationObserver(refresh);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, [locations]);
 
   useEffect(() => () => {
     Object.values(speechTimeouts.current).forEach(timeout => window.clearTimeout(timeout));
@@ -158,6 +135,20 @@ export default function NpcQuestAwareDialogueBridge() {
   }), [catalog, ginnyStatus, locations]);
 
   useEffect(() => {
+    if (worldId !== "haunted_woods" || !eligible.length) { setMounts({}); return; }
+    const refresh = () => {
+      const next: Record<string, HTMLElement> = {};
+      for (const { location } of eligible) {
+        const mount = document.querySelector<HTMLElement>(worldNpcMountSelector([location.id]));
+        if (mount) next[location.id] = mount;
+      }
+      setMounts(previous => Object.keys(previous).length === Object.keys(next).length &&
+        Object.keys(next).every(id => previous[id] === next[id]) ? previous : next);
+    };
+    return observeDomTargets(worldNpcMountSelector(eligible.map(({ location }) => location.id)), refresh, ["data-testid"]);
+  }, [eligible, worldId]);
+
+  useEffect(() => {
     if (!isAdmin || eligible.length === 0) return;
     const onAdminClick = (event: MouseEvent) => {
       if (!(event.target instanceof Element)) return;
@@ -170,7 +161,7 @@ export default function NpcQuestAwareDialogueBridge() {
     return () => document.removeEventListener("click", onAdminClick, true);
   }, [eligible, isAdmin, speak]);
 
-  if (!worldId) return null;
+  if (worldId !== "haunted_woods") return null;
 
   return (
     <>

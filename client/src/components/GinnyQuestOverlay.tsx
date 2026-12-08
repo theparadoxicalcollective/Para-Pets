@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import GinnyGuideAlignmentFix from "./GinnyGuideAlignmentFix";
+import { observeDomTargets, QUEST_LOG_MOUNT, worldNpcMountSelector } from "@/lib/observeDomTargets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useWorldNpcAvailability } from "@/hooks/useWorldNpcAvailability";
@@ -146,6 +148,7 @@ function GuideHighlight({ target }: { target: GuideTarget | null }) {
 
   return createPortal(
     <div className="ginny-guide-layer" aria-live="polite">
+      <GinnyGuideAlignmentFix key={target.label} />
       <div
         data-testid="ginny-guide-highlight"
         style={{
@@ -308,23 +311,12 @@ export default function GinnyQuestOverlay() {
       setGinnyMount(null);
       return;
     }
-    const findMount = () => setGinnyMount(document.querySelector<HTMLElement>(`[data-testid="location-${ginnyLocation.id}"]`));
-    findMount();
-    const observer = new MutationObserver(findMount);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    const selector = worldNpcMountSelector([ginnyLocation.id]);
+    return observeDomTargets(selector, () => setGinnyMount(document.querySelector<HTMLElement>(selector)), ["data-testid"]);
   }, [inGinnyWorld, ginnyLocation?.id]);
 
   useEffect(() => {
-    const findQuestList = () => {
-      const heading = Array.from(document.querySelectorAll("h3")).find(node => node.textContent?.trim() === "QUESTS");
-      const contentRoot = heading?.parentElement?.parentElement;
-      setQuestListMount(contentRoot?.querySelector<HTMLElement>(".overflow-y-auto") ?? null);
-    };
-    findQuestList();
-    const observer = new MutationObserver(findQuestList);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    return observeDomTargets(QUEST_LOG_MOUNT, () => setQuestListMount(document.querySelector<HTMLElement>(QUEST_LOG_MOUNT)), ["data-testid"]);
   }, []);
 
   useEffect(() => {
@@ -358,15 +350,21 @@ export default function GinnyQuestOverlay() {
       setGuideTarget(null);
       return;
     }
-    const refresh = () => setGuideTarget(findGuideTarget(window.location.pathname, state.miniPetInventoryId));
-    refresh();
-    const observer = new MutationObserver(refresh);
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+    const refresh = () => {
+      const next = findGuideTarget(pathname, state.miniPetInventoryId);
+      // Poll only while the accepted guide is actually active. Mounts are
+      // discovered immediately, but camera/actor style writes must never
+      // wake a DOM layout search or restart an identical highlight.
+      setGuideTarget(previous => previous?.element === next?.element &&
+        previous?.label === next?.label && previous?.detail === next?.detail ? previous : next);
+    };
+    const selector = '[data-testid^="world-costume-"],[data-testid="nav-item-map"],[data-testid="button-floating-nav"]';
+    const disconnect = observeDomTargets(selector, refresh, ["data-testid"]);
     const timer = window.setInterval(refresh, 500);
     window.addEventListener("resize", refresh);
     window.addEventListener("orientationchange", refresh);
     return () => {
-      observer.disconnect();
+      disconnect();
       window.clearInterval(timer);
       window.removeEventListener("resize", refresh);
       window.removeEventListener("orientationchange", refresh);

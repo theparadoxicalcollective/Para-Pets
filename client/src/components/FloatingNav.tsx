@@ -508,7 +508,7 @@ export default function FloatingNav({ user, onUserUpdate }: FloatingNavProps) {
                 <div className="flex-1 h-px" style={{ background: "linear-gradient(90deg, rgba(139,90,40,0.4), transparent)" }} />
               </div>
 
-              <div className="flex-1 overflow-y-auto space-y-2.5" style={{ scrollbarWidth: "none" }}>
+              <div data-testid="quest-log-content" className="flex-1 overflow-y-auto space-y-2.5" style={{ scrollbarWidth: "none" }}>
                 {lonelleActive&&lonelleData&&<div data-testid="quest-card-lonelle-lost-scarf" className="rounded p-2.5 border border-[#638f49]/60 bg-[#1c4c32]/10 text-[#492b13]">
                   <div className="flex justify-between items-center gap-2"><div><span className="block text-[8px] uppercase tracking-widest">One-Time · Lonelle</span><strong className="text-xs">Lost Scarf</strong></div>
                     <button className="game-message-choice game-message-choice--primary text-[10px]" onClick={()=>{closeAll();navigate("/world/swamp");}}>Go</button></div>
