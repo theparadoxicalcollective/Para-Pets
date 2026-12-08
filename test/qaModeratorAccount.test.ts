@@ -39,7 +39,7 @@ test("every QA account is verified moderator-only and cannot become admin or bot
 test("QA account passwords remain hashed and can rotate from Railway variables", () => {
   assert.match(provisioner, /bcrypt\.hash\(password, 10\)/);
   assert.match(provisioner, /bcrypt\.compare\(password, user\.password\)/);
-  assert.match(provisioner, /password: nextPassword/);
+  assert.match(provisioner, /rotatePassword\(user, nextPassword\)/);
   assert.doesNotMatch(provisioner, /password:\s*process\.env\.QA_MOD_PASSWORD/);
 });
 
@@ -47,8 +47,15 @@ test("QA provisioning refuses to repurpose an unrelated existing player", () => 
   assert.match(provisioner, /username\/email collides with an existing account; refusing to repurpose it/);
   assert.match(provisioner, /getUserByUsernameCaseInsensitive\(username\)/);
   assert.match(provisioner, /getUserByEmail\(email\)/);
-  assert.match(provisioner, /pg_advisory_lock/);
-  assert.match(provisioner, /pg_advisory_unlock/);
+  assert.match(provisioner, /if \(!isDedicatedQaTester\(user\)\)/);
+  // The account write reuses the existing account creation transaction.
+  const storage = readFileSync("server/storage.ts", "utf8");
+  assert.match(provisioner, /createUser: input => storage.createUser\(input\)/);
+  assert.match(storage, /pg_advisory_xact_lock\(7101/);
+  assert.match(storage, /pg_advisory_xact_lock\(7102/);
+  for (const flag of ["isAdmin, false", "isModerator, true", "isBot, false", "emailVerified, true"]) {
+    assert.ok(provisioner.includes("eq(users." + flag + ")"), flag);
+  }
 });
 
 test("one QA collision does not stop the other reserved QA accounts", () => {

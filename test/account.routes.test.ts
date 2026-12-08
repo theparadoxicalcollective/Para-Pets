@@ -90,6 +90,24 @@ test("registration retains least-privilege defaults and duplicate username/email
   assert.equal(created.isAdmin, false);
   assert.equal(created.isModerator, false);
 
+  // Exercise the real registration route with malicious extra request fields.
+  const tampered = response();
+  await invoke(register, {
+    body: { username: "tampered", email: "tampered@example.com", password: "secret",
+      isAdmin: true, isModerator: true, emailVerified: true, coins: 999999, id: "other-player",
+      passwordResetToken: "forged", pendingEmail: "other@example.com" },
+    login: (_user: any, cb: any) => cb(),
+  }, tampered.res);
+  assert.equal(tampered.result.statusCode, 201);
+  assert.equal(created.isAdmin, false);
+  assert.equal(created.isModerator, false);
+  assert.equal(created.coins, 0);
+  for (const key of ["emailVerified", "id", "passwordResetToken", "pendingEmail"]) {
+    assert.equal(Object.hasOwn(created, key), false, key);
+  }
+  assert.equal(tampered.result.body.isAdmin, false);
+  assert.equal(tampered.result.body.isModerator, false);
+
   storage.getUserByUsernameCaseInsensitive = async () => ({ id: "existing" });
   const duplicateUsername = response();
   await invoke(register, { body: { username: "new_user", email: "new@example.com", password: "secret" } }, duplicateUsername.res);

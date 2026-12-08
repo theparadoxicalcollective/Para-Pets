@@ -4635,7 +4635,7 @@ export async function registerRoutes(
 
   registerFounderRoutes(app, { storage, isAuthenticated });
 
-  registerVeridianWatcherQuoteRoutes(app, { storage });
+  registerVeridianWatcherQuoteRoutes(app, { storage, isAuthenticated });
 
   startVeridianWatcherBackgroundJobs({ db, storage, postWatcherMessage });
 
