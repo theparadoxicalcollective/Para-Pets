@@ -4,7 +4,6 @@ import test from "node:test";
 import { shouldHideFloatingNav } from "../client/src/lib/playerPagePresentation";
 
 const appSource = readFileSync("client/src/App.tsx", "utf8");
-const pageSource = readFileSync("client/src/pages/ElysianBayouClearingPage.tsx", "utf8");
 const sceneSource = readFileSync("client/src/components/WalkAroundScene.tsx", "utf8");
 const controllerSource = readFileSync("client/src/hooks/usePetWalkController.ts", "utf8");
 const joystickSource = readFileSync("client/src/components/FloatingWalkJoystick.tsx", "utf8");
@@ -17,9 +16,6 @@ test("only the Elysian Clearing exploration route joins the existing nav exclusi
 });
 
 test("Elysian Clearing uses a compact responsive pet and expanded movement bounds", () => {
-  assert.match(pageSource, /petSize: 96/);
-  assert.match(pageSource, /responsivePet: \{ min: 86, preferredVw: 24, max: 108 \}/);
-  assert.match(pageSource, /xMin: 0\.08[\s\S]*xMax: 0\.92[\s\S]*yMin: 0\.05[\s\S]*yMax: 0\.94/);
   assert.match(sceneSource, /const DEFAULT_PET_SIZE = 110/);
   assert.match(sceneSource, /responsivePet \? clearingPetSize\(viewport\)/);
 });
@@ -70,8 +66,6 @@ test("Clearing controls use CSS-only art and stop on browser interruption", () =
 });
 
 test("the camera has one transformed world layer and a separate fixed HUD", () => {
-  assert.match(pageSource, /worldSize: \{ width: 1, height: 1 \}/);
-  assert.match(pageSource, /aspectLayout: \{ imageAspect: 2 \/ 3/);
   assert.match(sceneSource, /data-testid="walkaround-world-layer"/);
   assert.match(sceneSource, /translate3d/);
   assert.match(sceneSource, /data-testid="walkaround-hud-layer"/);
@@ -79,7 +73,6 @@ test("the camera has one transformed world layer and a separate fixed HUD", () =
 
 test("only the Clearing hides its scene title and its currency row stays safe-area aware",()=>{
   const combatSource=readFileSync("client/src/components/ElysianClearingCombat.tsx","utf8");
-  assert.match(pageSource,/showSceneTitle: false/);
   assert.match(sceneSource,/config\.showSceneTitle!==false/);
   assert.match(sceneSource,/data-testid="walkaround-scene-title"/);
   assert.match(combatSource,/env\(safe-area-inset-top/);

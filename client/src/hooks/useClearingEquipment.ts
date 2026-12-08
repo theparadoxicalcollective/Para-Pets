@@ -27,6 +27,5 @@ export function useClearingEquipment(userId?: string, enabled = true) {
   };
   const equip = useMutation({ mutationFn: async (inventoryId: string) => (await apiRequest("POST",loadoutPath+"/equip",{inventoryId})).json() as Promise<ClearingLoadoutResponse>, onSuccess: update });
   const unequip = useMutation({ mutationFn: async (slot: ClearingEquipmentSlot) => (await apiRequest("POST",loadoutPath+"/unequip",{slot})).json() as Promise<ClearingLoadoutResponse>, onSuccess: update });
-  const sell = useMutation({ mutationFn: async (inventoryIds: string[]) => (await apiRequest("POST",inventoryPath+"/sell",{inventoryIds})).json(), onSuccess: async () => { await refresh(); await queryClient.invalidateQueries({queryKey:["/api/auth/me"]}); } });
-  return { inventory, loadout, equip, unequip, sell, refresh };
+  return { inventory, loadout, equip, unequip, refresh };
 }

@@ -101,7 +101,7 @@ import { clampPlayerWorldZoom } from "@shared/worlds/worldScenePublication";
 import { worldSceneRotationCss, worldSceneRotatedSquareExtent, worldSleepSpots, worldMiniPetSleeping } from "@shared/worlds/worldSceneContent";
 import type { SceneMiniPet } from "@shared/miniPet";
 import type { WorldSceneAsset, WorldSceneInteriorItem, WorldScenePlacement } from "@shared/worlds/worldSceneContent";
-import { ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds/elysianBayou";
+import { isRetiredBayouLocationId, ELYSIAN_BAYOU_WORLD_ID, ELYSIAN_MIXING_TREE_HREF } from "@shared/worlds/elysianBayou";
 import { buildingMiniGameActivity, resolveWorldSceneAction, resolveWorldSceneInteriorAction, type WorldSceneAction, type WorldSceneFishingAction } from "@shared/worlds/worldSceneActions";
 import WorldSceneArtwork from "@/components/world/WorldSceneArtwork";
 import { HOME_TOUCH_SURFACE_STYLE, homeCameraPointerDelta, observeHomeViewport, safeSetPointerCapture } from "@/lib/homeCrossDevice";
@@ -316,7 +316,7 @@ export default function WorldScenePlayerPage({
   const [armorOpen, setArmorOpen] = useState(false);
   const [armorInventoryOpen, setArmorInventoryOpen] = useState(false);
   const equipment = useClearingEquipment(userId, armorOpen || armorInventoryOpen);
-  const armorPending = equipment.equip.isPending || equipment.unequip.isPending || equipment.sell.isPending;
+  const armorPending = equipment.equip.isPending || equipment.unequip.isPending;
   const armorLoading = equipment.inventory.isPending || equipment.loadout.isPending;
   const armorError = equipment.inventory.isError || equipment.loadout.isError;
   const changeArmor = async (action: () => Promise<unknown>) => {
@@ -735,7 +735,7 @@ export default function WorldScenePlayerPage({
   const miniPetsById = useMemo(() => new Map((sceneContent?.miniPets ?? []).map(pet => [pet.shopItemId, pet])), [sceneContent?.miniPets]);
   const npcsById = useMemo(() => new Map((sceneContent?.npcs ?? []).map(n => [n.id, n])),
     [sceneContent?.npcs]);
-  const linkedById = useMemo(() => new Map((sceneContent?.linkedPages ?? []).map(p => [p.id, p])),
+  const linkedById = useMemo(() => new Map((sceneContent?.linkedPages ?? []).filter(p => !isRetiredBayouLocationId(p.id)).map(p => [p.id, p])),
     [sceneContent?.linkedPages]);
   const legacyMounts = useMemo(() => {
     const result = new Map<string, string>();
@@ -1810,7 +1810,7 @@ export default function WorldScenePlayerPage({
       onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onUnequip={slot=>changeArmor(()=>equipment.unequip.mutateAsync(slot))}/>}
     {userId && armorInventoryOpen && <ClearingInventoryPanel open={armorInventoryOpen} onOpenChange={setArmorInventoryOpen} items={equipment.inventory.data}
       loadout={equipment.loadout.data} actionPending={armorPending} loading={armorLoading} error={armorError} onRetry={()=>void equipment.refresh()}
-      onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))} onSell={async ids=>{const result=await equipment.sell.mutateAsync(ids);void bag.refetch();return result;}}/>}
+      onEquip={id=>changeArmor(()=>equipment.equip.mutateAsync(id))}/>}
     {bagOpen && <WorldExploreBag items={orderedBag} onPlace={placeBagItem} placing={placing}
       onReorder={(from,to)=>setBagOrder(moveWorldBagItem(orderedBag,from,to))}
       onClose={()=>setBagOpen(false)} loading={bag.isLoading} error={bag.isError} onRetry={()=>void bag.refetch()}/>}

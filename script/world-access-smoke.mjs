@@ -83,7 +83,7 @@ try{
     await admin.goto("http://127.0.0.1:4196/admin-worlds?role=admin");
     await admin.getByTestId("admin-world-access").waitFor();
     assert.equal(await admin.getByRole("switch").count(),8);
-    assert.equal(await admin.getByRole("button",{name:"Open original map (admin)"}).count(),3);
+    assert.equal(await admin.getByRole("button",{name:"Open original map (admin)"}).count(),2);
     await admin.getByTestId("toggle-world-lock-snowy_mountain").tap();
     await admin.waitForFunction(()=>document.querySelector('[data-testid="toggle-world-lock-snowy_mountain"]')?.getAttribute("aria-checked")==="true");
     for (const page of [player,moderator]) {

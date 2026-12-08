@@ -4,7 +4,7 @@ import { holidayEventStatus } from "@shared/worlds/holidayEvent";
 import { isWorldSceneId, parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import { attractionSceneDenial, readAttractionDimmer } from "../attractionSceneAccess";
 import { hatcherySpots, isRoomPurpose, parseHatcheryNpc, type HatcheryNpcView } from "@shared/worlds/worldHatchery";
-import { ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
+import { isRetiredBayouLocationId, ELYSIAN_BAYOU_WORLD_ID } from "@shared/worlds/elysianBayou";
 import { parseCostumeShop, isSelectPetButton, type CostumeShopView } from "@shared/worlds/worldCostumeShop";
 import { roomButtonKey, parseRoomButtons } from "@shared/worlds/worldRoomButtons";
 import { loadLonelleQuest } from "../lonelleQuest";
@@ -215,6 +215,8 @@ export function registerWorldScenePublicationRoutes(app: Express, {
 
   app.put("/api/admin/world-editor/:worldId/placements/:placementId/retirement", isAdmin, async (req, res) => {
     const { worldId, placementId } = req.params;
+    if (worldId === ELYSIAN_BAYOU_WORLD_ID)
+      return res.status(410).json({ message: "The original Elysian Bayou map is retired." });
     if (typeof worldId !== "string" || !isKnownWorldId(worldId) || typeof placementId !== "string")
       return res.status(404).json({ message: "Unknown world or building" });
     if (typeof req.body?.retired !== "boolean")
@@ -347,7 +349,7 @@ export function registerWorldScenePublicationRoutes(app: Express, {
         ...npc, legacyLocationId: resolveLegacyNpcLocation(worldId, npc.name, localNpcLocations)?.id ?? null,
       }));
       const npcLocationIds = new Set(connectedNpcs.map(npc => npc.legacyLocationId));
-      const linkedPages = [...buildingLinks, ...localNpcLocations
+      const linkedPages = [...buildingLinks.filter(page => !isRetiredBayouLocationId(page.id)), ...localNpcLocations
         .filter(loc => npcLocationIds.has(loc.id) && !buildingLinks.some(page => page.id === loc.id))
         .map(loc => ({ ...loc, bgUrl: null }))];
       // No editor permissions or private catalog endpoints are exposed.

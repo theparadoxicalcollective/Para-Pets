@@ -75,14 +75,10 @@ test("camera pans oversized worlds but centers authored worlds smaller than the 
 });
 
 test("only explicitly opted-in scenes use the device viewport scene portal", () => {
-  const clearing = read("client/src/pages/ElysianBayouClearingPage.tsx");
   const config = read("client/src/lib/exploreLocations.ts");
   const portal = read("client/src/components/ViewportScenePortal.tsx");
 
   assert.match(config, /cameraMode\?: "canonical-stage" \| "device-viewport"/);
-  assert.match(clearing, /cameraMode: "device-viewport"/);
-  assert.match(clearing, /<ViewportScenePortal>\{scene\}<\/ViewportScenePortal>/);
-  assert.match(clearing, /data-testid="elysian-clearing-camera-surface"/);
   assert.match(portal, /game-viewport-scene/);
   assert.match(portal, /if \(!enabled \|\| !target\) return <>\{children\}<\/?>/);
 });

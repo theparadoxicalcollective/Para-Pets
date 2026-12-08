@@ -31,7 +31,7 @@ const BLOCK_UI: Record<SoulExchangeBlock, BlockUi> = {
   market: { label: "Marketplace Listing", actionLabel: "Open Market", route: "/market" },
   pvp: { label: "PvP Team", actionLabel: "Manage PvP Team", route: "/pvp" },
   house: { label: "Pet House", actionLabel: "Open Pet House", route: "/pet-house" },
-  clearing: { label: "Clearing Rewards", actionLabel: "Open Clearing", route: "/explore/elysian-bayou-clearing" },
+  clearing: { label: "Historical Clearing Rewards" },
   cave: { label: "Cave Progress" },
 };
 

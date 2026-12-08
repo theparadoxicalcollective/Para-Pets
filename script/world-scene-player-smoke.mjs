@@ -15,6 +15,7 @@ import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {useLocation,useSearch} from "wouter";
 import {getQueryFn} from "@/lib/queryClient";
 import WorldScenePlayerPage from "@/pages/WorldScenePlayerPage";
+import { shouldUseLegacyWorld } from "@shared/worlds/worldAccess";
 import WorldLocations from "@/components/world/WorldLocations";
 import JansonQuestOverlay from "@/components/JansonQuestOverlay";
 import WorldNpcPlacementOverlay from "@/components/WorldNpcPlacementOverlay";
@@ -33,9 +34,9 @@ function HudProbe(){
 function Fixture(){
  const [,navigate]=useLocation(), search=useSearch(), params=new URLSearchParams(search);
  const [opened,setOpened]=useState("");
- return <>{params.has("legacyLocationId")||params.has("legacyView")?
+ return <>{shouldUseLegacyWorld("swamp",params,true)?
  <div data-testid="legacy-view" className="absolute inset-0">
-  <WorldLocations locations={oldLocations} hiddenLocationIds={params.has("showRetired")?[]:["old-shop"]}
+  <WorldLocations locations={oldLocations} hiddenLocationIds={["old-shop"]}
    worldId="swamp" accent="#daa" isAdmin={false} selectedLocationId={null} draggingLocationId={null}
    dragPosition={null} onPointerDown={()=>{}} onLocationClick={loc=>setOpened(loc.id)}
    linkedLocationId={params.get("legacyLocationId")} onLinkedLocationClick={loc=>setOpened(loc.id)}
@@ -589,8 +590,8 @@ try{
     await page.waitForFunction(()=>document.querySelector('[data-testid="opened-legacy"]')?.textContent==="old-shop");
     assert.equal(await page.getByTestId("location-old-shop").count(),0,"retired hotspot stays hidden even though direct entry works");
     await page.getByTestId("restore-visibility").tap();
-    await page.getByTestId("location-old-shop").waitFor({state:"visible"});
-    await page.getByTestId("return").tap();
+    await page.getByTestId("player-new-world").waitFor({state:"visible"});
+    assert.equal(await page.getByTestId("legacy-view").count(),0,"admin flags do not revive the old Bayou");
     await clock("2026-11-28T06:00:00Z");
     await page.getByTestId("button-talk-janson").waitFor({state:"visible"});
     await page.getByTestId("button-talk-janson").tap();

@@ -8,7 +8,6 @@ import { getHauntedWoodsLocationDestination } from "@/worlds/haunted-woods/desti
 import { VOLCANIC_PRESENTATION } from "@/worlds/volcanic/presentation";
 import { getVolcanicLocationDestination } from "@/worlds/volcanic/destinations";
 import { ELYSIAN_BAYOU_PRESENTATION } from "@/worlds/elysian-bayou/presentation";
-import { getElysianBayouLocationDestination } from "@/worlds/elysian-bayou/destinations";
 import { FROSTPEAK_PRESENTATION } from "@/worlds/frostpeak/presentation";
 import { SKY_REALM_PRESENTATION } from "@/worlds/sky-realm/presentation";
 import { LOST_ISLAND_PRESENTATION } from "@/worlds/lost-island/presentation";
@@ -53,7 +52,6 @@ export const CLIENT_WORLD_MODULES: Readonly<Record<WorldId, ClientWorldModule>> 
   [WORLD_IDS.elysianBayou]: {
     worldId: WORLD_IDS.elysianBayou,
     presentation: ELYSIAN_BAYOU_PRESENTATION,
-    resolveDestination: getElysianBayouLocationDestination,
   },
 };
 

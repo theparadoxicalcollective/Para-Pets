@@ -103,3 +103,14 @@ test("Mini Game buildings only link code-owned activities in their own world", a
   for(const kind of ["decor","npc"])assert.equal(buildingMiniGameActivity(world,{kind,roomPurpose:"mini_game",miniGameActivity:"mixing-tree"}),null);
   for(const roomPurpose of ["hatchery","attraction",undefined])assert.equal(buildingMiniGameActivity(world,{kind:"building",roomPurpose,miniGameActivity:"mixing-tree"}),null);
 });
+
+test("old Bayou map flags and retired doors cannot activate the legacy page", () => {
+  for (const id of [ELYSIAN_BAYOU_LOCATION_IDS.murkCave, ELYSIAN_BAYOU_LOCATION_IDS.clearing]) {
+    for (const admin of [false, true]) {
+      assert.equal(shouldUseLegacyWorld(world, new URLSearchParams("legacyLocationId=" + id + "&legacyView=1&showRetired=1"), admin), false);
+    }
+  }
+  for (const search of ["legacyView=1", "legacyView=1&showRetired=1", "questNpc=old-npc", "fishHint=1", "openFishMarket=1"])
+    assert.equal(shouldUseLegacyWorld(world, new URLSearchParams(search), true), false);
+  assert.equal(shouldUseLegacyWorld(world, new URLSearchParams("legacyLocationId=" + ELYSIAN_BAYOU_LOCATION_IDS.bayousHeart), true), true);
+});

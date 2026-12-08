@@ -66,7 +66,6 @@ test("common player modals explicitly claim global HUD ownership", () => {
     "client/src/components/world/HauntedBingoOverlay.tsx",
     "client/src/components/world/SlaughterSlotsOverlay.tsx",
     "client/src/components/world/WorldShopOverlay.tsx",
-    "client/src/components/world/WorldCaveOverlay.tsx",
   ];
 
   for (const file of files) {
@@ -100,7 +99,6 @@ test("blocking World state still includes the popup families that need unobstruc
     "showNoPetMessage",
     "showBattlePrep",
     "showBattle",
-    "showCaveEntry",
     "showAddLocation",
     "editingLocation",
     "showAddObject",

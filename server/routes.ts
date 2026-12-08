@@ -76,7 +76,7 @@ import {
   createHomeBundleListing,
   createInventoryListing,
 } from "./marketplace/transactions";
-import { CaveTierLockedError, isCaveTierAccessible } from "./caveProgress";
+import { isRetiredBayouLocationId } from "@shared/worlds/elysianBayou";
 import { executeAcceptGift, executeSendGift } from "./gifts/transactions";
 import { executeDecorPlacement, executeDecorRemoval } from "./housing/decorTransactions";
 import { applyActiveHouseBundleIncludedItemTemplates, grantHouseBundleIncludedItemsInTransaction } from "./housing/bundleContents";
@@ -92,10 +92,7 @@ import { registerWatcherShoutoutPreferenceRoutes } from "./routes/watcherShoutou
 import { registerChatFilterRoutes } from "./routes/chatFilter.routes";
 import { registerWorldChatReadRoute } from "./routes/worldChatRead.routes";
 import { registerPetHousePositionRoutes } from "./routes/petHousePosition.routes";
-import { registerElysianClearingCombatRoutes } from "./routes/elysianClearingCombat.routes";
 import { registerClearingEquipmentRoutes } from "./routes/clearingEquipment.routes";
-import { registerClearingAdminRoutes } from "./routes/clearingAdmin.routes";
-import { registerClearingShopRoutes } from "./routes/clearingShop.routes";
 import { registerSoulExchangeRoutes } from "./routes/soulExchange.routes";
 import { registerCostumeAdminRoutes } from "./routes/costumeAdmin.routes";
 import { registerCostumePlayerRoutes } from "./routes/costumePlayer.routes";
@@ -868,11 +865,8 @@ export async function registerRoutes(
   seedWorldBackgrounds();
   registerPetPresentationRoutes(app);
 
-  registerElysianClearingCombatRoutes(app, { db, storage, isAuthenticated });
-  registerClearingShopRoutes(app, { db, isAuthenticated });
   registerSoulExchangeRoutes(app, { isAuthenticated });
   registerClearingEquipmentRoutes(app, { db, storage, isAuthenticated });
-  registerClearingAdminRoutes(app, { db, isAdmin });
   registerCostumeAdminRoutes(app, data => processWorldImage(data, 2000));
   registerCostumePlayerRoutes(app);
   registerMiniPetRoutes(app, data => processWorldImage(data, 1000));
@@ -2287,7 +2281,7 @@ export async function registerRoutes(
   app.get("/api/world/:worldId/locations", isAuthenticated, async (req, res) => {
     try {
       const locations = await storage.getWorldLocations((req.params.worldId as string));
-      return res.json(locations.filter(loc => loc.type !== "npc" || !isRetiredWorldNpc(loc.name)));
+      return res.json(locations.filter(loc => !isRetiredBayouLocationId(loc.id) && (loc.type !== "npc" || !isRetiredWorldNpc(loc.name))));
     } catch (err) {
       console.error("Get world locations error:", err);
       return res.status(500).json({ message: "Failed to get locations" });
@@ -2296,6 +2290,7 @@ export async function registerRoutes(
 
   app.get("/api/location/:locationId", isAuthenticated, async (req, res) => {
     try {
+      if (isRetiredBayouLocationId(req.params.locationId as string)) return res.status(410).json({ message: "This location has been retired" });
       const loc = await storage.getWorldLocation((req.params.locationId as string));
       if (!loc || (loc.type === "npc" && isRetiredWorldNpc(loc.name))) return res.status(404).json({ message: "Location not found" });
       return res.json(loc);
@@ -3732,6 +3727,7 @@ export async function registerRoutes(
   app.get("/api/location/:locationId/enemies", async (req, res) => {
     try {
       const { locationId } = req.params as Record<string, string>;
+      if (isRetiredBayouLocationId(locationId)) return res.status(410).json({ message: "This location has been retired." });
       const enemies = await storage.getLocationEnemies(locationId);
       const detailed = await Promise.all(enemies.map(async (enemy) => {
         const drops = await storage.getEnemyDrops(enemy.id);
@@ -3875,111 +3871,7 @@ export async function registerRoutes(
 
       const { locationId } = req.params as Record<string, string>;
 
-      // ── Cave tier encounter (Murk Cave dungeon system) ──────────────────────
-      const MURK_CAVE_ID = "a1b2c3d4-0001-4000-8000-000000000001";
-      const reqCaveTier = req.body?.caveTier != null ? parseInt(String(req.body.caveTier), 10) : NaN;
-      if (locationId === MURK_CAVE_ID && !isNaN(reqCaveTier) && reqCaveTier >= 1 && reqCaveTier <= 10) {
-        const caveProgress = await storage.getPetCaveProgress(activePet.id)
-          ?? { currentTier: 1, completedTiers: [] };
-        if (!isCaveTierAccessible(caveProgress, reqCaveTier)) {
-          return res.status(403).json({ message: `Cave tier ${reqCaveTier} is locked` });
-        }
-        const CAVE_TIER_STATS: Record<number, {
-          normal: { hp: number; atk: number; def: number };
-          miniBoss: { hp: number; atk: number; def: number };
-          boss: { hp: number; atk: number; def: number };
-        }> = {
-          1:  { normal:{hp:1500,   atk:55,   def:25},   miniBoss:{hp:3500,   atk:80,   def:40},    boss:{hp:8000,    atk:110,  def:55}   },
-          2:  { normal:{hp:3000,   atk:95,   def:45},   miniBoss:{hp:7000,   atk:140,  def:70},    boss:{hp:16000,   atk:185,  def:95}   },
-          3:  { normal:{hp:5500,   atk:160,  def:80},   miniBoss:{hp:12000,  atk:230,  def:115},   boss:{hp:28000,   atk:290,  def:145}  },
-          4:  { normal:{hp:9000,   atk:250,  def:125},  miniBoss:{hp:20000,  atk:360,  def:180},   boss:{hp:48000,   atk:440,  def:220}  },
-          5:  { normal:{hp:14000,  atk:370,  def:185},  miniBoss:{hp:31000,  atk:520,  def:260},   boss:{hp:75000,   atk:620,  def:310}  },
-          6:  { normal:{hp:35000,  atk:800,  def:400},  miniBoss:{hp:80000,  atk:1150, def:575},   boss:{hp:190000,  atk:1400, def:700}  },
-          7:  { normal:{hp:55000,  atk:1200, def:600},  miniBoss:{hp:125000, atk:1700, def:850},   boss:{hp:300000,  atk:2100, def:1050} },
-          8:  { normal:{hp:85000,  atk:1800, def:900},  miniBoss:{hp:190000, atk:2500, def:1250},  boss:{hp:460000,  atk:3100, def:1550} },
-          9:  { normal:{hp:130000, atk:2700, def:1350}, miniBoss:{hp:290000, atk:3700, def:1850},  boss:{hp:700000,  atk:4500, def:2250} },
-          10: { normal:{hp:200000, atk:4000, def:2000}, miniBoss:{hp:450000, atk:5500, def:2750},  boss:{hp:1100000, atk:7000, def:3500} },
-        };
-        const tierEnemies = await storage.getLocationEnemiesByTier(locationId, reqCaveTier);
-        const tierNormals = tierEnemies.filter((e: any) => !e.is_boss && !e.is_mini_boss);
-        const tierMiniBoss = tierEnemies.find((e: any) => e.is_mini_boss);
-        const tierBoss = tierEnemies.find((e: any) => e.is_boss);
-        if (!tierBoss || !tierMiniBoss || tierNormals.length === 0) {
-          return res.status(503).json({ message: "Cave is being prepared, try again soon" });
-        }
-        const stats = CAVE_TIER_STATS[reqCaveTier];
-        const v = () => 0.95 + Math.random() * 0.10;
-        const shuffled = [...tierNormals].sort(() => Math.random() - 0.5);
-        const buildCaveWave = (enemy: any, type: "normal" | "miniBoss" | "boss", waveGroup: number) => {
-          const base = stats[type];
-          return {
-            enemyId: enemy.id,
-            name: enemy.name,
-            imageUrl: enemy.image_url,
-            isBoss: type === "boss",
-            isMiniBoss: type === "miniBoss",
-            waveGroup,
-            archetype: "balanced",
-            bossSpecialAttack: type !== "normal" ? (enemy.boss_special_attack ?? null) : null,
-            level: reqCaveTier * 10,
-            hp: Math.max(1, Math.floor(base.hp * v())),
-            atk: Math.max(1, Math.floor(base.atk * v())),
-            def: Math.max(1, Math.floor(base.def * v())),
-            coinReward: type === "boss"
-              ? 30 + Math.floor(Math.random() * 6)
-              : type === "miniBoss"
-                ? 25 + Math.floor(Math.random() * 6)
-                : 15 + Math.floor(Math.random() * 6),
-            drops: [],
-          };
-        };
-        // 6 wave groups, enemies fought sequentially within each group:
-        //  0: normal × 2   1: normal × 2   2: normal + mini-boss + normal
-        //  3: normal × 2   4: normal × 3   5: normal × 2 + boss
-        const s = shuffled;
-        const n = s.length;
-        const caveEncounters = [
-          buildCaveWave(s[0 % n], "normal", 0), buildCaveWave(s[1 % n], "normal", 0),
-          buildCaveWave(s[2 % n], "normal", 1), buildCaveWave(s[3 % n], "normal", 1),
-          buildCaveWave(s[4 % n], "normal", 2), buildCaveWave(tierMiniBoss, "miniBoss", 2), buildCaveWave(s[5 % n], "normal", 2),
-          buildCaveWave(s[6 % n], "normal", 3), buildCaveWave(s[7 % n], "normal", 3),
-          buildCaveWave(s[8 % n], "normal", 4), buildCaveWave(s[9 % n], "normal", 4), buildCaveWave(s[10 % n], "normal", 4),
-          buildCaveWave(s[11 % n], "normal", 5), buildCaveWave(s[12 % n], "normal", 5), buildCaveWave(tierBoss, "boss", 5),
-        ];
-        let petImageUrl = activePet.hatchedImageUrl || activePet.imageUrl || null;
-        let petBackImageUrl: string | null = null;
-        if (activePet.petTemplateId) {
-          const template = await storage.getPetTemplate(activePet.petTemplateId);
-          if (template?.frontAssembled) petImageUrl = `/api/pet-template-image/${activePet.petTemplateId}/front`;
-          if (template?.backAssembled)  petBackImageUrl = `/api/pet-template-image/${activePet.petTemplateId}/back`;
-        }
-        return res.json({
-          encounters: caveEncounters,
-          isCaveEncounter: true,
-          caveTier: reqCaveTier,
-          pet: {
-            inventoryId: activePet.id,
-            name: activePet.petNickname || activePet.name || "Pet",
-            level: activePet.petLevel,
-            hp: activePet.petHealth,
-            atk: activePet.petAtk,
-            def: activePet.petDef,
-            petTemplateId: activePet.petTemplateId || null,
-            imageUrl: petImageUrl,
-            backImageUrl: petBackImageUrl,
-            specialSkill: activePet.specialSkill || null,
-            specialSkillType: (activePet as any).specialSkillType || null,
-            skillDamagePercent: activePet.skillDamagePercent ?? null,
-            skillHealPercent: (activePet as any).skillHealPercent ?? null,
-            skillType: (activePet as any).skillType || null,
-            skillAffects: (activePet as any).skillAffects || null,
-            rarity: (activePet as any).rarity ?? null,
-          },
-          extraPetImages: {},
-        });
-      }
-      // ───────────────────────────────────────────────────────────────────────
-
+      if (isRetiredBayouLocationId(locationId)) return res.status(410).json({ message: "This location has been retired." });
       const enemies = await storage.getLocationEnemies(locationId);
       if (enemies.length === 0) {
         return res.json({ encounter: null });
@@ -4209,6 +4101,7 @@ export async function registerRoutes(
       if (!enemy) {
         return res.status(404).json({ message: "Enemy not found" });
       }
+      if (isRetiredBayouLocationId(enemy.locationId)) return res.status(410).json({ message: "This location has been retired" });
 
       const petLevel = activePet.petLevel || 0;
       const petHp = activePet.petHealth || 1000;
@@ -4791,49 +4684,6 @@ export async function registerRoutes(
   setInterval(cleanupStaleRewards, 6 * 60 * 60 * 1000);
 
   registerMixingTreeRecipeRoutes(app, { db, isAuthenticated, isAdmin });
-
-  // ── Cave: per-pet progress ─────────────────────────────────────────────────
-  app.get("/api/cave/progress/:petInventoryId", isAuthenticated, async (req: any, res) => {
-    try {
-      const { petInventoryId } = req.params;
-      const progress = await storage.getPetCaveProgress(petInventoryId);
-      if (!progress) {
-        return res.json({ currentTier: 1, completedTiers: [] });
-      }
-      return res.json(progress);
-    } catch (err) {
-      console.error("[cave] progress error:", err);
-      return res.status(500).json({ message: "Server error" });
-    }
-  });
-
-  app.post("/api/cave/complete-tier", isAuthenticated, async (req: any, res) => {
-    try {
-      const user = req.user!;
-      const { petInventoryId, tier } = req.body as { petInventoryId: string; tier: number };
-      if (!petInventoryId || !Number.isInteger(tier) || tier < 1 || tier > 10) {
-        return res.status(400).json({ message: "Invalid tier" });
-      }
-      // Verify the pet belongs to the user
-      const inventory = await storage.getUserInventory(user.id);
-      const pet = inventory.find((inv: any) => inv.id === petInventoryId);
-      if (!pet) {
-        return res.status(403).json({ message: "Pet not found" });
-      }
-      const progress = await storage.completePetCaveTier(petInventoryId, tier);
-      // A tier-clear bonus is awarded once. The serialized progress update makes
-      // retries and double clicks idempotent instead of duplicating rewards.
-      const bonusCoins = progress.newlyCompleted ? tier * 100 : 0;
-      const updatedUser = bonusCoins > 0 ? await storage.addCoins(user.id, bonusCoins) : user;
-      return res.json({ ...progress, bonusCoins, newBalance: updatedUser.coins });
-    } catch (err) {
-      if (err instanceof CaveTierLockedError) {
-        return res.status(409).json({ message: err.message });
-      }
-      console.error("[cave] complete-tier error:", err);
-      return res.status(500).json({ message: "Server error" });
-    }
-  });
 
   // Pre-warm the Stripe price cache in the background so the first checkout
   // request after server boot doesn't pay the cost of a slow prices.list call.

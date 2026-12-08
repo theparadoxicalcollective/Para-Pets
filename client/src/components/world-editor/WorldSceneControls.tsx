@@ -1,3 +1,4 @@
+import { hasRetainedLegacyWorld } from "@shared/worlds/worldAccess";
 import { buildingMiniGameActivity } from "@shared/worlds/worldSceneActions";
 import { parseAttractionSceneId } from "@shared/worlds/worldAttractions";
 import { DEFAULT_WORLD_DOOR_SIZE, MIN_WORLD_DOOR_SIZE, worldDoorTarget, isRoomDoor, roomDoorImage } from "@shared/worlds/worldDoors";
@@ -250,7 +251,7 @@ export default function WorldSceneControls(props: Props) {
   const linkedOriginal = legacyPages.data?.find(page => page.id === selectedLegacyPage);
   const retiredKey = ["/api/worlds", props.worldId, "retired-locations"];
   const retired = useQuery<string[]>({
-    queryKey: retiredKey, enabled: !!linkedOriginal && linkedOriginal.worldId === props.worldId,
+    queryKey: retiredKey, enabled: hasRetainedLegacyWorld(props.worldId) && !!linkedOriginal && linkedOriginal.worldId === props.worldId,
     queryFn: async () => (await apiRequest("GET", `/api/worlds/${props.worldId}/retired-locations`)).json(),
     staleTime: 0,
   });
@@ -759,7 +760,7 @@ export default function WorldSceneControls(props: Props) {
           checked={(pendingDecorRole?.id === props.selected.id ? pendingDecorRole.role : props.selected.decorSurface) === "archway"}
           disabled={busy} onChange={checked => void changeDecorRole(checked ? "archway" : "barrier")}/>
         <p className="text-[11px] text-amber-100/65">Walk under the opening and sort by the nearby archway support. Existing doors and building functions stay unchanged.</p>
-        {linkedOriginal?.worldId === props.worldId && linkedOriginal.type !== "npc" && <details className={disclosure} data-testid="world-edit-original-hotspot">
+        {hasRetainedLegacyWorld(props.worldId) && linkedOriginal?.worldId === props.worldId && linkedOriginal.type !== "npc" && <details className={disclosure} data-testid="world-edit-original-hotspot">
           <summary>Original hotspot retirement</summary>
           <div className="space-y-2 pt-2">
             <p className="text-[11px] text-amber-100/75">After verifying the new building, retire its original map hotspot. Its page, quests and saved gameplay remain connected. Switching to Old restores all hotspots.</p>

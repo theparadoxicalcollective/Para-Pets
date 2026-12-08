@@ -6,7 +6,6 @@ const app = readFileSync("client/src/App.tsx", "utf8");
 const queryClient = readFileSync("client/src/lib/queryClient.ts", "utf8");
 const lazyRetry = readFileSync("client/src/lib/lazyWithRetry.ts", "utf8");
 const petCare = readFileSync("client/src/pages/PetCarePage.tsx", "utf8");
-const clearing = readFileSync("client/src/pages/ElysianBayouClearingPage.tsx", "utf8");
 const combat = readFileSync("client/src/components/ElysianClearingCombat.tsx", "utf8");
 const home = readFileSync("client/src/pages/HomePage.tsx", "utf8");
 
@@ -23,12 +22,9 @@ test("an authoritative auth 401 clears a previously authenticated overlay", () =
   assert.doesNotMatch(app, /retainedAuthenticatedUser/);
 });
 
-test("Pet Care and Clearing retain their confirmed pet during inventory refetch", () => {
+test("Pet Care retains its confirmed pet during inventory refetch", () => {
   assert.match(petCare, /inventoryQuery\.isFetching \? confirmedPetRef\.current/);
-  assert.match(clearing, /inventoryQuery\.isFetching \? confirmedActivePetRef\.current/);
   assert.doesNotMatch(petCare, /if \([^)]*!pet[^)]*\)\s*navigate/);
-  assert.equal((clearing.match(/navigate\(/g) ?? []).length, 1);
-  assert.match(clearing, /const handleBack = \(\) => \{\s*navigate\("\/world\/swamp"\)/);
 });
 
 test("Clearing has a single visibility-aware RAF loop with unmount cleanup", () => {

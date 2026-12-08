@@ -44,7 +44,7 @@ test("World surroundings follow the current world and opened location background
   const source = read("client/src/pages/WorldPage.tsx");
 
   assert.match(source, /useStageSurroundings/);
-  assert.match(source, /showLocationView && committedLocBgUrl \? committedLocBgUrl : committedWorldBg \|\| null/);
+  assert.match(source, /showLocationView && committedLocBgUrl \? committedLocBgUrl : bayouDestinationOnly \? null : committedWorldBg \|\| null/);
   assert.match(source, /backgroundPosition: "center top"/);
 
   // The actual world canvas keeps its existing authored image-space renderer.
@@ -76,12 +76,6 @@ test("mini-games temporarily override their parent world surroundings and restor
   assert.match(frame, /priority: 20/);
   assert.match(hook, /\(b\.options\.priority \?\? 10\) - \(a\.options\.priority \?\? 10\)/);
   assert.match(hook, /return priorityDelta !== 0 \? priorityDelta : b\.sequence - a\.sequence/);
-});
-
-test("Bayou Clearing supplies its actual clearing artwork to the surrounding shell", () => {
-  const source = read("client/src/pages/ElysianBayouClearingPage.tsx");
-  assert.match(source, /import backgroundUrl from "@assets\/uploads\/NewClearingBg\.png"/);
-  assert.match(source, /useStageSurroundings\(\{ imageUrl: backgroundUrl/);
 });
 
 test("context-aware surroundings never change the iPhone 12 stage geometry contract", () => {
