@@ -1,5 +1,6 @@
 .pet-part-editor-shell { color: #e7d7b5; min-width: 0; }
-.pet-editor-tool-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pet-editor-tool-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+@media (min-width: 600px) { .pet-editor-tool-tabs { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); } }
 .pet-editor-tool-tabs button, .pet-editor-controls button { min-height: 36px; border: 1px solid #806328; border-radius: 7px; background: #241d10; color: #ffe29a; padding: 6px 9px; font-size: 12px; }
 .pet-editor-tool-tabs button[aria-pressed="true"] { background: #514019; border-color: #e2bd59; }
 .pet-editor-controls { background: #171b13; border: 1px solid #66532a; border-radius: 10px; padding: 12px; font-size: 12px; color: #ffe29a; }

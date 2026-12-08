@@ -1,5 +1,7 @@
 import "./PetPartsEditor.css";
 import ActivePetPlacement from "./ActivePetPlacement";
+import PetHeadAlignmentControls from "./PetHeadAlignmentControls";
+import { getHeadAlignmentParts, HEAD_TYPES, type HeadType } from "@shared/petHeadAlignment";
 import PetXEyesEditor from "./PetXEyesEditor";
 import AdornmentArtwork from "./AdornmentArtwork";
 import PetAnimator, { type PetAnimatorPreviewCostume } from "./PetAnimator";
@@ -338,7 +340,7 @@ export default function PetDatabasePanel({
    *  any isTest=true pets on top of this filter. */
   templateNameFilter?: string[];
 } = {}) {
-  const [editorTool, setEditorTool] = useState<"parts" | "placement" | "eyes" | "effects">("parts");
+  const [editorTool, setEditorTool] = useState<"parts" | "placement" | "eyes" | "effects" | "head">("parts");
   const wholePetEditing = editorTool === "placement";
   const setWholePetEditing = useCallback((editing: boolean) => setEditorTool(editing ? "placement" : "parts"), []);
   const [placementControls, setPlacementControls] = useState<HTMLDivElement | null>(null);
@@ -351,13 +353,14 @@ export default function PetDatabasePanel({
     onSelectedTemplateChange?.(selectedTemplateId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTemplateId]);
-  useEffect(() => { setSelectedCostumeId(null); setSelectedCostumeInstance(1); setCostumeArtworkForm("base"); setPreviewMouthOpen(false); }, [selectedTemplateId]);
+  useEffect(() => { setSelectedCostumeId(null); setSelectedCostumeInstance(1); setCostumeArtworkForm("base"); setPreviewMouthOpen(false); setHeadDraft(null); }, [selectedTemplateId]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newPetName, setNewPetName] = useState("");
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameName, setRenameName] = useState("");
   const [uploadPartType, setUploadPartType] = useState<string | null>(null);
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+  const [headDraft, setHeadDraft] = useState<{ scope: string; head: HeadType; offsetY: number } | null>(null);
   const [previewMouthOpen, setPreviewMouthOpen] = useState(false);
   const [partDraft, setPartDraft] = useState<(Pick<PetTemplatePart, "posX" | "posY" | "width" | "height" | "pivotX" | "pivotY" | "rotation"> & { partId: string }) | null>(null);
   const [draggingPartId, setDraggingPartId] = useState<string | null>(null);
@@ -504,6 +507,13 @@ export default function PetDatabasePanel({
     .filter(p => p.view === activeView)
     .map(part => partDraft?.partId === part.id ? { ...part, ...partDraft } : part)
     .sort((a, b) => previewEffectiveZ(a) - previewEffectiveZ(b));
+  const alignmentForm = editorTab === "evolution" ? "evolution" : "base";
+  const alignmentScope = `${selectedTemplateId}:${alignmentForm}:${activeView}`;
+  const currentHeadDraft = editorTool === "head" && headDraft?.scope === alignmentScope ? headDraft : null;
+  const alignmentHead = currentHeadDraft?.head ?? HEAD_TYPES.find(type => getHeadAlignmentParts(viewParts, type).length > 0) ?? "head";
+  const alignmentOffset = currentHeadDraft?.offsetY ?? 0;
+  const alignmentParts = editorTool === "head" ? getHeadAlignmentParts(viewParts, alignmentHead) : [];
+  const alignmentIds = new Set(alignmentParts.map(part => part.id));
   const viewPartTypes = new Set(viewParts.map(part => part.partType));
   const selectedMouthPartType = editorTool === "parts" ? viewParts.find(part => part.id === selectedPartId)?.partType : undefined;
   const visibleViewParts = viewParts.filter(part => petEditorMouthVisible(part.partType, viewPartTypes,
@@ -793,6 +803,28 @@ export default function PetDatabasePanel({
     },
   });
 
+  const saveHeadAlignmentMutation = useMutation({
+    mutationFn: async (data: { templateId: string; form: "base" | "evolution"; view: "front" | "back"; head: HeadType; offsetY: number; expected: { id: string; posY: number }[] }) => {
+      const res = await apiRequest("PATCH", `/api/admin/pet-templates/${data.templateId}/head-alignment`, data);
+      return res.json() as Promise<PetTemplatePart[]>;
+    },
+    onSuccess: (updated, data) => {
+      const updateParts = (parts: PetTemplatePart[]) => parts.map(part => updated.find(next => next.id === part.id) ?? part);
+      queryClient.setQueryData<PetTemplateWithParts>(["/api/admin/pet-templates", data.templateId], current =>
+        current ? data.form === "base" ? { ...current, parts: updateParts(current.parts) } : { ...current, evolutionParts: updateParts(current.evolutionParts) } : current);
+      setHeadDraft(null);
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/pet-templates", data.templateId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/pet-template-parts", data.templateId] });
+      queryClient.invalidateQueries({ queryKey: [`/api/pet-presentation/${encodeURIComponent(data.templateId)}/${data.form}/${data.view}`] });
+      toast({ title: "Head alignment saved", description: "The player artwork now uses these saved positions." });
+    },
+    onError: (error: Error, data) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/pet-templates", data.templateId] });
+      setHeadDraft(null);
+      toast({ title: "Head alignment not saved", description: error.message, variant: "destructive" });
+    },
+  });
+
   const saveEvolutionEffectsMutation = useMutation({
     mutationFn: async (effects: EvolutionPetEffect[]) => {
       if (!selectedTemplateId) throw new Error("No pet template selected");
@@ -1032,7 +1064,7 @@ export default function PetDatabasePanel({
     setFacingMode(mode);
   };
   const changeEditorTab = (tab: EditorTab) => {
-    if (saveCostumeMutation.isPending || saveEvolutionEffectsMutation.isPending || tab === editorTab) return;
+    if (saveCostumeMutation.isPending || saveEvolutionEffectsMutation.isPending || saveHeadAlignmentMutation.isPending || tab === editorTab) return;
     if (editorTab === "costume" && costumeDraftDirty && !window.confirm("Discard the unsaved adornment placement?")) return;
     if (editorTab === "evolution" && tab !== "evolution" && evolutionEffectsDirty) {
       if (!window.confirm("Discard the unsaved evolution effects?")) return;
@@ -1043,6 +1075,7 @@ export default function PetDatabasePanel({
     if (editorTab === "costume") discardCostumeDraft();
     if (tab !== "evolution" && editorTool === "effects") setEditorTool("parts");
     setSelectedPartId(null);
+    setHeadDraft(null);
     setEditorTab(tab);
   };
 
@@ -1874,14 +1907,16 @@ export default function PetDatabasePanel({
 
         {!testMode && <div className="pet-editor-tool-tabs" role="group" aria-label="Pet editor tools">
           {(editorTab === "evolution"
-            ? ([['parts', 'Parts'], ['placement', 'Pet placement'], ['eyes', 'X X eyes'], ['effects', 'Effects']] as const)
-            : ([['parts', 'Parts'], ['placement', 'Pet placement'], ['eyes', 'X X eyes']] as const)
+            ? ([['parts', 'Parts'], ['head', 'Align head'], ['placement', 'Pet placement'], ['eyes', 'X X eyes'], ['effects', 'Effects']] as const)
+            : ([['parts', 'Parts'], ['head', 'Align head'], ['placement', 'Pet placement'], ['eyes', 'X X eyes']] as const)
           ).map(([tool, label]) => (
             <button
               key={tool}
               type="button"
               aria-pressed={editorTool === tool}
+              disabled={saveHeadAlignmentMutation.isPending || (tool === "head" && (updatePartMutation.isPending || savePartsMutation.isPending || !!partDraft))}
               onClick={() => {
+                setHeadDraft(null);
                 setEditorTool(tool);
                 if (tool !== "parts") setSelectedPartId(null);
                 if (tool !== "effects") setSelectedEvolutionEffectId(null);
@@ -1967,7 +2002,7 @@ export default function PetDatabasePanel({
                   className="absolute"
                   style={{
                     left: `${(part.posX / CANVAS_SIZE) * 100}%`,
-                    top: `${(part.posY / CANVAS_SIZE) * 100}%`,
+                    top: `${((part.posY + (alignmentIds.has(part.id) ? alignmentOffset : 0)) / CANVAS_SIZE) * 100}%`,
                     width: `${(part.width / CANVAS_SIZE) * 100}%`,
                     height: `${(part.height / CANVAS_SIZE) * 100}%`,
                     zIndex: previewEffectiveZ(part),
@@ -2042,6 +2077,24 @@ export default function PetDatabasePanel({
           </ActivePetPlacement>
           <PetXEyesEditor templateId={selectedTemplateId!} form={editorTab === "evolution" ? "evolution" : "base"} view={activeView} parts={viewParts} controlsContainer={eyeControls} active={editorTool === "eyes"} />
         </div>
+        {editorTool === "head" && !testMode && <PetHeadAlignmentControls
+          key={alignmentScope}
+          parts={viewParts}
+          head={alignmentHead}
+          offsetY={alignmentOffset}
+          pending={saveHeadAlignmentMutation.isPending || updatePartMutation.isPending || savePartsMutation.isPending || addPartMutation.isPending || deletePartMutation.isPending}
+          playerPreview={<div className="relative mx-auto aspect-square w-full max-w-[200px]">
+            <PetAnimator petTemplateId={selectedTemplateId!} artworkForm={alignmentForm} view={activeView} mode="idle" fillContainer />
+          </div>}
+          onChange={(head, offsetY) => setHeadDraft({ scope: alignmentScope, head, offsetY })}
+          onSave={() => {
+            if (!selectedTemplateId || !alignmentOffset || !alignmentParts.length || saveHeadAlignmentMutation.isPending) return;
+            saveHeadAlignmentMutation.mutate({
+              templateId: selectedTemplateId, form: alignmentForm, view: activeView, head: alignmentHead, offsetY: alignmentOffset,
+              expected: alignmentParts.map(({ id, posY }) => ({ id, posY })),
+            });
+          }}
+        />}
         <div ref={setPlacementControls} className="pet-editor-tool-controls" />
         <div ref={setEyeControls} className="pet-editor-tool-controls" />
 
@@ -2244,7 +2297,7 @@ export default function PetDatabasePanel({
           </section>
         )}
 
-        {viewParts.length > 0 && (
+        {editorTool !== "head" && viewParts.length > 0 && (
           <details className="rounded-lg px-3 py-2" style={{ background: "rgba(240,192,64,.06)", border: "1px solid rgba(240,192,64,.18)" }}>
             <summary className="cursor-pointer font-fantasy text-[9px] tracking-wider" style={{ color: "#a89878" }}>Move artwork layers (advanced)</summary>
             <div className="mt-3 flex items-center justify-between">
@@ -2274,11 +2327,13 @@ export default function PetDatabasePanel({
           <div className="flex">
             <button
               data-testid="button-facing-front"
+              disabled={saveHeadAlignmentMutation.isPending}
               onClick={() => {
                 if (facingMode === "side" && viewParts.length > 0) {
                   if (!confirm("Switch to Front Facing? Parts you add will be saved to the front view.")) return;
                 }
                 setFacingMode("front");
+                setHeadDraft(null);
                 setSelectedPartId(null);
               }}
               className="flex-1 py-2 font-fantasy text-[10px] tracking-wider transition-colors"
@@ -2292,11 +2347,13 @@ export default function PetDatabasePanel({
             </button>
             <button
               data-testid="button-facing-side"
+              disabled={saveHeadAlignmentMutation.isPending}
               onClick={() => {
                 if (facingMode === "front" && viewParts.length > 0) {
                   if (!confirm("Switch to Side Facing? Parts you add will be saved to the side view.")) return;
                 }
                 setFacingMode("side");
+                setHeadDraft(null);
                 setSelectedPartId(null);
               }}
               className="flex-1 py-2 font-fantasy text-[10px] tracking-wider transition-colors"
@@ -2319,7 +2376,7 @@ export default function PetDatabasePanel({
 
         {/* Part type groups — long lists (Heads 2/3, Head Wings) collapse by
             default so admins editing single-headed pets see a tidy panel. */}
-        <div className="flex flex-col gap-2">
+        {editorTool !== "head" && <div className="flex flex-col gap-2">
           {(facingMode === "front" ? FRONT_PART_GROUPS : SIDE_PART_GROUPS).map(group => {
             const isOpen = openGroups[group.group] ?? group.group === "Head One";
             // Show a count badge when collapsed so admins know if anything is
@@ -2411,11 +2468,11 @@ export default function PetDatabasePanel({
             </div>
             );
           })}
-        </div>
+        </div>}
 
 
 
-        {(editorTab === "parts" || editorTab === "evolution") && !testMode && (
+        {editorTool !== "head" && (editorTab === "parts" || editorTab === "evolution") && !testMode && (
           <button
             type="button"
             data-testid={editorTab === "evolution" ? "button-save-evolution-parts" : "button-save-regular-parts"}
@@ -2510,7 +2567,7 @@ export default function PetDatabasePanel({
                 if (!selectedTemplateId) return;
                 assembleMutation.mutate({ id: selectedTemplateId, view: activeView });
               }}
-              disabled={assembleMutation.isPending || viewParts.length === 0}
+              disabled={assembleMutation.isPending || viewParts.length === 0 || editorTool === "head"}
               className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg font-fantasy text-xs tracking-wider transition-transform active:scale-95 disabled:opacity-50"
               style={{
                 background: "linear-gradient(135deg, #2d6a4f 0%, #1a4a2e 100%)",

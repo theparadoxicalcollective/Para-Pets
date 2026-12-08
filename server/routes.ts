@@ -21,7 +21,9 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { storage } from "./storage";
-import { insertUserSchema, updateUsernameSchema, insertShopItemSchema, rewardBundles, rewardBundleItems, userRewards, userInventory, houseBundles as houseBundlesTable, users as usersTable, coinPurchases, deletedAccounts, gameSettings, petAnimationProfileSchema, petParkBuildings, petParkSettings, shopItems, playerClothingDrafts, worldScenePlacements } from "@shared/schema";
+import { getHeadAlignmentParts, headAlignmentSchema, matchesHeadAlignmentSnapshot } from "@shared/petHeadAlignment";
+import { petPresentationSchema } from "@shared/petPresentation";
+import { petTemplateParts, insertUserSchema, updateUsernameSchema, insertShopItemSchema, rewardBundles, rewardBundleItems, userRewards, userInventory, houseBundles as houseBundlesTable, users as usersTable, coinPurchases, deletedAccounts, gameSettings, petAnimationProfileSchema, petParkBuildings, petParkSettings, shopItems, playerClothingDrafts, worldScenePlacements } from "@shared/schema";
 import { applyPetXp } from "@shared/petLevelXp";
 import { isHomeXpAnchor } from "@shared/homeXpAnchor";
 import { playerTimeZoneSchema } from "@shared/accountValidation";
@@ -3164,6 +3166,52 @@ export async function registerRoutes(
     } catch (err) {
       console.error("Create pet template part error:", err);
       return res.status(500).json({ message: "Failed to add part" });
+    }
+  });
+
+  // Head repair changes only saved geometry; no image uploads or regeneration.
+  // Lock and validate the exact current group before saving all layers together.
+  app.patch("/api/admin/pet-templates/:id/head-alignment", isAdmin, async (req, res) => {
+    const parsed = headAlignmentSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid head alignment" });
+    const templateId = String(req.params.id);
+    const { form, view, head, offsetY, expected } = parsed.data;
+    try {
+      const updated = await db.transaction(async tx => {
+        const scopedParts = await tx.select().from(petTemplateParts).where(and(
+          eq(petTemplateParts.templateId, templateId),
+          eq(petTemplateParts.form, form),
+          eq(petTemplateParts.view, view),
+        )).for("update");
+        const group = getHeadAlignmentParts(scopedParts, head);
+        if (!matchesHeadAlignmentSnapshot(group, expected)) return null;
+
+        // Authored red X eyes use absolute canvas coordinates, unlike anchored
+        // adornments. Move the matching override in the same transaction.
+        const key = `pet_presentation:${templateId}:${form}:${view}`;
+        const [setting] = await tx.select().from(gameSettings).where(eq(gameSettings.key, key)).for("update");
+        if (setting) {
+          let raw: unknown;
+          try { raw = JSON.parse(setting.value); } catch { /* Malformed settings already fall back to default eyes. */ }
+          const presentation = petPresentationSchema.safeParse(raw);
+          if (presentation.success && presentation.data.eyes[head]) {
+            const eye = presentation.data.eyes[head];
+            const next = petPresentationSchema.safeParse({
+              ...presentation.data, eyes: { ...presentation.data.eyes, [head]: { ...eye, y: eye.y + offsetY } },
+            });
+            if (!next.success) return null;
+            await tx.update(gameSettings).set({ value: JSON.stringify(next.data) }).where(eq(gameSettings.key, key));
+          }
+        }
+        return tx.update(petTemplateParts).set({ posY: sql`${petTemplateParts.posY} + ${offsetY}` })
+          .where(inArray(petTemplateParts.id, group.map(part => part.id))).returning();
+      });
+      if (!updated) return res.status(409).json({ message: "The head changed or an eye placement is out of range. Reload before trying again." });
+      templatePartsCache.clear();
+      return res.json(updated);
+    } catch (err) {
+      console.error("Head alignment save error:", err);
+      return res.status(500).json({ message: "Failed to save head alignment; no layers were moved." });
     }
   });
 
