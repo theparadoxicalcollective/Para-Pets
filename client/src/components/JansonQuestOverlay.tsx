@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { observeDomTargets, QUEST_LOG_MOUNT, worldNpcMountSelector } from "@/lib/observeDomTargets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import { useWorldNpcAvailability } from "@/hooks/useWorldNpcAvailability";
@@ -114,23 +115,14 @@ export default function JansonQuestOverlay() {
 
   useEffect(() => {
     if (!inBayou) { setNpcMount(null); setDialogOpen(false); return; }
+    const selector = ['[data-new-world-janson="true"]', janson ? worldNpcMountSelector([janson.id]) : ""].filter(Boolean).join(",");
     const refresh = () => setNpcMount(document.querySelector<HTMLElement>('[data-new-world-janson="true"]') ??
-      (janson ? document.querySelector<HTMLElement>(`[data-testid="location-${janson.id}"]`) : null));
-    refresh();
-    const observer = new MutationObserver(refresh);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
+      (janson ? document.querySelector<HTMLElement>(worldNpcMountSelector([janson.id])) : null));
+    return observeDomTargets(selector, refresh, ["data-testid", "data-new-world-janson"]);
   }, [inBayou, janson?.id]);
 
   useEffect(() => {
-    const refresh = () => {
-      const heading = Array.from(document.querySelectorAll("h3")).find(node => node.textContent?.trim() === "QUESTS");
-      setQuestListMount(heading?.parentElement?.parentElement?.querySelector<HTMLElement>(".overflow-y-auto") ?? null);
-    };
-    refresh();
-    const observer = new MutationObserver(refresh);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
+    return observeDomTargets(QUEST_LOG_MOUNT, () => setQuestListMount(document.querySelector<HTMLElement>(QUEST_LOG_MOUNT)), ["data-testid"]);
   }, []);
 
   useEffect(() => {

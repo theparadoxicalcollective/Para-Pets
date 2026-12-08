@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useLocation } from "wouter";
+import { observeDomTargets, worldNpcMountSelector } from "@/lib/observeDomTargets";
 import { X } from "lucide-react";
 import { apiRequest, fetchAuthenticatedUserCached, queryClient } from "@/lib/queryClient";
 import {
@@ -63,7 +65,7 @@ async function imageUrlToDataUrl(url: string): Promise<string> {
 }
 
 export default function WorldNpcPlacementOverlay() {
-  const [pathname, setPathname] = useState(() => window.location.pathname);
+  const [pathname] = useLocation();
   const worldId = useMemo(() => getWorldId(pathname), [pathname]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authResolved, setAuthResolved] = useState(false);
@@ -91,21 +93,15 @@ export default function WorldNpcPlacementOverlay() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (window.location.pathname !== pathname) setPathname(window.location.pathname);
-    }, 350);
-    return () => window.clearInterval(timer);
-  }, [pathname]);
-
-  useEffect(() => {
     let cancelled = false;
     setAuthResolved(false);
+    if (!worldId) return;
     void fetchAuthenticatedUserCached()
       .then(user => { if (!cancelled) setIsAdmin(Boolean(user?.isAdmin)); })
       .catch(() => { if (!cancelled) setIsAdmin(false); })
       .finally(() => { if (!cancelled) setAuthResolved(true); });
     return () => { cancelled = true; };
-  }, [pathname]);
+  }, [worldId]);
 
   const loadLocations = useCallback(async () => {
     if (!worldId) {
@@ -138,7 +134,7 @@ export default function WorldNpcPlacementOverlay() {
   }, [loadPublicCatalog, worldId]);
 
   useEffect(() => {
-    if (!worldId) return;
+    if (!worldId) { setMounts({}); setNewPlayerScene(false); return; }
     const refreshMounts = () => {
       setNewPlayerScene(!!document.querySelector('[data-testid="player-new-world"]'));
       const next: Record<string, HTMLElement> = {};
@@ -156,14 +152,8 @@ export default function WorldNpcPlacementOverlay() {
         return next;
       });
     };
-    refreshMounts();
-    const observer = new MutationObserver(refreshMounts);
-    observer.observe(document.body, { childList: true, subtree: true });
-    const timer = window.setInterval(refreshMounts, 700);
-    return () => {
-      observer.disconnect();
-      window.clearInterval(timer);
-    };
+    const selector = ['[data-testid="player-new-world"]', worldNpcMountSelector(locations.filter(loc => loc.type === "npc").map(loc => loc.id))].filter(Boolean).join(",");
+    return observeDomTargets(selector, refreshMounts, ["data-testid"]);
   }, [locations, worldId]);
 
   const verifyNpcPosition = useCallback(async (locationId: string, expected: WorldPercentPosition) => {

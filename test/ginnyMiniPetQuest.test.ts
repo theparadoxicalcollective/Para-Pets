@@ -83,12 +83,15 @@ test("Ginny quest UI attaches to the placed NPC and guides through stable cross-
   assert.match(source, /prefers-reduced-motion/);
 });
 
-test("Ginny quest card is integrated without modifying the large quest/nav component", async () => {
+test("Ginny quest card uses the explicit quest-log portal mount instead of scanning headings", async () => {
   const overlay = await readFile(overlayPath, "utf8");
   const root = await readFile(rootPath, "utf8");
   assert.match(overlay, /quest-card-ginny-mini-pet/);
   assert.match(overlay, /button-ginny-quest-claim/);
-  assert.match(overlay, /node\.textContent\?\.trim\(\) === "QUESTS"/);
+  assert.match(overlay, /observeDomTargets\(QUEST_LOG_MOUNT,/);
+  const nav = await readFile(new URL("../client/src/components/FloatingNav.tsx", import.meta.url), "utf8");
+  assert.match(nav, /data-testid="quest-log-content"/);
+  assert.doesNotMatch(overlay, /querySelectorAll\("h3"\)/);
   assert.match(root, /<GinnyQuestOverlay \/>/);
   assert.match(root, /QueryClientProvider client=\{queryClient\}/);
 });

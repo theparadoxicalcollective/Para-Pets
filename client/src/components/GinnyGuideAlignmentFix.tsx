@@ -102,7 +102,8 @@ function applyAlignment() {
   copy.style.padding = placement.tooltipAbove ? "9px 12px 27px" : "27px 12px 9px";
 
   if (arrow) {
-    arrow.textContent = placement.tooltipAbove ? "↓" : "↑";
+    const direction = placement.tooltipAbove ? "↓" : "↑";
+    if (arrow.textContent !== direction) arrow.textContent = direction;
     arrow.style.position = "absolute";
     arrow.style.left = `${placement.arrowX}px`;
     arrow.style.top = placement.tooltipAbove ? "auto" : "5px";
@@ -124,9 +125,8 @@ export default function GinnyGuideAlignmentFix() {
       frame = requestAnimationFrame(applyAlignment);
     };
 
+    // Mounted inside the active guide portal, not at app startup.
     schedule();
-    const observer = new MutationObserver(schedule);
-    observer.observe(document.body, { childList: true, subtree: true });
     const timer = window.setInterval(schedule, 300);
     window.addEventListener("resize", schedule);
     window.addEventListener("orientationchange", schedule);
@@ -135,7 +135,6 @@ export default function GinnyGuideAlignmentFix() {
 
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
       window.clearInterval(timer);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("orientationchange", schedule);

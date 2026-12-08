@@ -86,14 +86,17 @@ export default function PlayerCharacterRenderer({
   const [, refreshGeometry] = useState(0);
   const rigRef = useRef<HTMLDivElement>(null);
   const [partGeometry, setPartGeometry] = useState<Record<string, number>>({});
+  const hasPreparedGeometry = useCallback((part: VisiblePlayerCharacterPart) =>
+    !!preparedImages?.get(part.imageUrl)?.naturalWidth && !!getAlphaBoundsSync(part.imageUrl), [preparedImages]);
   const readPartGeometry = useCallback((part: VisiblePlayerCharacterPart, image: HTMLImageElement) => {
+    if (hasPreparedGeometry(part)) return;
     const stable = preparedImages?.get(part.imageUrl) ?? image;
     if (!stable.complete || stable.naturalWidth <= 0) return;
     const aspect = stable.naturalHeight / stable.naturalWidth;
     setPartGeometry(old => old[part.imageUrl] === aspect ? old : { ...old, [part.imageUrl]: aspect });
     if (!getAlphaBoundsSync(part.imageUrl))
       void getAlphaBounds(part.imageUrl, stable).then(() => refreshGeometry(value => value + 1));
-  }, [preparedImages]);
+  }, [preparedImages, hasPreparedGeometry]);
   const readIdleHead = synchronizedIdleHead && motion === "idle" && !worldGait;
   useLayoutEffect(() => {
     if (!worldGait && !readIdleHead) return;
@@ -101,10 +104,11 @@ export default function PlayerCharacterRenderer({
     // after entering a room). Do not rely only on a later load event.
     for (const part of parts) {
       if (part.partType !== "head" && !(worldGait && /^(left|right)_(arm|leg|foot)$/.test(part.partType))) continue;
+      if (hasPreparedGeometry(part)) continue;
       const img = rigRef.current?.querySelector<HTMLImageElement>(`[data-character-part="${part.partType}"] .player-character-renderer__image`);
       if (img) readPartGeometry(part, img);
     }
-  }, [worldGait, readIdleHead, parts, readPartGeometry]);
+  }, [worldGait, readIdleHead, parts, readPartGeometry, hasPreparedGeometry]);
   const sorted = [...parts].sort((a, b) => a.zIndex - b.zIndex);
   const layers = [
     ...clothingSegments.map(segment => ({
@@ -375,7 +379,7 @@ export default function PlayerCharacterRenderer({
             className={`player-character-renderer__motion player-character-renderer__motion--${motion}`}
             style={{ transformOrigin: `${part.pivotXPct}% ${part.pivotYPct}%` }}>
             <img src={part.imageUrl} alt="" aria-hidden="true" draggable={false}
-              onLoad={((worldGait || readIdleHead) && part.partType === "head") || (worldGait && /^(left|right)_(arm|leg|foot)$/.test(part.partType))
+              onLoad={!hasPreparedGeometry(part) && (((worldGait || readIdleHead) && part.partType === "head") || (worldGait && /^(left|right)_(arm|leg|foot)$/.test(part.partType)))
                 ? event => readPartGeometry(part, event.currentTarget) : undefined}
               className="player-character-renderer__image"
               style={{

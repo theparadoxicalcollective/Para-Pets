@@ -1,6 +1,7 @@
 import type { PlayerCharacterPart } from "@shared/playerCharacter";
 import { clothingImageForFacing } from "@shared/playerCharacterClothing";
 import type { AvatarClothingLayer } from "@/lib/playerAvatarWardrobe";
+import { worldArtworkUrl } from "@shared/worlds/worldArtworkSize";
 import { getAlphaBounds } from "@/lib/alphaBounds";
 
 export type FacingArtworkJob = { url: string; geometry: boolean };
@@ -24,6 +25,24 @@ export function worldFacingArtworkPlan(parts: readonly PlayerCharacterPart[], la
     if (front !== rear) { add(rear); add(front); }
   }
   return [...jobs].map(([url, geometry]) => ({ url, geometry }));
+}
+
+/** Include the mounted front layers even when they have no server derivative
+ * or alternate facing. Their geometry must be ready before the rig mounts. */
+export function worldWalkArtworkPlan(parts: readonly PlayerCharacterPart[], layers: readonly AvatarClothingLayer[]) {
+  const facing = worldFacingArtworkPlan(parts, layers);
+  const jobs = new Map(facing.map(job => [job.url, job.geometry]));
+  const variants = new Map<string, string>();
+  const add = (url: string | null | undefined, geometry = false) => {
+    if (!url) return;
+    jobs.set(url, geometry || jobs.get(url) === true);
+    const variant = worldArtworkUrl(url, 512);
+    if (variant !== url) variants.set(url, variant);
+  };
+  for (const part of parts) add(part.imageUrl, part.partType === "head" || /^(left|right)_(arm|leg|foot)$/.test(part.partType));
+  for (const { segments } of layers) for (const segment of segments) add(segment.imageUrl);
+  for (const job of facing) add(job.url, job.geometry);
+  return { plan: [...jobs].map(([url, geometry]) => ({ url, geometry })), variants, parts, layers };
 }
 
 /** Two decoders at a time instead of starting the entire outfit's full-size
