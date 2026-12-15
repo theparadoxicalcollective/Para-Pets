@@ -75,6 +75,28 @@ app.use("/api", apiLimiter);
 registerHealthRoute(app);
 registerBuildInfoRoute(app);
 
+// Android Trusted Web Activity verification. Register before session middleware
+// and the SPA fallback so this exact well-known URL returns public JSON, not HTML.
+// Never expose the rest of the dotfile directory or any private signing keys.
+app.get("/.well-known/assetlinks.json", (_req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=300");
+  res.json([
+    {
+      "relation": [
+        "delegate_permission/common.handle_all_urls"
+      ],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.parapets.game",
+        "sha256_cert_fingerprints": [
+          "3D:B3:7D:1B:8C:D7:67:7A:D2:F5:45:6A:A6:5B:CA:B9:2A:53:A9:BE:DA:96:B4:21:09:6A:BD:1A:AE:B0:F2:A0",
+          "E7:22:D0:69:01:CC:4A:F8:70:B0:17:8E:1F:10:A8:37:9A:DD:F4:D7:3A:1A:41:E9:AB:1E:39:40:E1:C9:DE:3F"
+        ]
+      }
+    }
+  ]);
+});
+
 const httpServer = createServer(app);
 const PgSession = connectPgSimple(session);
 
