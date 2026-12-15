@@ -22,6 +22,7 @@ import { tagSquirrelFoxAnimationProfile } from "./backfills/tagSquirrelFoxAnimat
 import { withStartupAdvisoryLock } from "./advisoryLock";
 import { preserveDynamicWorldLocationsDuringLegacyStartup } from "./preserveDynamicWorldLocations";
 import { ensureQaModeratorAccount } from "./ensureQaModeratorAccount";
+import { ensureGooglePlayReviewerAccount } from "./ensureGooglePlayReviewerAccount";
 
 interface StartupDependencies {
   app: Express;
@@ -87,6 +88,15 @@ export async function runStartup({ app, httpServer, log }: StartupDependencies):
     }
   } catch (error) {
     console.error("[qa] moderator account provisioning skipped:", error instanceof Error ? error.message : error);
+  }
+
+  // Opt-in Google reviewer account has ordinary player permissions.
+  // No credential values are logged and provisioning failures do not block boot.
+  try {
+    const reviewer = await ensureGooglePlayReviewerAccount();
+    if (reviewer !== "disabled") log(`Google Play reviewer account: ${reviewer}`, "reviewer");
+  } catch {
+    console.error("[reviewer] Account provisioning failed; check configuration or identity collision");
   }
 
   // Register focused infrastructure routes before the legacy route monolith.
