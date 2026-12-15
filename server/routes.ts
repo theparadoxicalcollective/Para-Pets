@@ -993,22 +993,12 @@ export async function registerRoutes(
             try { await grantWelcomeV2Bundle(user.id); } catch (e) { console.error("Welcome v2 grant failed:", e); }
           }
           const safeUser = publicAccount(freshUser ?? user);
-          // Log login event for metrics (fire-and-forget)
+          // Preserve login counts without disclosing player IPs to a third-party
+          // geolocation service. Historical location records remain unchanged.
+          const safeIp = (req.ip ?? "").replace(/^::ffff:/, "");
           setImmediate(async () => {
             try {
-              const ip = ((req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim()) || (req as any).ip || "";
-              const safeIp = ip.replace(/^::ffff:/, "");
-              const result = await db.execute(sql`INSERT INTO player_login_events (user_id, ip_address) VALUES (${user.id}, ${safeIp || null}) RETURNING id`);
-              const rowId = (result as any).rows?.[0]?.id ?? (result as any)?.[0]?.id;
-              if (rowId && safeIp && safeIp !== "::1" && !safeIp.startsWith("127.") && safeIp !== "") {
-                try {
-                  const geoRes = await fetch(`http://ip-api.com/json/${safeIp}?fields=country,city`);
-                  const geo = await geoRes.json() as any;
-                  if (geo?.country) {
-                    await db.execute(sql`UPDATE player_login_events SET country = ${geo.country}, city = ${geo.city ?? null} WHERE id = ${rowId}`);
-                  }
-                } catch {}
-              }
+              await db.execute(sql`INSERT INTO player_login_events (user_id, ip_address) VALUES (${user.id}, ${safeIp || null})`);
             } catch {}
           });
           return res.json(safeUser);
