@@ -66,6 +66,7 @@ const WorldSceneEditorPage = lazy(() => import("@/pages/WorldSceneEditorPage"));
 const WorldScenePlayerPage = lazy(() => import("@/pages/WorldScenePlayerPage"));
 const VisitPetHousePage  = lazy(() => import("@/pages/VisitPetHousePage"));
 const PrivacyPolicyPage  = lazy(() => import("@/pages/PrivacyPolicyPage"));
+const DeleteAccountPage = lazy(() => import("@/pages/DeleteAccountPage"));
 const ParaPetsHubPage    = lazy(() => import("@/pages/ParaPetsHubPage"));
 const FoundersPage       = lazy(() => import("@/pages/FoundersPage"));
 const BadgePage          = lazy(() => import("@/pages/BadgePage"));
@@ -791,6 +792,20 @@ function CrashReporter() {
 function GameStage({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const layout = useStageViewportLayout(location);
+
+  // Legal/account access must not depend on gameplay preloads, orientation,
+  // desktop restrictions, email verification, maintenance or the tutorial.
+  if (location === "/delete-account" || location === "/delete-account/") {
+    return (
+      <div style={{ position: "fixed", inset: 0, background: "#040a04" }}>
+        <RouterErrorBoundary>
+          <Suspense fallback={<div className="p-6 text-[#e8dfc9]">Loading account deletion…</div>}>
+            <DeleteAccountPage />
+          </Suspense>
+        </RouterErrorBoundary>
+      </div>
+    );
+  }
 
   // Player gameplay is temporarily phone/tablet-only. Gate before mounting the
   // router, worlds and quests; leave PC admin, auth and legal routes usable.
