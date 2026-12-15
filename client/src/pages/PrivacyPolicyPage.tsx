@@ -148,6 +148,9 @@ export default function PrivacyPolicyPage({ user }: PrivacyPolicyPageProps) {
             ))}
           </div>
         )}
+        <p className="mt-5 text-center text-sm">
+          <a href="/delete-account" className="text-[#a5d9c4] underline">Delete your Para Pets account</a>
+        </p>
       </div>
 
       {/* Admin edit panel — slides up from bottom */}
