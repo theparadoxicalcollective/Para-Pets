@@ -22,6 +22,16 @@ const app = express();
 app.set('trust proxy', 1);
 app.disable('etag');
 
+// Railway terminates HTTPS at its edge; Express trusts the immediate proxy.
+// HSTS is only emitted on secure production responses, leaving local
+// development and Railway's internal HTTP health checks unaffected.
+app.use((req, res, next) => {
+  if (process.env.NODE_ENV === "production" && req.secure) {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000");
+  }
+  next();
+});
+
 // ── Response compression ─────────────────────────────────────────────────────
 // Gzips/deflates JSON, HTML, JS, CSS responses. Massively reduces bandwidth
 // (typically 5–10× smaller for text). Skips already-compressed binary content
